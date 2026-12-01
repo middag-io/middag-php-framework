@@ -17,7 +17,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 /**
  * Single-line text input field.
  *
- * @internal — use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 final class TextField extends AbstractField
 {

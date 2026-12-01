@@ -17,7 +17,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 /**
  * Radio button group field.
  *
- * @internal — use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 final class RadioField extends AbstractField
 {

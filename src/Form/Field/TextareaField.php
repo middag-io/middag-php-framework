@@ -17,7 +17,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 /**
  * Multi-line text area field.
  *
- * @internal — use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 final class TextareaField extends AbstractField
 {

@@ -17,7 +17,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 /**
  * Duration picker field — seconds-based, host-agnostic.
  *
- * @internal — use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 final class DurationField extends AbstractField
 {

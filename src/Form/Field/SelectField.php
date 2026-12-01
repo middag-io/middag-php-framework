@@ -18,7 +18,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 /**
  * Single-value select dropdown field.
  *
- * @internal — use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 final class SelectField extends AbstractField
 {

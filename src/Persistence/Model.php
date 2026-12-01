@@ -40,11 +40,11 @@ use ReflectionMethod;
  * attribute fill/cast, fluent finders (find/all/where/first), and a save()
  * that routes to performInsert()/performUpdate().
  *
- * Deliberately gold-free: there are NO domain events here. save() is NOT final
+ * Deliberately minimal: there are NO domain events here. save() is NOT final
  * and persistence lives in the protected performInsert()/performUpdate() seams
- * so the MIDDAG core can subclass and wrap them with audit/revision/events
- * without the OSS layer ever knowing. External developers get vanilla Eloquent;
- * MIDDAG models get the gold via the core subclass. Same API, gold only in core.
+ * so a downstream package may subclass the model and wrap them with audit,
+ * revision or event behavior without this layer knowing. The base API is the
+ * same either way.
  *
  * @api
  */
@@ -476,7 +476,7 @@ abstract class Model implements JsonSerializable
     }
 
     // ========================================================================
-    // PERSISTENCE: save() is intentionally overridable so the core subclass adds the governed gold; the OSS base stays event-free
+    // PERSISTENCE: save() is intentionally overridable so a downstream subclass may add audit or event behavior; this base stays event-free
     // ========================================================================
 
     public function save(): bool

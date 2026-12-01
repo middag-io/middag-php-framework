@@ -22,6 +22,6 @@ use Middag\Framework\Kernel\ContainerFactory;
  * called after {@see ContainerFactory::build()} has
  * compiled the container. This is a developer error, not a runtime failure.
  *
- * @internal
+ * @api
  */
 class MiddagLifecycleViolationException extends MiddagException {}

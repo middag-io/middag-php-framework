@@ -24,7 +24,7 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
  *
  * ```php
  * $dialect = new PrefixingSqlDialect(new StandardSqlDialect(), 'mysite_');
- * $dialect->table('middag_items'); // 'mysite_middag_items'
+ * $dialect->table('app_items'); // 'mysite_app_items'
  * ```
  *
  * Host adapters keep owning their own physical prefixing (`{table}` bracing on

@@ -36,7 +36,7 @@ use Middag\Framework\Http\Contract\MergeableInterface;
  * `X-Inertia-Reset` header (the client then replaces instead of appends); such a
  * key is resolved but not announced as a merge prop.
  *
- * @internal
+ * @api
  */
 final readonly class MergeProp implements MergeableInterface
 {

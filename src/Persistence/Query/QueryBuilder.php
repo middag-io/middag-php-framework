@@ -101,7 +101,7 @@ class QueryBuilder implements QueryBuilderInterface
      */
     public static function for(string $table): static
     {
-        return new static($table); // @phpstan-ignore-line — designed for subclassing (core MiddagItemQueryBuilder); subclasses keep the constructor shape
+        return new static($table); // @phpstan-ignore-line — designed for subclassing; subclasses keep the constructor shape
     }
 
     /**
@@ -109,7 +109,7 @@ class QueryBuilder implements QueryBuilderInterface
      */
     public static function on(ConnectionAdapterInterface $connection, string $table): static
     {
-        return new static($table, $connection); // @phpstan-ignore-line — designed for subclassing (core MiddagItemQueryBuilder); subclasses keep the constructor shape
+        return new static($table, $connection); // @phpstan-ignore-line — designed for subclassing; subclasses keep the constructor shape
     }
 
     // ========================================================================
@@ -643,6 +643,9 @@ class QueryBuilder implements QueryBuilderInterface
     /**
      * Update all rows matching the current WHERE and return the affected count.
      *
+     * The count may be 0 when the host does not report affected rows; do not
+     * treat 0 as "nothing changed" unless the adapter reports counts.
+     *
      * @param array<string, mixed> $values
      */
     public function update(array $values): int
@@ -674,6 +677,9 @@ class QueryBuilder implements QueryBuilderInterface
 
     /**
      * Delete all rows matching the current WHERE and return the affected count.
+     *
+     * The count may be 0 when the host does not report affected rows; do not
+     * treat 0 as "nothing changed" unless the adapter reports counts.
      */
     public function delete(): int
     {
@@ -702,7 +708,8 @@ class QueryBuilder implements QueryBuilderInterface
 
     /**
      * Update rows matching $attributes, or insert $attributes merged with
-     * $values when none match. Returns true when a row was inserted or updated.
+     * $values when none match. Returns true when a row was inserted or updated; an update is reported as
+     * success whatever the affected count says.
      *
      * @param array<string, mixed> $attributes
      * @param array<string, mixed> $values
@@ -724,7 +731,11 @@ class QueryBuilder implements QueryBuilderInterface
             return true;
         }
 
-        return $query->update($values) > 0;
+        // The affected count is not a success signal: hosts that do not report
+        // affected rows return 0 for a row that was updated.
+        $query->update($values);
+
+        return true;
     }
 
     /**
@@ -733,7 +744,9 @@ class QueryBuilder implements QueryBuilderInterface
      * rows sharing the same columns; $update defaults to every column that is
      * not part of $uniqueBy. Engine-specific SQL comes from the dialect
      * ({@see SqlDialectInterface::upsertClause()}); callers needing portability
-     * can gate on supports(Capability::Upsert). Returns the affected row count.
+     * can gate on supports(Capability::Upsert). Returns the affected row count,
+     * which may be 0 when the host does not report affected rows; do not treat
+     * 0 as "nothing changed" unless the adapter reports counts.
      *
      * @param array<int, array<string, mixed>>|array<string, mixed> $rows
      * @param list<string>|string                                   $uniqueBy

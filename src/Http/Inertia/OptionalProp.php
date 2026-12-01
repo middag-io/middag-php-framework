@@ -30,7 +30,7 @@ use Middag\Framework\Http\Contract\IgnoreFirstLoadInterface;
  * ]);
  * ```
  *
- * @internal
+ * @api
  */
 final readonly class OptionalProp implements IgnoreFirstLoadInterface
 {

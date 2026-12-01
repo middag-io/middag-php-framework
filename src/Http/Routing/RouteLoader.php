@@ -31,7 +31,7 @@ use Symfony\Component\Routing\RouteCollection;
  * Platform-specific route loaders extend this with adapter-specific
  * base URL resolution and controller registration.
  *
- * @internal
+ * @api
  */
 class RouteLoader implements RouteLoaderInterface
 {

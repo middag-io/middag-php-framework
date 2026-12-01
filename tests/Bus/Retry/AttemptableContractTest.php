@@ -19,8 +19,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Shape check for {@see AttemptableInterface}
- * (core#164): a plain getter contract, exercised through a fixture since
+ * Shape check for {@see AttemptableInterface}: a plain getter contract, exercised through a fixture since
  * the interface itself has no behavior of its own.
  *
  * @internal

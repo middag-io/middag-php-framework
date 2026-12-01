@@ -79,9 +79,6 @@
     "sentry/sentry": "^4.0",
     "symfony/doctrine-messenger": "^7.4 || ^8.1"
   },
-  "conflict": {
-    "middag-io/moodle": "<1.23"
-  },
   "suggest": {
     "doctrine/dbal": "DbalSchemaBuilderAdapter — standalone schema/migrations via DBAL (^4.4.5)",
     "ext-curl": "Recommended transport extension for Symfony HttpClient in production.",

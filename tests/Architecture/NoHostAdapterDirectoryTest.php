@@ -21,12 +21,12 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 
 /**
- * The framework has no `src/Adapter/` and must never grow one (core#164).
+ * The framework has no `src/Adapter/` and must never grow one.
  *
  * It is host-agnostic by definition, and that is precisely what makes a
- * host-free {@see StandaloneKernel} belong here while lane naming, the signal
- * outbox and the Moodle/WordPress/Standalone adapters belong in
- * `middag-io/core`. An `Adapter/` directory here would be the first step of
+ * host-free {@see StandaloneKernel} belong here while the Moodle and
+ * WordPress adapters belong in the separate packages `middag-io/moodle` and
+ * `middag-io/wordpress`. An `Adapter/` directory here would be the first step of
  * that boundary dissolving, and the criterion said so in prose — this is the
  * same sentence, executable.
  *
@@ -43,7 +43,7 @@ final class NoHostAdapterDirectoryTest extends TestCase
         self::assertDirectoryExists($src);
         self::assertDirectoryDoesNotExist(
             $src . '/Adapter',
-            'middag-io/framework is host-agnostic: host adapters live in middag-io/core, never here.',
+            'middag-io/framework is host-agnostic: host adapters are the separate packages middag-io/moodle and middag-io/wordpress, never here.',
         );
     }
 

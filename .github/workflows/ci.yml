@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
 
 permissions: {}
 
@@ -56,7 +59,7 @@ jobs:
   # Second run of the same composite: removes the platform pin and resolves
   # the highest dependency versions on the PHP of each job, then runs the
   # tests. expect-majors fails the job unless the Symfony components resolved
-  # to 8.x, so a green run proves the top of the ^7.4 || ^8.1 range. The
+  # to 8.2, so a green run proves the top of the ^7.4 || ^8.1 range. The
   # static checks already run in the locked job.
   php-library-check-highest:
     name: check (PHP ${{ matrix.php }}, highest)
@@ -82,7 +85,53 @@ jobs:
           static-checks: "false"
           dependency-versions: highest
           unset-platform-php: "true"
-          expect-majors: symfony/dependency-injection:8, symfony/http-kernel:8
+          expect-majors: symfony/dependency-injection:8.2, symfony/http-kernel:8.2
+          audit-blocking-severities: critical, high
+
+  # Fourth run: the highest dependencies with every direct Symfony component
+  # held at 8.1, the older 8.x minor still supported upstream. update-with
+  # passes the ~8.1.0 constraints to composer update without editing
+  # composer.json; expect-majors proves the 8.1 resolution. Remove the job
+  # when Symfony 8.1 leaves upstream support.
+  php-library-check-highest-81:
+    name: check (PHP 8.4, highest, Symfony 8.1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the library at the highest dependency versions with Symfony 8.1
+        uses: middag-io/actions/php-library-check@php-library-check-v1
+        with:
+          php-version: "8.4"
+          php-extensions: curl, intl, mbstring, pdo, pdo_sqlite, sqlite3
+          static-checks: "false"
+          dependency-versions: highest
+          unset-platform-php: "true"
+          update-with: |
+            symfony/cache:~8.1.0
+            symfony/clock:~8.1.0
+            symfony/dependency-injection:~8.1.0
+            symfony/doctrine-messenger:~8.1.0
+            symfony/http-client:~8.1.0
+            symfony/http-foundation:~8.1.0
+            symfony/http-kernel:~8.1.0
+            symfony/messenger:~8.1.0
+            symfony/property-access:~8.1.0
+            symfony/property-info:~8.1.0
+            symfony/psr-http-message-bridge:~8.1.0
+            symfony/routing:~8.1.0
+            symfony/serializer:~8.1.0
+            symfony/uid:~8.1.0
+            symfony/validator:~8.1.0
+          expect-majors: |
+            symfony/dependency-injection:8.1
+            symfony/http-kernel:8.1
           audit-blocking-severities: critical, high
 
   # Third run of the same composite: removes the platform pin and resolves

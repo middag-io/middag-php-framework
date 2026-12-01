@@ -35,15 +35,14 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 
 /**
  * The minimum runtime a MIDDAG product needs on a plain PHP host — no Moodle,
- * no WordPress (core#164).
+ * no WordPress.
  *
  * Three things, which is the whole list a worker actually needs: a database
  * connection, a {@see MessageBusInterface}, and a {@see CommandWorker} that
  * drains it. Everything else a real product wants — repositories, an outbox,
  * lane naming, a strategy resolver — is deliberately NOT here: lane names and
- * the signal outbox are MIDDAG product knowledge and live in
- * `middag-io/core`'s `Adapter/Standalone/` (level 2), which consumes this class
- * rather than reassembling a second bus.
+ * a signal outbox are product knowledge that a downstream package layers on top
+ * of this class rather than reassembling a second bus.
  *
  * This is also why the framework has, and must keep having, **no `Adapter/`
  * directory**: it is host-agnostic by definition, and that is exactly what

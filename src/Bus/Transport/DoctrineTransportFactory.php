@@ -27,12 +27,11 @@ use Throwable;
 
 /**
  * A durable, cross-process transport for a **standalone** PHP host, over
- * `symfony/doctrine-messenger` (core#164).
+ * `symfony/doctrine-messenger`.
  *
  * Thin plumbing on purpose — the same kind of thin that already justifies
- * {@see InMemoryTransport} living in OSS: it holds no MIDDAG know-how, it just
- * hands the bridge a DBAL connection and a serializer. That is why it is here
- * and not in the proprietary core.
+ * {@see InMemoryTransport} living in OSS: it holds no product know-how, it just
+ * hands the bridge a DBAL connection and a serializer.
  *
  * ## Standalone only, and that is a product rule
  *
@@ -43,15 +42,14 @@ use Throwable;
  * backup, restore and uninstall never see it), and it does not apply
  * `$CFG->prefix` (so two Moodle installs in one schema collide). Enforcing that
  * is the HOST's job, not this class's: the framework is host-agnostic by
- * definition and has no way to know what it is running under. `middag-io/core`
- * refuses the alias on those two hosts — the refusal lives where the
- * host is known.
+ * definition and has no way to know what it is running under. A host
+ * adapter or a downstream package that knows the host refuses the alias there.
  *
  * ## `messenger_messages` is a pipe, not a ledger
  *
  * The table is the TRANSPORT: a row exists while a message is in flight and
- * disappears when it is acked. It is not, and must not become, the MIDDAG job
- * record — that is `middag_job`, which is permanent and auditable. Unifying
+ * disappears when it is acked. It is not, and must not become, a permanent job
+ * record, which is a separate, auditable store. Unifying
  * them would mean rewriting Symfony's transport, and then it would no longer be
  * Symfony's transport, which is the entire reason this factory exists.
  *

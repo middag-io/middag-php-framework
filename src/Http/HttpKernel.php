@@ -55,6 +55,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Messenger\Exception\WrappedExceptionsInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
@@ -78,12 +79,26 @@ use Throwable;
  * the resolvers operate on the internal bridged request. Only the kernel
  * boundary speaks PSR-7.
  *
- * @internal
+ * Extension base for host adapters. The Moodle and WordPress adapters subclass
+ * this class, so it is deliberately non-final. The constructor signature and
+ * the protected seams below are part of the `@api` contract; everything else
+ * in the class is an implementation detail. The seams are:
+ *
+ * - {@see self::handleSymfony()}: wrap the HttpFoundation dispatch;
+ * - {@see self::applyRouteAuth()}: apply the route's `#[Auth]` flags;
+ * - {@see self::applyPlatformAuth()}: apply platform-specific auth attributes.
+ *
+ * @api
  *
  * @see HttpKernelInterface
  */
 class HttpKernel implements HttpKernelInterface
 {
+    /**
+     * The constructor is part of the `@api` contract: adapter subclasses call
+     * it (directly or through `parent::__construct()`), so its parameters change
+     * only as the versioning rules allow.
+     */
     public function __construct(
         private readonly ContainerInterface $container,
         private readonly RouteCollection $routes,
@@ -120,6 +135,11 @@ class HttpKernel implements HttpKernelInterface
      * Kept separate from {@see self::handle()} so internal sub-requests and tests
      * can drive the kernel with HttpFoundation directly without paying the
      * PSR-7 bridge cost twice. Public callers must use {@see self::handle()}.
+     *
+     * Seam for adapters: an override may call the parent and then decorate the
+     * returned response (for example add a CSRF cookie or headers). It must
+     * return the response of the parent call or an equivalent one, and must not
+     * bypass dispatch.
      */
     protected function handleSymfony(Request $symfonyRequest): Response
     {
@@ -146,6 +166,10 @@ class HttpKernel implements HttpKernelInterface
      * to {@see self::applyPlatformAuth()} — a no-op hook in the framework,
      * overridden by adapters (Moodle, WordPress) to read platform-specific
      * attributes (e.g. `#[Sesskey]` on Moodle, `#[Nonce]` on WordPress).
+     *
+     * Seam for adapters: an override may replace how the generic `#[Auth]` flags
+     * reach the controller, but should keep the call to
+     * {@see self::applyPlatformAuth()} so platform attributes still apply.
      */
     protected function applyRouteAuth(ControllerInterface $controller, string $method): void
     {
@@ -188,6 +212,11 @@ class HttpKernel implements HttpKernelInterface
      *
      * The default implementation is a no-op. Subclasses override to read their
      * own attributes via reflection and apply flags on the controller.
+     *
+     * Seam for adapters: an override may read platform attributes from the
+     * controller class or method and set flags on the controller. It runs once
+     * per dispatched route, before the controller handles the request, and must
+     * not write the response.
      */
     protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
@@ -462,7 +491,9 @@ class HttpKernel implements HttpKernelInterface
      *
      * MiddagValidationException is matched first (kept in the kernel for its
      * field-level error map and flash redirect); other typed MiddagExceptions
-     * map to their declared status, routing exceptions keep their 404/405, and
+     * map to their declared status, routing exceptions keep their 404/405,
+     * Symfony HTTP exceptions map to their own status and headers (the message
+     * is shown only below 500; a server error shows the status text), and
      * anything else falls through to a 500. Body construction is delegated to
      * the resolved {@see ExceptionRendererInterface}.
      */
@@ -484,6 +515,22 @@ class HttpKernel implements HttpKernelInterface
 
         if ($throwable instanceof MethodNotAllowedException) {
             return $renderer->render($throwable, $request, Response::HTTP_METHOD_NOT_ALLOWED, 'method_not_allowed', 'Method not allowed', $isJson);
+        }
+
+        if ($throwable instanceof HttpExceptionInterface) {
+            $status = $throwable->getStatusCode();
+            $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR && '' !== $throwable->getMessage()
+                ? $throwable->getMessage()
+                : (Response::$statusTexts[$status] ?? 'Error');
+            $errorCode = match ($status) {
+                Response::HTTP_NOT_FOUND => 'not_found',
+                Response::HTTP_METHOD_NOT_ALLOWED => 'method_not_allowed',
+                default => 'http_error',
+            };
+            $response = $renderer->render($throwable, $request, $status, $errorCode, $message, $isJson);
+            $response->headers->add($throwable->getHeaders());
+
+            return $response;
         }
 
         return $renderer->render($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, 'server_error', 'Server Error', $isJson);

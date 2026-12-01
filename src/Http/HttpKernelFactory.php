@@ -24,8 +24,9 @@ use Symfony\Component\Routing\RouteCollection;
 /**
  * Builds the framework's PSR-15 HTTP kernel for a standalone composition root.
  *
- * The concrete kernel class is an implementation detail; this factory is the
- * supported way to obtain it. The PSR-7 / HttpFoundation bridges are built
+ * This factory is the supported way to obtain the stock kernel for a
+ * standalone host. The kernel class itself is an `@api` extension base for
+ * host adapters, which subclass it instead of using this factory. The PSR-7 / HttpFoundation bridges are built
  * inside, so the signature takes only the container, the routes and the
  * options a host chooses.
  *

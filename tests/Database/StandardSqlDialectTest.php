@@ -52,7 +52,7 @@ final class StandardSqlDialectTest extends TestCase
     {
         $dialect = new StandardSqlDialect();
 
-        self::assertSame('middag_items', $dialect->table('middag_items'));
+        self::assertSame('app_items', $dialect->table('app_items'));
         self::assertSame('body', $dialect->compareText('body'));
     }
 

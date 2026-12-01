@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database\Contract;
 
+use Middag\Framework\Exception\MiddagPersistenceException;
+
 /**
  * Record-oriented persistence contract.
  *
@@ -24,6 +26,10 @@ namespace Middag\Framework\Database\Contract;
  * Records and conditions are plain assoc arrays at this boundary; adapters
  * convert to/from their native row shape (e.g. host stdClass/object rows).
  *
+ * `update()` and `delete()` return nothing: when the caller needs an affected
+ * count it uses {@see ConnectionInterface::execute()}, whose count may be 0 when
+ * the host does not report affected rows.
+ *
  * @api
  */
 interface RecordConnectionInterface extends ConnectionInterface
@@ -34,6 +40,8 @@ interface RecordConnectionInterface extends ConnectionInterface
      * @param array<string, mixed> $record Column => value pairs (no 'id')
      *
      * @return int Newly generated identifier
+     *
+     * @throws MiddagPersistenceException when the record is empty or the insert fails
      */
     public function insert(string $table, array $record): int;
 
@@ -41,13 +49,20 @@ interface RecordConnectionInterface extends ConnectionInterface
      * Update an existing record, keyed by its 'id' element.
      *
      * @param array<string, mixed> $record Column => value pairs including 'id'
+     *
+     * @throws MiddagPersistenceException when the record has no 'id' or the update fails
      */
     public function update(string $table, array $record): void;
 
     /**
      * Delete records matching the given conditions.
      *
+     * Empty conditions are refused with an exception instead of deleting every
+     * row; an intentional bulk delete goes through the query builder.
+     *
      * @param array<string, mixed> $conditions Column => value equality conditions
+     *
+     * @throws MiddagPersistenceException when the conditions are empty or the delete fails
      */
     public function delete(string $table, array $conditions): void;
 
@@ -57,6 +72,8 @@ interface RecordConnectionInterface extends ConnectionInterface
      * @param array<string, mixed> $conditions Column => value equality conditions
      *
      * @return null|array<string, mixed> Single record as an assoc array or null
+     *
+     * @throws MiddagPersistenceException when the query fails
      */
     public function find(string $table, array $conditions): ?array;
 
@@ -66,6 +83,8 @@ interface RecordConnectionInterface extends ConnectionInterface
      * @param array<string, mixed> $conditions Column => value equality conditions
      *
      * @return array<int, array<string, mixed>> List of records as assoc arrays
+     *
+     * @throws MiddagPersistenceException when the query fails
      */
     public function findAll(string $table, array $conditions = []): array;
 
@@ -78,6 +97,8 @@ interface RecordConnectionInterface extends ConnectionInterface
      * @param array<int|string, mixed> $params
      *
      * @return iterable<int, array<string, mixed>>
+     *
+     * @throws MiddagPersistenceException when the query fails
      */
     public function cursor(string $sql, array $params = []): iterable;
 }

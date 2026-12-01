@@ -42,6 +42,10 @@ If you need behaviour exposed only by an `@internal` symbol, open an issue to
 have it promoted rather than reaching in. Promoting a symbol to `@api` is an
 additive change that ships in a MINOR.
 
+## Process-wide state
+
+The framework keeps process-wide static state: the facade container, the Inertia configuration, the Model resolvers and the host identity (`HostContext`). Two consumers that share one PHP process therefore share these slots. Isolation between them requires each to ship its own namespaced (scoped) copy of the framework.
+
 ## Lifecycle
 
 - **`2.0.0` is the first supported release.** Support starts there.
@@ -53,7 +57,7 @@ additive change that ships in a MINOR.
 
 ## Versioning from `2.0.0`
 
-From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `moodle`, `wordpress` and the `demo-standalone` example) share the MAJOR version. MINOR and PATCH releases are per library. Each library requires its siblings with `^2.N`, where `N` is the lowest MINOR it needs, so Composer installs a compatible set. Require each package you import with `^2.0`, or with the MINOR whose features you use.
+From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `moodle`, `wordpress` and the `demo-standalone` example) share the MAJOR version. MINOR and PATCH releases are per library. Each library requires its siblings with `^2.N`, where `N` is the lowest MINOR it needs, so Composer installs a compatible set. When a framework release is known to break an older adapter release, the framework declares a Composer `conflict` entry for that adapter range; that is the mechanism for the reverse direction of `^2.N`. Require each package you import with `^2.0`, or with the MINOR whose features you use.
 
 | Part | May carry |
 |---|---|
@@ -162,6 +166,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Exception\MiddagDomainException`
 - `Middag\Framework\Exception\MiddagException`
 - `Middag\Framework\Exception\MiddagInfrastructureException`
+- `Middag\Framework\Exception\MiddagLifecycleViolationException`
 - `Middag\Framework\Exception\MiddagNotFoundException`
 - `Middag\Framework\Exception\MiddagPersistenceException`
 - `Middag\Framework\Exception\MiddagValidationException`
@@ -179,6 +184,19 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Form\Contract\EntitySourceInterface`
 - `Middag\Framework\Form\Contract\FormValidatorInterface`
 - `Middag\Framework\Form\EntitySourceRegistry`
+- `Middag\Framework\Form\Field\AbstractField`
+- `Middag\Framework\Form\Field\DateField`
+- `Middag\Framework\Form\Field\DurationField`
+- `Middag\Framework\Form\Field\EntityPickerField`
+- `Middag\Framework\Form\Field\FileField`
+- `Middag\Framework\Form\Field\FloatField`
+- `Middag\Framework\Form\Field\GenericField`
+- `Middag\Framework\Form\Field\IntField`
+- `Middag\Framework\Form\Field\RadioField`
+- `Middag\Framework\Form\Field\SelectField`
+- `Middag\Framework\Form\Field\StaticField`
+- `Middag\Framework\Form\Field\TextField`
+- `Middag\Framework\Form\Field\TextareaField`
 - `Middag\Framework\Form\FieldFactory`
 - `Middag\Framework\Form\Renderer\RendererRegistry`
 - `Middag\Framework\Form\Schema\FieldSchemaReader`
@@ -199,11 +217,15 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface`
 - `Middag\Framework\Http\Contract\ContainerAwareInterface`
 - `Middag\Framework\Http\Contract\ControllerInterface`
+- `Middag\Framework\Http\Contract\DeferrableInterface`
 - `Middag\Framework\Http\Contract\ExceptionRendererInterface`
 - `Middag\Framework\Http\Contract\FormRequestInterface`
 - `Middag\Framework\Http\Contract\HttpKernelInterface`
+- `Middag\Framework\Http\Contract\IgnoreFirstLoadInterface`
+- `Middag\Framework\Http\Contract\MergeableInterface`
 - `Middag\Framework\Http\Contract\PublicRouteAwareInterface`
 - `Middag\Framework\Http\Contract\RequestHandlingInterface`
+- `Middag\Framework\Http\Contract\RouteLoaderInterface`
 - `Middag\Framework\Http\Contract\RetryPolicyInterface`
 - `Middag\Framework\Http\Contract\RouteMiddlewareInterface`
 - `Middag\Framework\Http\Contract\SessionInterface`
@@ -212,11 +234,16 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\DefaultExceptionRenderer`
 - `Middag\Framework\Http\FatalErrorHandler`
 - `Middag\Framework\Http\HttpClientFactory`
+- `Middag\Framework\Http\HttpKernel`
 - `Middag\Framework\Http\HttpKernelFactory`
+- `Middag\Framework\Http\Inertia\DeferProp`
 - `Middag\Framework\Http\Inertia\InertiaAdapter`
 - `Middag\Framework\Http\Inertia\InertiaFactory`
 - `Middag\Framework\Http\Inertia\InertiaManager`
+- `Middag\Framework\Http\Inertia\InertiaResponse`
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
+- `Middag\Framework\Http\Inertia\MergeProp`
+- `Middag\Framework\Http\Inertia\OptionalProp`
 - `Middag\Framework\Http\Middleware\CorsMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
 - `Middag\Framework\Http\Middleware\ShareFlashMiddleware`
@@ -224,6 +251,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Middleware\VerifyCsrfMiddleware`
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Retry\RetryPolicy`
+- `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
 - `Middag\Framework\Http\Security\CsrfTokenManager`
 - `Middag\Framework\Http\Session\ArraySession`
@@ -260,6 +288,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
 - `Middag\Framework\Kernel\Facade\HookFacade`
 - `Middag\Framework\Kernel\HostContext`
+- `Middag\Framework\Kernel\Loader\HookfileLoader`
 - `Middag\Framework\Kernel\Manager\HookManager`
 - `Middag\Framework\Kernel\Module\AbstractModule`
 - `Middag\Framework\Kernel\ServiceProvider`

@@ -25,7 +25,7 @@ use Throwable;
  * implement `discover_paths()` with their own discovery rules (module
  * directories, plugin directories, etc.).
  *
- * @internal
+ * @api
  */
 abstract class HookfileLoader implements HookfileLoaderInterface
 {

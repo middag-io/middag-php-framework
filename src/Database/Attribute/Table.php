@@ -25,12 +25,12 @@ use Attribute;
  * PHP-array descriptor files.
  *
  * ```php
- * #[Table('middag_items', comment: 'Current state for framework items')]
+ * #[Table('app_items', comment: 'Current state for framework items')]
  * #[Column('id', 'int', length: 10, notnull: true, sequence: true)]
  * #[Column('type', 'char', length: 100, notnull: true, default: 'generic')]
  * #[Key('primary', ['id'], name: 'primary')]
  * #[Index('type', ['type'])]
- * final class MiddagItemsSchema {}
+ * final class ItemsSchema {}
  * ```
  *
  * @api

@@ -20,11 +20,11 @@ namespace Middag\Framework\Bus\Contract;
  *
  * Any PHP object is a signal — no base class required.
  * Concrete implementations delegate to the host's native dispatch
- * (Symfony EventDispatcher, Moodle events, WordPress hooks) or to the
- * governed core Signal/outbox.
+ * (Symfony EventDispatcher, Moodle events, WordPress hooks) or to a
+ * downstream signal/outbox implementation.
  *
  * No OSS implementation ships in this framework: the publish-side seam is
- * fulfilled by `middag-io/core` or a host adapter. Standalone consumers
+ * fulfilled by a downstream package or a host adapter. Standalone consumers
  * should model side-effects via hooks + async commands (see the demo)
  * rather than relying on a bundled dispatcher.
  *

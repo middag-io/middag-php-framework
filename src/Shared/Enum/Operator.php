@@ -143,10 +143,9 @@ enum Operator: string
      * could not do was check it. A case every implementation has to refuse is a case
      * that only exists to be refused.
      *
-     * The replacement is declared rather than absent: `middag-io/core`'s
-     * `Persistence\SafeSql\OpaqueSqlFragment` carries a verbatim fragment with a
-     * mandatory trust tier in its constructor, so the trust decision is a type instead
-     * of a comment.
+     * A verbatim SQL fragment is not an operator: a downstream package that needs one
+     * carries it in a type with an explicit trust level, so the trust decision is a
+     * type instead of a comment.
      */
 
     /**

@@ -24,7 +24,7 @@ use Attribute;
  *
  * ```php
  * #[Key('primary', ['id'], name: 'primary')]
- * #[Key('foreign', ['itemid'], name: 'itemid', reftable: 'middag_items', reffields: ['id'])]
+ * #[Key('foreign', ['itemid'], name: 'itemid', reftable: 'app_items', reffields: ['id'])]
  * ```
  *
  * @api

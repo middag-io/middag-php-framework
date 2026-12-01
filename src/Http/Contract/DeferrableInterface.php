@@ -22,7 +22,7 @@ namespace Middag\Framework\Http\Contract;
  * client knows to issue a follow-up partial reload per group. Resolution then
  * happens on that partial, through the same lazy path as optional props.
  *
- * @internal
+ * @api
  */
 interface DeferrableInterface extends IgnoreFirstLoadInterface
 {

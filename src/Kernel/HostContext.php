@@ -27,17 +27,24 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
  * exposes the seam, the host wires the concrete value.
  *
  * Multi-host limitation (read before using in a multi-component host): this is a
- * single global slot, so it models exactly one active host per process. It is
- * safe for single-component hosts — Moodle boots one plugin per request. It is
- * NOT safe when several host components share a process: multiple WordPress
- * plugins built on middag-io/wordpress in the same request would each call
- * {@see self::set()} and the last write silently wins, leaking one plugin's
- * identity, version, and paths into the others. Such consumers must NOT read
- * this seam; they inject {@see HostComponentContextInterface} through their own
- * DI container (each plugin has its own container, so isolation is natural). A
- * keyed-by-component registry may replace this single slot in a future minor if
- * a framework-level multi-component need arises; until then the slot stays as
- * the single-host seam.
+ * single global slot, so it models exactly one active host per process. Moodle
+ * does not boot one plugin per request: it includes the lib.php of every plugin
+ * that has a callback in use, and cron runs the tasks of all plugins in one
+ * process. On Moodle the slot therefore follows the adapter's component
+ * context, which accepts one plugin built on this adapter per site and throws
+ * on a second. The slot
+ * is NOT safe when several host components share a process without such a
+ * guard: multiple WordPress plugins built on middag-io/wordpress in the same
+ * request would each call {@see self::set()} and the last write silently wins,
+ * leaking one plugin's identity, version, and paths into the others. Such
+ * consumers must NOT read this seam; they inject
+ * {@see HostComponentContextInterface} through their own DI container, which
+ * keeps the injected host identity isolated per plugin. The facade container,
+ * the Inertia configuration and the Model resolvers are process-wide slots too,
+ * so they are not isolated by a per-plugin container. A keyed-by-component
+ * registry may replace this single slot in a future minor if a framework-level
+ * multi-component need arises; until then the slot stays as the single-host
+ * seam.
  *
  * @api
  */

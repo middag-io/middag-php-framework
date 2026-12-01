@@ -28,7 +28,7 @@ use Symfony\Component\Validator\Constraint;
  * Base class for all field types.
  * Subclasses declare their FieldType() and may add type-specific attributes.
  *
- * @internal — modules use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 abstract class AbstractField implements FieldInterface
 {
