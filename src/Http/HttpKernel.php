@@ -491,7 +491,9 @@ class HttpKernel implements HttpKernelInterface
      *
      * MiddagValidationException is matched first (kept in the kernel for its
      * field-level error map and flash redirect); other typed MiddagExceptions
-     * map to their declared status, routing exceptions keep their 404/405, and
+     * map to their declared status, routing exceptions keep their 404/405,
+     * Symfony HTTP exceptions map to their own status and headers (the message
+     * is shown only below 500; a server error shows the status text), and
      * anything else falls through to a 500. Body construction is delegated to
      * the resolved {@see ExceptionRendererInterface}.
      */
@@ -516,7 +518,11 @@ class HttpKernel implements HttpKernelInterface
         }
 
         if ($throwable instanceof HttpExceptionInterface) {
-            $response = $renderer->render($throwable, $request, $throwable->getStatusCode(), 'http_error', $throwable->getMessage(), $isJson);
+            $status = $throwable->getStatusCode();
+            $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR && '' !== $throwable->getMessage()
+                ? $throwable->getMessage()
+                : (Response::$statusTexts[$status] ?? 'Error');
+            $response = $renderer->render($throwable, $request, $status, 'framework_error', $message, $isJson);
             $response->headers->add($throwable->getHeaders());
 
             return $response;
