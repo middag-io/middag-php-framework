@@ -386,15 +386,17 @@ class HttpKernel implements HttpKernelInterface
     /**
      * Resolve the effective #[Auth] attribute for an action.
      *
-     * PHP does not inherit attributes, so the kernel walks the ancestry itself:
-     *  1. the action method, then the same method on each parent class (an
-     *     override without an attribute keeps the parent method's #[Auth]);
-     *  2. the controller class and its traits, then each parent class and its
-     *     traits.
-     * The nearest declaration wins, on purpose: a subclass that declares its own
-     * #[Auth] replaces the inherited one, even when it is weaker. An #[Auth] on
-     * an interface is refused with a LogicException instead of being ignored.
-     * Null when nothing in the ancestry declares it.
+     * PHP does not inherit attributes, so the kernel walks the ancestry itself,
+     * and only protection inherits; an opt-out (`login: false`) counts only where
+     * it is explicit for this action:
+     *  1. the executed method (the controller's own, or a parent's it does not
+     *     override): any declaration wins;
+     *  2. the same method on the ancestors it overrides: protection only;
+     *  3. the concrete controller class: any declaration wins;
+     *  4. the concrete class's traits, then each parent class and its traits:
+     *     protection only.
+     * An #[Auth] on an interface is refused with a LogicException instead of
+     * being ignored. Null when nothing applies.
      *
      * @throws LogicException when an implemented interface declares #[Auth]
      */
@@ -402,19 +404,50 @@ class HttpKernel implements HttpKernelInterface
     {
         $this->refuseInterfaceAttribute($controller, $method, Auth::class);
 
-        $attrs = $this->nearestMethodAttributes($controller, $method, Auth::class);
+        $class = new ReflectionClass($controller);
+        $executed = $class->getMethod($method);
 
-        if ($attrs === []) {
-            $attrs = $this->nearestClassAttributes($controller, Auth::class);
+        // 1. The executed method: an explicit declaration here wins, opt-out included.
+        $auth = $this->firstAuth($executed->getAttributes(Auth::class));
+
+        if ($auth instanceof Auth) {
+            return $auth;
         }
 
-        if ($attrs === []) {
-            return null;
+        // 2. The same method on the ancestors the executed one overrides: only
+        //    protection carries over; an overridden method's opt-out does not.
+        for ($ancestor = $executed->getDeclaringClass()->getParentClass(); $ancestor instanceof ReflectionClass && $ancestor->hasMethod($method); $ancestor = $ancestor->getParentClass()) {
+            $auth = $this->firstAuth($ancestor->getMethod($method)->getAttributes(Auth::class));
+
+            if ($auth instanceof Auth && $auth->login) {
+                return $auth;
+            }
         }
 
-        $auth = $attrs[0]->newInstance();
+        // 3. The concrete class itself: an explicit declaration wins, opt-out included.
+        $auth = $this->firstAuth($class->getAttributes(Auth::class));
 
-        return $auth instanceof Auth ? $auth : null;
+        if ($auth instanceof Auth) {
+            return $auth;
+        }
+
+        // 4. The concrete class's traits, then each parent class and its traits:
+        //    only protection carries over.
+        for ($current = $class; $current instanceof ReflectionClass; $current = $current->getParentClass()) {
+            $candidates = $current === $class
+                ? $this->traitAttributes($current, Auth::class)
+                : [...$current->getAttributes(Auth::class), ...$this->traitAttributes($current, Auth::class)];
+
+            foreach ($candidates as $candidate) {
+                $auth = $candidate->newInstance();
+
+                if ($auth instanceof Auth && $auth->login) {
+                    return $auth;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -669,49 +702,66 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
-     * The attributes of the nearest declaration of $method: the method as the
-     * controller class sees it, then the same method on each parent class.
+     * The first #[Auth] among the given attributes, instantiated.
      *
-     * @param class-string $attribute
-     *
-     * @return list<ReflectionAttribute<object>>
+     * @param list<ReflectionAttribute<object>> $attributes
      */
-    private function nearestMethodAttributes(object|string $controller, string $method, string $attribute): array
+    private function firstAuth(array $attributes): ?Auth
     {
-        for ($class = new ReflectionClass($controller); $class instanceof ReflectionClass && $class->hasMethod($method); $class = $class->getParentClass()) {
-            $attrs = $class->getMethod($method)->getAttributes($attribute);
+        $auth = $attributes === [] ? null : $attributes[0]->newInstance();
 
-            if ($attrs !== []) {
-                return $attrs;
-            }
-        }
-
-        return [];
+        return $auth instanceof Auth ? $auth : null;
     }
 
     /**
-     * The attributes of the nearest class that declares $attribute, on the class
-     * itself or on one of its traits, walking up the parent classes.
+     * Class-level attributes accumulated from the root ancestor down to the
+     * controller class; for each class, its traits first, then the class.
      *
      * @param class-string $attribute
      *
      * @return list<ReflectionAttribute<object>>
      */
-    private function nearestClassAttributes(object|string $controller, string $attribute): array
+    private function chainClassAttributes(object|string $controller, string $attribute): array
     {
+        $chain = [];
+
         for ($class = new ReflectionClass($controller); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
-            $attrs = $class->getAttributes($attribute);
-
-            if ($attrs === []) {
-                $attrs = $this->traitAttributes($class, $attribute);
-            }
-
-            if ($attrs !== []) {
-                return $attrs;
-            }
+            array_unshift($chain, $class);
         }
 
-        return [];
+        $found = [];
+
+        foreach ($chain as $class) {
+            array_push($found, ...$this->traitAttributes($class, $attribute), ...$class->getAttributes($attribute));
+        }
+
+        return $found;
+    }
+
+    /**
+     * Method-level attributes accumulated over every declaration of $method,
+     * from the root ancestor's down to the one the controller executes.
+     *
+     * @param class-string $attribute
+     *
+     * @return list<ReflectionAttribute<object>>
+     */
+    private function chainMethodAttributes(object|string $controller, string $method, string $attribute): array
+    {
+        $declarations = [];
+
+        for ($class = new ReflectionClass($controller); $class instanceof ReflectionClass && $class->hasMethod($method); $class = $class->getParentClass()) {
+            $declaration = $class->getMethod($method);
+            $declarations[$declaration->getDeclaringClass()->getName()] = $declaration;
+        }
+
+        $found = [];
+
+        foreach (array_reverse($declarations) as $declaration) {
+            array_push($found, ...$declaration->getAttributes($attribute));
+        }
+
+        return $found;
     }
 
     /**
@@ -765,9 +815,11 @@ class HttpKernel implements HttpKernelInterface
      *
      * Class-level declarations come first (outermost), then method-level, each in
      * declaration order; the attribute is repeatable so several accumulate.
-     * Both levels follow the ancestry rule of {@see self::resolveAuth()}: the
-     * nearest method declaration (the override, then the parents' method), and
-     * the nearest class declaration (the class and its traits, then the parents).
+     * Both levels accumulate along the ancestry, never replace: class-level from
+     * the root ancestor down to the controller (each class's traits, then the
+     * class), then method-level from the root ancestor's declaration of the
+     * action down to the executed one. An interface that declares
+     * #[Middleware] is refused.
      * Duplicates are kept here and collapsed by {@see RouteMiddlewareStack}, which
      * owns the merge with the route-default chain.
      *
@@ -778,8 +830,8 @@ class HttpKernel implements HttpKernelInterface
         $this->refuseInterfaceAttribute($controller, $method, Middleware::class);
 
         $attributes = [
-            ...$this->nearestClassAttributes($controller, Middleware::class),
-            ...$this->nearestMethodAttributes($controller, $method, Middleware::class),
+            ...$this->chainClassAttributes($controller, Middleware::class),
+            ...$this->chainMethodAttributes($controller, $method, Middleware::class),
         ];
 
         $ids = [];

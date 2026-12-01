@@ -20,7 +20,12 @@ use Attribute;
  * Applied to methods (per-action) or classes (default for all actions). Both
  * levels stack: class-level middleware run outermost, method-level innermost,
  * each in declaration order. The attribute is repeatable, so several
- * declarations accumulate.
+ * declarations accumulate. They also accumulate along the ancestry, never
+ * replace: class-level from the root ancestor down to the controller (each
+ * class's traits, then the class), then method-level from the root ancestor's
+ * declaration of the action down to the executed one. A middleware declared on
+ * a base controller therefore runs for its subclasses. Declaring it on an
+ * interface is refused with a LogicException.
  *
  * Each entry is a class-string resolved from the container (falling back to a
  * zero-argument `new` when unregistered) and MUST implement
