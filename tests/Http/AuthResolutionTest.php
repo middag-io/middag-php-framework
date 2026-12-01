@@ -28,6 +28,7 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverProtectedM
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverridingProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ConcreteMethodOptOut;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ConcreteOptOutOverInheritedClassProtection;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\FccController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedHandler;
@@ -56,6 +57,7 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\WeakerChildController;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -491,6 +493,66 @@ final class AuthResolutionTest extends TestCase
 
         self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
         self::assertStringContainsString('closures are not gated', (string) ($body['debug']['message'] ?? ''));
+    }
+
+    #[Test]
+    #[DataProvider('provideGuardedFccActions')]
+    public function aFirstClassCallableOfAnActionWithItsOwnAttributesPassesTheGate(string $action): void
+    {
+        FccController::$calls = 0;
+
+        $controller = new FccController();
+        $response = $this->dispatch($controller->{$action}(...));
+
+        self::assertSame(0, FccController::$calls);
+        self::assertSame(401, $response->getStatusCode());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideGuardedFccActions(): iterable
+    {
+        yield 'method #[Auth]' => ['pubAuth'];
+
+        yield 'method #[Auth] and #[Middleware]' => ['pubMw'];
+
+        yield 'trait method #[Auth]' => ['traitAct'];
+    }
+
+    #[Test]
+    public function aFirstClassCallableOfAnOpenActionRuns(): void
+    {
+        FccController::$calls = 0;
+
+        $controller = new FccController();
+        $response = $this->dispatch($controller->open(...));
+
+        self::assertSame(1, FccController::$calls);
+        self::assertSame(200, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function aCallAnsweredNameThatLooksAnonymousStillPassesTheGate(): void
+    {
+        MagicGuardedController::$calls = 0;
+
+        $controller = new MagicGuardedController();
+        $response = $this->dispatch($controller->{'{closure}'}(...));
+
+        self::assertSame(0, MagicGuardedController::$calls);
+        self::assertSame(401, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function aCallStaticAnsweredNameThatLooksAnonymousIsRefused(): void
+    {
+        MagicGuardedController::$calls = 0;
+
+        $body = $this->dispatchDebug([MagicGuardedController::class, '{closure}'](...));
+
+        self::assertSame(0, MagicGuardedController::$calls);
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
     }
 
     #[Test]
