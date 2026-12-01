@@ -17,6 +17,7 @@ use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
+use Middag\Framework\Tests\Http\Fixture\InheritingGuardController;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -94,10 +95,39 @@ final class AuthGateTest extends TestCase
         $this->assertStringContainsString('open', (string) $response->getBody());
     }
 
-    private function dispatch(string $action, ?AuthenticatorInterface $authenticator, bool $inertia, bool $json): ResponseInterface
+    #[Test]
+    public function classLevelAuthOfAParentControllerIsInherited(): void
+    {
+        $response = $this->dispatch('inherited', $this->loggedOut(), inertia: false, json: true, controller: InheritingGuardController::class);
+
+        $this->assertSame(401, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function inheritedClassLevelAuthLetsAnAuthenticatedUserIn(): void
+    {
+        $response = $this->dispatch('inherited', $this->loggedIn(), inertia: false, json: true, controller: InheritingGuardController::class);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringContainsString('inherited', (string) $response->getBody());
+    }
+
+    #[Test]
+    public function methodLevelAuthStillWinsOverAnInheritedClassLevelOne(): void
+    {
+        $response = $this->dispatch('openOverride', $this->loggedOut(), inertia: false, json: true, controller: InheritingGuardController::class);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringContainsString('open-override', (string) $response->getBody());
+    }
+
+    /**
+     * @param class-string $controller
+     */
+    private function dispatch(string $action, ?AuthenticatorInterface $authenticator, bool $inertia, bool $json, string $controller = GatedController::class): ResponseInterface
     {
         $routes = new RouteCollection();
-        $routes->add($action, new Route('/' . $action, ['_controller' => [GatedController::class, $action]]));
+        $routes->add($action, new Route('/' . $action, ['_controller' => [$controller, $action]]));
 
         $kernel = $this->kernel($routes, $authenticator);
 
@@ -145,8 +175,8 @@ final class AuthGateTest extends TestCase
 
             public function get(string $id): mixed
             {
-                if ($id === GatedController::class) {
-                    return new GatedController();
+                if ($id === GatedController::class || $id === InheritingGuardController::class) {
+                    return new $id();
                 }
 
                 if ($id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface) {
@@ -158,7 +188,7 @@ final class AuthGateTest extends TestCase
 
             public function has(string $id): bool
             {
-                if ($id === GatedController::class) {
+                if ($id === GatedController::class || $id === InheritingGuardController::class) {
                     return true;
                 }
 
