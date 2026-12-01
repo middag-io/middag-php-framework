@@ -31,7 +31,8 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
  * does not boot one plugin per request: it includes the lib.php of every plugin
  * that has a callback in use, and cron runs the tasks of all plugins in one
  * process. On Moodle the slot therefore follows the adapter's component
- * context, which accepts one product per site and throws on a second. The slot
+ * context, which accepts one plugin built on this adapter per site and throws
+ * on a second. The slot
  * is NOT safe when several host components share a process without such a
  * guard: multiple WordPress plugins built on middag-io/wordpress in the same
  * request would each call {@see self::set()} and the last write silently wins,
