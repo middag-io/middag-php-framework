@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use Closure;
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -31,6 +33,8 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedControlle
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafUnderOptOut;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MagicGuardedController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MagicGuardedHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutInheritingChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutOverProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutOverridingChild;
@@ -403,6 +407,90 @@ final class AuthResolutionTest extends TestCase
 
         self::assertSame(0, UnregisteredGuardedController::$calls);
         self::assertSame(401, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function aFirstClassCallableAnsweredByCallPassesTheAuthGate(): void
+    {
+        MagicGuardedController::$calls = 0;
+
+        $controller = new MagicGuardedController();
+        $response = $this->dispatch($controller->magic(...));
+
+        self::assertSame(0, MagicGuardedController::$calls);
+        self::assertSame(401, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function aClosureFromCallableAnsweredByCallPassesTheAuthGate(): void
+    {
+        MagicGuardedController::$calls = 0;
+
+        $response = $this->dispatch(Closure::fromCallable([new MagicGuardedController(), 'magic']));
+
+        self::assertSame(0, MagicGuardedController::$calls);
+        self::assertSame(401, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function aStaticClosureAnsweredByCallStaticOfAControllerIsRefused(): void
+    {
+        MagicGuardedController::$calls = 0;
+
+        $body = $this->dispatchDebug(MagicGuardedController::smagic(...));
+
+        self::assertSame(0, MagicGuardedController::$calls);
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+    }
+
+    #[Test]
+    public function aStaticClosureOfAControllerActionIsRefused(): void
+    {
+        UnregisteredGuardedController::$calls = 0;
+
+        $body = $this->dispatchDebug(UnregisteredGuardedController::staticAct(...));
+
+        self::assertSame(0, UnregisteredGuardedController::$calls);
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+    }
+
+    #[Test]
+    public function aClosureOfAGuardedNonControllerAnsweredByCallIsRefused(): void
+    {
+        MagicGuardedHandler::$calls = 0;
+
+        $handler = new MagicGuardedHandler();
+        $body = $this->dispatchDebug($handler->magic(...));
+
+        self::assertSame(0, MagicGuardedHandler::$calls);
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+    }
+
+    #[Test]
+    public function aClosureThatDeclaresItsOwnAuthIsRefused(): void
+    {
+        $calls = 0;
+        $handler = #[Auth(login: true)] static function () use (&$calls): array {
+            ++$calls;
+
+            return ['area' => 'closure'];
+        };
+
+        $body = $this->dispatchDebug($handler);
+
+        self::assertSame(0, $calls);
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertStringContainsString('closures are not gated', (string) ($body['debug']['message'] ?? ''));
+    }
+
+    #[Test]
+    public function aClosureThatDeclaresItsOwnMiddlewareIsRefused(): void
+    {
+        $handler = #[Middleware('closure.middleware')] static fn (): array => ['area' => 'closure'];
+        $body = $this->dispatchDebug($handler);
+
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertStringContainsString('closures are not gated', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
