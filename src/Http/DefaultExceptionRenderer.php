@@ -64,10 +64,15 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
      *
      * Override point for adapters that extend this renderer to wrap the host
      * layout (themed error pages) while keeping the JSON and debug paths intact.
+     * The message is HTML-escaped: it may carry request data.
      */
     protected function renderHtmlPage(Throwable $throwable, int $statusCode, string $message): Response
     {
-        return new Response($message, $statusCode);
+        return new Response(
+            htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+            $statusCode,
+            ['Content-Type' => 'text/html; charset=UTF-8'],
+        );
     }
 
     /**

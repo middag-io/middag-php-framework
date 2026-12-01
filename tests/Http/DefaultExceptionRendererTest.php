@@ -64,6 +64,24 @@ final class DefaultExceptionRendererTest extends TestCase
     }
 
     #[Test]
+    public function htmlPageEscapesTheMessageAndDeclaresHtml(): void
+    {
+        $response = (new DefaultExceptionRenderer(false))->render(
+            new RuntimeException('ignored'),
+            Request::create('/'),
+            404,
+            'not_found',
+            'No item <script>alert(1)</script> "x"',
+            false,
+        );
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertSame('text/html; charset=UTF-8', $response->headers->get('Content-Type'));
+        self::assertStringNotContainsString('<script>', (string) $response->getContent());
+        self::assertSame('No item &lt;script&gt;alert(1)&lt;/script&gt; &quot;x&quot;', $response->getContent());
+    }
+
+    #[Test]
     public function serverErrorHtmlStaysOpaqueWithoutDebug(): void
     {
         $response = (new DefaultExceptionRenderer(false))->render(
