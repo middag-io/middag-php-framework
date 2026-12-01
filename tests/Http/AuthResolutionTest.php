@@ -21,8 +21,13 @@ use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafUnderOptOut;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutInheritingChild;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutOverridingChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOverridingChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareChild;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareChildOwn;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareInterfaceController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\StaticAuthHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnregisteredGuardedController;
@@ -103,15 +108,64 @@ final class AuthResolutionTest extends TestCase
     }
 
     #[Test]
-    public function theNearestDeclarationWinsEvenWhenItIsWeaker(): void
+    public function theConcreteClassOptOutApplies(): void
     {
-        // Deliberate: a subclass that declares its own #[Auth] replaces the
-        // inherited one, so a public child under a guarded parent stays public.
+        // A subclass weakens the inherited protection only explicitly, on its
+        // own class or on the executed method.
         $auth = $this->resolveAuth(new WeakerChildController(), 'act');
 
         self::assertInstanceOf(Auth::class, $auth);
         self::assertFalse($auth->login);
         self::assertSame([], $auth->capabilities);
+    }
+
+    #[Test]
+    public function anAncestorClassOptOutDoesNotCarryOver(): void
+    {
+        // Protection inherits, opt-out does not: the ancestor's login:false is
+        // skipped and the grandparent's protection applies.
+        $auth = $this->resolveAuth(new LeafUnderOptOut(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['grand:cap'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function anOverriddenParentMethodOptOutDoesNotCarryOver(): void
+    {
+        $auth = $this->resolveAuth(new MethodOptOutOverridingChild(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['parent:class'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function theExecutedParentMethodOptOutStillApplies(): void
+    {
+        $auth = $this->resolveAuth(new MethodOptOutInheritingChild(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertFalse($auth->login);
+    }
+
+    #[Test]
+    public function middlewareAccumulatesAlongTheChain(): void
+    {
+        self::assertSame(
+            ['parent.class', 'child.class', 'parent.method', 'child.method'],
+            $this->middlewareIds(new MiddlewareChildOwn(), 'act'),
+        );
+    }
+
+    #[Test]
+    public function middlewareDeclaredOnAnInterfaceIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/interface/i');
+
+        $this->middlewareIds(new MiddlewareInterfaceController(), 'act');
     }
 
     #[Test]
@@ -151,7 +205,7 @@ final class AuthResolutionTest extends TestCase
     {
         $kernel = $this->kernel(new RouteCollection(), null);
 
-        /** @var null|Auth $auth */
+        // @var null|Auth $auth
         return (new ReflectionMethod($kernel, 'resolveAuth'))->invoke($kernel, $controller, $method);
     }
 
@@ -162,7 +216,7 @@ final class AuthResolutionTest extends TestCase
     {
         $kernel = $this->kernel(new RouteCollection(), null);
 
-        /** @var list<string> $ids */
+        // @var list<string> $ids
         return (new ReflectionMethod($kernel, 'attributeMiddlewareIds'))->invoke($kernel, $controller, $method);
     }
 
