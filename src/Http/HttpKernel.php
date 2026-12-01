@@ -12,12 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http;
 
+use Closure;
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
+use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
@@ -46,7 +50,9 @@ use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use ReflectionAttribute;
 use ReflectionClass;
+use ReflectionFunction;
 use ReflectionMethod;
 use RuntimeException;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
@@ -190,6 +196,10 @@ class HttpKernel implements HttpKernelInterface
 
             $controller->setRequireLogin();
 
+            // String surface: the union of capabilities with the nearest declared
+            // context and instance id. Exact only when every declaration on the
+            // path shares one scope; the requirements below keep each capability's
+            // own scope, and adapters should prefer them.
             if ($auth->capabilities !== []) {
                 $controller->setRequireCapabilities($auth->capabilities, $auth->context, $auth->instanceId);
             }
@@ -276,6 +286,29 @@ class HttpKernel implements HttpKernelInterface
             // Execute Controller
             $resolved = $this->resolveController($controller, $symfonyRequest);
 
+            // An invokable controller object takes the controller path (auth gate,
+            // lifecycle), not the closure path. An invokable handler that is not
+            // a controller but declares #[Auth] is refused, never run unchecked.
+            // Closures: a closure is never gated, so one that carries protection
+            // is refused; a first-class callable of a controller action
+            // ($controller->act(...), Closure::fromCallable(), __call included) is
+            // routed as [controller, action]; a named closure of anything else
+            // that sits under #[Auth] (static controller actions, __callStatic,
+            // guarded non-controllers) is refused, never run unchecked.
+            if ($resolved instanceof Closure) {
+                $resolved = $this->routeClosure($resolved, $symfonyRequest);
+            }
+
+            if (is_object($resolved) && !$resolved instanceof Closure && method_exists($resolved, '__invoke')) {
+                if ($resolved instanceof ControllerInterface) {
+                    $resolved->setContainer($this->container);
+                    $resolved->setRequest($symfonyRequest);
+                    $resolved = [$resolved, '__invoke'];
+                } else {
+                    $this->refuseUncheckedHandler($resolved, '__invoke');
+                }
+            }
+
             // Tracked so response-shaping attributes (#[Cache]) can be read off
             // the resolved action; left null for closure controllers.
             $actionController = null;
@@ -304,6 +337,10 @@ class HttpKernel implements HttpKernelInterface
                 [$controllerInstance, $method] = $resolved;
                 $actionController = $controllerInstance;
                 $actionMethod = $method;
+
+                if (!$controllerInstance instanceof ControllerInterface) {
+                    $this->refuseUncheckedHandler($controllerInstance, $method);
+                }
 
                 if ($controllerInstance instanceof ControllerInterface) {
                     // 1. Apply auth flags declared via #[Auth] on the route or class.
@@ -374,21 +411,132 @@ class HttpKernel implements HttpKernelInterface
     /**
      * Resolve the effective #[Auth] attribute for an action.
      *
-     * Method-level takes precedence over class-level; null when neither declares it.
+     * PHP does not inherit attributes, so the kernel collects every #[Auth] on
+     * the action's effective path: the executed method and its prototypes (the
+     * same method on each ancestor and in each trait, aliases included), the
+     * concrete class, its ancestors, and the traits of all of them, nested
+     * traits included. Then:
+     *  - opt-out: `login: false` counts only when declared in the body of the
+     *    concrete class, on the class or on a method the concrete class declares.
+     *    A valid opt-out on that method wins; a valid opt-out on the class wins
+     *    only when no declaration of the action (the executed method or any of
+     *    its prototypes) protects it. Any other opt-out (ancestor, trait,
+     *    inherited method) is ignored;
+     *  - protection is joined: login is required if any declaration requires it,
+     *    capabilities and requirements are the union of all of them. Each
+     *    declaration stamps its own context and instance id on the requirements
+     *    it brings (options `contextlevel` and `instanceid`, unless the
+     *    requirement sets them), so an ancestor's capability keeps its scope;
+     *    the joined `context` and `instanceId` (the string surface) come from the
+     *    nearest declaration that sets them (method-level before class-level,
+     *    concrete before ancestors).
+     * An #[Auth] on an interface is refused with a LogicException instead of
+     * being ignored. Null when no protection applies.
+     *
+     * @throws LogicException when an implemented interface declares #[Auth]
      */
-    private function resolveAuth(ControllerInterface $controller, string $method): ?Auth
+    private function resolveAuth(object|string $controller, string $method): ?Auth
     {
-        $attrs = (new ReflectionMethod($controller, $method))->getAttributes(Auth::class);
+        $this->refuseInterfaceAttribute($controller, $method, Auth::class);
 
-        if ($attrs === []) {
-            $attrs = (new ReflectionClass($controller))->getAttributes(Auth::class);
+        $class = new ReflectionClass($controller);
+        $methods = $this->methodPrototypes($class, $method);
+        $classes = $this->classLineage($class);
+
+        // Opt-out, only when explicit in the concrete class body. On the executed
+        // method declared there it wins outright.
+        $methodProtects = false;
+
+        foreach ($methods as $declaration) {
+            foreach ($declaration->getAttributes(Auth::class) as $attribute) {
+                $auth = $attribute->newInstance();
+
+                if (!$auth->login && $this->declaredInBody($declaration, $class)) {
+                    return $auth;
+                }
+
+                $methodProtects = $methodProtects || $auth->login;
+            }
         }
 
-        if ($attrs === []) {
-            return null;
+        // On the concrete class it wins only when no declaration of the action
+        // (the executed method or any of its prototypes) protects it.
+        if (!$methodProtects) {
+            foreach ($class->getAttributes(Auth::class) as $attribute) {
+                $auth = $attribute->newInstance();
+
+                if (!$auth->login) {
+                    return $auth;
+                }
+            }
         }
 
-        return $attrs[0]->newInstance();
+        // Protection, joined over the whole path, nearest first.
+        $attributes = [];
+
+        foreach ([...$methods, ...$classes] as $declaration) {
+            foreach ($declaration->getAttributes(Auth::class) as $attribute) {
+                if ($attribute->newInstance()->login) {
+                    $attributes[] = $attribute;
+                }
+            }
+        }
+
+        return $attributes === [] ? null : $this->joinAuth($attributes);
+    }
+
+    /**
+     * Join protecting #[Auth] declarations, nearest first: login required, the
+     * union of capabilities and requirements, and the nearest declared context
+     * and instance id.
+     *
+     * @param non-empty-list<ReflectionAttribute<Auth>> $attributes
+     */
+    private function joinAuth(array $attributes): Auth
+    {
+        $requirements = [];
+        $context = null;
+        $instanceId = null;
+
+        foreach ($attributes as $attribute) {
+            $auth = $attribute->newInstance();
+            $arguments = $attribute->getArguments();
+
+            foreach ($auth->requirements as $requirement) {
+                $scoped = CapabilityRequirement::from(
+                    $requirement,
+                    array_replace(['contextlevel' => $auth->context, 'instanceid' => $auth->instanceId], $requirement->options),
+                );
+                $requirements[$this->requirementIdentity($scoped)] ??= $scoped;
+            }
+
+            if ($context === null && (array_key_exists('context', $arguments) || array_key_exists(2, $arguments))) {
+                $context = $auth->context;
+            }
+
+            if ($instanceId === null && (array_key_exists('instanceId', $arguments) || array_key_exists(3, $arguments))) {
+                $instanceId = $auth->instanceId;
+            }
+        }
+
+        return new Auth(
+            login: true,
+            context: $context ?? 'system',
+            instanceId: $instanceId ?? 0,
+            requirements: array_values($requirements),
+        );
+    }
+
+    /**
+     * A stable identity for a capability requirement, used to de-duplicate the union.
+     */
+    private function requirementIdentity(CapabilityRequirement $requirement): string
+    {
+        $target = $requirement->key()
+            ?? $requirement->definitionClass
+            ?? ($requirement->definition instanceof CapabilityDefinitionInterface ? $requirement->definition::class : '');
+
+        return $target . '|' . serialize($requirement->options);
     }
 
     /**
@@ -643,27 +791,231 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
+     * Every declaration of $method on the effective path, nearest first: for
+     * the concrete class and then each parent class, the method declared in that
+     * class's body, then the method declared in each of its traits (nested
+     * traits and aliases included).
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionMethod>
+     */
+    private function methodPrototypes(ReflectionClass $class, string $method): array
+    {
+        $found = [];
+
+        for ($current = $class; $current instanceof ReflectionClass; $current = $current->getParentClass()) {
+            if ($current->hasMethod($method)) {
+                $declaration = $current->getMethod($method);
+
+                // Read the method as its declaring class sees it, whether written
+                // there or copied from a trait: the union is idempotent, so a
+                // misjudged copy can only protect more, never less.
+                if (strcasecmp($declaration->getDeclaringClass()->getName(), $current->getName()) === 0) {
+                    $found[] = $declaration;
+                }
+            }
+
+            array_push($found, ...$this->traitMethodPrototypes($current, $method));
+        }
+
+        return $found;
+    }
+
+    /**
+     * Declarations of $method (or of the trait method aliased to it) in the
+     * traits a class or trait uses, nested traits included.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionMethod>
+     */
+    private function traitMethodPrototypes(ReflectionClass $class, string $method): array
+    {
+        $found = [];
+        $aliases = $class->getTraitAliases();
+
+        foreach ($class->getTraits() as $trait) {
+            $names = [$method];
+
+            foreach ($aliases as $alias => $original) {
+                [$traitName, $originalMethod] = explode('::', $original, 2);
+
+                if (strcasecmp($alias, $method) === 0 && strcasecmp($traitName, $trait->getName()) === 0) {
+                    $names[] = $originalMethod;
+                }
+            }
+
+            foreach (array_unique(array_map(strtolower(...), $names)) as $name) {
+                if ($trait->hasMethod($name) && strcasecmp($trait->getMethod($name)->getDeclaringClass()->getName(), $trait->getName()) === 0) {
+                    $found[] = $trait->getMethod($name);
+                }
+            }
+
+            array_push($found, ...$this->traitMethodPrototypes($trait, $method));
+        }
+
+        return $found;
+    }
+
+    /**
+     * The concrete class, its traits (nested included), then each parent class
+     * and its traits, nearest first.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionClass<object>>
+     */
+    private function classLineage(ReflectionClass $class): array
+    {
+        $found = [];
+
+        for ($current = $class; $current instanceof ReflectionClass; $current = $current->getParentClass()) {
+            $found[] = $current;
+            array_push($found, ...$this->traitLineage($current));
+        }
+
+        return $found;
+    }
+
+    /**
+     * The traits a class or trait uses, each followed by its own nested traits.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionClass<object>>
+     */
+    private function traitLineage(ReflectionClass $class): array
+    {
+        $found = [];
+
+        foreach ($class->getTraits() as $trait) {
+            $found[] = $trait;
+            array_push($found, ...$this->traitLineage($trait));
+        }
+
+        return $found;
+    }
+
+    /**
+     * Whether a method is declared by the given class or trait itself: its
+     * declaring class is that class, and it is not imported from any trait the
+     * class uses (directly or under an alias). A method the class writes to
+     * override a trait method is its own. Used only to validate an opt-out, so a
+     * misjudged trait copy can only deny an opt-out, never drop protection.
+     *
+     * @param ReflectionClass<object> $class
+     */
+    private function declaredInBody(ReflectionMethod $method, ReflectionClass $class): bool
+    {
+        if (strcasecmp($method->getDeclaringClass()->getName(), $class->getName()) !== 0) {
+            return false;
+        }
+
+        return !$this->importedFromTrait($method, $class);
+    }
+
+    /**
+     * Whether $method, as the class sees it, is a trait method imported into the
+     * class rather than one the class declares: the same function as a trait
+     * method of that name, or of the method aliased to that name.
+     *
+     * @param ReflectionClass<object> $class
+     */
+    private function importedFromTrait(ReflectionMethod $method, ReflectionClass $class): bool
+    {
+        $candidates = [];
+
+        foreach ($class->getTraitAliases() as $alias => $original) {
+            if (strcasecmp($alias, $method->getName()) === 0) {
+                [$traitName, $originalMethod] = explode('::', $original, 2);
+                $candidates[] = [$traitName, $originalMethod];
+            }
+        }
+
+        foreach ($class->getTraits() as $trait) {
+            $candidates[] = [$trait->getName(), $method->getName()];
+        }
+
+        foreach ($candidates as [$traitName, $traitMethod]) {
+            if (!method_exists($traitName, $traitMethod)) {
+                continue;
+            }
+
+            $source = new ReflectionMethod($traitName, $traitMethod);
+
+            // A trait method copied into the class keeps the trait's doc comment,
+            // file and position; a method the class writes itself does not.
+            if ($source->getFileName() === $method->getFileName()
+                && $source->getStartLine() === $method->getStartLine()
+                && $source->getEndLine() === $method->getEndLine()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Refuse a protection attribute declared on an implemented interface. The
+     * attribute targets classes, so PHP accepts it there, but the kernel never
+     * reads interfaces: failing loudly beats a guard that is silently ignored.
+     *
+     * @param class-string $attribute
+     *
+     * @throws LogicException
+     */
+    private function refuseInterfaceAttribute(object|string $controller, string $method, string $attribute): void
+    {
+        foreach ((new ReflectionClass($controller))->getInterfaces() as $interface) {
+            $onMethod = $interface->hasMethod($method) && $interface->getMethod($method)->getAttributes($attribute) !== [];
+
+            if ($interface->getAttributes($attribute) !== [] || $onMethod) {
+                throw new LogicException(sprintf(
+                    'Interface %s declares #[%s], which the kernel does not read on interfaces; declare it on the controller class, a parent class or a trait.',
+                    $interface->getName(),
+                    (new ReflectionClass($attribute))->getShortName(),
+                ));
+            }
+        }
+    }
+
+    /**
      * Read the middleware ids declared via #[Middleware] on an action.
      *
      * Class-level declarations come first (outermost), then method-level, each in
      * declaration order; the attribute is repeatable so several accumulate.
-     * Duplicates are kept here and collapsed by {@see RouteMiddlewareStack}, which
-     * owns the merge with the route-default chain.
+     * Both levels accumulate along the whole path, never replace: class-level
+     * from the root ancestor down to the controller (traits included), then
+     * method-level from the root ancestor's declaration of the action down to
+     * the executed one (trait methods and aliases included). The same id is kept
+     * once, at its outermost position; {@see RouteMiddlewareStack} owns the merge
+     * with the route-default chain. An interface that declares #[Middleware] is
+     * refused.
      *
      * @return list<string>
      */
     private function attributeMiddlewareIds(object $controller, string $method): array
     {
-        $attributes = [
-            ...(new ReflectionClass($controller))->getAttributes(Middleware::class),
-            ...(new ReflectionMethod($controller, $method))->getAttributes(Middleware::class),
+        $this->refuseInterfaceAttribute($controller, $method, Middleware::class);
+
+        $class = new ReflectionClass($controller);
+
+        // Root first: the lineage is nearest first, so it is walked in reverse.
+        $declarations = [
+            ...array_reverse($this->classLineage($class)),
+            ...array_reverse($this->methodPrototypes($class, $method)),
         ];
 
         $ids = [];
 
-        foreach ($attributes as $attribute) {
-            foreach ($attribute->newInstance()->middleware as $id) {
-                $ids[] = $id;
+        foreach ($declarations as $declaration) {
+            foreach ($declaration->getAttributes(Middleware::class) as $attribute) {
+                foreach ($attribute->newInstance()->middleware as $id) {
+                    if (!in_array($id, $ids, true)) {
+                        $ids[] = $id;
+                    }
+                }
             }
         }
 
@@ -813,6 +1165,11 @@ class HttpKernel implements HttpKernelInterface
                 $instance->setRequest($request);
             }
             $controller[0] = $instance;
+        } elseif (is_array($controller) && is_string($controller[0]) && is_a($controller[0], ControllerInterface::class, true)) {
+            // A controller class the container does not hold is still built, so
+            // the route's #[Auth] and the preHandle() lifecycle apply to it; a
+            // static action called on the class name would skip both.
+            $controller[0] = $this->buildUnregisteredController($controller[0], $request);
         }
 
         if (!is_callable($controller)) {
@@ -820,6 +1177,140 @@ class HttpKernel implements HttpKernelInterface
         }
 
         return $controller;
+    }
+
+    /**
+     * Decide how a closure handler is dispatched.
+     *
+     * A closure counts as named (a first-class callable of a method) unless its
+     * name starts with "{closure" and its bound object or scope cannot answer
+     * that name (no such method, no __call or __callStatic).
+     * - A named closure bound to a controller (one of its actions, answered by a
+     *   real method or by __call) is returned as [controller, action], so it
+     *   takes the controller path with the method's own attributes.
+     * - Any other closure that declares #[Auth] or #[Middleware] is refused:
+     *   closures are not gated, so the declaration would be silently ignored.
+     * - A named closure whose scope is a controller (static actions,
+     *   __callStatic), or whose scope or bound object declares #[Auth]
+     *   anywhere on its path, is refused.
+     * - Any other closure (an anonymous function) is returned unchanged.
+     *
+     * @return array{ControllerInterface, string}|Closure
+     *
+     * @throws LogicException
+     */
+    private function routeClosure(Closure $closure, Request $request): array|Closure
+    {
+        $function = new ReflectionFunction($closure);
+        $name = $function->getName();
+        $bound = $function->getClosureThis();
+        $scope = $function->getClosureScopeClass();
+        $named = !str_starts_with($name, '{closure') || $this->answersName($bound, $scope, $name);
+
+        // (a) A named closure bound to a controller is one of its actions.
+        if ($named && $bound instanceof ControllerInterface) {
+            $bound->setContainer($this->container);
+            $bound->setRequest($request);
+
+            return [$bound, $name];
+        }
+
+        // (c) Closures are not gated: protection declared on one is refused.
+        if ($function->getAttributes(Auth::class) !== [] || $function->getAttributes(Middleware::class) !== []) {
+            throw new LogicException('A closure handler declares #[Auth] or #[Middleware], but closures are not gated; protect the route with middleware.');
+        }
+
+        // (b) A named closure of a controller class, or under #[Auth], is refused.
+        $guarded = $named && (
+            ($scope instanceof ReflectionClass && ($scope->implementsInterface(ControllerInterface::class) || $this->declaresAnyAuth($scope->getName(), $name)))
+            || (is_object($bound) && $this->declaresAnyAuth($bound, $name))
+        );
+
+        if ($guarded) {
+            throw new LogicException(sprintf(
+                'Closure of %s::%s() cannot pass the #[Auth] gate; route it as [object, method] on a %s instance or protect the route with middleware.',
+                $scope instanceof ReflectionClass ? $scope->getName() : (is_object($bound) ? $bound::class : 'unknown'),
+                $name,
+                ControllerInterface::class,
+            ));
+        }
+
+        return $closure;
+    }
+
+    /**
+     * Whether the closure's bound object or scope answers $name itself, by a
+     * real method or by __call/__callStatic (so a "{closure}" name is not
+     * proof of an anonymous function).
+     *
+     * @param null|ReflectionClass<object> $scope
+     */
+    private function answersName(?object $bound, ?ReflectionClass $scope, string $name): bool
+    {
+        $class = is_object($bound) ? new ReflectionClass($bound) : $scope;
+
+        return $class instanceof ReflectionClass
+            && ($class->hasMethod($name) || $class->hasMethod('__call') || $class->hasMethod('__callStatic'));
+    }
+
+    /**
+     * Refuse a handler that is not a controller instance but declares #[Auth]:
+     * the kernel can apply #[Auth] only to a controller, so running it would
+     * skip the declared protection.
+     *
+     * @throws LogicException
+     */
+    private function refuseUncheckedHandler(object|string $handler, string $method): void
+    {
+        if (!$this->resolveAuth($handler, $method) instanceof Auth
+            && !$this->declaresAnyAuth($handler, $method)) {
+            return;
+        }
+
+        throw new LogicException(sprintf(
+            'Handler %s::%s() declares #[Auth] but is not a %s instance, so the kernel cannot apply it; make it a controller or protect the route with middleware.',
+            is_object($handler) ? $handler::class : $handler,
+            $method,
+            ControllerInterface::class,
+        ));
+    }
+
+    /**
+     * Whether any #[Auth] (protection or opt-out) appears on the handler's path.
+     */
+    private function declaresAnyAuth(object|string $handler, string $method): bool
+    {
+        $class = new ReflectionClass($handler);
+
+        foreach ([...$this->methodPrototypes($class, $method), ...$this->classLineage($class)] as $declaration) {
+            if ($declaration->getAttributes(Auth::class) !== []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Build a controller class that is not registered in the container.
+     *
+     * @param class-string<ControllerInterface> $class
+     *
+     * @throws RuntimeException when the class needs constructor arguments
+     */
+    private function buildUnregisteredController(string $class, Request $request): ControllerInterface
+    {
+        $reflection = new ReflectionClass($class);
+
+        if (!$reflection->isInstantiable() || ($reflection->getConstructor()?->getNumberOfParameters() ?? 0) > 0) {
+            throw new RuntimeException(sprintf('Controller %s is not in the container and has constructor parameters, so the kernel does not build it; register it in the container.', $class));
+        }
+
+        $instance = $reflection->newInstance();
+        $instance->setContainer($this->container);
+        $instance->setRequest($request);
+
+        return $instance;
     }
 
     /**

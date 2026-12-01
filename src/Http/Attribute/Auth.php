@@ -21,7 +21,38 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * Declares authentication and authorization requirements for a controller action.
  *
  * Applied to methods (per-action) or classes (default for all actions).
- * Method-level takes precedence over class-level.
+ * PHP does not inherit attributes, so the kernel collects every #[Auth] on the
+ * action's effective path: the executed method and its prototypes (the same
+ * method on each ancestor and in each trait, aliases included), the concrete
+ * class, its ancestors, and the traits of all of them, nested traits included.
+ *
+ * - Protection is joined: login is required if any declaration requires it;
+ *   capabilities and requirements are the union of all declarations. Each
+ *   declaration stamps its own `context` and `instanceId` on the requirements
+ *   it brings (options `contextlevel` and `instanceid`, unless the requirement
+ *   sets them), so an ancestor's capability keeps its scope. The joined
+ *   `context` and `instanceId` (the string surface) come from the nearest
+ *   declaration that sets them, so the string surface is exact only when every
+ *   declaration on the path shares one scope: adapters should read the
+ *   requirements. A nearer #[Auth] never erases an ancestor's capability.
+ * - Opt-out (`login: false`) counts only when declared in the body of the
+ *   concrete controller class: on the class, or on a method that class itself
+ *   declares. On the executed method it wins outright; on the class it wins
+ *   only when no declaration of the action (the executed method or any of its
+ *   prototypes) protects it. An opt-out on an ancestor, in a trait, or on an
+ *   inherited method is ignored.
+ * - Declaring #[Auth] on an interface is refused with a LogicException.
+ *
+ * Only controllers (ControllerInterface, invokable ones included) pass the
+ * #[Auth] gate. A controller class the container does not hold is built only
+ * when its constructor has no parameters; otherwise it must be registered. A
+ * handler that is not a controller and declares #[Auth] is refused. A
+ * first-class callable of a controller action (`$controller->act(...)`,
+ * `Closure::fromCallable()`, actions answered by `__call` included) is routed as
+ * that controller action. A named closure of a static controller action
+ * (`__callStatic` included) or of a handler under #[Auth] is refused, and so is a
+ * closure that declares #[Auth] or #[Middleware] itself: closures are not
+ * gated. Anonymous closures are not read, so only route middleware protects them.
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
