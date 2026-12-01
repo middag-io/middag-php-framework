@@ -289,20 +289,14 @@ class HttpKernel implements HttpKernelInterface
             // An invokable controller object takes the controller path (auth gate,
             // lifecycle), not the closure path. An invokable handler that is not
             // a controller but declares #[Auth] is refused, never run unchecked.
-            // A first-class callable of a controller action ($controller->act(...))
-            // is a Closure bound to the controller: route it as [controller, action].
+            // Closures: a closure is never gated, so one that carries protection
+            // is refused; a first-class callable of a controller action
+            // ($controller->act(...), Closure::fromCallable(), __call included) is
+            // routed as [controller, action]; a named closure of anything else
+            // that sits under #[Auth] (static controller actions, __callStatic,
+            // guarded non-controllers) is refused, never run unchecked.
             if ($resolved instanceof Closure) {
-                $function = new ReflectionFunction($resolved);
-                $bound = $function->getClosureThis();
-                $scope = $function->getClosureScopeClass();
-
-                if ($bound instanceof ControllerInterface && method_exists($bound, $function->getName())) {
-                    $bound->setContainer($this->container);
-                    $bound->setRequest($symfonyRequest);
-                    $resolved = [$bound, $function->getName()];
-                } elseif (!$bound instanceof ControllerInterface && $scope instanceof ReflectionClass && $scope->hasMethod($function->getName())) {
-                    $this->refuseUncheckedHandler($scope->getName(), $function->getName());
-                }
+                $resolved = $this->routeClosure($resolved, $symfonyRequest);
             }
 
             if (is_object($resolved) && !$resolved instanceof Closure && method_exists($resolved, '__invoke')) {
@@ -1183,6 +1177,62 @@ class HttpKernel implements HttpKernelInterface
         }
 
         return $controller;
+    }
+
+    /**
+     * Decide how a closure handler is dispatched.
+     *
+     * - A closure that declares #[Auth] or #[Middleware] itself is refused:
+     *   closures are not gated, so the declaration would be silently ignored.
+     * - A named closure bound to a controller (a first-class callable of one of
+     *   its actions, answered by a real method or by __call) is returned as
+     *   [controller, action], so it takes the controller path.
+     * - A named closure whose scope is a controller (static actions,
+     *   __callStatic), or whose scope or bound object declares #[Auth]
+     *   anywhere on its path, is refused.
+     * - Any other closure (an anonymous function) is returned unchanged.
+     *
+     * @return array{ControllerInterface, string}|Closure
+     *
+     * @throws LogicException
+     */
+    private function routeClosure(Closure $closure, Request $request): array|Closure
+    {
+        $function = new ReflectionFunction($closure);
+
+        if ($function->getAttributes(Auth::class) !== [] || $function->getAttributes(Middleware::class) !== []) {
+            throw new LogicException('A closure handler declares #[Auth] or #[Middleware], but closures are not gated; protect the route with middleware.');
+        }
+
+        $name = $function->getName();
+
+        if (str_starts_with($name, '{closure')) {
+            return $closure;
+        }
+
+        $bound = $function->getClosureThis();
+        $scope = $function->getClosureScopeClass();
+
+        if ($bound instanceof ControllerInterface) {
+            $bound->setContainer($this->container);
+            $bound->setRequest($request);
+
+            return [$bound, $name];
+        }
+
+        $guarded = ($scope instanceof ReflectionClass && ($scope->implementsInterface(ControllerInterface::class) || $this->declaresAnyAuth($scope->getName(), $name)))
+            || (is_object($bound) && $this->declaresAnyAuth($bound, $name));
+
+        if ($guarded) {
+            throw new LogicException(sprintf(
+                'Closure of %s::%s() cannot pass the #[Auth] gate; route it as [object, method] on a %s instance or protect the route with middleware.',
+                $scope instanceof ReflectionClass ? $scope->getName() : (is_object($bound) ? $bound::class : 'unknown'),
+                $name,
+                ControllerInterface::class,
+            ));
+        }
+
+        return $closure;
     }
 
     /**

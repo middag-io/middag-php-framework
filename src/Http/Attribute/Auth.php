@@ -47,9 +47,12 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * #[Auth] gate. A controller class the container does not hold is built only
  * when its constructor has no parameters; otherwise it must be registered. A
  * handler that is not a controller and declares #[Auth] is refused. A
- * first-class callable of a controller action (`$controller->act(...)`) is
- * routed as that controller action. Other closures are not read at all, so only
- * route middleware protects them.
+ * first-class callable of a controller action (`$controller->act(...)`,
+ * `Closure::fromCallable()`, actions answered by `__call` included) is routed as
+ * that controller action. A named closure of a static controller action
+ * (`__callStatic` included) or of a handler under #[Auth] is refused, and so is a
+ * closure that declares #[Auth] or #[Middleware] itself: closures are not
+ * gated. Anonymous closures are not read, so only route middleware protects them.
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
