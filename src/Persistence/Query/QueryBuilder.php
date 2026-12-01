@@ -101,7 +101,7 @@ class QueryBuilder implements QueryBuilderInterface
      */
     public static function for(string $table): static
     {
-        return new static($table); // @phpstan-ignore-line — designed for subclassing (core MiddagItemQueryBuilder); subclasses keep the constructor shape
+        return new static($table); // @phpstan-ignore-line — designed for subclassing; subclasses keep the constructor shape
     }
 
     /**
@@ -109,7 +109,7 @@ class QueryBuilder implements QueryBuilderInterface
      */
     public static function on(ConnectionAdapterInterface $connection, string $table): static
     {
-        return new static($table, $connection); // @phpstan-ignore-line — designed for subclassing (core MiddagItemQueryBuilder); subclasses keep the constructor shape
+        return new static($table, $connection); // @phpstan-ignore-line — designed for subclassing; subclasses keep the constructor shape
     }
 
     // ========================================================================

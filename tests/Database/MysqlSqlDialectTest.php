@@ -61,7 +61,7 @@ final class MysqlSqlDialectTest extends TestCase
     {
         $dialect = new MysqlSqlDialect();
 
-        self::assertSame('middag_items', $dialect->table('middag_items'));
+        self::assertSame('app_items', $dialect->table('app_items'));
         self::assertSame('body', $dialect->compareText('body'));
     }
 

@@ -31,8 +31,8 @@ use Middag\Framework\Kernel\Manager\HookManager;
  *
  * Distinct from the richer reaction layers:
  * - `Bus\Contract\SignalDispatcherInterface` — the object-as-signal publish
- *   side (the premium 3-tier signal layer — SignalDispatcher/hooks/outbox —
- *   lives in `middag-io/core`); takes any object and returns it, no string
+ *   side (a richer signal layer, when a downstream package provides one);
+ *   takes any object and returns it, no string
  *   keys.
  * - {@see HookManager} — filter/action hooks that transform a value and can be
  *   chained by priority, returning the filtered value; this bridge only

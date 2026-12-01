@@ -33,14 +33,14 @@ use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
 use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
 
 /**
- * The `doctrine` transport of core#164, over a REAL DBAL connection.
+ * The `doctrine` transport, over a REAL DBAL connection.
  *
  * SQLite in memory, the real `symfony/doctrine-messenger` bridge, the real
  * `messenger_messages` table it creates for itself. Level 1's acceptance
  * criterion is "a standalone host enqueues and consumes a message through the
  * `CommandWorker` with the `doctrine` transport over SQLite", and
  * {@see self::aStandaloneKernelEnqueuesAndDrainsThroughDoctrine()} is that
- * sentence executed — without `middag-io/core` anywhere in sight, which is the
+ * sentence executed — without any downstream package in sight, which is the
  * other half of the criterion.
  *
  * @internal
@@ -109,7 +109,7 @@ final class DoctrineTransportFactoryTest extends TestCase
 
     /**
      * Level 1's acceptance criterion, executed: enqueue and consume through the
-     * `CommandWorker`, `doctrine` over SQLite, no `middag-io/core`.
+     * `CommandWorker`, `doctrine` over SQLite, no downstream package.
      */
     #[Test]
     public function aStandaloneKernelEnqueuesAndDrainsThroughDoctrine(): void

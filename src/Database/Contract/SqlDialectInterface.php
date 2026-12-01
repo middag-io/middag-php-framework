@@ -29,7 +29,7 @@ interface SqlDialectInterface
      * Render a logical table name for use inside a raw SQL string.
      *
      * ANSI: passthrough (the physical/prefixed name is used as-is).
-     * Moodle: wraps in braces, e.g. `middag_items` → `{middag_items}`.
+     * Moodle: wraps in braces, e.g. `app_items` → `{app_items}`.
      */
     public function table(string $logicalName): string;
 

@@ -21,8 +21,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
 /**
- * Shape check for {@see AttemptStoreInterface}
- * (core#164), exercised through an in-memory stub — the real
+ * Shape check for {@see AttemptStoreInterface}, exercised through an in-memory stub — the real
  * implementation is a host detail that lives outside this OSS package.
  *
  * @internal

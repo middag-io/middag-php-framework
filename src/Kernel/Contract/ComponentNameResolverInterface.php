@@ -17,8 +17,9 @@ namespace Middag\Framework\Kernel\Contract;
  *
  * For Moodle adapters this maps to the host plugin frankenstyle (e.g.
  * `local_example`). For WordPress adapters it maps to the plugin slug.
- * Consumers like {@see BootRethrowFailurePolicy} use it to classify classes under
- * `{component`\modules\{slug}\...} as native vs third-party.
+ * The framework itself does not call this contract: a host adapter or a custom
+ * {@see BootFailurePolicyInterface} implementation may use it to tell the classes
+ * of the running component (native) from those of third-party modules.
  *
  * @api
  */

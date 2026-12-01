@@ -43,7 +43,7 @@ final class OperatorTest extends TestCase
     }
 
     /**
-     * The verbatim case is gone and must not come back by accident (core#132).
+     * The verbatim case is gone and must not come back by accident.
      *
      * An absence is not asserted by the list above: adding a case makes that test pass
      * either way. This one fails the day somebody reintroduces the one operator whose

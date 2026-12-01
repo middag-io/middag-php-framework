@@ -30,7 +30,7 @@ final class PrefixingSqlDialectTest extends TestCase
     {
         $dialect = new PrefixingSqlDialect(new StandardSqlDialect(), 'meusite_');
 
-        self::assertSame('meusite_middag_items', $dialect->table('middag_items'));
+        self::assertSame('meusite_app_items', $dialect->table('app_items'));
     }
 
     #[Test]

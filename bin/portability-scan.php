@@ -9,8 +9,8 @@ declare(strict_types=1);
  * Complements deptrac.yaml (the namespace-dependency axis) by measuring the
  * axis deptrac cannot see: bare host globals, host functions, hard-coded
  * absolute paths, and require/include discipline inside src/. These are the
- * exact class of violation the legacy ADR-927 §8.2 audit reported (69%), so
- * this script is what makes that number reproducible against the PSR-4 tree.
+ * classes of violation that make code non-portable across hosts, so this
+ * script makes them measurable against the PSR-4 tree.
  *
  * Exit code 0 when clean, 1 when any violation is found (CI-friendly).
  *
