@@ -19,6 +19,7 @@ use Middag\Framework\Persistence\Query\Page;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Query\RelationRef;
 use Middag\Framework\Shared\Enum\Operator;
+use Middag\Framework\Tests\Persistence\Query\Fixture\ZeroCountConnection;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -525,6 +526,18 @@ final class QueryBuilderTest extends TestCase
         self::assertTrue($result);
         self::assertSame(99, (int) $builder->where('name', 'Ada')->first()['age']);
         self::assertSame(3, $builder->count()); // no new row inserted
+    }
+
+    public function testUpdateOrInsertReportsSuccessWhenTheHostReportsNoAffectedRows(): void
+    {
+        $inner = $this->seededUsers()->getConnection();
+        self::assertNotNull($inner);
+
+        $builder = QueryBuilder::on(new ZeroCountConnection($inner), 'users');
+
+        self::assertSame(0, $builder->where('name', 'Ada')->update(['age' => 99]));
+        self::assertTrue($builder->updateOrInsert(['name' => 'Grace'], ['age' => 51]));
+        self::assertSame(51, (int) $builder->where('name', 'Grace')->first()['age']);
     }
 
     public function testGroupByHavingExecutes(): void
