@@ -52,6 +52,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use ReflectionAttribute;
 use ReflectionClass;
+use ReflectionFunction;
 use ReflectionMethod;
 use RuntimeException;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
@@ -195,6 +196,10 @@ class HttpKernel implements HttpKernelInterface
 
             $controller->setRequireLogin();
 
+            // String surface: the union of capabilities with the nearest declared
+            // context and instance id. Exact only when every declaration on the
+            // path shares one scope; the requirements below keep each capability's
+            // own scope, and adapters should prefer them.
             if ($auth->capabilities !== []) {
                 $controller->setRequireCapabilities($auth->capabilities, $auth->context, $auth->instanceId);
             }
@@ -284,6 +289,22 @@ class HttpKernel implements HttpKernelInterface
             // An invokable controller object takes the controller path (auth gate,
             // lifecycle), not the closure path. An invokable handler that is not
             // a controller but declares #[Auth] is refused, never run unchecked.
+            // A first-class callable of a controller action ($controller->act(...))
+            // is a Closure bound to the controller: route it as [controller, action].
+            if ($resolved instanceof Closure) {
+                $function = new ReflectionFunction($resolved);
+                $bound = $function->getClosureThis();
+                $scope = $function->getClosureScopeClass();
+
+                if ($bound instanceof ControllerInterface && method_exists($bound, $function->getName())) {
+                    $bound->setContainer($this->container);
+                    $bound->setRequest($symfonyRequest);
+                    $resolved = [$bound, $function->getName()];
+                } elseif (!$bound instanceof ControllerInterface && $scope instanceof ReflectionClass && $scope->hasMethod($function->getName())) {
+                    $this->refuseUncheckedHandler($scope->getName(), $function->getName());
+                }
+            }
+
             if (is_object($resolved) && !$resolved instanceof Closure && method_exists($resolved, '__invoke')) {
                 if ($resolved instanceof ControllerInterface) {
                     $resolved->setContainer($this->container);
@@ -793,7 +814,10 @@ class HttpKernel implements HttpKernelInterface
             if ($current->hasMethod($method)) {
                 $declaration = $current->getMethod($method);
 
-                if ($this->declaredInBody($declaration, $current)) {
+                // Read the method as its declaring class sees it, whether written
+                // there or copied from a trait: the union is idempotent, so a
+                // misjudged copy can only protect more, never less.
+                if (strcasecmp($declaration->getDeclaringClass()->getName(), $current->getName()) === 0) {
                     $found[] = $declaration;
                 }
             }
@@ -829,7 +853,7 @@ class HttpKernel implements HttpKernelInterface
             }
 
             foreach (array_unique(array_map(strtolower(...), $names)) as $name) {
-                if ($trait->hasMethod($name) && $this->declaredInBody($trait->getMethod($name), $trait)) {
+                if ($trait->hasMethod($name) && strcasecmp($trait->getMethod($name)->getDeclaringClass()->getName(), $trait->getName()) === 0) {
                     $found[] = $trait->getMethod($name);
                 }
             }
@@ -883,7 +907,8 @@ class HttpKernel implements HttpKernelInterface
      * Whether a method is declared by the given class or trait itself: its
      * declaring class is that class, and it is not imported from any trait the
      * class uses (directly or under an alias). A method the class writes to
-     * override a trait method is its own.
+     * override a trait method is its own. Used only to validate an opt-out, so a
+     * misjudged trait copy can only deny an opt-out, never drop protection.
      *
      * @param ReflectionClass<object> $class
      */

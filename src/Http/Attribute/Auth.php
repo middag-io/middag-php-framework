@@ -32,8 +32,9 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  *   it brings (options `contextlevel` and `instanceid`, unless the requirement
  *   sets them), so an ancestor's capability keeps its scope. The joined
  *   `context` and `instanceId` (the string surface) come from the nearest
- *   declaration that sets them. A nearer #[Auth] never erases an ancestor's
- *   capability.
+ *   declaration that sets them, so the string surface is exact only when every
+ *   declaration on the path shares one scope: adapters should read the
+ *   requirements. A nearer #[Auth] never erases an ancestor's capability.
  * - Opt-out (`login: false`) counts only when declared in the body of the
  *   concrete controller class: on the class, or on a method that class itself
  *   declares. On the executed method it wins outright; on the class it wins
@@ -45,8 +46,10 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * Only controllers (ControllerInterface, invokable ones included) pass the
  * #[Auth] gate. A controller class the container does not hold is built only
  * when its constructor has no parameters; otherwise it must be registered. A
- * handler that is not a controller and declares #[Auth] is refused. Closures
- * are not read at all, so only route middleware protects them.
+ * handler that is not a controller and declares #[Auth] is refused. A
+ * first-class callable of a controller action (`$controller->act(...)`) is
+ * routed as that controller action. Other closures are not read at all, so only
+ * route middleware protects them.
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
