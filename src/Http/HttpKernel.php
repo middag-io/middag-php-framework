@@ -55,6 +55,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Messenger\Exception\WrappedExceptionsInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
@@ -512,6 +513,13 @@ class HttpKernel implements HttpKernelInterface
 
         if ($throwable instanceof MethodNotAllowedException) {
             return $renderer->render($throwable, $request, Response::HTTP_METHOD_NOT_ALLOWED, 'method_not_allowed', 'Method not allowed', $isJson);
+        }
+
+        if ($throwable instanceof HttpExceptionInterface) {
+            $response = $renderer->render($throwable, $request, $throwable->getStatusCode(), 'http_error', $throwable->getMessage(), $isJson);
+            $response->headers->add($throwable->getHeaders());
+
+            return $response;
         }
 
         return $renderer->render($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, 'server_error', 'Server Error', $isJson);
