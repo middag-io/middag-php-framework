@@ -374,14 +374,20 @@ class HttpKernel implements HttpKernelInterface
     /**
      * Resolve the effective #[Auth] attribute for an action.
      *
-     * Method-level takes precedence over class-level; null when neither declares it.
+     * Method-level takes precedence over class-level. Class-level is looked up
+     * on the controller class, then on each parent class in turn (the nearest
+     * declaration wins), so a controller that extends a guarded base without
+     * its own #[Auth] keeps the base's requirement. Null when none declares it.
      */
     private function resolveAuth(ControllerInterface $controller, string $method): ?Auth
     {
         $attrs = (new ReflectionMethod($controller, $method))->getAttributes(Auth::class);
 
-        if ($attrs === []) {
-            $attrs = (new ReflectionClass($controller))->getAttributes(Auth::class);
+        // PHP does not inherit class attributes: walk up the parents so a
+        // controller extending a guarded base keeps the base's #[Auth]. The
+        // nearest class that declares one wins; the method-level one wins over all.
+        for ($class = new ReflectionClass($controller); $attrs === [] && $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+            $attrs = $class->getAttributes(Auth::class);
         }
 
         if ($attrs === []) {

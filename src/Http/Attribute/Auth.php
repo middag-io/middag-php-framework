@@ -21,7 +21,9 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * Declares authentication and authorization requirements for a controller action.
  *
  * Applied to methods (per-action) or classes (default for all actions).
- * Method-level takes precedence over class-level.
+ * Method-level takes precedence over class-level. A class-level declaration
+ * also applies to subclasses: the kernel looks it up on the parent classes
+ * when the controller class declares none (the nearest one wins).
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
