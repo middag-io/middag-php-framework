@@ -25,9 +25,9 @@ use Middag\Framework\Kernel\Manager\HookManager;
  *
  * Adapters implement this contract by exposing the host's native eventing; the
  * reference implementation is `MoodleHostEventBridge` in `middag-io/moodle`,
- * which delegates to {@see HookManager}. Governed listeners (CORE and
- * products) register against this contract, so the adapter never has to import
- * CORE to wire them up.
+ * which delegates to {@see HookManager}. Listeners in downstream
+ * packages register against this contract, so the adapter never has to import
+ * them to wire them up.
  *
  * Distinct from the richer reaction layers:
  * - `Bus\Contract\SignalDispatcherInterface` — the object-as-signal publish
