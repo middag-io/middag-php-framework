@@ -21,22 +21,29 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * Declares authentication and authorization requirements for a controller action.
  *
  * Applied to methods (per-action) or classes (default for all actions).
- * Method-level takes precedence over class-level. PHP does not inherit
- * attributes, so the kernel resolves them across the controller's ancestry, and
- * only protection inherits:
- * - the executed method (the controller's own, or a parent's it does not
- *   override) and the concrete controller class: any declaration applies,
- *   `login: false` included;
- * - the same method on the ancestors it overrides, the concrete class's traits,
- *   and each parent class and its traits: only a protecting declaration
- *   (`login: true`) carries over. An ancestor's opt-out never does.
- * A subclass therefore weakens an inherited requirement only explicitly, on its
- * own class or on the executed method. Declaring #[Auth] on an interface is
- * refused with a LogicException.
+ * PHP does not inherit attributes, so the kernel collects every #[Auth] on the
+ * action's effective path: the executed method and its prototypes (the same
+ * method on each ancestor and in each trait, aliases included), the concrete
+ * class, its ancestors, and the traits of all of them, nested traits included.
  *
- * Only controller instances (ControllerInterface) pass the #[Auth] gate. A
- * handler that is not a controller and declares #[Auth] is refused; closures and
- * invokable handlers are not read at all, so only route middleware protects them.
+ * - Protection is joined: login is required if any declaration requires it;
+ *   capabilities and requirements are the union of all declarations; `context`
+ *   and `instanceId` come from the nearest declaration that sets them
+ *   (method-level before class-level, the concrete class before its ancestors).
+ *   A nearer #[Auth] never erases an ancestor's capability.
+ * - Opt-out (`login: false`) counts only when declared in the body of the
+ *   concrete controller class: on the class, or on a method that class itself
+ *   declares. Such an opt-out is the explicit exit and wins over inherited
+ *   protection; on the method it wins outright, on the class it wins unless
+ *   that method declares protection. An opt-out on an ancestor, in a trait, or
+ *   on an inherited method is ignored.
+ * - Declaring #[Auth] on an interface is refused with a LogicException.
+ *
+ * Only controllers (ControllerInterface, invokable ones included) pass the
+ * #[Auth] gate. A controller class the container does not hold is built only
+ * when its constructor has no parameters; otherwise it must be registered. A
+ * handler that is not a controller and declares #[Auth] is refused. Closures
+ * are not read at all, so only route middleware protects them.
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
