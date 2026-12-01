@@ -17,7 +17,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 /**
  * Integer numeric input field.
  *
- * @internal — use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 final class IntField extends AbstractField
 {

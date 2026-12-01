@@ -78,12 +78,26 @@ use Throwable;
  * the resolvers operate on the internal bridged request. Only the kernel
  * boundary speaks PSR-7.
  *
- * @internal
+ * Extension base for host adapters. The Moodle and WordPress adapters subclass
+ * this class, so it is deliberately non-final. The constructor signature and
+ * the protected seams below are part of the `@api` contract; everything else
+ * in the class is an implementation detail. The seams are:
+ *
+ * - {@see self::handleSymfony()}: wrap the HttpFoundation dispatch;
+ * - {@see self::applyRouteAuth()}: apply the route's `#[Auth]` flags;
+ * - {@see self::applyPlatformAuth()}: apply platform-specific auth attributes.
+ *
+ * @api
  *
  * @see HttpKernelInterface
  */
 class HttpKernel implements HttpKernelInterface
 {
+    /**
+     * The constructor is part of the `@api` contract: adapter subclasses call
+     * it (directly or through `parent::__construct()`), so its parameters change
+     * only as the versioning rules allow.
+     */
     public function __construct(
         private readonly ContainerInterface $container,
         private readonly RouteCollection $routes,
@@ -120,6 +134,11 @@ class HttpKernel implements HttpKernelInterface
      * Kept separate from {@see self::handle()} so internal sub-requests and tests
      * can drive the kernel with HttpFoundation directly without paying the
      * PSR-7 bridge cost twice. Public callers must use {@see self::handle()}.
+     *
+     * Seam for adapters: an override may call the parent and then decorate the
+     * returned response (for example add a CSRF cookie or headers). It must
+     * return the response of the parent call or an equivalent one, and must not
+     * bypass dispatch.
      */
     protected function handleSymfony(Request $symfonyRequest): Response
     {
@@ -146,6 +165,10 @@ class HttpKernel implements HttpKernelInterface
      * to {@see self::applyPlatformAuth()} — a no-op hook in the framework,
      * overridden by adapters (Moodle, WordPress) to read platform-specific
      * attributes (e.g. `#[Sesskey]` on Moodle, `#[Nonce]` on WordPress).
+     *
+     * Seam for adapters: an override may replace how the generic `#[Auth]` flags
+     * reach the controller, but should keep the call to
+     * {@see self::applyPlatformAuth()} so platform attributes still apply.
      */
     protected function applyRouteAuth(ControllerInterface $controller, string $method): void
     {
@@ -188,6 +211,11 @@ class HttpKernel implements HttpKernelInterface
      *
      * The default implementation is a no-op. Subclasses override to read their
      * own attributes via reflection and apply flags on the controller.
+     *
+     * Seam for adapters: an override may read platform attributes from the
+     * controller class or method and set flags on the controller. It runs once
+     * per dispatched route, before the controller handles the request, and must
+     * not write the response.
      */
     protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {

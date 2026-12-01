@@ -21,7 +21,7 @@ use Middag\Ui\Shared\Enum\FieldType;
  *
  * Requires explicit FieldType because no default exists.
  *
- * @internal — use the FieldFactory
+ * @api — obtain instances through the FieldFactory
  */
 final class GenericField extends AbstractField
 {

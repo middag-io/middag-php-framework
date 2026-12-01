@@ -18,7 +18,7 @@ use Symfony\Component\Routing\RouteCollection;
 /**
  * Contract for route loaders that scan and register controller routes.
  *
- * @internal
+ * @api
  */
 interface RouteLoaderInterface
 {

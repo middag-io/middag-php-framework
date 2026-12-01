@@ -36,7 +36,7 @@ use Throwable;
  * is registered, a minimal default `<div id="app">` shell is returned so the
  * SPA can still mount in non-Moodle/non-WP hosts.
  *
- * @internal
+ * @api
  */
 final class InertiaResponse
 {

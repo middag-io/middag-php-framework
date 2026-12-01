@@ -33,7 +33,7 @@ use Middag\Framework\Http\Contract\DeferrableInterface;
  * With `rescue: true`, a failure during resolution drops the prop (reported in
  * `rescuedProps`) instead of failing the whole request.
  *
- * @internal
+ * @api
  */
 final readonly class DeferProp implements DeferrableInterface
 {
