@@ -20,8 +20,8 @@ namespace Middag\Framework\Bus\Contract;
  *
  * Any PHP object is a signal — no base class required.
  * Concrete implementations delegate to the host's native dispatch
- * (Symfony EventDispatcher, Moodle events, WordPress hooks) or to the
- * a downstream signal/outbox implementation.
+ * (Symfony EventDispatcher, Moodle events, WordPress hooks) or to a
+ * downstream signal/outbox implementation.
  *
  * No OSS implementation ships in this framework: the publish-side seam is
  * fulfilled by a downstream package or a host adapter. Standalone consumers

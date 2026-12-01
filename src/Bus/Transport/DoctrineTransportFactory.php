@@ -42,7 +42,7 @@ use Throwable;
  * backup, restore and uninstall never see it), and it does not apply
  * `$CFG->prefix` (so two Moodle installs in one schema collide). Enforcing that
  * is the HOST's job, not this class's: the framework is host-agnostic by
- * definition and has no way to know what it is running under. a host
+ * definition and has no way to know what it is running under. A host
  * adapter or a downstream package that knows the host refuses the alias there.
  *
  * ## `messenger_messages` is a pipe, not a ledger
