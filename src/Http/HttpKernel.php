@@ -1182,11 +1182,14 @@ class HttpKernel implements HttpKernelInterface
     /**
      * Decide how a closure handler is dispatched.
      *
-     * - A closure that declares #[Auth] or #[Middleware] itself is refused:
+     * A closure counts as named (a first-class callable of a method) unless its
+     * name starts with "{closure" and its bound object or scope cannot answer
+     * that name (no such method, no __call or __callStatic).
+     * - A named closure bound to a controller (one of its actions, answered by a
+     *   real method or by __call) is returned as [controller, action], so it
+     *   takes the controller path with the method's own attributes.
+     * - Any other closure that declares #[Auth] or #[Middleware] is refused:
      *   closures are not gated, so the declaration would be silently ignored.
-     * - A named closure bound to a controller (a first-class callable of one of
-     *   its actions, answered by a real method or by __call) is returned as
-     *   [controller, action], so it takes the controller path.
      * - A named closure whose scope is a controller (static actions,
      *   __callStatic), or whose scope or bound object declares #[Auth]
      *   anywhere on its path, is refused.
@@ -1199,29 +1202,29 @@ class HttpKernel implements HttpKernelInterface
     private function routeClosure(Closure $closure, Request $request): array|Closure
     {
         $function = new ReflectionFunction($closure);
-
-        if ($function->getAttributes(Auth::class) !== [] || $function->getAttributes(Middleware::class) !== []) {
-            throw new LogicException('A closure handler declares #[Auth] or #[Middleware], but closures are not gated; protect the route with middleware.');
-        }
-
         $name = $function->getName();
-
-        if (str_starts_with($name, '{closure')) {
-            return $closure;
-        }
-
         $bound = $function->getClosureThis();
         $scope = $function->getClosureScopeClass();
+        $named = !str_starts_with($name, '{closure') || $this->answersName($bound, $scope, $name);
 
-        if ($bound instanceof ControllerInterface) {
+        // (a) A named closure bound to a controller is one of its actions.
+        if ($named && $bound instanceof ControllerInterface) {
             $bound->setContainer($this->container);
             $bound->setRequest($request);
 
             return [$bound, $name];
         }
 
-        $guarded = ($scope instanceof ReflectionClass && ($scope->implementsInterface(ControllerInterface::class) || $this->declaresAnyAuth($scope->getName(), $name)))
-            || (is_object($bound) && $this->declaresAnyAuth($bound, $name));
+        // (c) Closures are not gated: protection declared on one is refused.
+        if ($function->getAttributes(Auth::class) !== [] || $function->getAttributes(Middleware::class) !== []) {
+            throw new LogicException('A closure handler declares #[Auth] or #[Middleware], but closures are not gated; protect the route with middleware.');
+        }
+
+        // (b) A named closure of a controller class, or under #[Auth], is refused.
+        $guarded = $named && (
+            ($scope instanceof ReflectionClass && ($scope->implementsInterface(ControllerInterface::class) || $this->declaresAnyAuth($scope->getName(), $name)))
+            || (is_object($bound) && $this->declaresAnyAuth($bound, $name))
+        );
 
         if ($guarded) {
             throw new LogicException(sprintf(
@@ -1233,6 +1236,21 @@ class HttpKernel implements HttpKernelInterface
         }
 
         return $closure;
+    }
+
+    /**
+     * Whether the closure's bound object or scope answers $name itself, by a
+     * real method or by __call/__callStatic (so a "{closure}" name is not
+     * proof of an anonymous function).
+     *
+     * @param null|ReflectionClass<object> $scope
+     */
+    private function answersName(?object $bound, ?ReflectionClass $scope, string $name): bool
+    {
+        $class = is_object($bound) ? new ReflectionClass($bound) : $scope;
+
+        return $class instanceof ReflectionClass
+            && ($class->hasMethod($name) || $class->hasMethod('__call') || $class->hasMethod('__callStatic'));
     }
 
     /**
