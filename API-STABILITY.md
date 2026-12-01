@@ -217,9 +217,12 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface`
 - `Middag\Framework\Http\Contract\ContainerAwareInterface`
 - `Middag\Framework\Http\Contract\ControllerInterface`
+- `Middag\Framework\Http\Contract\DeferrableInterface`
 - `Middag\Framework\Http\Contract\ExceptionRendererInterface`
 - `Middag\Framework\Http\Contract\FormRequestInterface`
 - `Middag\Framework\Http\Contract\HttpKernelInterface`
+- `Middag\Framework\Http\Contract\IgnoreFirstLoadInterface`
+- `Middag\Framework\Http\Contract\MergeableInterface`
 - `Middag\Framework\Http\Contract\PublicRouteAwareInterface`
 - `Middag\Framework\Http\Contract\RequestHandlingInterface`
 - `Middag\Framework\Http\Contract\RouteLoaderInterface`

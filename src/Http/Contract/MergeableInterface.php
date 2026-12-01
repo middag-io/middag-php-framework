@@ -26,7 +26,7 @@ namespace Middag\Framework\Http\Contract;
  * Implemented by {@see MergeProp}; build one through {@see InertiaAdapter::merge()}
  * / {@see InertiaAdapter::deepMerge()}.
  *
- * @internal
+ * @api
  */
 interface MergeableInterface
 {

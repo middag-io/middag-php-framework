@@ -26,7 +26,7 @@ namespace Middag\Framework\Http\Contract;
  * this interface alone, so any future first-load-skipping prop type plugs in by
  * implementing it.
  *
- * @internal
+ * @api
  */
 interface IgnoreFirstLoadInterface
 {
