@@ -19,7 +19,12 @@ use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Session\ArraySession;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithContext;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithoutCaps;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\ConcreteMethodOptOut;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafUnderOptOut;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutInheritingChild;
@@ -27,9 +32,16 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutOverridingChi
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOverridingChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareChildOwn;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareDedupeChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareInterfaceController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\NestedTraitController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\OptionalCtorController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\ProtectedSubclassOfMethodOptOut;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\StaticAuthHandler;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitAliasController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitGuardedController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitMethodOverridingController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitOptOutUnderGuard;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnregisteredGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\WeakerChildController;
 use Nyholm\Psr7\Factory\Psr17Factory;
@@ -142,12 +154,136 @@ final class AuthResolutionTest extends TestCase
     }
 
     #[Test]
-    public function theExecutedParentMethodOptOutStillApplies(): void
+    public function anInheritedParentMethodOptOutIsIgnored(): void
     {
+        // The executed method is the parent's: its opt-out is not declared in
+        // the concrete class, so the parent class protection applies.
         $auth = $this->resolveAuth(new MethodOptOutInheritingChild(), 'act');
 
         self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['parent:class'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function aNearerAuthWithoutCapabilitiesKeepsTheAncestorCapabilities(): void
+    {
+        $auth = $this->resolveAuth(new CapChildWithoutCaps(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['parent:cap'], $auth->capabilities);
+        self::assertSame('course', $auth->context);
+        self::assertSame(5, $auth->instanceId);
+    }
+
+    #[Test]
+    public function capabilitiesJoinAndTheNearestDeclaredContextWins(): void
+    {
+        $auth = $this->resolveAuth(new CapChildWithContext(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertEqualsCanonicalizing(['child:cap', 'parent:cap'], $auth->capabilities);
+        self::assertSame('module', $auth->context);
+        self::assertSame(5, $auth->instanceId);
+    }
+
+    #[Test]
+    public function nestedTraitsAreAllRead(): void
+    {
+        $auth = $this->resolveAuth(new NestedTraitController(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertEqualsCanonicalizing(['inner:cap', 'outer:cap'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function anOverriddenTraitMethodKeepsItsAuth(): void
+    {
+        $auth = $this->resolveAuth(new TraitMethodOverridingController(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['trait:method'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function anAliasedTraitMethodKeepsItsAuth(): void
+    {
+        $auth = $this->resolveAuth(new TraitAliasController(), 'aliased');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertSame(['trait:aliased'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function anInheritedMethodOptOutDoesNotBeatTheSubclassProtection(): void
+    {
+        $auth = $this->resolveAuth(new ProtectedSubclassOfMethodOptOut(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertEqualsCanonicalizing(['parent:class', 'sub:cap'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function anOptOutInTheConcreteMethodBodyWins(): void
+    {
+        $auth = $this->resolveAuth(new ConcreteMethodOptOut(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
         self::assertFalse($auth->login);
+    }
+
+    #[Test]
+    public function aTraitOptOutIsIgnored(): void
+    {
+        $auth = $this->resolveAuth(new TraitOptOutUnderGuard(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['grand:cap'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function middlewareIsNotDuplicatedAlongTheChain(): void
+    {
+        self::assertSame(['parent.class', 'child.extra', 'parent.method'], $this->middlewareIds(new MiddlewareDedupeChild(), 'act'));
+    }
+
+    #[Test]
+    public function anInvokableControllerPassesTheAuthGate(): void
+    {
+        InvokableGuardedController::$calls = 0;
+
+        $response = $this->dispatch(new InvokableGuardedController());
+
+        self::assertSame(0, InvokableGuardedController::$calls);
+        self::assertSame(401, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function anInvokableHandlerThatDeclaresAuthIsRefused(): void
+    {
+        InvokableGuardedHandler::$calls = 0;
+
+        $body = $this->dispatchDebug(new InvokableGuardedHandler());
+
+        self::assertSame(0, InvokableGuardedHandler::$calls);
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertStringContainsString('declares #[Auth]', (string) ($body['debug']['message'] ?? ''));
+    }
+
+    #[Test]
+    public function aControllerWithAnyConstructorParameterIsNotBuiltOutsideTheContainer(): void
+    {
+        OptionalCtorController::$calls = 0;
+
+        $body = $this->dispatchDebug([OptionalCtorController::class, 'act']);
+
+        self::assertSame(0, OptionalCtorController::$calls);
+        self::assertSame(RuntimeException::class, $body['debug']['exception'] ?? null);
+        self::assertStringContainsString('register it in the container', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
@@ -173,10 +309,11 @@ final class AuthResolutionTest extends TestCase
     {
         StaticAuthHandler::$calls = 0;
 
-        $response = $this->dispatch([StaticAuthHandler::class, 'run']);
+        $body = $this->dispatchDebug([StaticAuthHandler::class, 'run']);
 
         self::assertSame(0, StaticAuthHandler::$calls);
-        self::assertSame(500, $response->getStatusCode());
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertStringContainsString('declares #[Auth]', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
@@ -221,9 +358,34 @@ final class AuthResolutionTest extends TestCase
     }
 
     /**
-     * @param array{class-string, string} $controller
+     * Dispatch with debug output on, so the JSON envelope names the exception.
+     *
+     * @return array<string, mixed>
      */
-    private function dispatch(array $controller): ResponseInterface
+    private function dispatchDebug(mixed $controller): array
+    {
+        $previous = $_ENV['APP_DEBUG'] ?? null;
+        $_ENV['APP_DEBUG'] = '1';
+
+        try {
+            $response = $this->dispatch($controller);
+        } finally {
+            if ($previous === null) {
+                unset($_ENV['APP_DEBUG']);
+            } else {
+                $_ENV['APP_DEBUG'] = $previous;
+            }
+        }
+
+        self::assertSame(500, $response->getStatusCode());
+
+        /** @var array<string, mixed> $body */
+        $body = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+        return $body;
+    }
+
+    private function dispatch(mixed $controller): ResponseInterface
     {
         $routes = new RouteCollection();
         $routes->add('target', new Route('/target', ['_controller' => $controller]));
