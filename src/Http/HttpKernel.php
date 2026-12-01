@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagValidationException;
@@ -46,8 +47,8 @@ use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use ReflectionAttribute;
 use ReflectionClass;
-use ReflectionMethod;
 use RuntimeException;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
@@ -305,6 +306,17 @@ class HttpKernel implements HttpKernelInterface
                 $actionController = $controllerInstance;
                 $actionMethod = $method;
 
+                if (!$controllerInstance instanceof ControllerInterface && $this->resolveAuth($controllerInstance, $method) instanceof Auth) {
+                    // #[Auth] can only be applied to a controller instance. A plain
+                    // handler that declares it is refused, never run unchecked.
+                    throw new LogicException(sprintf(
+                        'Handler %s::%s() declares #[Auth] but is not a %s instance, so the kernel cannot apply it; make it a controller or protect the route with middleware.',
+                        is_object($controllerInstance) ? $controllerInstance::class : (string) $controllerInstance,
+                        $method,
+                        ControllerInterface::class,
+                    ));
+                }
+
                 if ($controllerInstance instanceof ControllerInterface) {
                     // 1. Apply auth flags declared via #[Auth] on the route or class.
                     $this->applyRouteAuth($controllerInstance, $method);
@@ -374,27 +386,35 @@ class HttpKernel implements HttpKernelInterface
     /**
      * Resolve the effective #[Auth] attribute for an action.
      *
-     * Method-level takes precedence over class-level. Class-level is looked up
-     * on the controller class, then on each parent class in turn (the nearest
-     * declaration wins), so a controller that extends a guarded base without
-     * its own #[Auth] keeps the base's requirement. Null when none declares it.
+     * PHP does not inherit attributes, so the kernel walks the ancestry itself:
+     *  1. the action method, then the same method on each parent class (an
+     *     override without an attribute keeps the parent method's #[Auth]);
+     *  2. the controller class and its traits, then each parent class and its
+     *     traits.
+     * The nearest declaration wins, on purpose: a subclass that declares its own
+     * #[Auth] replaces the inherited one, even when it is weaker. An #[Auth] on
+     * an interface is refused with a LogicException instead of being ignored.
+     * Null when nothing in the ancestry declares it.
+     *
+     * @throws LogicException when an implemented interface declares #[Auth]
      */
-    private function resolveAuth(ControllerInterface $controller, string $method): ?Auth
+    private function resolveAuth(object|string $controller, string $method): ?Auth
     {
-        $attrs = (new ReflectionMethod($controller, $method))->getAttributes(Auth::class);
+        $this->refuseInterfaceAttribute($controller, $method, Auth::class);
 
-        // PHP does not inherit class attributes: walk up the parents so a
-        // controller extending a guarded base keeps the base's #[Auth]. The
-        // nearest class that declares one wins; the method-level one wins over all.
-        for ($class = new ReflectionClass($controller); $attrs === [] && $class instanceof ReflectionClass; $class = $class->getParentClass()) {
-            $attrs = $class->getAttributes(Auth::class);
+        $attrs = $this->nearestMethodAttributes($controller, $method, Auth::class);
+
+        if ($attrs === []) {
+            $attrs = $this->nearestClassAttributes($controller, Auth::class);
         }
 
         if ($attrs === []) {
             return null;
         }
 
-        return $attrs[0]->newInstance();
+        $auth = $attrs[0]->newInstance();
+
+        return $auth instanceof Auth ? $auth : null;
     }
 
     /**
@@ -649,10 +669,105 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
+     * The attributes of the nearest declaration of $method: the method as the
+     * controller class sees it, then the same method on each parent class.
+     *
+     * @param class-string $attribute
+     *
+     * @return list<ReflectionAttribute<object>>
+     */
+    private function nearestMethodAttributes(object|string $controller, string $method, string $attribute): array
+    {
+        for ($class = new ReflectionClass($controller); $class instanceof ReflectionClass && $class->hasMethod($method); $class = $class->getParentClass()) {
+            $attrs = $class->getMethod($method)->getAttributes($attribute);
+
+            if ($attrs !== []) {
+                return $attrs;
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * The attributes of the nearest class that declares $attribute, on the class
+     * itself or on one of its traits, walking up the parent classes.
+     *
+     * @param class-string $attribute
+     *
+     * @return list<ReflectionAttribute<object>>
+     */
+    private function nearestClassAttributes(object|string $controller, string $attribute): array
+    {
+        for ($class = new ReflectionClass($controller); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+            $attrs = $class->getAttributes($attribute);
+
+            if ($attrs === []) {
+                $attrs = $this->traitAttributes($class, $attribute);
+            }
+
+            if ($attrs !== []) {
+                return $attrs;
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * The attributes declared on the traits a class uses, including traits of
+     * those traits, in declaration order.
+     *
+     * @param ReflectionClass<object> $class
+     * @param class-string            $attribute
+     *
+     * @return list<ReflectionAttribute<object>>
+     */
+    private function traitAttributes(ReflectionClass $class, string $attribute): array
+    {
+        $found = [];
+
+        foreach ($class->getTraits() as $trait) {
+            $attrs = $trait->getAttributes($attribute);
+
+            array_push($found, ...($attrs !== [] ? $attrs : $this->traitAttributes($trait, $attribute)));
+        }
+
+        return $found;
+    }
+
+    /**
+     * Refuse a protection attribute declared on an implemented interface. The
+     * attribute targets classes, so PHP accepts it there, but the kernel never
+     * reads interfaces: failing loudly beats a guard that is silently ignored.
+     *
+     * @param class-string $attribute
+     *
+     * @throws LogicException
+     */
+    private function refuseInterfaceAttribute(object|string $controller, string $method, string $attribute): void
+    {
+        foreach ((new ReflectionClass($controller))->getInterfaces() as $interface) {
+            $onMethod = $interface->hasMethod($method) && $interface->getMethod($method)->getAttributes($attribute) !== [];
+
+            if ($interface->getAttributes($attribute) !== [] || $onMethod) {
+                throw new LogicException(sprintf(
+                    'Interface %s declares #[%s], which the kernel does not read on interfaces; declare it on the controller class, a parent class or a trait.',
+                    $interface->getName(),
+                    (new ReflectionClass($attribute))->getShortName(),
+                ));
+            }
+        }
+    }
+
+    /**
      * Read the middleware ids declared via #[Middleware] on an action.
      *
      * Class-level declarations come first (outermost), then method-level, each in
      * declaration order; the attribute is repeatable so several accumulate.
+     * Both levels follow the ancestry rule of {@see self::resolveAuth()}: the
+     * nearest method declaration (the override, then the parents' method), and
+     * the nearest class declaration (the class and its traits, then the parents).
      * Duplicates are kept here and collapsed by {@see RouteMiddlewareStack}, which
      * owns the merge with the route-default chain.
      *
@@ -660,9 +775,11 @@ class HttpKernel implements HttpKernelInterface
      */
     private function attributeMiddlewareIds(object $controller, string $method): array
     {
+        $this->refuseInterfaceAttribute($controller, $method, Middleware::class);
+
         $attributes = [
-            ...(new ReflectionClass($controller))->getAttributes(Middleware::class),
-            ...(new ReflectionMethod($controller, $method))->getAttributes(Middleware::class),
+            ...$this->nearestClassAttributes($controller, Middleware::class),
+            ...$this->nearestMethodAttributes($controller, $method, Middleware::class),
         ];
 
         $ids = [];
@@ -819,6 +936,11 @@ class HttpKernel implements HttpKernelInterface
                 $instance->setRequest($request);
             }
             $controller[0] = $instance;
+        } elseif (is_array($controller) && is_string($controller[0]) && is_a($controller[0], ControllerInterface::class, true)) {
+            // A controller class the container does not hold is still built, so
+            // the route's #[Auth] and the preHandle() lifecycle apply to it; a
+            // static action called on the class name would skip both.
+            $controller[0] = $this->buildUnregisteredController($controller[0], $request);
         }
 
         if (!is_callable($controller)) {
@@ -826,6 +948,28 @@ class HttpKernel implements HttpKernelInterface
         }
 
         return $controller;
+    }
+
+    /**
+     * Build a controller class that is not registered in the container.
+     *
+     * @param class-string<ControllerInterface> $class
+     *
+     * @throws RuntimeException when the class needs constructor arguments
+     */
+    private function buildUnregisteredController(string $class, Request $request): ControllerInterface
+    {
+        $reflection = new ReflectionClass($class);
+
+        if (!$reflection->isInstantiable() || ($reflection->getConstructor()?->getNumberOfRequiredParameters() ?? 0) > 0) {
+            throw new RuntimeException(sprintf('Controller %s is not in the container and cannot be built without arguments; register it in the container.', $class));
+        }
+
+        $instance = $reflection->newInstance();
+        $instance->setContainer($this->container);
+        $instance->setRequest($request);
+
+        return $instance;
     }
 
     /**

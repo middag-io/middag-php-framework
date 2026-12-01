@@ -21,9 +21,19 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * Declares authentication and authorization requirements for a controller action.
  *
  * Applied to methods (per-action) or classes (default for all actions).
- * Method-level takes precedence over class-level. A class-level declaration
- * also applies to subclasses: the kernel looks it up on the parent classes
- * when the controller class declares none (the nearest one wins).
+ * Method-level takes precedence over class-level. The kernel resolves both
+ * across the controller's ancestry, because PHP does not inherit attributes:
+ * - method-level: the action, then the same method on each parent class, so an
+ *   override without an attribute keeps the parent method's requirement;
+ * - class-level: the controller class and its traits, then each parent class
+ *   and its traits.
+ * The nearest declaration wins, also when it is weaker: a subclass that declares
+ * its own #[Auth] replaces the inherited one. Declaring it on an interface is
+ * refused with a LogicException.
+ *
+ * Only controller instances (ControllerInterface) pass the #[Auth] gate. A
+ * handler that is not a controller and declares #[Auth] is refused; closures and
+ * invokable handlers are not read at all, so only route middleware protects them.
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
