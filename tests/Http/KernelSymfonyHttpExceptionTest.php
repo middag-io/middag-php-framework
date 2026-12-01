@@ -41,16 +41,6 @@ use Throwable;
 final class KernelSymfonyHttpExceptionTest extends TestCase
 {
     /**
-     * @return iterable<string, array{Throwable, int, array<string, string>}>
-     */
-    public static function provideHttpExceptions(): iterable
-    {
-        yield 'not found' => [new NotFoundHttpException('gone'), 404, []];
-        yield 'method not allowed' => [new MethodNotAllowedHttpException(['GET', 'HEAD']), 405, ['Allow' => 'GET, HEAD']];
-        yield 'access denied' => [new AccessDeniedHttpException('no'), 403, []];
-    }
-
-    /**
      * @param array<string, string> $headers
      */
     #[Test]
@@ -88,5 +78,17 @@ final class KernelSymfonyHttpExceptionTest extends TestCase
         foreach ($headers as $name => $value) {
             self::assertSame($value, $response->getHeaderLine($name));
         }
+    }
+
+    /**
+     * @return iterable<string, array{Throwable, int, array<string, string>}>
+     */
+    public static function provideHttpExceptions(): iterable
+    {
+        yield 'not found' => [new NotFoundHttpException('gone'), 404, []];
+
+        yield 'method not allowed' => [new MethodNotAllowedHttpException(['GET', 'HEAD']), 405, ['Allow' => 'GET, HEAD']];
+
+        yield 'access denied' => [new AccessDeniedHttpException('no'), 403, []];
     }
 }

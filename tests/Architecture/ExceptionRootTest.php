@@ -50,12 +50,12 @@ final class ExceptionRootTest extends TestCase
 
             $code = (string) file_get_contents($path);
 
-            if (1 !== preg_match('/^(?:final\s+|abstract\s+)*class\s+\w+\s+extends\s+\\\\?\w*(?:Exception|Error)\b/m', $code)) {
+            if (1 !== preg_match('/^(?:final\s+|abstract\s+)*class\s+\w+\s+extends\s+\\\?\w*(?:Exception|Error)\b/m', $code)) {
                 continue;
             }
 
             $relative = substr($path, strlen($src) + 1, -4);
-            $class = 'Middag\\Framework\\' . str_replace('/', '\\', $relative);
+            $class = 'Middag\Framework\\' . str_replace('/', '\\', $relative);
 
             if (!class_exists($class)) {
                 continue;
