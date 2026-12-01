@@ -36,13 +36,16 @@ Every failure that crosses a layer is a subclass of `MiddagException`, which ext
 
 - (+) Adding a new exception type never touches the kernel.
 - (+) The hierarchy has no dependency on any host or vendor.
-- (−) The Moodle adapter's own exceptions extend SPL classes instead of the framework root (middag-php-moodle `src/Exception/`), so the kernel maps them to a generic 500.
-- (−) The per-layer throw rules and the wrapping rule are not checked by any tool.
+- (+) The Moodle adapter follows the rule: its exceptions (`MoodleAdapterException` and the others under `middag-php-moodle` `src/Exception/`) extend `MiddagInfrastructureException`, so the kernel reads their status like any other framework exception.
+- (−) The WordPress adapter does not follow the rule yet. Its base `WordPressAdapterException` extends `RuntimeException`, and `SettingsRenderException` and `HookRegistrationException` extend `InvalidArgumentException` (`middag-php-wordpress` `src/Exception/`). The kernel maps them to a generic server error.
+- (−) The host database adapters do not yet wrap host failures. The Moodle connection adapter lets the host's `dml_exception` propagate, and the WordPress one throws its own `RuntimeException` subclass. Only `PdoConnectionAdapter` wraps a driver failure into `MiddagPersistenceException`, keeping the original as `previous`.
+- (−) The per-layer throw rules and the wrapping rule are not checked by any tool; they are normative guidance applied in review.
 
 ## Enforcement
 
 | Decision clause | Verification | State |
 |---|---|---|
 | Single root; each subclass fixes its status | test `tests/Exception/ExceptionHierarchyTest.php` | coded |
-| Per-layer throw restrictions; wrapping at the boundary | static-analysis rule | planned |
+| Every exception class declared in `src/` extends the root | test `tests/Architecture/ExceptionRootTest.php` | coded |
+| Per-layer throw restrictions; wrapping at the boundary | normative guidance checked in review, not by tooling | review |
 | Status table, per-layer matrix, anti-patterns | doc `docs-middag-dev:docs/framework/reference/exception-hierarchy.md` | coded |
