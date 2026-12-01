@@ -28,6 +28,10 @@ use Middag\Framework\Database\Enum\Capability;
  *  - record CRUD + streaming ({@see RecordConnectionInterface})
  *  - dialect rendering ({@see SqlDialectInterface}, via dialect())
  *
+ * Failure rule: an adapter raises `MiddagPersistenceException`, with the host
+ * exception as `previous`, for every failed statement (see
+ * {@see ConnectionInterface}). `PdoConnectionAdapter` does this.
+ *
  * Adapters MUST keep this layer free of business/domain types: it speaks
  * tables, assoc-array records, SQL and bind params only. Mapping rows to
  * domain entities happens above, in repositories.
