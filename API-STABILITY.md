@@ -42,6 +42,10 @@ If you need behaviour exposed only by an `@internal` symbol, open an issue to
 have it promoted rather than reaching in. Promoting a symbol to `@api` is an
 additive change that ships in a MINOR.
 
+## Process-wide state
+
+The framework keeps process-wide static state: the facade container, the Inertia configuration, the Model resolvers and the host identity (`HostContext`). Two consumers that share one PHP process therefore share these slots. Isolation between them requires each to ship its own namespaced (scoped) copy of the framework.
+
 ## Lifecycle
 
 - **`2.0.0` is the first supported release.** Support starts there.
@@ -53,7 +57,7 @@ additive change that ships in a MINOR.
 
 ## Versioning from `2.0.0`
 
-From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `moodle`, `wordpress` and the `demo-standalone` example) share the MAJOR version. MINOR and PATCH releases are per library. Each library requires its siblings with `^2.N`, where `N` is the lowest MINOR it needs, so Composer installs a compatible set. Require each package you import with `^2.0`, or with the MINOR whose features you use.
+From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `moodle`, `wordpress` and the `demo-standalone` example) share the MAJOR version. MINOR and PATCH releases are per library. Each library requires its siblings with `^2.N`, where `N` is the lowest MINOR it needs, so Composer installs a compatible set. When a framework release is known to break an older adapter release, the framework declares a Composer `conflict` entry for that adapter range; that is the mechanism for the reverse direction of `^2.N`. Require each package you import with `^2.0`, or with the MINOR whose features you use.
 
 | Part | May carry |
 |---|---|
