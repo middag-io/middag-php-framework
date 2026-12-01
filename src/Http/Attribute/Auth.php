@@ -27,16 +27,19 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * class, its ancestors, and the traits of all of them, nested traits included.
  *
  * - Protection is joined: login is required if any declaration requires it;
- *   capabilities and requirements are the union of all declarations; `context`
- *   and `instanceId` come from the nearest declaration that sets them
- *   (method-level before class-level, the concrete class before its ancestors).
- *   A nearer #[Auth] never erases an ancestor's capability.
+ *   capabilities and requirements are the union of all declarations. Each
+ *   declaration stamps its own `context` and `instanceId` on the requirements
+ *   it brings (options `contextlevel` and `instanceid`, unless the requirement
+ *   sets them), so an ancestor's capability keeps its scope. The joined
+ *   `context` and `instanceId` (the string surface) come from the nearest
+ *   declaration that sets them. A nearer #[Auth] never erases an ancestor's
+ *   capability.
  * - Opt-out (`login: false`) counts only when declared in the body of the
  *   concrete controller class: on the class, or on a method that class itself
- *   declares. Such an opt-out is the explicit exit and wins over inherited
- *   protection; on the method it wins outright, on the class it wins unless
- *   that method declares protection. An opt-out on an ancestor, in a trait, or
- *   on an inherited method is ignored.
+ *   declares. On the executed method it wins outright; on the class it wins
+ *   only when no declaration of the action (the executed method or any of its
+ *   prototypes) protects it. An opt-out on an ancestor, in a trait, or on an
+ *   inherited method is ignored.
  * - Declaring #[Auth] on an interface is refused with a LogicException.
  *
  * Only controllers (ControllerInterface, invokable ones included) pass the

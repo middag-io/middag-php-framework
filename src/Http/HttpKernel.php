@@ -404,12 +404,17 @@ class HttpKernel implements HttpKernelInterface
      *  - opt-out: `login: false` counts only when declared in the body of the
      *    concrete class, on the class or on a method the concrete class declares.
      *    A valid opt-out on that method wins; a valid opt-out on the class wins
-     *    unless that method itself declares protection. Any other opt-out
-     *    (ancestor, trait, inherited method) is ignored;
+     *    only when no declaration of the action (the executed method or any of
+     *    its prototypes) protects it. Any other opt-out (ancestor, trait,
+     *    inherited method) is ignored;
      *  - protection is joined: login is required if any declaration requires it,
-     *    capabilities and requirements are the union of all of them, and
-     *    `context` and `instanceId` come from the nearest declaration that sets
-     *    them (method-level before class-level, concrete before ancestors).
+     *    capabilities and requirements are the union of all of them. Each
+     *    declaration stamps its own context and instance id on the requirements
+     *    it brings (options `contextlevel` and `instanceid`, unless the
+     *    requirement sets them), so an ancestor's capability keeps its scope;
+     *    the joined `context` and `instanceId` (the string surface) come from the
+     *    nearest declaration that sets them (method-level before class-level,
+     *    concrete before ancestors).
      * An #[Auth] on an interface is refused with a LogicException instead of
      * being ignored. Null when no protection applies.
      *
@@ -423,24 +428,25 @@ class HttpKernel implements HttpKernelInterface
         $methods = $this->methodPrototypes($class, $method);
         $classes = $this->classLineage($class);
 
-        // Opt-out, only when explicit in the concrete class body.
-        $concreteMethodProtects = false;
+        // Opt-out, only when explicit in the concrete class body. On the executed
+        // method declared there it wins outright.
+        $methodProtects = false;
 
         foreach ($methods as $declaration) {
-            if ($this->declaredInBody($declaration, $class)) {
-                foreach ($declaration->getAttributes(Auth::class) as $attribute) {
-                    $auth = $attribute->newInstance();
+            foreach ($declaration->getAttributes(Auth::class) as $attribute) {
+                $auth = $attribute->newInstance();
 
-                    if (!$auth->login) {
-                        return $auth;
-                    }
-
-                    $concreteMethodProtects = true;
+                if (!$auth->login && $this->declaredInBody($declaration, $class)) {
+                    return $auth;
                 }
+
+                $methodProtects = $methodProtects || $auth->login;
             }
         }
 
-        if (!$concreteMethodProtects) {
+        // On the concrete class it wins only when no declaration of the action
+        // (the executed method or any of its prototypes) protects it.
+        if (!$methodProtects) {
             foreach ($class->getAttributes(Auth::class) as $attribute) {
                 $auth = $attribute->newInstance();
 
@@ -482,7 +488,11 @@ class HttpKernel implements HttpKernelInterface
             $arguments = $attribute->getArguments();
 
             foreach ($auth->requirements as $requirement) {
-                $requirements[$this->requirementIdentity($requirement)] ??= $requirement;
+                $scoped = CapabilityRequirement::from(
+                    $requirement,
+                    array_replace(['contextlevel' => $auth->context, 'instanceid' => $auth->instanceId], $requirement->options),
+                );
+                $requirements[$this->requirementIdentity($scoped)] ??= $scoped;
             }
 
             if ($context === null && (array_key_exists('context', $arguments) || array_key_exists(2, $arguments))) {
@@ -813,12 +823,12 @@ class HttpKernel implements HttpKernelInterface
             foreach ($aliases as $alias => $original) {
                 [$traitName, $originalMethod] = explode('::', $original, 2);
 
-                if ($alias === $method && $traitName === $trait->getName()) {
+                if (strcasecmp($alias, $method) === 0 && strcasecmp($traitName, $trait->getName()) === 0) {
                     $names[] = $originalMethod;
                 }
             }
 
-            foreach (array_unique($names) as $name) {
+            foreach (array_unique(array_map(strtolower(...), $names)) as $name) {
                 if ($trait->hasMethod($name) && $this->declaredInBody($trait->getMethod($name), $trait)) {
                     $found[] = $trait->getMethod($name);
                 }
@@ -870,17 +880,61 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
-     * Whether a method's body is written inside the given class or trait (an
-     * inherited or trait-imported method is not).
+     * Whether a method is declared by the given class or trait itself: its
+     * declaring class is that class, and it is not imported from any trait the
+     * class uses (directly or under an alias). A method the class writes to
+     * override a trait method is its own.
      *
      * @param ReflectionClass<object> $class
      */
     private function declaredInBody(ReflectionMethod $method, ReflectionClass $class): bool
     {
-        return $method->getDeclaringClass()->getName() === $class->getName()
-            && $method->getFileName() === $class->getFileName()
-            && $method->getStartLine() >= $class->getStartLine()
-            && $method->getEndLine() <= $class->getEndLine();
+        if (strcasecmp($method->getDeclaringClass()->getName(), $class->getName()) !== 0) {
+            return false;
+        }
+
+        return !$this->importedFromTrait($method, $class);
+    }
+
+    /**
+     * Whether $method, as the class sees it, is a trait method imported into the
+     * class rather than one the class declares: the same function as a trait
+     * method of that name, or of the method aliased to that name.
+     *
+     * @param ReflectionClass<object> $class
+     */
+    private function importedFromTrait(ReflectionMethod $method, ReflectionClass $class): bool
+    {
+        $candidates = [];
+
+        foreach ($class->getTraitAliases() as $alias => $original) {
+            if (strcasecmp($alias, $method->getName()) === 0) {
+                [$traitName, $originalMethod] = explode('::', $original, 2);
+                $candidates[] = [$traitName, $originalMethod];
+            }
+        }
+
+        foreach ($class->getTraits() as $trait) {
+            $candidates[] = [$trait->getName(), $method->getName()];
+        }
+
+        foreach ($candidates as [$traitName, $traitMethod]) {
+            if (!method_exists($traitName, $traitMethod)) {
+                continue;
+            }
+
+            $source = new ReflectionMethod($traitName, $traitMethod);
+
+            // A trait method copied into the class keeps the trait's doc comment,
+            // file and position; a method the class writes itself does not.
+            if ($source->getFileName() === $method->getFileName()
+                && $source->getStartLine() === $method->getStartLine()
+                && $source->getEndLine() === $method->getEndLine()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
