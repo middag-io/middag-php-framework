@@ -522,7 +522,12 @@ class HttpKernel implements HttpKernelInterface
             $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR && '' !== $throwable->getMessage()
                 ? $throwable->getMessage()
                 : (Response::$statusTexts[$status] ?? 'Error');
-            $response = $renderer->render($throwable, $request, $status, 'framework_error', $message, $isJson);
+            $errorCode = match ($status) {
+                Response::HTTP_NOT_FOUND => 'not_found',
+                Response::HTTP_METHOD_NOT_ALLOWED => 'method_not_allowed',
+                default => 'http_error',
+            };
+            $response = $renderer->render($throwable, $request, $status, $errorCode, $message, $isJson);
             $response->headers->add($throwable->getHeaders());
 
             return $response;
