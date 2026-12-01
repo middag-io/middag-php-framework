@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http;
 
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
@@ -21,6 +22,8 @@ use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithContext;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithoutCaps;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverProtectedMethod;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverridingProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ConcreteMethodOptOut;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedController;
@@ -28,6 +31,7 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\LeafUnderOptOut;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutInheritingChild;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutOverProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOptOutOverridingChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MethodOverridingChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareChild;
@@ -302,6 +306,62 @@ final class AuthResolutionTest extends TestCase
         $this->expectExceptionMessageMatches('/interface/i');
 
         $this->middlewareIds(new MiddlewareInterfaceController(), 'act');
+    }
+
+    #[Test]
+    public function aClassOptOutLosesToAProtectedInheritedAction(): void
+    {
+        $auth = $this->resolveAuth(new ClassOptOutOverProtectedMethod(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['parent:act'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function aClassOptOutLosesToTheProtectedPrototypeOfAnOverriddenAction(): void
+    {
+        $auth = $this->resolveAuth(new ClassOptOutOverridingProtectedMethod(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['parent:act'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function anOptOutOnTheConcreteActionWinsOverItsProtectedPrototype(): void
+    {
+        $auth = $this->resolveAuth(new MethodOptOutOverProtectedMethod(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertFalse($auth->login);
+    }
+
+    #[Test]
+    public function aTraitAliasMatchesWhateverTheCase(): void
+    {
+        $auth = $this->resolveAuth(new TraitAliasController(), 'ALIASED');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertSame(['trait:aliased'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function eachRequirementKeepsTheContextOfItsOwnDeclaration(): void
+    {
+        $auth = $this->resolveAuth(new CapChildWithContext(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+
+        $options = [];
+
+        foreach ($auth->requirements as $requirement) {
+            self::assertInstanceOf(CapabilityRequirement::class, $requirement);
+            $options[(string) $requirement->key()] = $requirement->options;
+        }
+
+        self::assertSame(['contextlevel' => 'module', 'instanceid' => 0], $options['child:cap'] ?? null);
+        self::assertSame(['contextlevel' => 'course', 'instanceid' => 5], $options['parent:cap'] ?? null);
     }
 
     #[Test]
