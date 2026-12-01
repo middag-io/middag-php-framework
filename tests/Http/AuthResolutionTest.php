@@ -25,6 +25,7 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithoutCaps;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverridingProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ConcreteMethodOptOut;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\ConcreteOptOutOverInheritedClassProtection;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InvokableGuardedHandler;
@@ -362,6 +363,46 @@ final class AuthResolutionTest extends TestCase
 
         self::assertSame(['contextlevel' => 'module', 'instanceid' => 0], $options['child:cap'] ?? null);
         self::assertSame(['contextlevel' => 'course', 'instanceid' => 5], $options['parent:cap'] ?? null);
+    }
+
+    #[Test]
+    public function aConcreteClassOptOutClearsInheritedClassProtectionWhenNoActionDeclarationProtects(): void
+    {
+        // Intended rule: the explicit exit in the concrete class body wins over
+        // class-level protection from ancestors and traits when nothing on the
+        // action itself protects it.
+        $auth = $this->resolveAuth(new ConcreteOptOutOverInheritedClassProtection(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertFalse($auth->login);
+    }
+
+    #[Test]
+    public function aMethodSharingFileAndLinesWithATraitMethodKeepsItsAuth(): void
+    {
+        // A class and a trait written on one line: the class's own method shares
+        // the trait method's file and lines, and must not be taken for its copy.
+        eval('namespace Middag\Framework\Tests\Http\Fixture\AuthResolution; use Middag\Framework\Http\Attribute\Auth; use Middag\Framework\Http\Controller\AbstractController; trait SameLineTrait { public function act(): void {} } final class SameLineController extends AbstractController { use SameLineTrait; #[Auth(login: true, capabilities: [\'same:line\'])] public function act(): void {} }');
+
+        /** @var ControllerInterface $controller */
+        $controller = new ('Middag\Framework\Tests\Http\Fixture\AuthResolution\SameLineController')();
+        $auth = $this->resolveAuth($controller, 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+        self::assertTrue($auth->login);
+        self::assertSame(['same:line'], $auth->capabilities);
+    }
+
+    #[Test]
+    public function aFirstClassCallableOfAControllerActionPassesTheAuthGate(): void
+    {
+        UnregisteredGuardedController::$calls = 0;
+
+        $controller = new UnregisteredGuardedController();
+        $response = $this->dispatch($controller->act(...));
+
+        self::assertSame(0, UnregisteredGuardedController::$calls);
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
