@@ -5,15 +5,13 @@
 
 ### Features
 
-* adapter extension points in [@api](https://github.com/api), Symfony HTTP exceptions, contract semantics ([16beeb2](https://github.com/middag-io/middag-php-framework/commit/16beeb25eca296dce20306f5b41784bcd20acf78))
 * honor Symfony HTTP exceptions in the kernel ([17e2856](https://github.com/middag-io/middag-php-framework/commit/17e2856c8fd29e5887b5a4cf19b688e4e5553ba7))
-* promote the adapter extension points to [@api](https://github.com/api) ([4ed7ed9](https://github.com/middag-io/middag-php-framework/commit/4ed7ed9f5501d109191577138848071b931703b2))
-* promote the Inertia prop contracts to [@api](https://github.com/api) ([6f482b2](https://github.com/middag-io/middag-php-framework/commit/6f482b2b49e5c20f03d41ae4128ab5d95cdfea1e))
+* promote the adapter extension points to `@api` ([4ed7ed9](https://github.com/middag-io/middag-php-framework/commit/4ed7ed9f5501d109191577138848071b931703b2))
+* promote the Inertia prop contracts to `@api` ([6f482b2](https://github.com/middag-io/middag-php-framework/commit/6f482b2b49e5c20f03d41ae4128ab5d95cdfea1e))
 
 
 ### Bug Fixes
 
-* #[Auth] protection and #[Middleware] follow the controller ancestry ([2ed6cbf](https://github.com/middag-io/middag-php-framework/commit/2ed6cbf5016add66255af7062bab6649c665d10a))
 * a class opt-out yields to protected actions, trait aliases match case-insensitively, requirements keep the scope of their declaration ([e3afb5f](https://github.com/middag-io/middag-php-framework/commit/e3afb5fba9b0204e24db622ec34a3bfbc0030503))
 * a controller inherits the class-level #[Auth] of its parent classes ([524b40a](https://github.com/middag-io/middag-php-framework/commit/524b40a0156d5d6f1c7c20bc1ac71d712ed4b949))
 * escape the message of the HTML error page ([cff4e62](https://github.com/middag-io/middag-php-framework/commit/cff4e62f65164925a8ee585c6435a1ed6827de44))
@@ -37,6 +35,21 @@
 * neutral wording in the host event bridge ([0c9d242](https://github.com/middag-io/middag-php-framework/commit/0c9d2425e11eb5f76b33e96dffe474f5a98b3b20))
 * scope the Moodle HostContext note to one plugin per site ([b2cfff3](https://github.com/middag-io/middag-php-framework/commit/b2cfff3246fd0ef1747027ba03d5987ef5c6252f))
 * state the connection contract semantics ([81382b5](https://github.com/middag-io/middag-php-framework/commit/81382b5dd722030b5db22d7409ef1688506294c4))
+
+### Consumer impact
+
+- `@internal` → `@api` promotions, additive: `Http\HttpKernel` (extension base: the constructor and the protected seams `handleSymfony()`, `applyRouteAuth()` and `applyPlatformAuth()` are contract), `Kernel\Loader\HookfileLoader`, `Http\Contract\RouteLoaderInterface`, `Http\Routing\RouteLoader`, `Form\Field\AbstractField` and the concrete fields returned by `FieldFactory`, `Http\Inertia\InertiaResponse`, `DeferProp`, `MergeProp`, `OptionalProp`, the contracts `DeferrableInterface`, `IgnoreFirstLoadInterface` and `MergeableInterface`, and `MiddagLifecycleViolationException`.
+- A controller that throws a Symfony `HttpExceptionInterface` now answers with that exception's status and headers instead of 500. Error codes: `not_found` (404), `method_not_allowed` (405), `http_error` (any other status). Below 500 the client sees the exception message; for 5xx it sees the status text.
+- `DefaultExceptionRenderer` HTML-escapes the message of its HTML page and sends `Content-Type: text/html; charset=UTF-8`. An adapter that overrides `renderHtmlPage()` escapes on its own.
+- `#[Auth]` protection is the join of every declaration on the controller's path (parent classes, traits including nested ones, overridden or aliased methods): login if any requires it, union of capabilities and requirements, each requirement scoped by the `context` and `instanceId` of its own declaration (options `contextlevel` and `instanceid`). `login: false` applies only in the concrete controller class body (on the class only when no declaration of the action protects it); an opt-out on a base class, in a trait or on an inherited method no longer makes a route public.
+- `#[Middleware]` accumulates along the same path: a middleware declared on a base controller, a trait or an overridden parent method now runs for subclasses, once per id.
+- `#[Auth]` or `#[Middleware]` on an interface fails with a `LogicException`.
+- Invokable controller objects pass the auth gate and `preHandle()`. An `[Fqcn, method]` route whose controller is not in the container is built only when its constructor has no parameters; otherwise it must be registered. A non-controller handler that declares `#[Auth]` is refused.
+- `QueryBuilder::updateOrInsert()` returns `true` after updating an existing row, also on hosts that report 0 affected rows. The count returned by `execute()`, `update()`, `delete()` and `upsert()` may be 0 when the host does not report affected rows.
+- The connection contracts document their semantics (count or 0, empty delete refused, `MiddagPersistenceException` on failure, nested transactions, named parameters). No signature change; adapters align in their own releases.
+- `composer.json` drops the 1.x-era `conflict` on `middag-io/moodle <1.23`.
+- Process-wide static state (facade container, Inertia configuration, Model resolvers, host identity) is documented in `API-STABILITY.md`: two consumers in one PHP process need their own scoped copy.
+- CI proves Symfony 8.2 on the highest jobs and keeps a job on Symfony 8.1. The declared range is unchanged: `^7.4 || ^8.1`.
 
 ## [2.0.0-rc.2](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.1...v2.0.0-rc.2) (2026-11-25)
 
