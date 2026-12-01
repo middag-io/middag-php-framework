@@ -1,5 +1,43 @@
 # Changelog
 
+## [2.0.0-rc.3](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.2...v2.0.0-rc.3) (2026-12-01)
+
+
+### Features
+
+* adapter extension points in [@api](https://github.com/api), Symfony HTTP exceptions, contract semantics ([16beeb2](https://github.com/middag-io/middag-php-framework/commit/16beeb25eca296dce20306f5b41784bcd20acf78))
+* honor Symfony HTTP exceptions in the kernel ([17e2856](https://github.com/middag-io/middag-php-framework/commit/17e2856c8fd29e5887b5a4cf19b688e4e5553ba7))
+* promote the adapter extension points to [@api](https://github.com/api) ([4ed7ed9](https://github.com/middag-io/middag-php-framework/commit/4ed7ed9f5501d109191577138848071b931703b2))
+* promote the Inertia prop contracts to [@api](https://github.com/api) ([6f482b2](https://github.com/middag-io/middag-php-framework/commit/6f482b2b49e5c20f03d41ae4128ab5d95cdfea1e))
+
+
+### Bug Fixes
+
+* #[Auth] protection and #[Middleware] follow the controller ancestry ([2ed6cbf](https://github.com/middag-io/middag-php-framework/commit/2ed6cbf5016add66255af7062bab6649c665d10a))
+* a class opt-out yields to protected actions, trait aliases match case-insensitively, requirements keep the scope of their declaration ([e3afb5f](https://github.com/middag-io/middag-php-framework/commit/e3afb5fba9b0204e24db622ec34a3bfbc0030503))
+* a controller inherits the class-level #[Auth] of its parent classes ([524b40a](https://github.com/middag-io/middag-php-framework/commit/524b40a0156d5d6f1c7c20bc1ac71d712ed4b949))
+* escape the message of the HTML error page ([cff4e62](https://github.com/middag-io/middag-php-framework/commit/cff4e62f65164925a8ee585c6435a1ed6827de44))
+* gate closures of controller actions answered by __call and refuse closures that cannot be gated ([69282bf](https://github.com/middag-io/middag-php-framework/commit/69282bf8c3ef8fb5ae06e5c1f92b261265f6aac9))
+* gate method closures before refusing closure attributes, and treat magic-answered names as named ([b518421](https://github.com/middag-io/middag-php-framework/commit/b518421bcb543109b95a3a929bb35e15e39e8e65))
+* join #[Auth] protection over the whole path, honor opt-out only in the concrete class, accumulate #[Middleware], gate invokable controllers ([ae6130a](https://github.com/middag-io/middag-php-framework/commit/ae6130ae4620c6190517b78385295001bd0c5d37))
+* keep server-error messages of Symfony HTTP exceptions private ([9fc1395](https://github.com/middag-io/middag-php-framework/commit/9fc13952e0b7d2c2a590e31e6333bb7c9a8ceab2))
+* protection inherits and opt-out does not; #[Middleware] accumulates along the ancestry ([298b354](https://github.com/middag-io/middag-php-framework/commit/298b354b6c28b0dad70c113600bd8357c5a326a4))
+* read protection from every declaration regardless of trait copies, and route first-class callables of controller actions through the gate ([b70eb5d](https://github.com/middag-io/middag-php-framework/commit/b70eb5d74aa000bc460d54d22fbfcbbebad4d4af))
+* resolve #[Auth] and #[Middleware] through overridden methods, traits and parents; refuse them on interfaces; build controllers the container does not hold ([38743b1](https://github.com/middag-io/middag-php-framework/commit/38743b13a1d97df27fe2cd8aff0bef5fe0c78fc1))
+* route-style error codes for Symfony HTTP exceptions ([c80c3b6](https://github.com/middag-io/middag-php-framework/commit/c80c3b69ba08a084ced364b52119ae1d7a2033e7))
+* updateOrInsert no longer depends on the affected row count ([718ce87](https://github.com/middag-io/middag-php-framework/commit/718ce8791ee29a567117635b930c80038ff8ecbd))
+
+
+### Documentation
+
+* correct the HostContext multi-component note ([507c374](https://github.com/middag-io/middag-php-framework/commit/507c374b5caf1b37a8b677238c1cf1b02b4d6679))
+* describe process-wide state and the adapter conflict rule ([37bd148](https://github.com/middag-io/middag-php-framework/commit/37bd148550159abbc2f47e07601bfa9ec65c35cf))
+* fix two docblock typos ([9f44d76](https://github.com/middag-io/middag-php-framework/commit/9f44d7675659cc3521a53adf993667da18fe88f3))
+* neutral wording in public comments and examples ([54109a6](https://github.com/middag-io/middag-php-framework/commit/54109a67f93905d12f8cfccd335153943ae03eb4))
+* neutral wording in the host event bridge ([0c9d242](https://github.com/middag-io/middag-php-framework/commit/0c9d2425e11eb5f76b33e96dffe474f5a98b3b20))
+* scope the Moodle HostContext note to one plugin per site ([b2cfff3](https://github.com/middag-io/middag-php-framework/commit/b2cfff3246fd0ef1747027ba03d5987ef5c6252f))
+* state the connection contract semantics ([81382b5](https://github.com/middag-io/middag-php-framework/commit/81382b5dd722030b5db22d7409ef1688506294c4))
+
 ## [2.0.0-rc.2](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.1...v2.0.0-rc.2) (2026-11-25)
 
 
