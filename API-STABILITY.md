@@ -402,10 +402,29 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 
 | Contract | Role |
 |---|---|
-| `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path). Registered once at boot via `HostContext`. |
+| `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
 | `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. |
-| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. No OSS implementation ships here; it is fulfilled by `middag-io/core` or a host adapter. |
+| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. No open-source implementation ships; see the table below. |
+
+### Ports without an open-source implementation
+
+Every port either has an open-source default in this package or is needed only by a host that provides it. These ports have no default here; the table says who fulfils each one.
+
+| Port | Fulfilled by |
+|---|---|
+| `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
+| `Kernel\Contract\KernelInterface` | The Moodle and WordPress adapters |
+| `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
+| `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
+| `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
+| `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
+| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`Runtime\Kernel`) and the standalone demo |
+| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
+| `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
+| `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
+| `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
+| `Bus\Contract\SignalDispatcherInterface` | The proprietary core |
 
 ## Validation errors on the wire
 

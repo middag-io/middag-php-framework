@@ -134,10 +134,11 @@ the framework itself.
 The source tree is **concern-first**: each concern (`Bus/`, `Database/`,
 `Persistence/`, `Http/`, `Kernel/`, `Form/`, `Logging/`, …) is a top-level
 directory that owns its own `Contract/`. There is no single top-level
-`Contract/` or `Infrastructure/` layer. Every host-facing contract ships an OSS
-default implementation in-tree, so the framework runs with no adapter at all
-(`EnvConfigResolver`, `PdoConnectionAdapter`, `NullUserContextResolver`,
-`InertiaRenderer`).
+`Contract/` or `Infrastructure/` layer. Every port either has an OSS default
+in-tree (`EnvConfigResolver`, `PdoConnectionAdapter`, `NullUserContextResolver`,
+`InertiaRenderer`) or is needed only by a host that provides it; the ports
+without a default are listed in
+[`API-STABILITY.md`](API-STABILITY.md#ports-without-an-open-source-implementation).
 
 The full technical reference — the concern map, the 3-tier layout rule, the
 bridge contracts, the Active-Record / Eloquent compatibility matrix, and the
