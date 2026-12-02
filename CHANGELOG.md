@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.0.0-rc.4](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.3...v2.0.0-rc.4) (2026-12-02)
+
+
+### Features
+
+* add the AffectedRows capability and state that the capability enum is open ([824d22f](https://github.com/middag-io/middag-php-framework/commit/824d22f54d0629795e7eabd8abedf7991bb7ebef))
+* carry the declaration scope of a capability requirement apart from the options it states ([2aad0f2](https://github.com/middag-io/middag-php-framework/commit/2aad0f22419996621806e2ec19d41e37382fde88))
+* make the concrete [@api](https://github.com/api) classes without a subclass final ([d000af3](https://github.com/middag-io/middag-php-framework/commit/d000af317b017d0fcb78d7f360dfe65a899ff582))
+* make the route loader final ([ea56924](https://github.com/middag-io/middag-php-framework/commit/ea56924c781357324d4403e6118448a57d9c6583))
+* move the CORS middleware and the Flysystem filesystem to the internal surface ([920abeb](https://github.com/middag-io/middag-php-framework/commit/920abebe5e55d7395764c5bcf03148f4127cf310))
+* rename the host-free runtime to StandaloneRuntime ([861b774](https://github.com/middag-io/middag-php-framework/commit/861b7747d673bc7b6fb64272dba2f32cba0d9a43))
+* resolve a requirement's checked scope in the framework, set the declaration scope only in the join, and count host and definition in its identity ([2980d18](https://github.com/middag-io/middag-php-framework/commit/2980d1881dee09acbfa07bc2675f5424579057cc))
+
+
+### Documentation
+
+* align the README with the release candidate surface ([d01d6e7](https://github.com/middag-io/middag-php-framework/commit/d01d6e74ef1b88bf6b2e6487b52ebca020c6be1d))
+* describe the host context slot, the trusted output opt-out and the fail-closed closure case ([16d07d1](https://github.com/middag-io/middag-php-framework/commit/16d07d136971c24a6f002251a4342f0f7a596b5e))
+* keep Debug and Environment out of the extension points, point adapters to scope(), and name who fulfils the failed-module registry ([824fba7](https://github.com/middag-io/middag-php-framework/commit/824fba717354c5eb99b0ba3159f5bbd5c301d840))
+* list the ports without an open-source implementation and who fulfils each ([32080da](https://github.com/middag-io/middag-php-framework/commit/32080daa8e80b0864b34e04b5e67f7956119b48a))
+* name the adapter releases that refuse #[Auth] outside their base ([d3df96d](https://github.com/middag-io/middag-php-framework/commit/d3df96d90e71478b9ea7f58184ba16905179c029))
+* name the standalone runtime in the kernel contract without importing it ([851e5b3](https://github.com/middag-io/middag-php-framework/commit/851e5b32e6604cc7763f18c34d3a92bb8f73756a))
+* say the standalone runtime has no compiled container, not no container ([3c7ba6c](https://github.com/middag-io/middag-php-framework/commit/3c7ba6ca7817b8bc9526d495a37815d57efcc2ea))
+* state the shared-MAJOR rule and the per-repository window in a few lines and link the policy ([3d79731](https://github.com/middag-io/middag-php-framework/commit/3d79731583609ce9bcea94ec759e93bfb9898cd6))
+* state what using, implementing and extending an [@api](https://github.com/api) type is promised, and that parameter names are part of the contract ([e8d15cb](https://github.com/middag-io/middag-php-framework/commit/e8d15cbe6a767e15e6b2c0a2e82d86b52befd259))
+
 ## [2.0.0-rc.3](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.2...v2.0.0-rc.3) (2026-12-01)
 
 
