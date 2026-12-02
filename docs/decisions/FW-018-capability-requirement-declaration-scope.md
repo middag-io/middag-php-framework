@@ -46,6 +46,7 @@ With one merged array none of these can be done, so an adapter either guesses or
 - The join's de-duplication counts the declaration scope as part of a requirement's identity: the same capability declared under two scopes is checked under both.
 - Adapters authorize with this order: the requirement's `options`, then its definition's options, then the declaration scope, then the adapter's own default. Each adapter decides, and documents, how it refuses values that come from different sources.
 - No compatibility path: adapters that read the scope from `options` move to `declarationScope` in the same release candidate.
+- The shape of `options` changes in `2.0.0-rc.4`. An adapter built for `2.0.0-rc.3` that resolves `2.0.0-rc.4` would read no scope and check at its default. Adapters therefore require `^2.0.0-rc.4` from their first release that reads `declarationScope`, and earlier release candidates get no fix.
 
 ## Consequences
 
