@@ -110,6 +110,28 @@ final class CapabilityRequirementTest extends TestCase
     }
 
     #[Test]
+    public function theConstructorTakesNoDeclarationScope(): void
+    {
+        $parameters = array_map(
+            static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
+            (new \ReflectionMethod(CapabilityRequirement::class, '__construct'))->getParameters(),
+        );
+
+        $this->assertNotContains('declarationScope', $parameters);
+        $this->assertNull((new CapabilityRequirement(reference: new CapabilityReference('local/foo:view')))->declarationScope);
+    }
+
+    #[Test]
+    public function fromARequirementAndWithOptionsKeepItsDeclarationScope(): void
+    {
+        $scope = new \Middag\Framework\Http\Auth\DeclarationScope('course', 5);
+        $scoped = CapabilityRequirement::from('local/foo:view')->withDeclarationScope($scope);
+
+        $this->assertSame($scope, CapabilityRequirement::from($scoped)->declarationScope);
+        $this->assertSame($scope, CapabilityRequirement::from($scoped, ['captype' => 'read'])->declarationScope);
+    }
+
+    #[Test]
     public function fromKeepsADefinitionClassString(): void
     {
         $requirement = CapabilityRequirement::from(CapabilityRequirementTestDefinition::class);

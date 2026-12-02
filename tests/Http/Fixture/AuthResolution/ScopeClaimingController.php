@@ -15,13 +15,12 @@ namespace Middag\Framework\Tests\Http\Fixture\AuthResolution;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
-use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 /**
- * A requirement that states its own options and claims a declaration scope,
- * under a declaration scoped to course 7.
+ * A requirement that states its own options, under a declaration scoped to
+ * course 7.
  *
  * @internal
  */
@@ -33,7 +32,6 @@ use Symfony\Component\HttpFoundation\JsonResponse;
         new CapabilityRequirement(
             reference: new CapabilityReference('explicit:cap'),
             options: ['contextlevel' => 'user', 'instanceid' => 3],
-            declarationScope: new DeclarationScope('block', 1),
         ),
     ],
 )]

@@ -50,6 +50,8 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\OptionalCtorController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ProtectedSubclassOfMethodOptOut;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\SameCapOtherScopeChild;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ScopeClaimingController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\TwoDefinitionsOneKeyController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\TwoHostsOneKeyController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\StaticAuthHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitAliasController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitGuardedController;
@@ -382,13 +384,45 @@ final class AuthResolutionTest extends TestCase
     }
 
     #[Test]
-    public function aRequirementKeepsItsOwnOptionsAndCannotClaimAScope(): void
+    public function aRequirementKeepsItsOwnOptionsApartFromTheDeclarationScope(): void
     {
         $requirements = $this->requirementsByKey(new ScopeClaimingController(), 'act');
 
         self::assertSame(['contextlevel' => 'user', 'instanceid' => 3], $requirements['explicit:cap']->options);
-        // The scope it claimed is replaced by the one of the declaration that carries it.
         self::assertEquals(new DeclarationScope('course', 7), $requirements['explicit:cap']->declarationScope);
+    }
+
+    #[Test]
+    public function definitionObjectsWithOneKeyAndDifferentOptionsAreCheckedSeparately(): void
+    {
+        $auth = $this->resolveAuth(new TwoDefinitionsOneKeyController(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+
+        $options = [];
+
+        foreach ($auth->requirements as $requirement) {
+            self::assertSame('shared:cap', $requirement->key());
+            $options[] = $requirement->definition?->capabilityOptions();
+        }
+
+        self::assertSame([['contextlevel' => 'course', 'instanceid' => 1], ['contextlevel' => 'module', 'instanceid' => 2]], $options);
+    }
+
+    #[Test]
+    public function oneKeyUnderTwoHostsIsCheckedSeparately(): void
+    {
+        $auth = $this->resolveAuth(new TwoHostsOneKeyController(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+
+        $hosts = [];
+
+        foreach ($auth->requirements as $requirement) {
+            $hosts[] = $requirement->reference?->host;
+        }
+
+        self::assertSame(['moodle', 'wordpress'], $hosts);
     }
 
     #[Test]
