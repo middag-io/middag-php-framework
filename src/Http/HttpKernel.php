@@ -20,6 +20,7 @@ use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
+use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
@@ -502,19 +503,33 @@ class HttpKernel implements HttpKernelInterface
             $auth = $attribute->newInstance();
             $arguments = $attribute->getArguments();
 
+            $declaresContext = array_key_exists('context', $arguments) || array_key_exists(2, $arguments);
+            $declaresInstanceId = array_key_exists('instanceId', $arguments) || array_key_exists(3, $arguments);
+
+            // Each requirement carries the scope of the declaration that brought
+            // it, apart from its options; the attribute defaults are not a
+            // declared scope. Any scope the requirement claimed is replaced.
+            $scope = new DeclarationScope(
+                $declaresContext ? $auth->context : null,
+                $declaresInstanceId ? $auth->instanceId : null,
+            );
+
             foreach ($auth->requirements as $requirement) {
-                $scoped = CapabilityRequirement::from(
-                    $requirement,
-                    array_replace(['contextlevel' => $auth->context, 'instanceid' => $auth->instanceId], $requirement->options),
+                $scoped = new CapabilityRequirement(
+                    reference: $requirement->reference,
+                    definitionClass: $requirement->definitionClass,
+                    definition: $requirement->definition,
+                    options: $requirement->options,
+                    declarationScope: $scope,
                 );
                 $requirements[$this->requirementIdentity($scoped)] ??= $scoped;
             }
 
-            if ($context === null && (array_key_exists('context', $arguments) || array_key_exists(2, $arguments))) {
+            if ($context === null && $declaresContext) {
                 $context = $auth->context;
             }
 
-            if ($instanceId === null && (array_key_exists('instanceId', $arguments) || array_key_exists(3, $arguments))) {
+            if ($instanceId === null && $declaresInstanceId) {
                 $instanceId = $auth->instanceId;
             }
         }
@@ -536,7 +551,7 @@ class HttpKernel implements HttpKernelInterface
             ?? $requirement->definitionClass
             ?? ($requirement->definition instanceof CapabilityDefinitionInterface ? $requirement->definition::class : '');
 
-        return $target . '|' . serialize($requirement->options);
+        return $target . '|' . serialize($requirement->options) . '|' . serialize($requirement->declarationScope);
     }
 
     /**

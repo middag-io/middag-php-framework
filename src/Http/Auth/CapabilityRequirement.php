@@ -18,19 +18,27 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 /**
  * Rich capability requirement carried by #[Auth] until a host adapter resolves it.
  *
+ * `options` holds only what the requirement itself states. A definition keeps
+ * its own options (`capabilityOptions()`), and the scope of the declaration
+ * that brought the requirement is in `declarationScope`, which only the
+ * kernel's join of #[Auth] declarations sets. Adapters read them in that
+ * order: options, then the definition's options, then the declaration scope.
+ *
  * @api
  */
 final readonly class CapabilityRequirement
 {
     /**
      * @param null|class-string<CapabilityDefinitionInterface> $definitionClass
-     * @param array<string, mixed>                             $options
+     * @param array<string, mixed>                             $options          what the requirement itself states
+     * @param null|DeclarationScope                            $declarationScope set by the kernel when it joins #[Auth] declarations
      */
     public function __construct(
         public ?CapabilityReference $reference = null,
         public ?string $definitionClass = null,
         public ?CapabilityDefinitionInterface $definition = null,
         public array $options = [],
+        public ?DeclarationScope $declarationScope = null,
     ) {
         if (!$this->reference instanceof CapabilityReference && $this->definitionClass === null && !$this->definition instanceof CapabilityDefinitionInterface) {
             throw new InvalidArgumentException('CapabilityRequirement requires a reference, definition class, or definition object.');
@@ -57,7 +65,7 @@ final readonly class CapabilityRequirement
             return new self(
                 reference: $capability->capabilityReference(),
                 definition: $capability,
-                options: array_replace($capability->capabilityOptions(), $options),
+                options: $options,
             );
         }
 
@@ -99,6 +107,7 @@ final readonly class CapabilityRequirement
             definitionClass: $this->definitionClass,
             definition: $this->definition,
             options: array_replace($this->options, $options),
+            declarationScope: $this->declarationScope,
         );
     }
 }

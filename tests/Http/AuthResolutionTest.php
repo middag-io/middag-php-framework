@@ -25,9 +25,6 @@ use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithContext;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithoutCaps;
-use Middag\Framework\Tests\Http\Fixture\AuthResolution\SameCapOtherScopeChild;
-use Middag\Framework\Tests\Http\Fixture\AuthResolution\ScopeClaimingController;
-use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnscopedDeclarationController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverridingProtectedMethod;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ConcreteMethodOptOut;
@@ -51,12 +48,15 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareInterfaceContro
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\NestedTraitController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\OptionalCtorController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ProtectedSubclassOfMethodOptOut;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\SameCapOtherScopeChild;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\ScopeClaimingController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\StaticAuthHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitAliasController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitMethodOverridingController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitOptOutUnderGuard;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnregisteredGuardedController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnscopedDeclarationController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\WeakerChildController;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
@@ -363,7 +363,7 @@ final class AuthResolutionTest extends TestCase
         $requirements = $this->requirementsByKey(new CapChildWithContext(), 'act');
 
         // The child declares a context but no instance id; the parent declares both.
-        self::assertEquals(new DeclarationScope('module', null), $requirements['child:cap']->declarationScope);
+        self::assertEquals(new DeclarationScope('module'), $requirements['child:cap']->declarationScope);
         self::assertEquals(new DeclarationScope('course', 5), $requirements['parent:cap']->declarationScope);
 
         // The scope is never written into the options.
@@ -377,7 +377,7 @@ final class AuthResolutionTest extends TestCase
         $requirements = $this->requirementsByKey(new UnscopedDeclarationController(), 'act');
 
         // The attribute defaults ('system', 0) are not a declared scope.
-        self::assertEquals(new DeclarationScope(null, null), $requirements['unscoped:cap']->declarationScope);
+        self::assertEquals(new DeclarationScope(), $requirements['unscoped:cap']->declarationScope);
         self::assertSame([], $requirements['unscoped:cap']->options);
     }
 

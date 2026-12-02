@@ -209,6 +209,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Attribute\ValidatedDto`
 - `Middag\Framework\Http\Auth\CapabilityReference`
 - `Middag\Framework\Http\Auth\CapabilityRequirement`
+- `Middag\Framework\Http\Auth\DeclarationScope`
 - `Middag\Framework\Http\Auth\SessionAuthenticator`
 - `Middag\Framework\Http\Auth\SessionUserContextResolver`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
