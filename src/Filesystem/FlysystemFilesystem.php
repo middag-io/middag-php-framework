@@ -26,7 +26,7 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
  * code. Root confinement is delegated to Flysystem's path normalisation
  * (`PathTraversalDetected` on `..` breakout), matching the port's contract.
  *
- * @api
+ * @internal
  */
 final readonly class FlysystemFilesystem implements FilesystemInterface
 {
