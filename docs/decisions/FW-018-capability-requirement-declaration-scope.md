@@ -40,7 +40,10 @@ With one merged array neither can be done, so an adapter either guesses or picks
 
 ### The declaration scope
 
-- `DeclarationScope` is a final readonly value with `?string $context` and `?int $instanceId`, each null when the declaration did not set it. **Null means the `Auth` attribute default of that same declaration: `system` for the context, `0` for the instance id.** It never means "take the value from another declaration" or from the joined string surface (`Auth::$context` and `Auth::$instanceId` after the join, `setRequireCapabilities()`).
+- `DeclarationScope` is a final readonly value with `?string $context` and `?int $instanceId`, each null when the declaration did not set it. Null never means "take the value from another declaration" or from the joined string surface (`Auth::$context` and `Auth::$instanceId` after the join, `setRequireCapabilities()`). What a null field leads to follows from the rules of the checked scope below:
+  - with a null `context`, the declaration sets no level, and the default `system`/`0` applies only when no source sets a level;
+  - a declaration with a `context` other than `system` and a null `instanceId` is a refusal (rule 2), never `<context>`/`0`;
+  - a declaration with an `instanceId` and a null `context` is a refusal (rule 3) when the level comes from the default.
 - `CapabilityRequirement` gains a readonly field `declarationScope` of type `?DeclarationScope`. Its constructor does not accept it: only the kernel join sets it, through an `@internal` method, from the `#[Auth]` that brought the requirement, replacing any scope the requirement had. A requirement cannot claim a scope. Outside the join (a requirement built by a consumer, or read by an adapter that does not run the join, such as a host kernel that reads `#[Auth]` itself), the field is null, and such an adapter uses the declaration it read.
 - `CapabilityRequirement::from()` with a requirement, and `withOptions()`, keep the requirement's `declarationScope`.
 - The join no longer writes `contextlevel` or `instanceid` into `options`.
@@ -59,7 +62,7 @@ The sources, from highest to lowest: (1) the requirement's `options`, (2) the de
 
 1. The context level and the instance id are resolved as one pair, from the highest source that sets `contextlevel` (for the declaration scope: a non-null `context`). If no source sets it, the pair is the default.
 2. The instance id comes from that same source. If that source sets no instance id, a `system` level takes `0`, and any other level is a refusal.
-3. A source higher than the one that sets the level, which sets `instanceid` without `contextlevel`, is a refusal.
+3. A source that sets `instanceid` without `contextlevel`, and is higher than the source the level comes from (the default included), is a refusal.
 4. A level that is not a non-empty string, or an instance id that is not a non-negative integer (an integer string counts), is a refusal.
 5. A refusal is `null`. The adapter denies the requirement; it never falls back to another scope.
 
