@@ -42,6 +42,8 @@ final class PdoConnectionAdapterTest extends TestCase
         self::assertFalse($adapter->supports(Capability::Upsert));
         self::assertFalse($adapter->supports(Capability::SchemaDiff));
         self::assertFalse($adapter->supports(Capability::RowLock));
+        // Not reported until it is proven on a real database.
+        self::assertFalse($adapter->supports(Capability::AffectedRows));
     }
 
     #[Test]
