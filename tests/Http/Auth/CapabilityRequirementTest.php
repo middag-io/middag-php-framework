@@ -15,10 +15,13 @@ namespace Middag\Framework\Tests\Http\Auth;
 use InvalidArgumentException;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
+use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
+use ReflectionParameter;
 
 /**
  * @internal
@@ -106,29 +109,29 @@ final class CapabilityRequirementTest extends TestCase
         $this->assertSame('local/foo:configure', $requirement->key());
         // Only what the requirement states: the definition's options stay on the definition.
         $this->assertSame(['captype' => 'read'], $requirement->options);
-        $this->assertNull($requirement->declarationScope);
+        $this->assertNull($requirement->declarationScope());
     }
 
     #[Test]
     public function theConstructorTakesNoDeclarationScope(): void
     {
         $parameters = array_map(
-            static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
-            (new \ReflectionMethod(CapabilityRequirement::class, '__construct'))->getParameters(),
+            static fn (ReflectionParameter $parameter): string => $parameter->getName(),
+            (new ReflectionMethod(CapabilityRequirement::class, '__construct'))->getParameters(),
         );
 
         $this->assertNotContains('declarationScope', $parameters);
-        $this->assertNull((new CapabilityRequirement(reference: new CapabilityReference('local/foo:view')))->declarationScope);
+        $this->assertNull((new CapabilityRequirement(reference: new CapabilityReference('local/foo:view')))->declarationScope());
     }
 
     #[Test]
     public function fromARequirementAndWithOptionsKeepItsDeclarationScope(): void
     {
-        $scope = new \Middag\Framework\Http\Auth\DeclarationScope('course', 5);
+        $scope = new DeclarationScope('course', 5);
         $scoped = CapabilityRequirement::from('local/foo:view')->withDeclarationScope($scope);
 
-        $this->assertSame($scope, CapabilityRequirement::from($scoped)->declarationScope);
-        $this->assertSame($scope, CapabilityRequirement::from($scoped, ['captype' => 'read'])->declarationScope);
+        $this->assertSame($scope, CapabilityRequirement::from($scoped)->declarationScope());
+        $this->assertSame($scope, CapabilityRequirement::from($scoped, ['captype' => 'read'])->declarationScope());
     }
 
     #[Test]

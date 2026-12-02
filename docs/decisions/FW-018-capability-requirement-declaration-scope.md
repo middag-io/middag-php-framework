@@ -44,8 +44,8 @@ With one merged array neither can be done, so an adapter either guesses or picks
   - with a null `context`, the declaration sets no level, and the default `system`/`0` applies only when no source sets a level;
   - a declaration with a `context` other than `system` and a null `instanceId` is a refusal (rule 2), never `<context>`/`0`;
   - a declaration with an `instanceId` and a null `context` is a refusal (rule 3) when the level comes from the default.
-- `CapabilityRequirement` gains a readonly field `declarationScope` of type `?DeclarationScope`. Its constructor does not accept it: only the kernel join sets it, through an `@internal` method, from the `#[Auth]` that brought the requirement, replacing any scope the requirement had. A requirement cannot claim a scope. Outside the join (a requirement built by a consumer, or read by an adapter that does not run the join, such as a host kernel that reads `#[Auth]` itself), the field is null, and such an adapter uses the declaration it read.
-- `CapabilityRequirement::from()` with a requirement, and `withOptions()`, keep the requirement's `declarationScope`.
+- `CapabilityRequirement` gains the declaration scope, read through the accessor `declarationScope(): ?DeclarationScope`; the requirement stays immutable from outside. Its constructor does not accept the scope: only the kernel join sets it, through an `@internal` method (`withDeclarationScope()`), from the `#[Auth]` that brought the requirement, replacing any scope the requirement had. A requirement cannot claim a scope. Outside the join (a requirement built by a consumer, or read by an adapter that does not run the join, such as a host kernel that reads `#[Auth]` itself), the scope is null, and such an adapter uses the declaration it read.
+- `CapabilityRequirement::from()` with a requirement, and `withOptions()`, keep the requirement's declaration scope.
 - The join no longer writes `contextlevel` or `instanceid` into `options`.
 
 ### Options and the definition
@@ -74,8 +74,8 @@ The join keeps one requirement per identity. The identity is the reference key a
 
 ### Release
 
-- No compatibility path: adapters that read the scope or a definition's options from `options` move to `declarationScope`, `scope()` and the definition in the same release candidate.
-- The shape of `options` changes in `2.0.0-rc.4`. An adapter built for `2.0.0-rc.3` that resolves `2.0.0-rc.4` would read no scope and check at its default. Adapters therefore require `^2.0.0-rc.4` from their first release that reads `declarationScope`, and earlier release candidates get no fix.
+- No compatibility path: adapters that read the scope or a definition's options from `options` move to `declarationScope()`, `scope()` and the definition in the same release candidate.
+- The shape of `options` changes in `2.0.0-rc.4`. An adapter built for `2.0.0-rc.3` that resolves `2.0.0-rc.4` would read no scope and check at its default. Adapters therefore require `^2.0.0-rc.4` from their first release that reads `declarationScope()`, and earlier release candidates get no fix.
 
 ## Consequences
 
@@ -83,7 +83,7 @@ The join keeps one requirement per identity. The identity is the reference key a
 - (+) A requirement whose level and instance come from different sources is refused instead of checked on the wrong object.
 - (+) A definition object and a definition class reach adapters the same way.
 - (−) The Moodle adapter changes: both branches of its requirement check (a requirement with a key, and a definition-class requirement) read the scope through `scope()`, with the built definition for a definition class, and deny on null. The joined string surface is no longer a fallback for a requirement that carries a declaration scope.
-- (−) The WordPress REST kernel reads `#[Auth]` itself and does not run the join, so `declarationScope` is null there and it keeps using each declaration's `instanceId`. Its change is the definition level: the instance id of a definition object comes from the definition's options, no longer from `options`.
+- (−) The WordPress REST kernel reads `#[Auth]` itself and does not run the join, so `declarationScope()` is null there and it keeps using each declaration's `instanceId`. Its change is the definition level: the instance id of a definition object comes from the definition's options, no longer from `options`.
 - (−) Definitions that state their scope under another key (`context`) state none until they use `contextlevel`.
 - (−) Code that read `contextlevel` or `instanceid` from a joined requirement's `options` reads nothing there now.
 - Docblocks that describe the old stamp change with the code: `Auth`, `HttpKernel::resolveAuth()`, `CapabilityRequirementAwareInterface` and `CapabilityRequirement`.

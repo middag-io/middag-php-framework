@@ -425,9 +425,9 @@ class HttpKernel implements HttpKernelInterface
      *    inherited method) is ignored;
      *  - protection is joined: login is required if any declaration requires it,
      *    capabilities and requirements are the union of all of them. Each
-     *    declaration stamps its own context and instance id on the requirements
-     *    it brings (options `contextlevel` and `instanceid`, unless the
-     *    requirement sets them), so an ancestor's capability keeps its scope;
+     *    requirement carries the scope of the declaration that brought it in
+     *    `declarationScope()` (null where that declaration set none), never in
+     *    its options, so an ancestor's capability keeps its scope;
      *    the joined `context` and `instanceId` (the string surface) come from the
      *    nearest declaration that sets them (method-level before class-level,
      *    concrete before ancestors).
@@ -515,13 +515,7 @@ class HttpKernel implements HttpKernelInterface
             );
 
             foreach ($auth->requirements as $requirement) {
-                $scoped = new CapabilityRequirement(
-                    reference: $requirement->reference,
-                    definitionClass: $requirement->definitionClass,
-                    definition: $requirement->definition,
-                    options: $requirement->options,
-                    declarationScope: $scope,
-                );
+                $scoped = $requirement->withDeclarationScope($scope);
                 $requirements[$this->requirementIdentity($scoped)] ??= $scoped;
             }
 
@@ -547,11 +541,16 @@ class HttpKernel implements HttpKernelInterface
      */
     private function requirementIdentity(CapabilityRequirement $requirement): string
     {
-        $target = $requirement->key()
-            ?? $requirement->definitionClass
-            ?? ($requirement->definition instanceof CapabilityDefinitionInterface ? $requirement->definition::class : '');
+        $definition = $requirement->definition;
 
-        return $target . '|' . serialize($requirement->options) . '|' . serialize($requirement->declarationScope);
+        return serialize([
+            $requirement->key(),
+            $requirement->reference?->host,
+            $requirement->definitionClass ?? ($definition instanceof CapabilityDefinitionInterface ? $definition::class : null),
+            $definition?->capabilityOptions(),
+            $requirement->options,
+            $requirement->declarationScope(),
+        ]);
     }
 
     /**

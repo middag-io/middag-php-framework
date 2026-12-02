@@ -35,8 +35,8 @@ use PHPUnit\Framework\TestCase;
 final class CapabilityRequirementScopeTest extends TestCase
 {
     /**
-     * @param array<string, mixed>      $options
-     * @param null|array<string, mixed> $definitionOptions
+     * @param array<string, mixed>          $options
+     * @param null|array<string, mixed>     $definitionOptions
      * @param null|array{0: string, 1: int} $expected
      */
     #[Test]
@@ -69,7 +69,7 @@ final class CapabilityRequirementScopeTest extends TestCase
     {
         yield 'no source: the default' => [[], null, null, ['system', 0]];
 
-        yield 'a declaration that sets nothing: the default' => [[], null, new DeclarationScope(null, null), ['system', 0]];
+        yield 'a declaration that sets nothing: the default' => [[], null, new DeclarationScope(), ['system', 0]];
 
         yield 'the declaration scope' => [[], null, new DeclarationScope('course', 5), ['course', 5]];
 
@@ -83,7 +83,7 @@ final class CapabilityRequirementScopeTest extends TestCase
 
         yield 'refused: a definition level whose instance would come from the declaration' => [[], ['contextlevel' => 'course'], new DeclarationScope('module', 9), null];
 
-        yield 'refused: a declared non-system context without an instance id' => [[], null, new DeclarationScope('course', null), null];
+        yield 'refused: a declared non-system context without an instance id' => [[], null, new DeclarationScope('course'), null];
 
         yield 'refused: a declared instance id without a context' => [[], null, new DeclarationScope(null, 5), null];
 

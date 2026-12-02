@@ -29,7 +29,7 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * - Protection is joined: login is required if any declaration requires it;
  *   capabilities and requirements are the union of all declarations. Each
  *   requirement carries the scope of the declaration that brought it in
- *   `declarationScope` (the `context` and `instanceId` that declaration set,
+ *   `declarationScope()` (the `context` and `instanceId` that declaration set,
  *   null where it set none), apart from the options the requirement states,
  *   so an ancestor's capability keeps its scope. The joined
  *   `context` and `instanceId` (the string surface) come from the nearest
