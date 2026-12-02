@@ -16,8 +16,8 @@ namespace Middag\Framework\Shared\Util;
  * Environment detection (platform-agnostic).
  *
  * Static helper exposing `isDevelopment()` / `isProduction()` / `isTesting()`.
- * Adapters subclass this and override `detectHostEnvironment()` to plug in
- * platform-specific signals (e.g. a host config flag or platform env var).
+ * The class is not an extension point: the adapters call it directly, so a
+ * subclass changes nothing. Its protected hooks are internal.
  *
  * @api
  */
@@ -78,16 +78,18 @@ class Environment
     }
 
     /**
-     * Adapter hook — return the host platform's environment hint or null.
+     * The host platform's environment hint, or null: none by default.
      *
-     * Default: no host-specific detection. A host-specific subclass
-     * inspects platform globals/config and returns a normalized string.
+     * @internal
      */
     protected static function detectHostEnvironment(): ?string
     {
         return null;
     }
 
+    /**
+     * @internal
+     */
     protected static function normalizeEnv(string $env): string
     {
         $env = strtolower(trim($env));

@@ -71,7 +71,7 @@ A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR car
 
 - **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and catching an `@api` type keep working across MINOR and PATCH releases.
 - **Implementing and extending bind both sides.** For an `@api` interface, or an `@api` class that is not `final`, a new method or a new parameter on an overridable method (even an optional one) is a **MAJOR** change. A new optional parameter is a MINOR change only on a `final` class, its constructor included.
-- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, `Kernel\ServiceProvider`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect`, `Database\Schema\MysqlMigrationRunner`, `Shared\Util\Debug` and `Shared\Util\Environment`.
+- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, `Kernel\ServiceProvider`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
 - **Adapter wrappers are a second tier.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), the classes that wrap a host API are not extension points: they are not for subclassing, and their signatures may change in a MINOR when the host changes. Each adapter names its own extension points in its `API-STABILITY.md`.
 - **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
@@ -425,7 +425,7 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
-| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`Runtime\Kernel`) and the standalone demo |
+| `Kernel\Contract\FailedModuleRegistryInterface` | The proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |

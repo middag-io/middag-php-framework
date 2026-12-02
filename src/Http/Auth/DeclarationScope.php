@@ -17,9 +17,10 @@ namespace Middag\Framework\Http\Auth;
  *
  * The kernel sets it on each requirement when it joins the declarations on an
  * action's path. Each field is null when the declaration did not set it: the
- * attribute's defaults are not a declared scope. Adapters read a requirement's
- * own options first, then its definition's options, then this scope, then
- * their own default.
+ * attribute's defaults are not a declared scope. Adapters do not read it
+ * directly: {@see CapabilityRequirement::scope()} resolves the scope to check,
+ * with `system`/0 as the fixed lowest source, and an adapter denies the
+ * requirement when that returns null.
  *
  * @api
  */
