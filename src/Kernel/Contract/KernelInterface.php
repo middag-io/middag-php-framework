@@ -25,7 +25,7 @@ use Psr\Container\ContainerInterface;
  *
  * The framework ships no implementation of this interface: the Moodle and
  * WordPress adapters provide the concrete kernels. The standalone runtime
- * ({@see \Middag\Framework\Runtime\StandaloneRuntime}) does not implement it.
+ * (`Runtime\StandaloneRuntime`) does not implement it.
  * The contract pins the lifecycle a host kernel must satisfy.
  *
  * @api
