@@ -96,7 +96,7 @@ final class CapabilityRequirementTest extends TestCase
     }
 
     #[Test]
-    public function fromExpandsADefinitionObjectAndMergesItsOptions(): void
+    public function fromKeepsADefinitionObjectWithoutMergingItsOptions(): void
     {
         $definition = new CapabilityRequirementTestDefinition();
 
@@ -104,8 +104,9 @@ final class CapabilityRequirementTest extends TestCase
 
         $this->assertSame($definition, $requirement->definition);
         $this->assertSame('local/foo:configure', $requirement->key());
-        // Definition options are the base; the passed options win on conflict.
-        $this->assertSame(['captype' => 'read', 'contextlevel' => 'course'], $requirement->options);
+        // Only what the requirement states: the definition's options stay on the definition.
+        $this->assertSame(['captype' => 'read'], $requirement->options);
+        $this->assertNull($requirement->declarationScope);
     }
 
     #[Test]

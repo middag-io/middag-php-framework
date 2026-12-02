@@ -128,10 +128,7 @@ final class AuthTest extends TestCase
 
         $this->assertSame(['local/foo:configure'], $auth->capabilities);
         $this->assertSame($definition, $auth->requirements[0]->definition);
-        $this->assertSame([
-            'captype' => 'write',
-            'contextlevel' => 'course',
-        ], $auth->requirements[0]->options);
+        $this->assertSame([], $auth->requirements[0]->options);
     }
 
     #[Test]
