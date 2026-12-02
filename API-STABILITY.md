@@ -52,8 +52,9 @@ The framework keeps process-wide static state: the facade container, the Inertia
 - **The `1.x` line is pre-stable and unsupported.** It carries no
   compatibility promise, no deprecation cycle, no backports and no security
   fixes. A breaking change may ship in a `1.x` minor.
-- **The cut to `2.0.0` is clean.** There is no upgrade path from `1.x`. The
-  `CHANGELOG` continues across the cut.
+- **The cut to `2.0.0` is clean.** There is no supported upgrade path from
+  `1.x` or from the release candidates. [`UPGRADING.md`](UPGRADING.md) starts
+  at `2.0.0`. The `CHANGELOG` continues across the cut.
 
 ## Versioning from `2.0.0`
 
