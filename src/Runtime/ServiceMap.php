@@ -20,7 +20,7 @@ use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
  * The smallest PSR-11 a standalone process can boot with: a map of ids to
  * instances, or to closures that build them on first use.
  *
- * {@see StandaloneKernel} needs a container to resolve command handlers and
+ * {@see StandaloneRuntime} needs a container to resolve command handlers and
  * signal consumers by class name, and a host that has no framework of its own
  * has nothing to hand it. Requiring such a host to bring a DI container to run
  * one worker would defeat the point of a *minimal* kernel — so this exists, and

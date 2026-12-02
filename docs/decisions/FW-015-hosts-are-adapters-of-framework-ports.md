@@ -51,7 +51,7 @@ Every host capability the framework needs is a port: an interface the framework 
 | No adapter directory and no host namespace in `src/` | test `tests/Architecture/NoHostAdapterDirectoryTest.php`; deptrac `Host` layer in `composer check:portability` | coded |
 | Every port has an OSS default; port-by-host matrix | doc `docs-middag-dev:docs/framework/reference/bridge-contracts.md` | coded |
 | Bootstrap contracts an adapter implements | doc `docs-middag-dev:docs/framework/reference/bootstrap-contracts.md` | coded |
-| The framework runs standalone | tests `tests/Runtime/StandaloneKernelTest.php`, `tests/Http/StandaloneKernelTest.php` | coded |
+| The framework runs standalone | tests `tests/Runtime/StandaloneRuntimeTest.php`, `tests/Http/StandaloneKernelTest.php` | coded |
 | Standalone runtime reference | doc `docs-middag-dev:docs/framework/reference/standalone-runtime.md` | planned |
 | Logging and observability ports | doc `docs-middag-dev:docs/framework/reference/logging-and-observability.md` | planned |
 | No product-named default in `src/` | guard test | planned |

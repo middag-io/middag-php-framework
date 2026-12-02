@@ -16,7 +16,7 @@ use Middag\Framework\Bus\Command\CommandWorker;
 use Middag\Framework\Bus\Transport\InMemoryTransport;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Runtime\ServiceMap;
-use Middag\Framework\Runtime\StandaloneKernel;
+use Middag\Framework\Runtime\StandaloneRuntime;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommandHandler;
 use PDO;
@@ -33,8 +33,8 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversClass(StandaloneKernel::class)]
-final class StandaloneKernelTest extends TestCase
+#[CoversClass(StandaloneRuntime::class)]
+final class StandaloneRuntimeTest extends TestCase
 {
     protected function setUp(): void
     {
@@ -110,7 +110,7 @@ final class StandaloneKernelTest extends TestCase
     public function theConnectionIsTheOnePdoThatWasHandedIn(): void
     {
         $pdo = $this->pdo();
-        $kernel = new StandaloneKernel($pdo);
+        $kernel = new StandaloneRuntime($pdo);
 
         self::assertSame($pdo, $kernel->pdo());
         self::assertInstanceOf(ConnectionAdapterInterface::class, $kernel->connection());
@@ -144,9 +144,9 @@ final class StandaloneKernelTest extends TestCase
      * @param array<string, InMemoryTransport>  $transports
      * @param array<class-string, list<string>> $routes
      */
-    private function kernel(array $transports = [], array $routes = []): StandaloneKernel
+    private function kernel(array $transports = [], array $routes = []): StandaloneRuntime
     {
-        return new StandaloneKernel(
+        return new StandaloneRuntime(
             pdo: $this->pdo(),
             // Convention resolution: {Command}Handler.
             services: new ServiceMap([

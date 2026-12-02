@@ -362,7 +362,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Runtime
 
 - `Middag\Framework\Runtime\ServiceMap`
-- `Middag\Framework\Runtime\StandaloneKernel`
+- `Middag\Framework\Runtime\StandaloneRuntime`
 
 ### Security
 

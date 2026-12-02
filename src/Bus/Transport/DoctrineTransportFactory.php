@@ -18,7 +18,7 @@ use InvalidArgumentException;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Command\CommandWorker;
 use Middag\Framework\Bus\Contract\TransportInterface;
-use Middag\Framework\Runtime\StandaloneKernel;
+use Middag\Framework\Runtime\StandaloneRuntime;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\PostgreSqlConnection;
@@ -125,7 +125,7 @@ final readonly class DoctrineTransportFactory
      * Build the transport.
      *
      * The DBAL connection arrives in `$config` rather than being created here:
-     * a standalone host that also runs {@see StandaloneKernel} has exactly ONE
+     * a standalone host that also runs {@see StandaloneRuntime} has exactly ONE
      * database connection, and the whole objection to Doctrine-under-Moodle is
      * about opening a second one. Handing the same connection in (and taking
      * its native PDO for the kernel) is what keeps that honest — and it is what
