@@ -39,9 +39,9 @@ interface ConnectionInterface
      *
      * @param array<int|string, mixed> $params
      *
-     * @return int the affected row count, or 0 when the host does not report
-     *             it; callers must not read 0 as "nothing changed" unless the
-     *             adapter reports counts
+     * @return int the affected row count when the adapter supports
+     *             Capability::AffectedRows; otherwise a successful write may
+     *             return 0, which must not be read as "nothing changed"
      *
      * @throws MiddagPersistenceException when the statement fails
      */

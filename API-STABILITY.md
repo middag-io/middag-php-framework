@@ -78,8 +78,8 @@ The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line onc
 Not every `@api` enum can grow in a MINOR. It depends on what code does with a value it does not know. This mirrors the policy of
 [`middag-io/ui`](https://github.com/middag-io/middag-php-ui/blob/main/API-STABILITY.md).
 
-- **Control enums** drive behavior or are matched exhaustively, and the framework rejects an unknown value instead of guessing. Adding a value to one is a **MAJOR** change. The framework's `@api` enums are all control enums: `Database\Enum\Capability`, `Logging\Enum\LogLevel` (the PSR-3 level set), `Security\Enum\SignatureEncoding`, `Shared\Enum\DebugMode` and `Shared\Enum\Operator` (compiled to SQL; an unknown operator is refused).
-- **Open enums** reach a consumer that falls back to a safe default for a value it does not know. Adding a value to one is a **MINOR** change. The framework exposes no open `@api` enum today. A new one must say so in its docblock.
+- **Control enums** drive behavior or are matched exhaustively, and the framework rejects an unknown value instead of guessing. Adding a value to one is a **MAJOR** change. The framework's control enums are `Logging\Enum\LogLevel` (the PSR-3 level set), `Security\Enum\SignatureEncoding`, `Shared\Enum\DebugMode` and `Shared\Enum\Operator` (compiled to SQL; an unknown operator is refused).
+- **Open enums** reach a consumer that falls back to a safe default for a value it does not know. Adding a value to one is a **MINOR** change. The framework's open enum is `Database\Enum\Capability`: every implementer of `ConnectionAdapterInterface` answers `false` for a case it does not know. A new open enum must say so in its docblock.
 - **Removing or renaming a value** of any enum is always a **MAJOR** change.
 
 ## Deprecation
