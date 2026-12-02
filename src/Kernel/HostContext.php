@@ -15,36 +15,20 @@ namespace Middag\Framework\Kernel;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 
 /**
- * Composition-root registry for the active {@see HostComponentContextInterface}.
+ * A static slot where the host bootstrap stores its
+ * {@see HostComponentContextInterface}.
  *
- * The host composition root calls {@see self::set()} once during bootstrap;
- * adapter helpers (which are often static and live outside the DI graph) read
- * the registered context via {@see self::get()}. {@see self::get()} returns null
- * when no host has configured a context, letting callers fall back safely
- * instead of failing.
+ * The bootstrap calls {@see self::set()} once; {@see self::get()} returns what
+ * it stored, or null when nothing was stored. No library reads this slot: the
+ * neutral bridge between the adapters is {@see HostComponentContextInterface},
+ * which adapters receive by injection. The slot only keeps the value for host
+ * code that has no container at hand.
  *
- * Mirrors the {@see ContainerFactory} boot-seam philosophy: the generic adapter
- * exposes the seam, the host wires the concrete value.
- *
- * Multi-host limitation (read before using in a multi-component host): this is a
- * single global slot, so it models exactly one active host per process. Moodle
- * does not boot one plugin per request: it includes the lib.php of every plugin
- * that has a callback in use, and cron runs the tasks of all plugins in one
- * process. On Moodle the slot therefore follows the adapter's component
- * context, which accepts one plugin built on this adapter per site and throws
- * on a second. The slot
- * is NOT safe when several host components share a process without such a
- * guard: multiple WordPress plugins built on middag-io/wordpress in the same
- * request would each call {@see self::set()} and the last write silently wins,
- * leaking one plugin's identity, version, and paths into the others. Such
- * consumers must NOT read this seam; they inject
- * {@see HostComponentContextInterface} through their own DI container, which
- * keeps the injected host identity isolated per plugin. The facade container,
- * the Inertia configuration and the Model resolvers are process-wide slots too,
- * so they are not isolated by a per-plugin container. A keyed-by-component
- * registry may replace this single slot in a future minor if a framework-level
- * multi-component need arises; until then the slot stays as the single-host
- * seam.
+ * It is one global slot per process. When several host components built on
+ * these libraries share a process (several WordPress plugins in one request),
+ * each would call {@see self::set()} and the last write wins, so such
+ * components must not read the slot: each injects its own
+ * {@see HostComponentContextInterface} through its own container.
  *
  * @api
  */

@@ -41,7 +41,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  *
  * @api
  */
-class InertiaAdapter
+final class InertiaAdapter
 {
     /** @var null|Closure(string, array<string, mixed>): string */
     private static ?Closure $urlGenerator = null;

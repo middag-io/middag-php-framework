@@ -19,7 +19,7 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Transport\MiddagDoctrineTransport;
 use Middag\Framework\Runtime\ServiceMap;
-use Middag\Framework\Runtime\StandaloneKernel;
+use Middag\Framework\Runtime\StandaloneRuntime;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommandHandler;
 use PDO;
@@ -39,7 +39,7 @@ use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
  * `messenger_messages` table it creates for itself. Level 1's acceptance
  * criterion is "a standalone host enqueues and consumes a message through the
  * `CommandWorker` with the `doctrine` transport over SQLite", and
- * {@see self::aStandaloneKernelEnqueuesAndDrainsThroughDoctrine()} is that
+ * {@see self::aStandaloneRuntimeEnqueuesAndDrainsThroughDoctrine()} is that
  * sentence executed — without any downstream package in sight, which is the
  * other half of the criterion.
  *
@@ -112,7 +112,7 @@ final class DoctrineTransportFactoryTest extends TestCase
      * `CommandWorker`, `doctrine` over SQLite, no downstream package.
      */
     #[Test]
-    public function aStandaloneKernelEnqueuesAndDrainsThroughDoctrine(): void
+    public function aStandaloneRuntimeEnqueuesAndDrainsThroughDoctrine(): void
     {
         $dbal = $this->connection();
 
@@ -121,7 +121,7 @@ final class DoctrineTransportFactoryTest extends TestCase
         $pdo = $dbal->getNativeConnection();
         self::assertInstanceOf(PDO::class, $pdo);
 
-        $kernel = new StandaloneKernel(
+        $kernel = new StandaloneRuntime(
             pdo: $pdo,
             services: new ServiceMap([
                 RecordCommand::class . 'Handler' => static fn (): RecordCommandHandler => new RecordCommandHandler(),

@@ -70,7 +70,7 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
  *
  * @api
  */
-final class StandaloneKernel
+final class StandaloneRuntime
 {
     private ?MessageBusInterface $bus = null;
 

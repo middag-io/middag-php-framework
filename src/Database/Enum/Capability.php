@@ -23,6 +23,11 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
  * single contract usable across hosts with very different feature sets
  * (Moodle/$DB, WordPress/$wpdb, standalone PDO, Eloquent).
  *
+ * This enum is open: a MINOR release may add a case. Every implementer of
+ * {@see ConnectionAdapterInterface} answers false for a case it does not know
+ * (a `default => false` arm), so a new case reads as "not supported" until the
+ * adapter opts in.
+ *
  * @api
  */
 enum Capability: string
@@ -79,4 +84,14 @@ enum Capability: string
      * (it locks the whole database), so a SQLite-backed adapter reports false.
      */
     case RowLock = 'row_lock';
+
+    /**
+     * Report the number of rows a write affected.
+     *
+     * When true, the count returned by execute() and by the QueryBuilder's
+     * update() and delete() is the real count. When false, a successful write
+     * may return 0, and 0 must not be read as "nothing changed". Moodle's DML
+     * does not expose the count.
+     */
+    case AffectedRows = 'affected_rows';
 }

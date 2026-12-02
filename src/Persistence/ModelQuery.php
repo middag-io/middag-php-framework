@@ -30,7 +30,7 @@ use Middag\Framework\Persistence\Relation\Relation;
  *
  * @api
  */
-class ModelQuery
+final class ModelQuery
 {
     /** @var list<string> */
     private array $eagerLoad = [];

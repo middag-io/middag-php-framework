@@ -17,7 +17,7 @@ Every type carries a class-level annotation that states its stability:
 
 | Annotation | Meaning |
 |---|---|
-| `@api` | **Public, supported surface.** You may implement, extend, type-hint, instantiate and catch these. Changes follow the versioning rules below. |
+| `@api` | **Public, supported surface.** You may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend an `@api` class that is not `final`. Changes follow the versioning rules below; [Extending](#extending) says what each use is promised. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the framework. |
 
 If a type has neither annotation, treat it as `@internal`.
@@ -62,10 +62,18 @@ From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `mood
 | Part | May carry |
 |---|---|
 | PATCH | Fixes only, per library. Never a change to the `@api` surface. |
-| MINOR | Additive `@api` changes (new contracts, new optional parameters, promoted symbols). Never a break. |
+| MINOR | Additive `@api` changes (new contracts, promoted symbols, a new optional parameter on a `final` class). Never a break for a caller; see [Extending](#extending) for implementers and subclasses. |
 | MAJOR | Breaking `@api` changes, following [Deprecation](#deprecation). |
 
 A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR carries breaking `@api` changes, following [Deprecation](#deprecation).
+
+### Extending
+
+- **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and catching an `@api` type keep working across MINOR and PATCH releases.
+- **Implementing and extending bind both sides.** For an `@api` interface, or an `@api` class that is not `final`, a new method or a new parameter on an overridable method (even an optional one) is a **MAJOR** change. A new optional parameter is a MINOR change only on a `final` class, its constructor included.
+- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, `Kernel\ServiceProvider`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
+- **Adapter wrappers are a second tier.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), the classes that wrap a host API are not extension points: they are not for subclassing, and their signatures may change in a MINOR when the host changes. Each adapter names its own extension points in its `API-STABILITY.md`.
+- **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
 ### The family rule
 
@@ -78,8 +86,8 @@ The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line onc
 Not every `@api` enum can grow in a MINOR. It depends on what code does with a value it does not know. This mirrors the policy of
 [`middag-io/ui`](https://github.com/middag-io/middag-php-ui/blob/main/API-STABILITY.md).
 
-- **Control enums** drive behavior or are matched exhaustively, and the framework rejects an unknown value instead of guessing. Adding a value to one is a **MAJOR** change. The framework's `@api` enums are all control enums: `Database\Enum\Capability`, `Logging\Enum\LogLevel` (the PSR-3 level set), `Security\Enum\SignatureEncoding`, `Shared\Enum\DebugMode` and `Shared\Enum\Operator` (compiled to SQL; an unknown operator is refused).
-- **Open enums** reach a consumer that falls back to a safe default for a value it does not know. Adding a value to one is a **MINOR** change. The framework exposes no open `@api` enum today. A new one must say so in its docblock.
+- **Control enums** drive behavior or are matched exhaustively, and the framework rejects an unknown value instead of guessing. Adding a value to one is a **MAJOR** change. The framework's control enums are `Logging\Enum\LogLevel` (the PSR-3 level set), `Security\Enum\SignatureEncoding`, `Shared\Enum\DebugMode` and `Shared\Enum\Operator` (compiled to SQL; an unknown operator is refused).
+- **Open enums** reach a consumer that falls back to a safe default for a value it does not know. Adding a value to one is a **MINOR** change. The framework's open enum is `Database\Enum\Capability`: every implementer of `ConnectionAdapterInterface` answers `false` for a case it does not know. A new open enum must say so in its docblock.
 - **Removing or renaming a value** of any enum is always a **MAJOR** change.
 
 ## Deprecation
@@ -174,7 +182,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Filesystem
 
 - `Middag\Framework\Filesystem\Contract\FilesystemInterface`
-- `Middag\Framework\Filesystem\FlysystemFilesystem`
 - `Middag\Framework\Filesystem\LocalFilesystem`
 
 ### Form
@@ -209,6 +216,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Attribute\ValidatedDto`
 - `Middag\Framework\Http\Auth\CapabilityReference`
 - `Middag\Framework\Http\Auth\CapabilityRequirement`
+- `Middag\Framework\Http\Auth\DeclarationScope`
+- `Middag\Framework\Http\Auth\RequirementScope`
 - `Middag\Framework\Http\Auth\SessionAuthenticator`
 - `Middag\Framework\Http\Auth\SessionUserContextResolver`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
@@ -244,7 +253,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
-- `Middag\Framework\Http\Middleware\CorsMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
 - `Middag\Framework\Http\Middleware\ShareFlashMiddleware`
 - `Middag\Framework\Http\Middleware\StartSessionMiddleware`
@@ -361,7 +369,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Runtime
 
 - `Middag\Framework\Runtime\ServiceMap`
-- `Middag\Framework\Runtime\StandaloneKernel`
+- `Middag\Framework\Runtime\StandaloneRuntime`
 
 ### Security
 
@@ -400,10 +408,29 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 
 | Contract | Role |
 |---|---|
-| `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path). Registered once at boot via `HostContext`. |
+| `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
 | `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. |
-| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. No OSS implementation ships here; it is fulfilled by `middag-io/core` or a host adapter. |
+| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. No open-source implementation ships; see the table below. |
+
+### Ports without an open-source implementation
+
+Every port either has an open-source default in this package or is needed only by a host that provides it. These ports have no default here; the table says who fulfils each one.
+
+| Port | Fulfilled by |
+|---|---|
+| `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
+| `Kernel\Contract\KernelInterface` | The Moodle and WordPress adapters |
+| `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
+| `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
+| `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
+| `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
+| `Kernel\Contract\FailedModuleRegistryInterface` | The proprietary core and the standalone demo |
+| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
+| `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
+| `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
+| `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
+| `Bus\Contract\SignalDispatcherInterface` | The proprietary core |
 
 ## Validation errors on the wire
 

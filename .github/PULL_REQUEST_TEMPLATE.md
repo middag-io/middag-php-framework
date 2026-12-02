@@ -32,16 +32,12 @@ Closes #
 Does this PR change public API or behavior in a backward-incompatible way?
 If so, describe the break and the migration below.
 
-On the 1.x line, do NOT use `!` or a `BREAKING CHANGE:` footer: release-please
-would cut 2.0.0 in this lib alone, and the family window check
-(`php-version-family-check / check`) refuses both outside a family MAJOR
-window. A break ships as `feat:` (never `fix:`, so it cuts a minor and never a
-patch).
-
-From 2.0.0, `feat:` waits for a family MINOR window and a break for a family
-MAJOR window, both opened by the product owner through the organization
-variable `PHP_LIBS_OPEN_RELEASE`. Keep a waiting PR current by merging `main`
-into it (never rebase or force-push). See API-STABILITY.md.
+Until 2.0.0, do NOT use `!` or a `BREAKING CHANGE:` footer: a break ships as
+`feat:` (never `fix:`). The libraries share only the MAJOR version; the check
+`php-version-family-check / check` reads the repository variable
+`PHP_LIBS_OPEN_RELEASE`, opened only in the repository being cut. Keep a
+waiting PR current by merging `main` (never rebase or force-push). See
+https://docs.middag.dev/libraries/reference/versioning-and-compatibility.
 -->
 
 - [ ] This PR introduces a breaking change (described below)

@@ -19,8 +19,6 @@ use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Psr\Container\ContainerInterface;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\LazyProxy\Instantiator\LazyServiceInstantiator;
 use Throwable;
@@ -40,26 +38,25 @@ use Throwable;
  * step: {@see self::bootModules()} runs each {@see ModuleInterface::boot()}
  * under the configured {@see BootFailurePolicyInterface}.
  *
- * Adapters subclass or configure this factory for platform-specific needs;
+ * Adapters configure this factory for platform-specific needs;
  * a standalone host builds its container directly through {@see self::build()}
  * and {@see self::bootModules()}. This is the supported boot entry point.
  *
  * @api
  */
-class ContainerFactory
+final class ContainerFactory
 {
-    protected ?ContainerBuilder $container = null;
+    private ?ContainerBuilder $container = null;
 
     /** @var array<string, object> Synthetic services to inject post-compile. */
-    protected array $synthetics = [];
+    private array $synthetics = [];
 
     /** True once {@see self::build()} has compiled the container (register phase closed). */
-    protected bool $built = false;
+    private bool $built = false;
 
     private readonly BootFailurePolicyInterface $failurePolicy;
 
     public function __construct(
-        protected readonly LoggerInterface $logger = new NullLogger(),
         ?BootFailurePolicyInterface $failurePolicy = null,
     ) {
         $this->failurePolicy = $failurePolicy ?? new BootRethrowFailurePolicy();
@@ -165,7 +162,7 @@ class ContainerFactory
     /**
      * @param array<string, null|string> $definitions Service ID => class (null = same as ID)
      */
-    protected function registerSyntheticDefinitions(ContainerBuilder $container, array $definitions): void
+    private function registerSyntheticDefinitions(ContainerBuilder $container, array $definitions): void
     {
         $container->register(ContainerInterface::class)
             ->setSynthetic(true)

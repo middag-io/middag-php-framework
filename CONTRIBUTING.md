@@ -98,38 +98,16 @@ Longer body when the "why" isn't obvious.
 ### Versioning (release-please)
 
 Releases are cut **exclusively** by `release-please` — never by a manual tag.
-It reads the commit history to compute the next version and the CHANGELOG. The
-framework is on the **`1.x`** line and belongs to the MIDDAG PHP library
-version family, whose libraries share only the MAJOR version (from `2.0.0`);
-MINOR and PATCH releases are per library:
+It reads the commit history to compute the next version and the CHANGELOG.
 
-| Commit | On `1.x` | From `2.0.0` |
-| ------ | -------- | ------------ |
-| `fix:` | PATCH | PATCH |
-| `feat:` | MINOR | MINOR, per library |
-| `!` or `BREAKING CHANGE:` | not allowed | only in a MAJOR, announced by a deprecation in an earlier MINOR where possible |
-
-- **`1.x` is pre-stable and unsupported.** It carries no compatibility
-  promise, no backports and no security fixes; a break may ship in a minor, as
-  a `feat:` commit, never as `fix:`, `refactor:` or `chore:`. The cut to
-  `2.0.0` is clean, with no upgrade path from `1.x`.
-- **From `2.0.0`.** The libraries share the MAJOR. Each library requires its
-  siblings with `^2.N`, where `N` is the lowest MINOR it needs. A patch carries
-  fixes only; a MINOR carries additive changes; a MAJOR is a coordinated
-  `Release-As: X.0.0` in every library of the family.
-- **Version check.** Every PR runs `php-version-family-check / check`, which
-  reads the PR title and every non-merge commit (the header type and any
-  `BREAKING CHANGE:` / `BREAKING-CHANGE:` footer) against the organization
-  variable `PHP_LIBS_OPEN_RELEASE`. The family no longer has a shared MINOR
-  window; the check and its ruleset are being aligned with that policy, so
-  follow the status it reports until then. Give each commit the type that
-  matches the change; do not relabel a feature as `fix:` or `refactor:`. A PR
-  that waits on the check stays open and is kept current by merging `main`
-  into it, never by rebase or force-push; re-run the check afterwards. A
-  re-run reads the base of the original event, so a PR opened before a
-  release must merge `main` in so that the check reads the new version.
-- **Releases.** Releases are cut by release-please from Conventional
-  Commits, never by a manual tag.
+- The MIDDAG PHP libraries share only the MAJOR version; MINOR and PATCH
+  releases are per library. The `1.x` line is pre-stable and unsupported.
+- Until `2.0.0` a break ships as `feat:` (never `fix:`, `refactor:` or
+  `chore:`), never with `!` or a `BREAKING CHANGE:` footer.
+- Every PR runs `php-version-family-check / check` against the repository
+  variable `PHP_LIBS_OPEN_RELEASE`, which is opened only in the repository
+  being cut. A PR that waits on it is kept current by merging `main`, never
+  by rebase or force-push.
 
 The public surface and the versioning rules live in
 [`API-STABILITY.md`](API-STABILITY.md); the family support rules live on
@@ -156,10 +134,11 @@ the framework itself.
 The source tree is **concern-first**: each concern (`Bus/`, `Database/`,
 `Persistence/`, `Http/`, `Kernel/`, `Form/`, `Logging/`, …) is a top-level
 directory that owns its own `Contract/`. There is no single top-level
-`Contract/` or `Infrastructure/` layer. Every host-facing contract ships an OSS
-default implementation in-tree, so the framework runs with no adapter at all
-(`EnvConfigResolver`, `PdoConnectionAdapter`, `NullUserContextResolver`,
-`InertiaRenderer`).
+`Contract/` or `Infrastructure/` layer. Every port either has an OSS default
+in-tree (`EnvConfigResolver`, `PdoConnectionAdapter`, `NullUserContextResolver`,
+`InertiaRenderer`) or is needed only by a host that provides it; the ports
+without a default are listed in
+[`API-STABILITY.md`](API-STABILITY.md#ports-without-an-open-source-implementation).
 
 The full technical reference — the concern map, the 3-tier layout rule, the
 bridge contracts, the Active-Record / Eloquent compatibility matrix, and the

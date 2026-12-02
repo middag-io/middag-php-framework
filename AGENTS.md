@@ -128,15 +128,11 @@ vocabulary live downstream:
   test. `@api` = public surface (enters the generated xRef/docs); `@internal` = internal. Full guide:
   [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Commits:** Conventional Commits; **NEVER** `Co-Authored-By`. One scope per commit (the commit-msg
-  hook rejects comma multi-scope). On the `1.x` line: fix → patch, feat → minor; never `!` or a
-  `BREAKING CHANGE:` footer (release-please would cut `2.0.0` in this lib alone) — a break ships as
-  `feat:` (a minor, never `fix:`). From `2.0.0` (the `middag-php-*` version family moves together): `feat:` waits for a
-  family MINOR window, `!`/`BREAKING CHANGE:` for a family MAJOR window. The PR check
-  `php-version-family-check / check` enforces this against the org variable `PHP_LIBS_OPEN_RELEASE`;
-  a waiting feature PR is kept current by merging `main` (never rebase/force-push). A window counts
-  as open only when it is ahead of the current version; while one is open, merge the Release PR only
-  at the coordinated `X.Y.0`. Policy:
-  [`API-STABILITY.md`](API-STABILITY.md).
+  hook rejects comma multi-scope). The `middag-php-*` libraries share only the MAJOR version. Until
+  `2.0.0` a break ships as `feat:`, never with `!` or a `BREAKING CHANGE:` footer. The PR check
+  `php-version-family-check / check` reads the repository variable `PHP_LIBS_OPEN_RELEASE`, opened only
+  in the repository being cut; keep a waiting PR current by merging `main` (never rebase/force-push).
+  Policy: [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility).
   Branch base: `main`.
 - **Repo boundary:** this repo is OSS (Apache-2.0). It depends only on `middag-io/ui` and never on
   the proprietary layer; the framework defines contracts that downstream packages implement.
@@ -145,7 +141,7 @@ vocabulary live downstream:
 
 The framework is **public on the `1.x` line** (Apache-2.0).
 The 1.x line is pre-stable and unsupported: it gets no backports or security fixes, and the move to 2.0.0 is a clean cut. It crosses
-`2.0.0` with the whole `middag-php-*` version family (shared MAJOR.MINOR, fix-only PATCH), on a cut
+`2.0.0` with the whole `middag-php-*` version family (shared MAJOR only), on a cut
 the product owner decides — the public surface is in [`API-STABILITY.md`](API-STABILITY.md), the support rules on
 [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility). Technical documentation lives on
 **docs.middag.dev** (`docs-middag-dev`, `docs/framework/`); this repository keeps only the README,

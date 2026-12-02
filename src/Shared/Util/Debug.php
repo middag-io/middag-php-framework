@@ -32,9 +32,8 @@ use Throwable;
  *       configReader: static fn(): int => (int) $config->get('debugmode'),
  *   );
  *
- * Adapters can subclass to swap the output channel (e.g. a host's
- * native trace/log routine) by overriding `emit()` and the
- * exception detail extraction by overriding `formatExceptionLines()`.
+ * The class is not an extension point: the adapters call it directly, so a
+ * subclass redirects nothing. Its protected hooks are internal.
  *
  * @api
  */
@@ -121,8 +120,9 @@ class Debug
     }
 
     /**
-     * Output channel — PSR-3 logger by default. Subclasses override to redirect
-     * (e.g. a host's native trace routine for cron/task visibility).
+     * Output channel: the PSR-3 logger.
+     *
+     * @internal
      */
     protected static function emit(string $message): void
     {
@@ -130,9 +130,10 @@ class Debug
     }
 
     /**
-     * Lines produced for an exception trace. Platform-agnostic baseline:
-     * code, message, and a string-formatted backtrace. Subclasses extend
-     * to surface host-flavored fields.
+     * Lines produced for an exception trace: code, message, and a
+     * string-formatted backtrace.
+     *
+     * @internal
      *
      * @return list<string>
      */

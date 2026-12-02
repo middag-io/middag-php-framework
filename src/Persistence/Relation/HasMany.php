@@ -21,7 +21,7 @@ use Middag\Framework\Persistence\ModelQuery;
  *
  * @api
  */
-class HasMany extends Relation
+final class HasMany extends Relation
 {
     /**
      * @param ModelQuery<Model> $query
@@ -29,8 +29,8 @@ class HasMany extends Relation
     public function __construct(
         ModelQuery $query,
         Model $parent,
-        protected string $foreignKey,
-        protected string $localKey,
+        private readonly string $foreignKey,
+        private readonly string $localKey,
     ) {
         parent::__construct($query, $parent);
     }
