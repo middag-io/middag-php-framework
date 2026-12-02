@@ -747,8 +747,9 @@ final class QueryBuilder implements QueryBuilderInterface
      * not part of $uniqueBy. Engine-specific SQL comes from the dialect
      * ({@see SqlDialectInterface::upsertClause()}); callers needing portability
      * can gate on supports(Capability::Upsert). Returns the affected row count,
-     * which may be 0 when the host does not report affected rows; do not treat
-     * 0 as "nothing changed" unless the adapter reports counts.
+     * which is meaningful only when the connection supports
+     * Capability::AffectedRows; otherwise a successful write may return 0,
+     * which must not be read as "nothing changed".
      *
      * @param array<int, array<string, mixed>>|array<string, mixed> $rows
      * @param list<string>|string                                   $uniqueBy

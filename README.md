@@ -116,7 +116,7 @@ And the proof of decoupling: the query layer runs with no host at all, over a pl
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 
-$conn = new PdoConnectionAdapter(new PDO('sqlite::memory:')); // or a mysql:/pgsql: DSN
+$conn = new PdoConnectionAdapter(new PDO('sqlite::memory:')); // CI tests SQLite; a MySQL dialect also ships, a PostgreSQL one does not
 
 // The QueryBuilder is immutable. ::on() binds a connection, so the terminals execute.
 $courses = QueryBuilder::on($conn, 'courses')

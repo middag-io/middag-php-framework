@@ -94,6 +94,12 @@ Not every `@api` enum can grow in a MINOR. It depends on what code does with a v
 
 A removal or incompatible change of an `@api` element ships only in a MAJOR. Where possible it is announced first in a MINOR of the current MAJOR: the element carries `@deprecated` naming its replacement, the changelog lists it, and code that still runs emits an `E_USER_DEPRECATED` notice where PHP can raise one. A change that cannot be deprecated in place, such as a new abstract method on an interface or a changed signature, ships in a MAJOR with an entry in `UPGRADING.md`.
 
+## Support and dependency policy
+
+- **Support follows upstream.** A PHP version or a Symfony line is supported while its own project supports it, within the ranges `composer.json` declares (PHP `^8.3`, Symfony `^7.4 || ^8.1`). A line that loses upstream maintenance stays installable, without support and without CI; the declared range does not narrow in a MINOR.
+- **A dependency floor rises only in a MINOR, never in a PATCH.** This is the floor of a required library (a sibling or a third-party package). The platform floor (PHP, Symfony line) is governed by [The family rule](#the-family-rule) and rises only in a MAJOR.
+- **Symfony types in `@api` signatures** (`Request`, `Response`, the routing and messenger types) are part of the contract within the declared Symfony range (`^7.4 || ^8.1`).
+
 ## Support
 
 Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first. Releases before `2.0.0` are unsupported.
@@ -425,7 +431,7 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
-| `Kernel\Contract\FailedModuleRegistryInterface` | The proprietary core and the standalone demo |
+| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry since `2.0.0-rc.5`, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |

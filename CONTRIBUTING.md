@@ -100,8 +100,10 @@ Longer body when the "why" isn't obvious.
 Releases are cut **exclusively** by `release-please` — never by a manual tag.
 It reads the commit history to compute the next version and the CHANGELOG.
 
-- The MIDDAG PHP libraries share only the MAJOR version; MINOR and PATCH
-  releases are per library. The `1.x` line is pre-stable and unsupported.
+- The MIDDAG PHP libraries share only the MAJOR version; the MINOR is per
+  library. The maintainers open and close each repository's `2.N` release
+  window, and a `feat:` commit needs that window open (or a MAJOR window). The
+  `1.x` line is pre-stable and unsupported.
 - Until `2.0.0` a break ships as `feat:` (never `fix:`, `refactor:` or
   `chore:`), never with `!` or a `BREAKING CHANGE:` footer.
 - Every PR runs `php-version-family-check / check` against the repository
