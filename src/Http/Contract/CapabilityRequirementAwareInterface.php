@@ -21,9 +21,12 @@ use Middag\Framework\Http\Auth\CapabilityRequirement;
  * surface (`setRequireCapabilities()`): a flat capability list plus one
  * class-wide context/instanceId, applied uniformly to every capability. That
  * loses the per-requirement data an #[Auth] attribute can hold — each
- * {@see CapabilityRequirement} can carry its own context (via `options`,
- * e.g. `contextlevel`), its own {@see CapabilityReference::$host} discriminator,
- * and a {@see CapabilityDefinitionInterface} definition.
+ * {@see CapabilityRequirement} carries what it states (`options`), its own
+ * {@see CapabilityReference::$host} discriminator, a
+ * {@see CapabilityDefinitionInterface} definition, and the scope of the
+ * declaration that brought it (`declarationScope()`). Adapters resolve the scope
+ * to check with {@see CapabilityRequirement::scope()} and deny a requirement it
+ * refuses.
  *
  * Adapters whose controllers can honour per-requirement authorization
  * (e.g. the Moodle adapter resolving a distinct context level per capability)

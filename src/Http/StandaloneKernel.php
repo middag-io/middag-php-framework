@@ -36,17 +36,17 @@ use Throwable;
  *
  * @api
  */
-class StandaloneKernel implements SfHttpKernelInterface
+final readonly class StandaloneKernel implements SfHttpKernelInterface
 {
-    private readonly Psr17Factory $psr17;
+    private Psr17Factory $psr17;
 
-    private readonly HttpFoundationFactory $toFoundation;
+    private HttpFoundationFactory $toFoundation;
 
-    private readonly PsrHttpFactory $toPsr;
+    private PsrHttpFactory $toPsr;
 
     public function __construct(
-        private readonly RequestHandlerInterface $inner,
-        private readonly bool $debug = false,
+        private RequestHandlerInterface $inner,
+        private bool $debug = false,
     ) {
         $this->psr17 = new Psr17Factory();
         $this->toFoundation = new HttpFoundationFactory();

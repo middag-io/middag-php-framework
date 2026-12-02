@@ -17,6 +17,7 @@ use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
+use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
@@ -47,12 +48,17 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\MiddlewareInterfaceContro
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\NestedTraitController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\OptionalCtorController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ProtectedSubclassOfMethodOptOut;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\SameCapOtherScopeChild;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\ScopeClaimingController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\StaticAuthHandler;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitAliasController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitMethodOverridingController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\TraitOptOutUnderGuard;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\TwoDefinitionsOneKeyController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\TwoHostsOneKeyController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnregisteredGuardedController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnscopedDeclarationController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\WeakerChildController;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
@@ -354,21 +360,86 @@ final class AuthResolutionTest extends TestCase
     }
 
     #[Test]
-    public function eachRequirementKeepsTheContextOfItsOwnDeclaration(): void
+    public function eachRequirementKeepsTheScopeOfItsOwnDeclarationApartFromItsOptions(): void
     {
-        $auth = $this->resolveAuth(new CapChildWithContext(), 'act');
+        $requirements = $this->requirementsByKey(new CapChildWithContext(), 'act');
+
+        // The child declares a context but no instance id; the parent declares both.
+        self::assertEquals(new DeclarationScope('module'), $requirements['child:cap']->declarationScope());
+        self::assertEquals(new DeclarationScope('course', 5), $requirements['parent:cap']->declarationScope());
+
+        // The scope is never written into the options.
+        self::assertSame([], $requirements['child:cap']->options);
+        self::assertSame([], $requirements['parent:cap']->options);
+    }
+
+    #[Test]
+    public function aDeclarationWithoutContextOrInstanceIdLeavesBothNullInTheScope(): void
+    {
+        $requirements = $this->requirementsByKey(new UnscopedDeclarationController(), 'act');
+
+        // The attribute defaults ('system', 0) are not a declared scope.
+        self::assertEquals(new DeclarationScope(), $requirements['unscoped:cap']->declarationScope());
+        self::assertSame([], $requirements['unscoped:cap']->options);
+    }
+
+    #[Test]
+    public function aRequirementKeepsItsOwnOptionsApartFromTheDeclarationScope(): void
+    {
+        $requirements = $this->requirementsByKey(new ScopeClaimingController(), 'act');
+
+        self::assertSame(['contextlevel' => 'user', 'instanceid' => 3], $requirements['explicit:cap']->options);
+        self::assertEquals(new DeclarationScope('course', 7), $requirements['explicit:cap']->declarationScope());
+    }
+
+    #[Test]
+    public function definitionObjectsWithOneKeyAndDifferentOptionsAreCheckedSeparately(): void
+    {
+        $auth = $this->resolveAuth(new TwoDefinitionsOneKeyController(), 'act');
 
         self::assertInstanceOf(Auth::class, $auth);
 
         $options = [];
 
         foreach ($auth->requirements as $requirement) {
-            self::assertInstanceOf(CapabilityRequirement::class, $requirement);
-            $options[(string) $requirement->key()] = $requirement->options;
+            self::assertSame('shared:cap', $requirement->key());
+            $options[] = $requirement->definition?->capabilityOptions();
         }
 
-        self::assertSame(['contextlevel' => 'module', 'instanceid' => 0], $options['child:cap'] ?? null);
-        self::assertSame(['contextlevel' => 'course', 'instanceid' => 5], $options['parent:cap'] ?? null);
+        self::assertSame([['contextlevel' => 'course', 'instanceid' => 1], ['contextlevel' => 'module', 'instanceid' => 2]], $options);
+    }
+
+    #[Test]
+    public function oneKeyUnderTwoHostsIsCheckedSeparately(): void
+    {
+        $auth = $this->resolveAuth(new TwoHostsOneKeyController(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+
+        $hosts = [];
+
+        foreach ($auth->requirements as $requirement) {
+            $hosts[] = $requirement->reference?->host;
+        }
+
+        self::assertSame(['moodle', 'wordpress'], $hosts);
+    }
+
+    #[Test]
+    public function theSameCapabilityUnderTwoScopesIsKeptOncePerScope(): void
+    {
+        $auth = $this->resolveAuth(new SameCapOtherScopeChild(), 'act');
+
+        self::assertInstanceOf(Auth::class, $auth);
+
+        $scopes = [];
+
+        foreach ($auth->requirements as $requirement) {
+            self::assertSame('parent:cap', $requirement->key());
+            $scopes[] = $requirement->declarationScope();
+        }
+
+        self::assertEquals([new DeclarationScope('module', 9), new DeclarationScope('course', 5)], $scopes);
     }
 
     #[Test]
@@ -587,6 +658,25 @@ final class AuthResolutionTest extends TestCase
 
         self::assertSame(0, UnregisteredGuardedController::$calls);
         self::assertSame(401, $response->getStatusCode());
+    }
+
+    /**
+     * @return array<string, CapabilityRequirement>
+     */
+    private function requirementsByKey(ControllerInterface $controller, string $method): array
+    {
+        $auth = $this->resolveAuth($controller, $method);
+
+        self::assertInstanceOf(Auth::class, $auth);
+
+        $requirements = [];
+
+        foreach ($auth->requirements as $requirement) {
+            self::assertInstanceOf(CapabilityRequirement::class, $requirement);
+            $requirements[(string) $requirement->key()] = $requirement;
+        }
+
+        return $requirements;
     }
 
     private function resolveAuth(ControllerInterface $controller, string $method): ?Auth

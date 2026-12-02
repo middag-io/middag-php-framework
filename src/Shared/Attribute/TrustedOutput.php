@@ -15,23 +15,26 @@ namespace Middag\Framework\Shared\Attribute;
 use Attribute;
 
 /**
- * Disables automatic output sanitization for a shortcode handler.
+ * Opts a shortcode handler out of the adapter's output sanitization.
  *
- * By default, shortcode output is sanitized by the host's text-cleaning
- * routine before injection into rendered HTML. Handlers annotated with #[TrustedOutput]
- * bypass sanitization — the developer assumes full responsibility for
- * output safety (XSS prevention, encoding, etc.).
+ * By default the adapter sanitizes shortcode output before it reaches the
+ * rendered HTML (on WordPress, through `wp_kses_post()`). A handler marked
+ * #[TrustedOutput] skips that step, and its author becomes responsible for
+ * escaping everything that comes from the content author or the request.
  *
- * Usage on a callable class handler:
+ * With the attribute, the handler escapes what it receives:
  *
  *     #[TrustedOutput]
- *     class MyShortcodeHandler
+ *     final class MyShortcodeHandler
  *     {
  *         public function __invoke(array $attrs): string
  *         {
- *             return '<div class="custom">' . $attrs['content'] . '</div>';
+ *             return '<div class="custom">' . htmlspecialchars((string) ($attrs['content'] ?? ''), ENT_QUOTES) . '</div>';
  *         }
  *     }
+ *
+ * Without the attribute, the same handler can return the value as is: the
+ * adapter sanitizes the output.
  *
  * @api
  */

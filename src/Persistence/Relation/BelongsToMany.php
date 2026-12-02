@@ -22,7 +22,7 @@ use Middag\Framework\Persistence\ModelQuery;
  *
  * @api
  */
-class BelongsToMany extends Relation
+final class BelongsToMany extends Relation
 {
     /**
      * @param ModelQuery<Model> $query
@@ -30,11 +30,11 @@ class BelongsToMany extends Relation
     public function __construct(
         ModelQuery $query,
         Model $parent,
-        protected string $table,
-        protected string $foreignPivotKey,
-        protected string $relatedPivotKey,
-        protected string $parentKey,
-        protected string $relatedKey,
+        private readonly string $table,
+        private readonly string $foreignPivotKey,
+        private readonly string $relatedPivotKey,
+        private readonly string $parentKey,
+        private readonly string $relatedKey,
     ) {
         parent::__construct($query, $parent);
     }

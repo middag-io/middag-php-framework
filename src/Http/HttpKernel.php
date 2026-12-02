@@ -20,6 +20,7 @@ use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
+use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
@@ -424,9 +425,9 @@ class HttpKernel implements HttpKernelInterface
      *    inherited method) is ignored;
      *  - protection is joined: login is required if any declaration requires it,
      *    capabilities and requirements are the union of all of them. Each
-     *    declaration stamps its own context and instance id on the requirements
-     *    it brings (options `contextlevel` and `instanceid`, unless the
-     *    requirement sets them), so an ancestor's capability keeps its scope;
+     *    requirement carries the scope of the declaration that brought it in
+     *    `declarationScope()` (null where that declaration set none), never in
+     *    its options, so an ancestor's capability keeps its scope;
      *    the joined `context` and `instanceId` (the string surface) come from the
      *    nearest declaration that sets them (method-level before class-level,
      *    concrete before ancestors).
@@ -502,19 +503,27 @@ class HttpKernel implements HttpKernelInterface
             $auth = $attribute->newInstance();
             $arguments = $attribute->getArguments();
 
+            $declaresContext = array_key_exists('context', $arguments) || array_key_exists(2, $arguments);
+            $declaresInstanceId = array_key_exists('instanceId', $arguments) || array_key_exists(3, $arguments);
+
+            // Each requirement carries the scope of the declaration that brought
+            // it, apart from its options; the attribute defaults are not a
+            // declared scope. Any scope the requirement claimed is replaced.
+            $scope = new DeclarationScope(
+                $declaresContext ? $auth->context : null,
+                $declaresInstanceId ? $auth->instanceId : null,
+            );
+
             foreach ($auth->requirements as $requirement) {
-                $scoped = CapabilityRequirement::from(
-                    $requirement,
-                    array_replace(['contextlevel' => $auth->context, 'instanceid' => $auth->instanceId], $requirement->options),
-                );
+                $scoped = $requirement->withDeclarationScope($scope);
                 $requirements[$this->requirementIdentity($scoped)] ??= $scoped;
             }
 
-            if ($context === null && (array_key_exists('context', $arguments) || array_key_exists(2, $arguments))) {
+            if ($context === null && $declaresContext) {
                 $context = $auth->context;
             }
 
-            if ($instanceId === null && (array_key_exists('instanceId', $arguments) || array_key_exists(3, $arguments))) {
+            if ($instanceId === null && $declaresInstanceId) {
                 $instanceId = $auth->instanceId;
             }
         }
@@ -532,11 +541,16 @@ class HttpKernel implements HttpKernelInterface
      */
     private function requirementIdentity(CapabilityRequirement $requirement): string
     {
-        $target = $requirement->key()
-            ?? $requirement->definitionClass
-            ?? ($requirement->definition instanceof CapabilityDefinitionInterface ? $requirement->definition::class : '');
+        $definition = $requirement->definition;
 
-        return $target . '|' . serialize($requirement->options);
+        return serialize([
+            $requirement->key(),
+            $requirement->reference?->host,
+            $requirement->definitionClass ?? ($definition instanceof CapabilityDefinitionInterface ? $definition::class : null),
+            $definition?->capabilityOptions(),
+            $requirement->options,
+            $requirement->declarationScope(),
+        ]);
     }
 
     /**

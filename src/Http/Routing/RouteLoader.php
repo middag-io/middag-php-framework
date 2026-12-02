@@ -33,7 +33,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @api
  */
-class RouteLoader implements RouteLoaderInterface
+final class RouteLoader implements RouteLoaderInterface
 {
     /**
      * Load route annotations from a controller class into the route collection.
@@ -115,7 +115,7 @@ class RouteLoader implements RouteLoaderInterface
      * fallback uses the fully-qualified class so controllers sharing a short name
      * across namespaces no longer collide.
      */
-    protected function addRoute(
+    private function addRoute(
         RouteCollection $routes,
         Route $routeAttr,
         string $controllerClass,

@@ -23,10 +23,10 @@ namespace Middag\Framework\Http\Inertia;
  *
  * @api
  */
-class InertiaManager
+final class InertiaManager
 {
     /** @var array<string,mixed> */
-    protected static array $shared = [];
+    private static array $shared = [];
 
     /**
      * Share data globally across all Inertia responses.

@@ -32,7 +32,7 @@ use Psr\Http\Server\RequestHandlerInterface;
  * `allowCredentials: true` for cookie / Authorization cross-origin flows, where
  * the spec forbids the `*` wildcard.
  *
- * @api
+ * @internal
  */
 final readonly class CorsMiddleware implements MiddlewareInterface
 {

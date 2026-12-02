@@ -23,9 +23,10 @@ use Psr\Container\ContainerInterface;
  * on constructor injection), and {@see dispatch()} (push an event through the
  * framework dispatcher).
  *
- * The framework ships no OSS implementation of this interface; adapters (Moodle,
- * WordPress) and the standalone runtime provide the concrete kernel. The spec is
- * intentional, not aspirational — it pins the lifecycle every host must satisfy.
+ * The framework ships no implementation of this interface: the Moodle and
+ * WordPress adapters provide the concrete kernels. The standalone runtime
+ * (`Runtime\StandaloneRuntime`) does not implement it.
+ * The contract pins the lifecycle a host kernel must satisfy.
  *
  * @api
  */

@@ -28,11 +28,11 @@ namespace Middag\Framework\Http\Inertia;
  *
  * @api
  */
-class InertiaVersionManager
+final class InertiaVersionManager
 {
-    protected static ?string $manualVersion = null;
+    private static ?string $manualVersion = null;
 
-    protected static ?string $bundlePath = null;
+    private static ?string $bundlePath = null;
 
     /**
      * Set the application version manually (useful for cache busting).
