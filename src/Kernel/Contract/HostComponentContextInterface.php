@@ -19,9 +19,10 @@ use Middag\Framework\Kernel\HostContext;
  *
  * Each host (Moodle, WordPress, standalone) describes itself through this
  * contract so adapter code never hard-codes a specific consumer's identity,
- * version, or paths. The host composition root builds an implementation once at
- * boot and registers it (see {@see HostContext}); adapter
- * helpers then read neutral values instead of consumer-specific globals.
+ * version, or paths. It is the neutral bridge between the adapters: the host
+ * composition root builds an implementation once at boot and adapters receive
+ * it by injection. {@see HostContext} is only a slot where the bootstrap may
+ * also store it; no library reads that slot.
  *
  * The contract intentionally stays host-agnostic: it models *what* every host
  * must provide, not *how* a particular platform resolves it. Hosts that have no

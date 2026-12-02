@@ -54,6 +54,9 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  * (`__callStatic` included) or of a handler under #[Auth] is refused, and so is a
  * closure that declares #[Auth] or #[Middleware] itself: closures are not
  * gated. Anonymous closures are not read, so only route middleware protects them.
+ * The exception fails closed: an anonymous closure defined inside a controller
+ * whose `__call` (or `__callStatic`) answers the name `{closure}` counts as
+ * named, so it goes through that controller's gate.
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
