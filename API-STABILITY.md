@@ -409,6 +409,10 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Translation\Resolver\ViolationKeyMap`
 - `Middag\Framework\Translation\TranslatableMessage`
 
+`TranslatorInterface::has()` returns true only when the host holds a string
+for the key distinct from the key itself; an implementation that cannot tell
+returns false, and callers fall back to their default message.
+
 ## Host-neutral bridge contracts
 
 These `@api` contracts are the host-neutral seams that downstream code binds
