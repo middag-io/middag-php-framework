@@ -97,6 +97,10 @@ final class CapabilityRequirementScopeTest extends TestCase
 
         yield 'refused: a negative instance id' => [['contextlevel' => 'course', 'instanceid' => -1], null, null, null];
 
+        yield 'refused: a definition instance id over the declaration level' => [[], ['instanceid' => 9], new DeclarationScope('course', 5), null];
+
+        yield 'refused: a negative declared instance id' => [[], null, new DeclarationScope('course', -1), null];
+
         yield 'refused: an instance id that is not an integer' => [['contextlevel' => 'course', 'instanceid' => 'abc'], null, null, null];
     }
 
