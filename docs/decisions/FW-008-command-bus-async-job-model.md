@@ -31,7 +31,7 @@ Business work needs a first-class unit that can be tested and triggered outside 
 
 ## Decision
 
-Commands are the unit of explicit work, and a host's cron or task mechanism is only a thin trigger around them. There is one dispatch call. Whether a message runs inline or goes to a transport for a worker is decided by routing, not by the caller. Payloads cross the queue through the command's own `toPayload`/`fromPayload` contract. The OSS includes the standalone plumbing that holds no product knowledge: a durable database-backed transport, retry policies and a cron engine for recurring commands. Running a worker or a schedule only once at a time is the host's job. Governed job records (attempts, correlation, deduplication, audit) are a concern of downstream proprietary packages.
+Commands are the unit of explicit work, and a host's cron or task mechanism is only a thin trigger around them. There is one dispatch call. Whether a message runs inline or goes to a transport for a worker is decided by routing, not by the caller. Payloads cross the queue through the command's own `toPayload`/`fromPayload` contract. The OSS includes the standalone plumbing that holds no product knowledge: a durable database-backed transport, retry policies and a cron engine for recurring commands. Running a worker or a schedule only once at a time is the host's job. The OSS bus already ships retry policies, an attempt store and dead-lettering. Governed jobs (a persisted job record with attempt history, correlation, deduplication and audit) are a concern of downstream proprietary packages.
 
 ## Consequences
 

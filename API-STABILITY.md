@@ -94,6 +94,14 @@ Not every `@api` enum can grow in a MINOR. It depends on what code does with a v
 
 A removal or incompatible change of an `@api` element ships only in a MAJOR. Where possible it is announced first in a MINOR of the current MAJOR: the element carries `@deprecated` naming its replacement, the changelog lists it, and code that still runs emits an `E_USER_DEPRECATED` notice where PHP can raise one. A change that cannot be deprecated in place, such as a new abstract method on an interface or a changed signature, ships in a MAJOR with an entry in `UPGRADING.md`.
 
+## Support and dependency policy
+
+These rules restate the normative [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility) and [Platform](https://docs.middag.dev/libraries/reference/platform) pages; where they differ, the hub pages win.
+
+- **Support follows upstream.** Symfony support follows upstream: a Symfony line is supported while Symfony maintains it. The Symfony range does not narrow within `2.x`: a Symfony 8.x minor line that Symfony no longer maintains stays installable from the range, but it is unsupported and CI does not run it.
+- **Dependency floors.** A platform floor (the lowest PHP version or the lowest Symfony line) rises only in a MAJOR. Support for a new PHP version or a new Symfony LTS line is added in a MINOR, once CI runs it. Any other dependency floor (the lowest version a library accepts of a dependency, sibling libraries included) rises only in a MINOR of that library, never in a PATCH.
+- **Symfony types in `@api` signatures** (`Request`, `Response`, the routing and messenger types) are part of the contract within the declared Symfony range (`^7.4 || ^8.1`).
+
 ## Support
 
 Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first. Releases before `2.0.0` are unsupported.
@@ -425,7 +433,7 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
-| `Kernel\Contract\FailedModuleRegistryInterface` | The proprietary core and the standalone demo |
+| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry since `2.0.0-rc.5`, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |

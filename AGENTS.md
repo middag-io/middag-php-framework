@@ -128,10 +128,10 @@ vocabulary live downstream:
   test. `@api` = public surface (enters the generated xRef/docs); `@internal` = internal. Full guide:
   [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Commits:** Conventional Commits; **NEVER** `Co-Authored-By`. One scope per commit (the commit-msg
-  hook rejects comma multi-scope). The `middag-php-*` libraries share only the MAJOR version. Until
-  `2.0.0` a break ships as `feat:`, never with `!` or a `BREAKING CHANGE:` footer. The PR check
-  `php-version-family-check / check` reads the repository variable `PHP_LIBS_OPEN_RELEASE`, opened only
-  in the repository being cut; keep a waiting PR current by merging `main` (never rebase/force-push).
+  hook rejects comma multi-scope). The `middag-php-*` libraries share only the MAJOR version; the MINOR is per
+  library. The maintainers open and close each repository's `2.N` window, and a `feat:` needs it open
+  (or a MAJOR window). Until `2.0.0` a break ships as `feat:`, never with `!` or a `BREAKING CHANGE:` footer. The PR check
+  `php-version-family-check / check` reads the repository variable `PHP_LIBS_OPEN_RELEASE`, set per repository; keep a waiting PR current by merging `main` (never rebase/force-push).
   Policy: [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility).
   Branch base: `main`.
 - **Repo boundary:** this repo is OSS (Apache-2.0). It depends only on `middag-io/ui` and never on
