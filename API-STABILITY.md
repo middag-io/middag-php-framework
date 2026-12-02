@@ -17,7 +17,7 @@ Every type carries a class-level annotation that states its stability:
 
 | Annotation | Meaning |
 |---|---|
-| `@api` | **Public, supported surface.** You may implement, extend, type-hint, instantiate and catch these. Changes follow the versioning rules below. |
+| `@api` | **Public, supported surface.** You may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend an `@api` class that is not `final`. Changes follow the versioning rules below; [Extending](#extending) says what each use is promised. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the framework. |
 
 If a type has neither annotation, treat it as `@internal`.
@@ -62,10 +62,18 @@ From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `mood
 | Part | May carry |
 |---|---|
 | PATCH | Fixes only, per library. Never a change to the `@api` surface. |
-| MINOR | Additive `@api` changes (new contracts, new optional parameters, promoted symbols). Never a break. |
+| MINOR | Additive `@api` changes (new contracts, promoted symbols, a new optional parameter on a `final` class). Never a break for a caller; see [Extending](#extending) for implementers and subclasses. |
 | MAJOR | Breaking `@api` changes, following [Deprecation](#deprecation). |
 
 A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR carries breaking `@api` changes, following [Deprecation](#deprecation).
+
+### Extending
+
+- **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and catching an `@api` type keep working across MINOR and PATCH releases.
+- **Implementing and extending bind both sides.** For an `@api` interface, or an `@api` class that is not `final`, a new method or a new parameter on an overridable method (even an optional one) is a **MAJOR** change. A new optional parameter is a MINOR change only on a `final` class, its constructor included.
+- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, `Kernel\ServiceProvider`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect`, `Database\Schema\MysqlMigrationRunner`, `Shared\Util\Debug` and `Shared\Util\Environment`.
+- **Adapter wrappers are a second tier.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), the classes that wrap a host API are not extension points: they are not for subclassing, and their signatures may change in a MINOR when the host changes. Each adapter names its own extension points in its `API-STABILITY.md`.
+- **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
 ### The family rule
 
@@ -174,7 +182,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Filesystem
 
 - `Middag\Framework\Filesystem\Contract\FilesystemInterface`
-- `Middag\Framework\Filesystem\FlysystemFilesystem`
 - `Middag\Framework\Filesystem\LocalFilesystem`
 
 ### Form
@@ -246,7 +253,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
-- `Middag\Framework\Http\Middleware\CorsMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
 - `Middag\Framework\Http\Middleware\ShareFlashMiddleware`
 - `Middag\Framework\Http\Middleware\StartSessionMiddleware`
