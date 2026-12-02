@@ -108,7 +108,7 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
 
 - **Standalone:** the framework's HTTP kernel requires a login when an `AuthenticatorInterface` is registered in the container. Capabilities are handed to the controller (`setRequireCapabilities()` and `setRequireCapabilityRequirements()`), which the standalone app implements; the framework's `AbstractController` checks none.
-- **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. The adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
+- **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. From `middag-io/moodle` `2.0.0-rc.5` and `middag-io/wordpress` `2.0.0-rc.2`, the adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
 
 And the proof of decoupling: the query layer runs with no host at all, over a plain PDO connection.
 
