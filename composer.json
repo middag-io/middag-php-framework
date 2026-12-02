@@ -19,10 +19,8 @@
   "homepage": "https://github.com/middag-io/middag-php-framework",
   "authors": [
     {
-      "name": "Michael Meneses",
-      "email": "michael@middag.io",
-      "homepage": "https://middag.io",
-      "role": "Lead Developer"
+      "name": "MIDDAG",
+      "email": "opensource@middag.io"
     }
   ],
   "support": {
