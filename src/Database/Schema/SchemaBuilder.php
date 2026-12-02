@@ -26,7 +26,7 @@ use RuntimeException;
  *
  * @api
  */
-class SchemaBuilder
+final class SchemaBuilder
 {
     /** @var array<string, array<string, mixed>> table_name → descriptor */
     private array $schemas = [];

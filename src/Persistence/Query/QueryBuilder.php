@@ -39,7 +39,7 @@ use Middag\Framework\Shared\Enum\Operator;
  *
  * @api
  */
-class QueryBuilder implements QueryBuilderInterface
+final class QueryBuilder implements QueryBuilderInterface
 {
     private const array COMPARISON_OPERATORS = [
         Operator::Eq->value => true,
@@ -52,48 +52,48 @@ class QueryBuilder implements QueryBuilderInterface
     ];
 
     /** @var array<int, string> */
-    protected array $columns = ['*'];
+    private array $columns = ['*'];
 
-    protected bool $distinct = false;
+    private bool $distinct = false;
 
     /**
      * @var array<int, array<string, mixed>>
      */
-    protected array $wheres = [];
+    private array $wheres = [];
 
     /**
      * @var array<int, array{type: string, table: string, first: string, operator: string, second: string, alias?: string}>
      */
-    protected array $joins = [];
+    private array $joins = [];
 
     /**
      * @var array<int, array{column: string, direction: string}>
      */
-    protected array $orders = [];
+    private array $orders = [];
 
-    protected ?int $limit = null;
+    private ?int $limit = null;
 
-    protected ?int $offset = null;
+    private ?int $offset = null;
 
     /** Row-lock mode: 'update' (FOR UPDATE), 'share' (FOR SHARE), or null (no lock). */
-    protected ?string $lockMode = null;
+    private ?string $lockMode = null;
 
     /** @var array<int, string> */
-    protected array $groups = [];
+    private array $groups = [];
 
     /**
      * @var array<int, array{boolean: string, column: string, operator: string, value: mixed}>
      */
-    protected array $havings = [];
+    private array $havings = [];
 
     /**
      * @var array<int, array{query: QueryBuilder, all: bool}>
      */
-    protected array $unions = [];
+    private array $unions = [];
 
     public function __construct(
-        protected string $table,
-        protected ?ConnectionAdapterInterface $connection = null,
+        private string $table,
+        private ?ConnectionAdapterInterface $connection = null,
     ) {}
 
     /**
@@ -101,7 +101,7 @@ class QueryBuilder implements QueryBuilderInterface
      */
     public static function for(string $table): static
     {
-        return new static($table); // @phpstan-ignore-line — designed for subclassing; subclasses keep the constructor shape
+        return new self($table);
     }
 
     /**
@@ -109,7 +109,7 @@ class QueryBuilder implements QueryBuilderInterface
      */
     public static function on(ConnectionAdapterInterface $connection, string $table): static
     {
-        return new static($table, $connection); // @phpstan-ignore-line — designed for subclassing; subclasses keep the constructor shape
+        return new self($table, $connection);
     }
 
     // ========================================================================
@@ -914,7 +914,7 @@ class QueryBuilder implements QueryBuilderInterface
 
     private function whereNested(Closure $callback, string $boolean): static
     {
-        $nested = $callback(new static($this->table, $this->connection)); // @phpstan-ignore-line — designed for subclassing; subclasses keep the constructor shape
+        $nested = $callback(new self($this->table, $this->connection));
 
         if (!$nested instanceof self) {
             throw new InvalidArgumentException(

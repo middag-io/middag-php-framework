@@ -37,7 +37,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @api
  */
-class InertiaFactory
+final class InertiaFactory
 {
     /** @var null|Closure(array, string, string): Response */
     private static ?Closure $htmlBootstrap = null;
