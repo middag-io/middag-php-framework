@@ -14,7 +14,7 @@
 
 ## About
 
-`middag-io/framework` is a platform-agnostic PHP framework for building business domains that do not depend on their host. You write controllers, forms, queries and services against contracts, then run the exact same code inside a Moodle plugin, a WordPress plugin, or as a standalone app by swapping a thin adapter.
+`middag-io/framework` is a platform-agnostic PHP framework for building business domains that do not depend on their host. You write your domain, services, forms and queries against contracts, then run the same code inside a Moodle plugin, a WordPress plugin, or as a standalone app by swapping a thin adapter. Controllers are the thin edge: on a host, a controller extends that adapter's base controller (see [Where `#[Auth]` is enforced](#where-auth-is-enforced)).
 
 > Your domain should not know, or care, where it runs.
 
@@ -31,7 +31,7 @@ Plugin code couples business logic straight to the host: `$DB`, `$CFG` and `mfor
 
 ## Built on giants
 
-We did not reinvent the wheel. Under the hood it is Symfony (dependency injection, HTTP kernel, routing, Messenger, Validator), plain PSR contracts, Monolog and Inertia, wrapped in a single host-agnostic API. Less of our code to carry bugs, battle-tested foundations underneath.
+We did not reinvent the wheel. Under the hood it is Symfony (dependency injection, HttpFoundation, routing, Messenger, Validator), plain PSR contracts (the HTTP kernel is PSR-15, bridged to Symfony's `HttpKernelInterface`), Monolog and Inertia, wrapped in a single host-agnostic API. Less of our code to carry bugs, battle-tested foundations underneath.
 
 ## Installation
 
@@ -43,7 +43,7 @@ composer require middag-io/framework
 
 ## Quick start
 
-A controller that loads your domain and renders an Inertia page: attribute routing, a domain service injected by the container, and not a single host API in sight.
+A controller that loads your domain and renders an Inertia page: a route declared with Symfony's `#[Route]` attribute, a domain service injected by the container, and not a single host API in sight.
 
 ```php
 use Middag\Framework\Http\Controller\AbstractController;
@@ -65,7 +65,50 @@ final class CourseController extends AbstractController
 }
 ```
 
-`CourseCatalog` is your service and `index()` stays plain PHP, so the exact same controller runs standalone, inside Moodle, or inside WordPress, by swapping the adapter.
+`CourseCatalog` is your service and `index()` stays plain PHP, so the domain it calls runs unchanged standalone, inside Moodle, or inside WordPress. On a host, the controller itself extends the adapter's base controller instead of `AbstractController`; the method body does not change.
+
+The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. The Moodle and WordPress adapters do this for you. A standalone app calls it while it configures the container, so the controller is registered as a service before the container is compiled:
+
+```php
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Routing\RouteLoader;
+use Middag\Framework\Http\StandaloneKernel;
+use Middag\Framework\Kernel\ContainerFactory;
+use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Routing\RouteCollection;
+
+final class AppBootstrap implements BootstrapInterface
+{
+    public RouteCollection $routes;
+
+    public function configure(ContainerBuilder $builder): void
+    {
+        $builder->autowire(CourseCatalog::class)->setPublic(true);
+
+        // Reads #[Route] and registers the controller as an autowired service.
+        // RouteLoader::discoverRoutes() scans whole directories instead.
+        $this->routes = new RouteCollection();
+        (new RouteLoader())->loadRoutes($this->routes, $builder, CourseController::class);
+    }
+
+    // platform(), getProjectRoot() and getOptions() omitted.
+}
+
+$bootstrap = new AppBootstrap();
+$container = (new ContainerFactory())->build($bootstrap);
+$http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
+
+(new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
+```
+
+### Where `#[Auth]` is enforced
+
+`#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
+
+- **Standalone:** the framework's HTTP kernel requires a login when an `AuthenticatorInterface` is registered in the container. Capabilities are handed to the controller (`setRequireCapabilities()` and `setRequireCapabilityRequirements()`), which the standalone app implements; the framework's `AbstractController` checks none.
+- **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. The adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
 
 And the proof of decoupling: the query layer runs with no host at all, over a plain PDO connection.
 
@@ -89,12 +132,13 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 | Concern | What it does |
 |---|---|
 | **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery, `AbstractModule`, `AbstractFacade`, and a per-instance WordPress-style `HookManager`. |
-| **Http** | A PSR-15 HTTP kernel built by `HttpKernelFactory`, `StandaloneKernel`, attribute routing (`#[Route]`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
-| **Inertia** | Full Inertia v3 protocol: lazy (`optional`), deferred (`defer`), merge (`merge` / `deepMerge`), partial reloads and asset versioning. |
+| **Http** | A PSR-15 HTTP kernel built by `HttpKernelFactory` and served outside a host by `Http\StandaloneKernel`, attribute routing (Symfony's `#[Route]`, read into a `RouteCollection` by `RouteLoader`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
+| **Inertia** | The Inertia v3 page object with `component`, `props`, `url` and `version`, plus lazy (`optional`), deferred (`defer`, `deferredProps`), rescued (`rescuedProps`) and merge props (`merge` / `deepMerge`, `matchPropsOn`), partial reloads and asset versioning. Not emitted yet: the page-level `flash` (flash messages travel as a shared prop), `encryptHistory`, `clearHistory`, `prependProps`, `scrollProps`, `onceProps` and `sharedProps`, and there is no server-side rendering. |
 | **Form** | `AbstractForm` over the `FormValidatorInterface` contract, a set of field types (text, select, date, file, and more), and an Inertia renderer. |
+| **Runtime** | `Runtime\StandaloneRuntime`: a database connection, the bus and a `CommandWorker` on a plain PHP host, with no container and no HTTP, for workers and scripts. |
 | **Persistence** | An immutable `QueryBuilder`, an active-record `Model`, `AbstractRepository` / `AbstractMapper`, and `Page` pagination. |
 | **Database** | `ConnectionAdapterInterface` with a default `PdoConnectionAdapter`, a SQL dialect layer, and a schema builder with migrations. |
-| **Bus** | A command bus over Symfony Messenger (sync, plus async by transport routing), an `InMemoryTransport`, a Doctrine transport, and a `CommandWorker` that discards an undecodable message instead of dying on it. |
+| **Bus** | A command bus over Symfony Messenger (sync, plus async by transport routing), an `InMemoryTransport`, a durable Doctrine transport, retry policies with an attempt store, a cron-style `ScheduleRunner`, and a `CommandWorker` that records failures, dead-letters a message once its retries run out, and discards an undecodable message instead of dying on it. |
 | **Logging** | A Monolog-backed `LoggerFactory` per channel, with a `RotatingStreamHandler`. |
 | **Mail** | A `MailerInterface` port with `Mail` / `Address` / `Attachment` value objects (inline `cid:` embeds included). The OSS default `NullMailer` discards; adapters map a `Mail` onto `email_to_user()` / `wp_mail()`. |
 | **Observability** | An `ErrorReporterInterface` port (`NullErrorReporter` default, `SentryErrorReporter` behind a composer `suggest`) plus a `ProfileCollectorInterface` sink that gives bus, hook and query events a single profiling timeline. |
@@ -106,17 +150,17 @@ Full API reference, guides and examples live in the hub: **https://docs.middag.d
 
 | Target | How |
 |---|---|
-| **Standalone** | Implement `Middag\Framework\Kernel\Contract\BootstrapInterface`, build the container with `ContainerFactory::build()`, build the HTTP kernel with `HttpKernelFactory`, and serve through `StandaloneKernel`. |
+| **Standalone** | Implement `Middag\Framework\Kernel\Contract\BootstrapInterface`, build the container with `ContainerFactory::build()`, build the HTTP kernel with `HttpKernelFactory`, and serve it through `Http\StandaloneKernel`. A worker or script with no HTTP uses `Runtime\StandaloneRuntime`. |
 | **Moodle** | The OSS [`middag-io/moodle`](https://github.com/middag-io/middag-php-moodle) adapter (`MoodleBootstrap` plus the bridge contracts). |
 | **WordPress** | The OSS [`middag-io/wordpress`](https://github.com/middag-io/middag-php-wordpress) adapter (`WpBootstrap` plus the bridge contracts). |
 
-An adapter is a thin layer that implements the bridge contracts (`BootstrapInterface`, `ConfigResolverInterface`, `ConnectionAdapterInterface`, `HostEventBridgeInterface`, `UserContextResolverInterface`, `TranslatorInterface`, `FormRendererInterface`). The framework ships a default OSS implementation of each, so it runs standalone with no adapter at all.
+An adapter is a thin layer that implements the bridge contracts (`BootstrapInterface`, `ConfigResolverInterface`, `ConnectionAdapterInterface`, `HostEventBridgeInterface`, `UserContextResolverInterface`, `TranslatorInterface`). Every port has an open-source default or is optional: `EnvConfigResolver`, `PdoConnectionAdapter`, `SessionUserContextResolver` (or `NullUserContextResolver`) and `FallbackTranslator` ship in this package, so the framework runs standalone with no adapter at all. `BootstrapInterface` is written by the app or the adapter, and the ports with no default here are listed, with who fulfils each, in [Ports without an open-source implementation](API-STABILITY.md#ports-without-an-open-source-implementation). Form rendering goes through `FormRendererInterface`, which lives in `middag-io/ui`.
 
 ## Open source and MIDDAG
 
-The framework, the Moodle and WordPress adapters, and `middag-io/ui` are open source under Apache-2.0: the generic plumbing, free, forever.
+The framework, the Moodle and WordPress adapters, and `middag-io/ui` are open source under Apache-2.0.
 
-The governed domain infrastructure that is genuinely hard to get right — reliable event delivery, async jobs with retry and audit, an EAV query engine and multi-tenancy — is MIDDAG's proprietary product. It is built on top of this OSS and is opt-in, for when a domain outgrows the basics. The framework never imports the proprietary layer; the dependency only ever points downward.
+Async work with retries is open source: this package ships a durable Doctrine transport, retry policies with an attempt store, dead-lettering and a cron engine. MIDDAG's proprietary products are built on top of it and add governed infrastructure, for example governed jobs: a persisted job record with attempt history, correlation, deduplication and audit. They are opt-in, for when a domain outgrows the basics. The framework never imports a proprietary package; the dependency only ever points downward.
 
 ## Professional services
 
