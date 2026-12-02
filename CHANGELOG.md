@@ -7,7 +7,7 @@
 
 * add the AffectedRows capability and state that the capability enum is open ([824d22f](https://github.com/middag-io/middag-php-framework/commit/824d22f54d0629795e7eabd8abedf7991bb7ebef))
 * carry the declaration scope of a capability requirement apart from the options it states ([2aad0f2](https://github.com/middag-io/middag-php-framework/commit/2aad0f22419996621806e2ec19d41e37382fde88))
-* make the concrete [@api](https://github.com/api) classes without a subclass final ([d000af3](https://github.com/middag-io/middag-php-framework/commit/d000af317b017d0fcb78d7f360dfe65a899ff582))
+* make the concrete `@api` classes without a subclass final ([d000af3](https://github.com/middag-io/middag-php-framework/commit/d000af317b017d0fcb78d7f360dfe65a899ff582))
 * make the route loader final ([ea56924](https://github.com/middag-io/middag-php-framework/commit/ea56924c781357324d4403e6118448a57d9c6583))
 * move the CORS middleware and the Flysystem filesystem to the internal surface ([920abeb](https://github.com/middag-io/middag-php-framework/commit/920abebe5e55d7395764c5bcf03148f4127cf310))
 * rename the host-free runtime to StandaloneRuntime ([861b774](https://github.com/middag-io/middag-php-framework/commit/861b7747d673bc7b6fb64272dba2f32cba0d9a43))
@@ -24,7 +24,18 @@
 * name the standalone runtime in the kernel contract without importing it ([851e5b3](https://github.com/middag-io/middag-php-framework/commit/851e5b32e6604cc7763f18c34d3a92bb8f73756a))
 * say the standalone runtime has no compiled container, not no container ([3c7ba6c](https://github.com/middag-io/middag-php-framework/commit/3c7ba6ca7817b8bc9526d495a37815d57efcc2ea))
 * state the shared-MAJOR rule and the per-repository window in a few lines and link the policy ([3d79731](https://github.com/middag-io/middag-php-framework/commit/3d79731583609ce9bcea94ec759e93bfb9898cd6))
-* state what using, implementing and extending an [@api](https://github.com/api) type is promised, and that parameter names are part of the contract ([e8d15cb](https://github.com/middag-io/middag-php-framework/commit/e8d15cbe6a767e15e6b2c0a2e82d86b52befd259))
+* state what using, implementing and extending an `@api` type is promised, and that parameter names are part of the contract ([e8d15cb](https://github.com/middag-io/middag-php-framework/commit/e8d15cbe6a767e15e6b2c0a2e82d86b52befd259))
+
+### Consumer impact
+
+- **Declaration scope of capability requirements (breaking for adapters).** A requirement joined from `#[Auth]` carries the scope of the declaration that brought it in `CapabilityRequirement::declarationScope()` (a `DeclarationScope` with `?string $context` and `?int $instanceId`, null where the declaration set none); the join no longer writes `contextlevel` or `instanceid` into `options`. `options` holds only what the requirement states: `CapabilityRequirement::from()` with a definition object no longer merges the definition's options. `CapabilityRequirement::scope(?CapabilityDefinitionInterface $definition = null): ?RequirementScope` resolves the scope to check as one pair (options, then the definition, then the declaration scope, then `system`/`0`) and returns null for mixed sources; adapters deny on null. The join's de-duplication counts the reference host, the definition and the declaration scope. Adapters that read the scope must require `^2.0.0-rc.4`; earlier release candidates get no fix. Design: `docs/decisions/FW-018`.
+- `Runtime\StandaloneKernel` is renamed `Runtime\StandaloneRuntime`. `Http\StandaloneKernel` keeps its name.
+- `final` on the concrete `@api` classes without a subclass: `QueryBuilder`, `ModelQuery`, `BelongsTo`, `BelongsToMany`, `HasMany`, `HasOne`, `InertiaAdapter`, `InertiaFactory`, `InertiaManager`, `InertiaVersionManager`, `Http\StandaloneKernel`, `Kernel\ContainerFactory`, `Database\Schema\SchemaBuilder`, `Shared\Util\Typing` and `Http\Routing\RouteLoader`. Their protected members become private. `ContainerFactory` drops its unused `logger` constructor parameter.
+- `Http\Middleware\CorsMiddleware` and `Filesystem\FlysystemFilesystem` move to `@internal`.
+- `Database\Enum\Capability` is an open enum and gains `AffectedRows`. Every `ConnectionAdapterInterface` implementer answers `false` for a case it does not know; the PDO adapter does not report `AffectedRows` yet. The counts of `execute()`, `update()` and `delete()` are meaningful only when it is reported.
+- New `@api` types: `Http\Auth\DeclarationScope`, `Http\Auth\RequirementScope`.
+- `API-STABILITY.md` states what using, implementing and extending an `@api` type is promised, the named extension points, the second tier of adapter wrappers, that parameter names are part of the contract, the open enum, and the ports without an open-source implementation.
+- Known consumers: the Moodle adapter moves to `scope()` and `^2.0.0-rc.4` in its next release candidate; the WordPress adapter reads a definition object's instance id from the definition; the proprietary core and the standalone demo follow the `StandaloneRuntime` rename.
 
 ## [2.0.0-rc.3](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.2...v2.0.0-rc.3) (2026-12-01)
 
