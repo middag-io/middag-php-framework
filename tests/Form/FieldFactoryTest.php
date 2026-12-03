@@ -93,7 +93,7 @@ final class FieldFactoryTest extends TestCase
 
         yield 'date' => [static fn (): FieldInterface => FieldFactory::date('example'), DateField::class, FieldType::Date];
 
-        yield 'datetime' => [static fn (): FieldInterface => FieldFactory::datetime('example'), DateField::class, FieldType::Datetime];
+        yield 'datetime' => [static fn (): FieldInterface => FieldFactory::datetime('example'), DateField::class, FieldType::DateTime];
 
         yield 'duration' => [static fn (): FieldInterface => FieldFactory::duration('example'), DurationField::class, FieldType::Duration];
 

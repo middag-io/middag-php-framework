@@ -1,0 +1,35 @@
+{
+    "schema": [
+        {
+            "kind": "field",
+            "key": "timeout",
+            "component": "duration",
+            "props": {
+                "label": "Timeout",
+                "required": false,
+                "units": [
+                    60,
+                    3600,
+                    86400
+                ],
+                "defaultUnit": 3600
+            }
+        },
+        {
+            "kind": "field",
+            "key": "grace",
+            "component": "duration",
+            "props": {
+                "label": "Grace",
+                "required": false
+            }
+        }
+    ],
+    "values": {
+        "title": "Hi"
+    },
+    "errors": {
+        "title": "bad"
+    },
+    "meta": []
+}

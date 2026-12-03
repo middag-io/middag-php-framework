@@ -22,9 +22,12 @@ use Middag\Ui\Shared\Enum\FieldType;
 final class DurationField extends AbstractField
 {
     /**
-     * Allowed time units.
+     * Unit sizes in seconds the client offers, e.g. `[60, 3600, 86400]`.
      *
-     * @param array<int, int> $units List of unit sizes in seconds (e.g. 60 = minutes, 3600 = hours).
+     * The Inertia renderer sends them as `props.units`: integers greater than
+     * zero, without repeats; an empty list is not sent.
+     *
+     * @param array<int, int> $units unit sizes in seconds (e.g. 60 = minutes, 3600 = hours)
      */
     public function units(array $units): static
     {
@@ -34,7 +37,11 @@ final class DurationField extends AbstractField
     }
 
     /**
-     * Default selected unit constant.
+     * Unit size in seconds selected for an empty value; must be one of `units()`
+     * when both are set.
+     *
+     * The Inertia renderer sends it as `props.defaultUnit` when it is greater
+     * than zero.
      */
     public function defaultUnit(int $unit): static
     {

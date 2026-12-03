@@ -30,7 +30,7 @@ use Middag\Ui\Shared\ValueObject\Translatable;
  *   - `options` is `[{value,label}]`, never an assoc map;
  *   - conditions become discrete `visible_when`/`hidden_when`/`required_when`/
  *     `disabled_when` `Middag\Ui\Condition\Condition` props shaped as the lib's FormCondition
- *     `{field, operator, value}` (operator vocabulary mapped);
+ *     `{field, operator, value}` (operator passed as its wire value);
  *   - length vs numeric bounds are split by field type (validation.* vs min/max/step).
  *
  * @internal
@@ -156,21 +156,15 @@ final class InertiaFieldMapper
     /**
      * Map the framework's condition operator to the lib's FormCondition operator.
      *
-     * The React FormCondition union expresses only equality and set membership
-     * (`equals`/`not_equals`/`in`/`not_in`). Richer framework operators
-     * (gt/lt/truthy/matches/...) have no client-form equivalent; the raw wire
-     * value is passed through so nothing is silently dropped — the client
-     * evaluator ignores operators it cannot express.
+     * `FormCondition.operator` accepts every value of the {@see ConditionOperator}
+     * catalogue, and each case's value is its wire operator, so the operator is
+     * passed through as its value for every case (`equals`, `not_equals`, `in`,
+     * `not_in`, `gt`, `gte`, `lt`, `lte`, `truthy`, `falsy`, `exists`, `empty`,
+     * `matches`).
      */
     private function mapOperator(ConditionOperator $operator): string
     {
-        return match ($operator) {
-            ConditionOperator::Eq => 'equals',
-            ConditionOperator::Neq => 'not_equals',
-            ConditionOperator::In => 'in',
-            ConditionOperator::NotIn => 'not_in',
-            default => $operator->value,
-        };
+        return $operator->value;
     }
 
     /**
@@ -226,8 +220,8 @@ final class InertiaFieldMapper
      *
      * The fluent `min()`/`max()` mean string length on text-like fields (→
      * `validation.minLength`/`maxLength`) but numeric bounds on numeric fields (→
-     * `props.min`/`max`). `rows` (textarea), `step` (numeric) and entity display
-     * field are lifted likewise.
+     * `props.min`/`max`). `rows` (textarea), `step` (numeric), the duration
+     * `units`/`defaultUnit` and the entity display field are lifted likewise.
      *
      * @param array<string, mixed> $props      mutated in place
      * @param array<string, mixed> $attributes
@@ -289,6 +283,22 @@ final class InertiaFieldMapper
 
                 break;
 
+            case FieldType::Duration:
+                // units/default_unit are unit sizes in seconds; the lib reads
+                // them as `props.units` (a non-empty list of distinct positive
+                // integers) and `props.defaultUnit`.
+                if (isset($attributes['units']) && is_array($attributes['units'])) {
+                    $units = $this->durationUnits($attributes['units']);
+                    if ($units !== []) {
+                        $props['units'] = $units;
+                    }
+                }
+                if (isset($attributes['default_unit']) && (int) $attributes['default_unit'] > 0) {
+                    $props['defaultUnit'] = (int) $attributes['default_unit'];
+                }
+
+                break;
+
             case FieldType::File:
                 // accept is stored as a list (e.g. ['image/*', '.pdf']) but the lib
                 // wants a single HTML accept string; max_size (bytes) → maxSize.
@@ -308,5 +318,29 @@ final class InertiaFieldMapper
         if ($validation !== []) {
             $props['validation'] = $validation;
         }
+    }
+
+    /**
+     * Normalize duration unit sizes to the wire list: integers, only values
+     * greater than zero, no repeats, in declaration order.
+     *
+     * @param array<int|string, mixed> $units
+     *
+     * @return list<int>
+     */
+    private function durationUnits(array $units): array
+    {
+        $out = [];
+        foreach ($units as $unit) {
+            if (!is_int($unit) && !is_numeric($unit)) {
+                continue;
+            }
+            $size = (int) $unit;
+            if ($size > 0 && !in_array($size, $out, true)) {
+                $out[] = $size;
+            }
+        }
+
+        return $out;
     }
 }
