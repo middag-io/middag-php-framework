@@ -141,6 +141,23 @@ $totals = QueryBuilder::on($conn, 'orders')
 
 `select()`, `addSelect()`, `orderBy()`, `groupBy()` and the left side of `having()` and `where()` take an `Expression`; `count()`, `sum()`, `avg()`, `min()` and `max()` build their own aggregate. An `Expression` is not checked or quoted: never build one, or an identifier, from user input; map a user's choice onto a fixed list. The rules are in [`API-STABILITY.md`](API-STABILITY.md#sql-identifiers).
 
+A `Model` is closed to mass assignment by default (`$guarded = ['*']`, as in Eloquent): declare `$fillable` for the keys `create()` and `fill()` may set, and `$hidden` for the attributes `toArray()`, `jsonSerialize()` and Inertia props leave out:
+
+```php
+use Middag\Framework\Persistence\Model;
+
+final class Account extends Model
+{
+    protected string $table = 'accounts';
+
+    protected array $fillable = ['name', 'email', 'password'];
+
+    protected array $hidden = ['password'];
+}
+```
+
+The rules are in [`API-STABILITY.md`](API-STABILITY.md#model-mass-assignment).
+
 ## What's inside
 
 Generic plumbing, organised by concern (each concern owns its own `Contract/`):

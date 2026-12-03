@@ -517,6 +517,31 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   builder, from user input: map a user's choice (a sort column, say) onto a
   fixed list of identifiers first.
 
+## Model mass assignment
+
+`Model` follows Eloquent's mass-assignment rules for the constructor,
+`fill()`, `create()`, `firstOrNew()`, `firstOrCreate()` and
+`updateOrCreate()`:
+
+- `$guarded` defaults to `['*']`: a model that declares neither `$fillable`
+  nor `$guarded` assigns nothing from an array. `setAttribute()`, property
+  writes and rows hydrated from the database are not mass assignment.
+- A key listed in `$fillable` is always assigned, even when `$guarded` lists
+  it. With `$fillable` declared, any other key is dropped.
+- A `$guarded` list blocks its keys, compared case-insensitively. With
+  `$guarded = []` and no `$fillable`, every key is assigned except one that
+  holds a dot or starts with an underscore.
+- Dropped keys are skipped silently. A key that is assigned but is not a bare
+  column name still never reaches the insert: `save()` checks every
+  attribute key (see [SQL identifiers](#sql-identifiers)) and throws an
+  `InvalidArgumentException` first.
+- `isFillable()` and `isGuarded()` answer for one key.
+- `$hidden` lists attributes that `toArray()` and `jsonSerialize()` leave
+  out, so they stay out of `json_encode()` and of Inertia props, which
+  serialize a model through `jsonSerialize()`. A hidden attribute is still
+  readable through `getAttribute()` and still persisted. `getHidden()`
+  returns the list.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and

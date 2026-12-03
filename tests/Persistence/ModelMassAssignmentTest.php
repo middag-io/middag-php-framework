@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Persistence;
+
+use InvalidArgumentException;
+use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Http\Inertia\InertiaResponse;
+use Middag\Framework\Persistence\Model;
+use PDO;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
+
+/**
+ * Mass assignment is closed by default; $hidden keeps attributes out of
+ * serialization.
+ *
+ * @internal
+ */
+#[CoversClass(Model::class)]
+final class ModelMassAssignmentTest extends TestCase
+{
+    private PDO $pdo;
+
+    protected function setUp(): void
+    {
+        $this->pdo = new PDO('sqlite::memory:');
+        $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->pdo->exec('CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, role TEXT, password TEXT)');
+        Model::setConnection(new PdoConnectionAdapter($this->pdo));
+    }
+
+    protected function tearDown(): void
+    {
+        Model::setConnectionResolver(null);
+    }
+
+    #[Test]
+    public function aModelThatDeclaresNeitherListAssignsNothingFromAnArray(): void
+    {
+        $model = new class(['name' => 'Ada', 'role' => 'admin']) extends Model {
+            protected string $table = 'accounts';
+        };
+
+        self::assertSame([], $model->getAttributes());
+        self::assertTrue($model->isGuarded('name'));
+        self::assertFalse($model->isFillable('name'));
+
+        $model->fill(['name' => 'Ada']);
+        self::assertSame([], $model->getAttributes());
+
+        // Direct assignment is not mass assignment.
+        $model->setAttribute('name', 'Ada');
+        $model->role = 'admin';
+        self::assertSame(['name' => 'Ada', 'role' => 'admin'], $model->getAttributes());
+    }
+
+    #[Test]
+    public function createOnAClosedModelDropsEveryKey(): void
+    {
+        $class = new class extends Model {
+            protected string $table = 'accounts';
+        };
+
+        $model = $class::firstOrNew(['name' => 'Ada'], ['role' => 'admin']);
+
+        self::assertSame([], $model->getAttributes());
+        self::assertFalse($model->exists());
+    }
+
+    #[Test]
+    public function fillableWinsOverTheDefaultGuard(): void
+    {
+        $model = new class(['name' => 'Ada', 'role' => 'admin']) extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $fillable = ['name'];
+        };
+
+        self::assertSame(['name' => 'Ada'], $model->getAttributes());
+    }
+
+    #[Test]
+    public function fillableWinsOverAGuardedListThatNamesTheSameKey(): void
+    {
+        $model = new class(['name' => 'Ada', 'role' => 'admin']) extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $fillable = ['name', 'role'];
+
+            /** @var list<string> */
+            protected array $guarded = ['role'];
+        };
+
+        self::assertSame(['name' => 'Ada', 'role' => 'admin'], $model->getAttributes());
+    }
+
+    #[Test]
+    public function aGuardedListBlocksItsKeysCaseInsensitively(): void
+    {
+        $model = new class(['name' => 'Ada', 'Role' => 'admin', 'password' => 'x']) extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $guarded = ['role', 'password'];
+        };
+
+        self::assertSame(['name' => 'Ada'], $model->getAttributes());
+    }
+
+    #[Test]
+    public function anOpenModelSkipsDottedAndUnderscoredKeys(): void
+    {
+        $model = new class(['name' => 'Ada', 'accounts.role' => 'admin', '_token' => 'abc']) extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $guarded = [];
+        };
+
+        self::assertSame(['name' => 'Ada'], $model->getAttributes());
+    }
+
+    #[Test]
+    public function anOpenModelCannotWriteAKeyThatIsNotAColumnNameIntoTheInsert(): void
+    {
+        $class = new class extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $guarded = [];
+        };
+
+        try {
+            $class::create(['name' => 'Ada', 'role) VALUES (1); DROP TABLE accounts; --' => 'x']);
+            self::fail('The key reached the insert.');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            self::assertStringContainsString('Invalid SQL column name', $invalidArgumentException->getMessage());
+        }
+
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM accounts')->fetchColumn());
+    }
+
+    #[Test]
+    public function hiddenAttributesAreLeftOutOfSerializationButStayReadableAndPersisted(): void
+    {
+        $class = new class extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $fillable = ['name', 'password'];
+
+            /** @var list<string> */
+            protected array $hidden = ['password'];
+        };
+
+        $model = $class::create(['name' => 'Ada', 'password' => 'secret']);
+
+        self::assertSame(['password'], $model->getHidden());
+        self::assertSame('secret', $model->getAttribute('password'));
+        self::assertSame(['name' => 'Ada', 'id' => 1], $model->toArray());
+        self::assertSame(['name' => 'Ada', 'id' => 1], $model->jsonSerialize());
+        self::assertSame('{"name":"Ada","id":1}', json_encode($model));
+        self::assertSame('secret', $this->pdo->query('SELECT password FROM accounts WHERE id = 1')->fetchColumn());
+
+        $loaded = $class::find(1);
+        self::assertInstanceOf(Model::class, $loaded);
+        self::assertArrayNotHasKey('password', $loaded->toArray());
+    }
+
+    #[Test]
+    public function hiddenAttributesStayOutOfInertiaProps(): void
+    {
+        $model = new class extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $hidden = ['password'];
+        };
+        $model->setAttribute('name', 'Ada');
+        $model->setAttribute('password', 'secret');
+
+        $request = Request::create('/accounts/1', 'GET', server: ['HTTP_X_INERTIA' => 'true']);
+        $response = (new InertiaResponse('Account', ['account' => $model], $request))->toResponse();
+
+        $decoded = json_decode((string) $response->getContent(), true);
+        self::assertIsArray($decoded);
+        self::assertSame(['name' => 'Ada'], $decoded['props']['account']);
+        self::assertStringNotContainsString('secret', (string) $response->getContent());
+    }
+}
