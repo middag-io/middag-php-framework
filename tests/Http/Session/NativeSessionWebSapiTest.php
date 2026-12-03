@@ -157,11 +157,16 @@ final class NativeSessionWebSapiTest extends TestCase
             'ignore_errors' => true,
         ]]);
 
-        $body = file_get_contents('http://127.0.0.1:' . $this->port . $path, false, $context);
-        $this->assertIsString($body, (string) file_get_contents($this->dir . '/server.log'));
+        // Read headers from the stream metadata: http_get_last_response_headers()
+        // only exists from PHP 8.4 and the library supports 8.3.
+        $stream = fopen('http://127.0.0.1:' . $this->port . $path, 'r', false, $context);
+        $this->assertIsResource($stream, (string) file_get_contents($this->dir . '/server.log'));
 
         /** @var list<string> $headers */
-        $headers = http_get_last_response_headers() ?? [];
+        $headers = stream_get_meta_data($stream)['wrapper_data'] ?? [];
+        $body = stream_get_contents($stream);
+        fclose($stream);
+        $this->assertIsString($body);
 
         return [$headers, $body];
     }
