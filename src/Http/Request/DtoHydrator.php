@@ -23,6 +23,7 @@ use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\Component\Serializer\Exception\PartialDenormalizationException;
 use Symfony\Component\Serializer\NameConverter\CamelCaseToSnakeCaseNameConverter;
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
+use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 use Symfony\Component\Serializer\Serializer;
 use Symfony\Component\Validator\Validation;
@@ -73,6 +74,10 @@ final readonly class DtoHydrator
             /** @var T $dto */
             $dto = $this->serializer()->denormalize($this->coerceScalars($dtoClass, $input), $dtoClass, null, [
                 DenormalizerInterface::COLLECT_DENORMALIZATION_ERRORS => true,
+                // Form and query input carries dates such as "2026-12-24", not
+                // RFC 3339: opt in to the loose DateTime parser explicitly, as
+                // Symfony 8.1 asks instead of deprecating the implicit default.
+                DateTimeNormalizer::FORMAT_KEY => null,
             ]);
         } catch (PartialDenormalizationException $partialDenormalizationException) {
             $data = $partialDenormalizationException->getData();
