@@ -466,6 +466,10 @@ The framework produces validation errors in the `middag-io/ui` shapes
 - In the 422 body and in the flashed errors, a structured message is
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
+- A field error is keyed by the snake_case name the client sent. A nested or
+  indexed path is written in dot notation, segment by segment: a violation on
+  `[tags][1]` or `items[0].streetName` is keyed `tags.1` or
+  `items.0.street_name`.
 
 ## Error responses
 

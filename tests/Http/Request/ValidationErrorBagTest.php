@@ -69,6 +69,32 @@ final class ValidationErrorBagTest extends TestCase
     }
 
     #[Test]
+    public function fieldNameKeepsIndexesOfPathsThatStartOrEndWithBrackets(): void
+    {
+        $bag = new ValidationErrorBag();
+
+        self::assertSame('tags.0', $bag->fieldName('[tags][0]'));
+        self::assertSame('items.0', $bag->fieldName('items[0]'));
+        self::assertSame('tags.0', $bag->fieldName('tags.0'));
+        self::assertSame('items.0.street_name', $bag->fieldName('items[0].streetName'));
+        self::assertSame('address.street_name', $bag->fieldName('[address][streetName]'));
+        self::assertSame('_', $bag->fieldName(null));
+    }
+
+    #[Test]
+    public function collectionAndAllViolationsReachTheClientUnderTheirIndexedKey(): void
+    {
+        $violations = Validation::createValidator()->validate(
+            ['tags' => ['ok', '']],
+            new Assert\Collection(['tags' => new Assert\All([new Assert\NotBlank()])]),
+        );
+
+        $errors = (new ValidationErrorBag())->fromViolations($violations);
+
+        self::assertSame(['tags.1'], array_keys($errors));
+    }
+
+    #[Test]
     public function denormalizationMessageCarriesItsKeyAndEnglishFallback(): void
     {
         $message = (new ValidationErrorBag())->denormalizationMessage();

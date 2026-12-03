@@ -15,6 +15,9 @@ namespace Middag\Framework\Http\Request;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslatableMessage;
+use ReflectionNamedType;
+use ReflectionProperty;
+use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Component\Validator\ConstraintViolationListInterface;
 
@@ -94,18 +97,105 @@ final readonly class ValidationErrorBag
     /**
      * Map a property path (camelCase, possibly bracketed) to the snake_case wire
      * field name the client sent.
+     *
+     * The path is read segment by segment, as Symfony's PropertyPath does: a
+     * property (`items`, `streetName`) or an index/key in brackets (`[0]`,
+     * `[agentId]`). Each name segment becomes snake_case and the segments are
+     * joined with dots, so `[tags][0]`, `tags[0]` and `tags.0` all become
+     * `tags.0`, and `items[0].streetName` becomes `items.0.street_name`.
+     * An empty path (a class-level violation) maps to `_`.
+     *
+     * With `$nameConverter`, property segments go through it instead (so a
+     * `#[SerializedName]` wins), starting at `$class` and following the
+     * declared property types for nested objects; bracket keys are kept as
+     * sent.
+     *
+     * @param null|class-string $class
      */
-    public function fieldName(?string $path): string
+    public function fieldName(?string $path, ?MetadataAwareNameConverter $nameConverter = null, ?string $class = null): string
     {
-        $path = trim((string) $path, '[]');
+        $segments = $this->pathSegments((string) $path);
 
-        if ($path === '') {
+        if ($segments === []) {
             return '_';
         }
 
-        $snake = preg_replace('/[A-Z]/', '_$0', $path) ?? $path;
+        $names = [];
+
+        foreach ($segments as [$segment, $isIndex]) {
+            if ($nameConverter instanceof MetadataAwareNameConverter) {
+                if ($isIndex) {
+                    $names[] = $segment;
+
+                    continue;
+                }
+
+                $names[] = $nameConverter->normalize($segment, $class);
+                $class = $this->propertyClass($class, $segment);
+
+                continue;
+            }
+
+            $names[] = ctype_digit($segment) ? $segment : $this->snakeCase($segment);
+        }
+
+        return implode('.', $names);
+    }
+
+    /**
+     * Split a property path into its segments: each is the segment text and
+     * whether it came in brackets (an index or array key).
+     *
+     * @return list<array{string, bool}>
+     */
+    private function pathSegments(string $path): array
+    {
+        preg_match_all('/\[([^\]]*)\]|([^.\[\]]+)/', $path, $matches, PREG_SET_ORDER);
+
+        $segments = [];
+
+        foreach ($matches as $match) {
+            $isIndex = !isset($match[2]);
+            $segment = $isIndex ? $match[1] : $match[2];
+
+            if ($segment === '') {
+                continue;
+            }
+
+            $segments[] = [$segment, $isIndex];
+        }
+
+        return $segments;
+    }
+
+    private function snakeCase(string $name): string
+    {
+        $snake = preg_replace('/[A-Z]/', '_$0', $name) ?? $name;
 
         return strtolower(ltrim($snake, '_'));
+    }
+
+    /**
+     * The class declared for `$property` on `$class`, to convert the next
+     * segment of a nested path; null when unknown or not a class.
+     *
+     * @param null|class-string $class
+     *
+     * @return null|class-string
+     */
+    private function propertyClass(?string $class, string $property): ?string
+    {
+        if ($class === null || !property_exists($class, $property)) {
+            return null;
+        }
+
+        $type = (new ReflectionProperty($class, $property))->getType();
+
+        if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
+            return null;
+        }
+
+        return $type->getName();
     }
 
     /**
