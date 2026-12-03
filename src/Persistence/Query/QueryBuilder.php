@@ -43,10 +43,14 @@ use Middag\Framework\Shared\Enum\Operator;
  * GROUP BY / ORDER BY / HAVING target, write column) is checked against an
  * allowlist when the method is called and an {@see InvalidArgumentException}
  * is thrown before any SQL is built: names are `[A-Za-z_][A-Za-z0-9_]*`, joined
- * by dots (`table.column`); select items may be `*`, `table.*`, an aggregate
- * (`COUNT(*)`, `SUM(col)`, `COUNT(DISTINCT col)`) and carry `[AS] alias`;
- * HAVING and ORDER BY also take an aggregate. Identifiers are validated, not
- * quoted. There is no raw-expression method.
+ * by dots (`table.column`); select items may also be `*` or `table.*`, and a
+ * selected column may carry `[AS] alias`. Identifiers are validated, not
+ * quoted. A plain string is always checked; aggregates and other functions
+ * (`COUNT(*)`, `SUM(amount)`) are not identifiers and go through an
+ * {@see Expression}, which select()/addSelect(), orderBy(), groupBy(), the
+ * left side of having() and the left side of where() accept and write
+ * verbatim. The aggregate terminals (count(), sum(), avg(), min(), max())
+ * build their own SQL and take a plain column.
  *
  * @api
  */
@@ -137,8 +141,9 @@ final class QueryBuilder implements QueryBuilderInterface
      * comparison. Because the builder is immutable, a group Closure receives a
      * fresh builder and MUST return it, e.g.
      * where(fn (QueryBuilder $q) => $q->where('a', 1)->orWhere('b', 2)).
+     * An {@see Expression} column is written verbatim; the value stays bound.
      */
-    public function where(Closure|string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
+    public function where(Closure|Expression|string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
     {
         if ($column instanceof Closure) {
             return $this->whereNested($column, $boolean);
@@ -157,13 +162,13 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->pushWhere([
             'type' => 'basic',
             'boolean' => $this->normalizeBoolean($boolean),
-            'column' => SqlIdentifier::column($column),
+            'column' => $this->columnOrExpression($column),
             'operator' => $resolved,
             'value' => $value,
         ]);
     }
 
-    public function orWhere(Closure|string $column, mixed $operator = null, mixed $value = null): static
+    public function orWhere(Closure|Expression|string $column, mixed $operator = null, mixed $value = null): static
     {
         if ($column instanceof Closure) {
             return $this->whereNested($column, 'or');
@@ -284,18 +289,22 @@ final class QueryBuilder implements QueryBuilderInterface
     // SELECT / DISTINCT / JOIN / ORDER / LIMIT
     // ========================================================================
 
-    public function select(string ...$columns): static
+    /**
+     * Set the select list. A plain string is `*`, `table.*` or a column with
+     * an optional `[AS] alias`; an {@see Expression} is written verbatim.
+     */
+    public function select(Expression|string ...$columns): static
     {
-        $columns = array_map(SqlIdentifier::selectItem(...), $columns);
+        $columns = array_map($this->selectItem(...), $columns);
 
         return $this->copy(function (self $q) use ($columns): void {
             $q->columns = $columns === [] ? ['*'] : array_values($columns);
         });
     }
 
-    public function addSelect(string ...$columns): static
+    public function addSelect(Expression|string ...$columns): static
     {
-        $columns = array_map(SqlIdentifier::selectItem(...), $columns);
+        $columns = array_map($this->selectItem(...), $columns);
 
         return $this->copy(function (self $q) use ($columns): void {
             $base = $q->columns === ['*'] ? [] : $q->columns;
@@ -335,9 +344,9 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->addJoin('left', $table, $first, $operator, $second);
     }
 
-    public function orderBy(string $column, string $direction = 'asc'): static
+    public function orderBy(Expression|string $column, string $direction = 'asc'): static
     {
-        $column = SqlIdentifier::expression($column);
+        $column = $this->columnOrExpression($column);
         $normalized = SqlIdentifier::direction($direction);
 
         return $this->copy(function (self $q) use ($column, $normalized): void {
@@ -345,7 +354,7 @@ final class QueryBuilder implements QueryBuilderInterface
         });
     }
 
-    public function orderByDesc(string $column): static
+    public function orderByDesc(Expression|string $column): static
     {
         return $this->orderBy($column, 'desc');
     }
@@ -413,9 +422,9 @@ final class QueryBuilder implements QueryBuilderInterface
     // GROUP BY / HAVING / UNION
     // ========================================================================
 
-    public function groupBy(string ...$columns): static
+    public function groupBy(Expression|string ...$columns): static
     {
-        $columns = array_map(SqlIdentifier::column(...), $columns);
+        $columns = array_map($this->columnOrExpression(...), $columns);
 
         return $this->copy(function (self $q) use ($columns): void {
             $q->groups = array_values(array_merge($q->groups, $columns));
@@ -425,10 +434,12 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Add a HAVING condition (filters grouped rows). having(col, value) is an
      * equality shortcut; having(col, op, value) is an explicit comparison.
+     * Pass an aggregate as an {@see Expression}, e.g.
+     * having(new Expression('COUNT(*)'), '>', 1); the value stays bound.
      */
-    public function having(string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
+    public function having(Expression|string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
     {
-        $column = SqlIdentifier::expression($column);
+        $column = $this->columnOrExpression($column);
 
         if (func_num_args() < 3) {
             if (func_num_args() < 2) {
@@ -452,7 +463,7 @@ final class QueryBuilder implements QueryBuilderInterface
         });
     }
 
-    public function orHaving(string $column, mixed $operator = null, mixed $value = null): static
+    public function orHaving(Expression|string $column, mixed $operator = null, mixed $value = null): static
     {
         if (func_num_args() < 2) {
             throw new InvalidArgumentException('orHaving() requires a value or a comparison operator and value.');
@@ -967,6 +978,24 @@ final class QueryBuilder implements QueryBuilderInterface
     // ========================================================================
     // INTERNAL
     // ========================================================================
+
+    /**
+     * A column reference checked against the allowlist, or an Expression's
+     * text as given.
+     */
+    private function columnOrExpression(Expression|string $column): string
+    {
+        return $column instanceof Expression ? $column->getValue() : SqlIdentifier::column($column);
+    }
+
+    /**
+     * A select item checked against the allowlist, or an Expression's text as
+     * given.
+     */
+    private function selectItem(Expression|string $item): string
+    {
+        return $item instanceof Expression ? $item->getValue() : SqlIdentifier::selectItem($item);
+    }
 
     private function addJoin(string $type, string $table, string $first, string $operator, string $second, ?string $alias = null): static
     {

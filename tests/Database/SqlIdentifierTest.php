@@ -44,10 +44,10 @@ final class SqlIdentifierTest extends TestCase
 
     #[Test]
     #[DataProvider('injectionAttempts')]
-    public function expressionRejectsAnythingOutsideTheGrammar(string $value): void
+    public function tableRejectsAnythingOutsideTheGrammar(string $value): void
     {
         $this->expectException(InvalidArgumentException::class);
-        SqlIdentifier::expression($value);
+        SqlIdentifier::table($value);
     }
 
     /**
@@ -95,12 +95,8 @@ final class SqlIdentifierTest extends TestCase
         self::assertSame('_col2', SqlIdentifier::name('_col2'));
         self::assertSame('u', SqlIdentifier::alias('u'));
 
-        foreach (['*', 'users.*', 'id', 'users.id', 'users.id AS user_id', 'users.id user_id', 'name as label', 'COUNT(*)', 'count(*) AS n', 'SUM(amount) total', 'COUNT(DISTINCT user_id) AS users'] as $item) {
+        foreach (['*', 'users.*', 'id', 'users.id', 'users.id AS user_id', 'users.id user_id', 'name as label'] as $item) {
             self::assertSame($item, SqlIdentifier::selectItem($item));
-        }
-
-        foreach (['users.id', 'COUNT(*)', 'MAX(score)', 'avg( t.score )'] as $expression) {
-            self::assertSame($expression, SqlIdentifier::expression($expression));
         }
     }
 
@@ -115,11 +111,15 @@ final class SqlIdentifierTest extends TestCase
             static fn (): string => SqlIdentifier::alias('a.b'),
             static fn (): string => SqlIdentifier::selectItem('* AS everything'),
             static fn (): string => SqlIdentifier::selectItem('id AS a b'),
-            static fn (): string => SqlIdentifier::selectItem('SUM(*)'),
+            static fn (): string => SqlIdentifier::selectItem('COUNT(*)'),
+            static fn (): string => SqlIdentifier::selectItem('count(*) AS n'),
+            static fn (): string => SqlIdentifier::selectItem('SUM(amount) total'),
+            static fn (): string => SqlIdentifier::selectItem('COUNT(DISTINCT user_id) AS users'),
             static fn (): string => SqlIdentifier::selectItem('LOWER(name)'),
-            static fn (): string => SqlIdentifier::selectItem('COUNT(DISTINCT *)'),
-            static fn (): string => SqlIdentifier::expression('users.*'),
-            static fn (): string => SqlIdentifier::expression('id AS x'),
+            static fn (): string => SqlIdentifier::column('COUNT(*)'),
+            static fn (): string => SqlIdentifier::column('MAX(score)'),
+            static fn (): string => SqlIdentifier::column('users.*'),
+            static fn (): string => SqlIdentifier::column('id AS x'),
             static fn (): string => SqlIdentifier::joinOperator('= 1 OR 1 ='),
             static fn (): string => SqlIdentifier::joinOperator('LIKE'),
             static fn (): string => SqlIdentifier::direction('asc; DROP TABLE users'),

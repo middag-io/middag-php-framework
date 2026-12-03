@@ -16,6 +16,7 @@ use BadMethodCallException;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Tests\Persistence\Fixture\Task;
 use Middag\Framework\Tests\Persistence\Fixture\Writer;
@@ -197,14 +198,14 @@ final class ModelQueryTest extends TestCase
     public function groupByHavingAndOrHavingAggregate(): void
     {
         $groups = Task::query()
-            ->select('status', 'COUNT(*) AS c')
+            ->select('status', new Expression('COUNT(*) AS c'))
             ->groupBy('status')
             ->having('c', '>', 0)
             ->get();
         self::assertCount(2, $groups);
 
         $orGroups = Task::query()
-            ->select('status', 'COUNT(*) AS c')
+            ->select('status', new Expression('COUNT(*) AS c'))
             ->groupBy('status')
             ->having('c', '>', 5)
             ->orHaving('c', '>', 0)

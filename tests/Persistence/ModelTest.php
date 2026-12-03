@@ -20,6 +20,7 @@ use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\Page;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Tests\Persistence\Fixture\NoTableModel;
@@ -219,7 +220,7 @@ final class ModelTest extends TestCase
         self::assertCount(1, $cog);
         self::assertSame('Cog', $cog[0]->getAttribute('name'));
 
-        $groups = Widget::query()->select('active', 'COUNT(*) AS total')->groupBy('active')->get();
+        $groups = Widget::query()->select('active', new Expression('COUNT(*) AS total'))->groupBy('active')->get();
         self::assertCount(2, $groups);
     }
 

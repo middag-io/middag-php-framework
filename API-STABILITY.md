@@ -364,6 +364,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\Mapper\AbstractMapper`
 - `Middag\Framework\Persistence\Model`
 - `Middag\Framework\Persistence\ModelQuery`
+- `Middag\Framework\Persistence\Query\Expression`
 - `Middag\Framework\Persistence\Query\Page`
 - `Middag\Framework\Persistence\Query\QueryBuilder`
 - `Middag\Framework\Persistence\Query\RelationRef`
@@ -482,13 +483,22 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   `min()`, `max()`, `value()`, `pluck()` and `find()` take, every record key
   `insert()`, `insertGetId()` and `updateOrInsert()` write, and the join
   table, alias, operator (`=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`) and columns.
-  A select item is `*`, `table.*`, a column or an aggregate (`COUNT(*)`,
-  `COUNT|SUM|AVG|MIN|MAX([DISTINCT] column)`), optionally followed by
-  `alias` or `AS alias`. `having()` and `orderBy()` take a column or an
-  aggregate; the order direction is `asc` or `desc`, in any case. A join
+  A select item is `*`, `table.*` or a column, the column optionally
+  followed by `alias` or `AS alias`. `having()` and `orderBy()` take a
+  column; the order direction is `asc` or `desc`, in any case. A join
   table may carry its alias (`'posts AS p'`); the dialect's table prefix
   applies to the name only. `upsert()` and `insert()` column names are bare
   names.
+- A plain string is always checked. An aggregate or a function written as
+  a string (`COUNT(*)`, `SUM(amount)`, `LOWER(name)`) is rejected; pass it
+  as a `Persistence\Query\Expression`, which `select()`, `addSelect()`,
+  `orderBy()`, `orderByDesc()`, `groupBy()`, the left side of `having()` and
+  `orHaving()` and the left side of `where()` and `orWhere()` accept (and
+  `ModelQuery` and `Model::where()` pass through). An `Expression` is written
+  into the SQL verbatim, with no check and no quoting; the value compared
+  against it is still bound. Never build an `Expression` from user input.
+  `count()`, `sum()`, `avg()`, `min()` and `max()` build their own aggregate
+  over a checked column.
 - `Model::save()` and `AbstractRepository::save()` insert through the query
   builder, so the table and every attribute or record key are checked before
   the record reaches `RecordConnectionInterface::insert()`, whatever the

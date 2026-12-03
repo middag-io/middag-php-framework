@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Database;
 
 use InvalidArgumentException;
+use Middag\Framework\Persistence\Query\Expression;
 
 /**
  * Allowlist guard for the SQL identifiers the query layer writes into SQL text.
@@ -35,8 +36,6 @@ use InvalidArgumentException;
 final class SqlIdentifier
 {
     private const string NAME = '[A-Za-z_][A-Za-z0-9_]*';
-
-    private const string AGGREGATES = 'COUNT|SUM|AVG|MIN|MAX';
 
     private const array JOIN_OPERATORS = ['=', '<>', '!=', '<', '<=', '>', '>='];
 
@@ -93,27 +92,15 @@ final class SqlIdentifier
     }
 
     /**
-     * A grouping/ordering/HAVING target: a column reference or an aggregate
-     * over one (`COUNT(*)`, `SUM(amount)`, `COUNT(DISTINCT user_id)`).
-     */
-    public static function expression(string $expression): string
-    {
-        if (preg_match('/^(?:' . self::path(3) . '|' . self::aggregate() . ')$/Di', $expression) !== 1) {
-            throw self::invalid('column expression', $expression);
-        }
-
-        return $expression;
-    }
-
-    /**
-     * One select-list item: `*`, a column reference, `table.*`, or an
-     * aggregate, optionally followed by `alias` or `AS alias` (not after a
-     * wildcard).
+     * One select-list item: `*`, `table.*` or a column reference, the column
+     * optionally followed by `alias` or `AS alias`. Aggregates and other
+     * functions are not identifiers: the query builder takes them as an
+     * {@see Expression}.
      */
     public static function selectItem(string $item): string
     {
         $wildcard = '(?:' . self::NAME . '\.){0,2}\*';
-        $aliasable = '(?:' . self::path(3) . '|' . self::aggregate() . ')(?:\s+(?:AS\s+)?' . self::NAME . ')?';
+        $aliasable = self::path(3) . '(?:\s+(?:AS\s+)?' . self::NAME . ')?';
 
         if (preg_match('/^(?:' . $wildcard . '|' . $aliasable . ')$/Di', $item) !== 1) {
             throw self::invalid('select item', $item);
@@ -168,11 +155,6 @@ final class SqlIdentifier
     private static function path(int $segments): string
     {
         return self::NAME . '(?:\.' . self::NAME . '){0,' . ($segments - 1) . '}';
-    }
-
-    private static function aggregate(): string
-    {
-        return '(?:COUNT\(\s*\*\s*\)|(?:' . self::AGGREGATES . ')\(\s*(?:DISTINCT\s+)?' . self::path(3) . '\s*\))';
     }
 
     private static function invalid(string $kind, string $value): InvalidArgumentException

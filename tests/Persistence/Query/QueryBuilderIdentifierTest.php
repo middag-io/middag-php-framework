@@ -18,6 +18,7 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\PrefixingSqlDialect;
 use Middag\Framework\Database\StandardSqlDialect;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -182,13 +183,13 @@ final class QueryBuilderIdentifierTest extends TestCase
     public function legitimateDottedAndAliasedIdentifiersStillCompile(): void
     {
         $sql = QueryBuilder::for('users')
-            ->select('users.id', 'users.name AS label', 'p.title post_title', 'COUNT(DISTINCT p.id) AS posts', 'users.*')
+            ->select('users.id', 'users.name AS label', 'p.title post_title', new Expression('COUNT(DISTINCT p.id) AS posts'), 'users.*')
             ->join('posts AS p', 'p.user_id', '=', 'users.id')
             ->leftJoin('main.roles', 'main.roles.id', '<>', 'users.role_id')
             ->where('users.active', 1)
             ->whereColumn('users.updated_at', '>=', 'users.created_at')
             ->groupBy('users.id', 'p.title')
-            ->having('COUNT(*)', '>', 1)
+            ->having(new Expression('COUNT(*)'), '>', 1)
             ->orderBy('users.name', 'DESC')
             ->orderBy('posts')
             ->toSql();

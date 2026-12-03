@@ -23,6 +23,7 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Contract\CastInterface;
 use Middag\Framework\Persistence\Contract\ConnectionResolverInterface;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\BelongsTo;
 use Middag\Framework\Persistence\Relation\BelongsToMany;
@@ -254,7 +255,7 @@ abstract class Model implements JsonSerializable
     /**
      * @return ModelQuery<static>
      */
-    public static function where(Closure|string $column, mixed $operator = null, mixed $value = null): ModelQuery
+    public static function where(Closure|Expression|string $column, mixed $operator = null, mixed $value = null): ModelQuery
     {
         return match (func_num_args()) {
             1 => static::query()->where($column),
