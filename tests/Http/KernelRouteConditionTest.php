@@ -1,0 +1,181 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Http;
+
+use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
+use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
+use Middag\Framework\Http\Routing\RouteLoader;
+use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
+use Middag\Framework\Tests\Http\Fixture\CorsController;
+use Nyholm\Psr7\Factory\Psr17Factory;
+use Nyholm\Psr7\ServerRequest;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
+use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
+use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+
+/**
+ * Route conditions are evaluated as Symfony evaluates them when it matches
+ * the request: the expression sees `request`, `context` and `params`.
+ *
+ * @internal
+ */
+#[CoversClass(HttpKernel::class)]
+#[CoversClass(RedirectingUrlMatcher::class)]
+#[CoversClass(RouteLoader::class)]
+#[CoversClass(AttributeRouteControllerLoader::class)]
+final class KernelRouteConditionTest extends TestCase
+{
+    private const string ORIGIN = 'https://app.example';
+
+    #[Test]
+    public function anAttributeConditionSeesTheRequestHeaders(): void
+    {
+        $routes = new RouteCollection();
+        $container = new ContainerBuilder();
+        (new RouteLoader())->loadRoutes($routes, $container, RouteArgumentsController::class);
+        $container->compile();
+
+        $matching = (new ServerRequest('GET', 'http://example.test/conditioned'))->withHeader('X-Probe', 'yes');
+
+        $response = $this->kernel($routes, $container)->handle($matching);
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame(['action' => 'conditioned'], json_decode((string) $response->getBody(), true));
+        self::assertSame(404, $this->kernel($routes, $container)->handle(new ServerRequest('GET', 'http://example.test/conditioned'))->getStatusCode());
+    }
+
+    #[Test]
+    public function aConditionOnARequestHeaderDecidesTheMatch(): void
+    {
+        $routes = $this->routes('/flagged', "request.headers.get('X-Flag') == '1'");
+
+        self::assertSame(200, $this->handle($routes, (new ServerRequest('GET', '/flagged'))->withHeader('X-Flag', '1'))->getStatusCode());
+        self::assertSame(404, $this->handle($routes, (new ServerRequest('GET', '/flagged'))->withHeader('X-Flag', '0'))->getStatusCode());
+        self::assertSame(404, $this->handle($routes, new ServerRequest('GET', '/flagged'))->getStatusCode());
+    }
+
+    #[Test]
+    public function aConditionSeesTheRouteParameters(): void
+    {
+        $routes = $this->routes('/posts/{id}', 'params["id"] < 100');
+
+        self::assertSame(200, $this->handle($routes, new ServerRequest('GET', '/posts/42'))->getStatusCode());
+        self::assertSame(404, $this->handle($routes, new ServerRequest('GET', '/posts/420'))->getStatusCode());
+    }
+
+    #[Test]
+    public function theContextKeepsTheKernelBasePath(): void
+    {
+        $routes = $this->routes('/scoped', 'context.getBaseUrl() == "/plugin"');
+
+        self::assertSame(200, $this->handle($routes, new ServerRequest('GET', 'http://example.test/scoped'), '/plugin')->getStatusCode());
+        self::assertSame(404, $this->handle($routes, new ServerRequest('GET', 'http://example.test/scoped'))->getStatusCode());
+    }
+
+    #[Test]
+    public function aTrailingSlashRedirectKeepsTheKernelBasePath(): void
+    {
+        $routes = $this->routes('/items', "request.getMethod() == 'GET'");
+
+        $response = $this->handle($routes, new ServerRequest('GET', 'http://example.test/items/?page=2'), '/plugin');
+
+        self::assertSame(301, $response->getStatusCode());
+        self::assertSame('http://example.test/plugin/items?page=2', $response->getHeaderLine('Location'));
+    }
+
+    #[Test]
+    public function aPreflightMatchesAConditionWithTheRequestedMethodAndItsHeaders(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('open', new Route(
+            '/open',
+            ['_controller' => [CorsController::class, 'open']],
+            methods: ['POST'],
+            condition: "request.getMethod() == 'POST' and context.getMethod() == 'POST' and request.headers.has('Origin')",
+        ));
+
+        $response = $this->handle($routes, $this->preflight('/open', 'POST'));
+
+        self::assertSame(204, $response->getStatusCode());
+        self::assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'));
+    }
+
+    #[Test]
+    public function aPreflightTheConditionRejectsIsNotAnswered(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('open', new Route(
+            '/open',
+            ['_controller' => [CorsController::class, 'open']],
+            methods: ['POST'],
+            condition: "request.headers.get('X-Flag') == '1'",
+        ));
+
+        $response = $this->handle($routes, $this->preflight('/open', 'POST'));
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertFalse($response->hasHeader('Access-Control-Allow-Methods'));
+    }
+
+    private function routes(string $path, string $condition): RouteCollection
+    {
+        $routes = new RouteCollection();
+        $routes->add('conditioned', new Route(
+            $path,
+            ['_controller' => static fn (): JsonResponse => new JsonResponse(['ok' => true])],
+            condition: $condition,
+        ));
+
+        return $routes;
+    }
+
+    private function preflight(string $path, string $method): ServerRequest
+    {
+        return (new ServerRequest('OPTIONS', $path))
+            ->withHeader('Origin', self::ORIGIN)
+            ->withHeader('Access-Control-Request-Method', $method);
+    }
+
+    private function handle(RouteCollection $routes, ServerRequest $request, ?string $basePath = null): ResponseInterface
+    {
+        $container = new ContainerBuilder();
+        $container->compile();
+
+        return $this->kernel($routes, $container, $basePath)->handle($request);
+    }
+
+    private function kernel(RouteCollection $routes, ContainerBuilder $container, ?string $basePath = null): HttpKernel
+    {
+        $psr17 = new Psr17Factory();
+
+        return new HttpKernel(
+            $container,
+            $routes,
+            new RequestContext(),
+            new HttpFoundationFactory(),
+            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
+            false,
+            null,
+            $basePath,
+        );
+    }
+}

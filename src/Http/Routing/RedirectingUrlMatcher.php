@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Routing;
 
 use Middag\Framework\Http\HttpKernel;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Matcher\RedirectableUrlMatcher;
 
 /**
@@ -33,6 +34,9 @@ use Symfony\Component\Routing\Matcher\RedirectableUrlMatcher;
  * It is always absolute on the request's host, so a path such as `//other.host`
  * cannot send the client elsewhere.
  *
+ * The kernel matches with {@see self::matchRequest()}, so a route condition
+ * sees the `request` variable as in Symfony, next to `context` and `params`.
+ *
  * @internal
  */
 final class RedirectingUrlMatcher extends RedirectableUrlMatcher
@@ -41,6 +45,29 @@ final class RedirectingUrlMatcher extends RedirectableUrlMatcher
      * Match-result key that holds the redirect URL. It never reaches a controller.
      */
     public const string REDIRECT_URL = '_middag_redirect_url';
+
+    /**
+     * Match the request as Symfony's matcher does, with the request exposed to
+     * route conditions as `request`.
+     *
+     * Symfony re-derives a copy of the context from the request before
+     * matching. The kernel has already synced this context from the same
+     * request and then applied its explicit base path, so the context is used
+     * as is: re-deriving it would drop that base path from the `context`
+     * condition variable and from redirect URLs.
+     *
+     * @return array<string, mixed>
+     */
+    public function matchRequest(Request $request): array
+    {
+        $this->request = $request;
+
+        try {
+            return $this->match($request->getPathInfo());
+        } finally {
+            $this->request = null;
+        }
+    }
 
     /**
      * @return array<string, mixed>

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Routing;
 
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Http\Contract\RouteLoaderInterface;
 use Psr\Container\ContainerInterface;
 use RecursiveDirectoryIterator;
@@ -49,6 +50,12 @@ use Symfony\Component\Routing\RouteCollection;
  * route or class that declares `env` is skipped. Routes without `env` load in
  * every environment.
  *
+ * A `condition` is evaluated when the HTTP kernel matches the request, with
+ * the variables `context`, `request` and `params`; the full-stack `env()` and
+ * `service()` functions are not available. It needs
+ * symfony/expression-language: without it, loading a route with a condition
+ * throws a LogicException.
+ *
  * Platform-specific route loaders decorate this with adapter-specific base
  * URL resolution and controller registration.
  *
@@ -74,6 +81,7 @@ final readonly class RouteLoader implements RouteLoaderInterface
      * already holds it.
      *
      * @throws InvalidArgumentException when the class does not exist or is abstract
+     * @throws LogicException           when a route has a condition and symfony/expression-language is not installed
      */
     public function loadRoutes(
         RouteCollection $routes,

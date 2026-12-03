@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Routing;
 
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\DevToolsController;
@@ -232,6 +233,31 @@ final class RouteLoaderAttributeTest extends TestCase
     /**
      * @param class-string $className
      */
+    #[Test]
+    public function aConditionWithoutTheExpressionLanguageFailsWhenTheRouteLoads(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Unable to use expressions as the Symfony ExpressionLanguage component is not installed. Try running "composer require symfony/expression-language".');
+
+        (new AttributeRouteControllerLoader(null, false))->load(RouteArgumentsController::class);
+    }
+
+    #[Test]
+    public function aClassLevelConditionWithoutTheExpressionLanguageFailsWhenTheRouteLoads(): void
+    {
+        $this->expectException(LogicException::class);
+
+        (new AttributeRouteControllerLoader(null, false))->load(HostGroupController::class);
+    }
+
+    #[Test]
+    public function routesWithoutAConditionLoadWithoutTheExpressionLanguage(): void
+    {
+        $routes = (new AttributeRouteControllerLoader(null, false))->load(GroupedController::class);
+
+        $this->assertSame(['api.index', 'api.item'], array_keys($routes->all()));
+    }
+
     private function route(string $className, string $name): Route
     {
         $route = $this->load($className)->get($name);

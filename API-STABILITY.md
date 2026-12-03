@@ -582,7 +582,20 @@ route is built exactly as Symfony builds it:
   `InvalidArgumentException`.
 - A route or class that declares `env` is loaded only in one of those
   environments (see [Route env](#route-env)).
-- `condition` is stored on the route; it is evaluated by Symfony's matcher.
+- `condition` is evaluated by Symfony's matcher against the request, as in
+  Symfony: the expression sees `context` (the `RequestContext`), `request`
+  (the HttpFoundation `Request`) and `params` (the matched route
+  parameters), so `request.headers.get('X-Flag') == '1'` works. The
+  `env()` and `service()` functions of the full-stack framework are not
+  available. A CORS preflight matches the route with a copy of the preflight
+  request that carries the requested method: `request` has the preflight's
+  headers, and `request.getMethod()` and `context.getMethod()` give the
+  requested method.
+- A condition needs `symfony/expression-language`, which the framework only
+  suggests. Without it, loading a route that has a condition (its own or the
+  class's) throws a `LogicException` with Symfony's message (it ends with
+  `Try running "composer require symfony/expression-language".`) when the
+  route loads, not when a request reaches it.
 
 The `_controller` default is the array `[class, method]` (`[class,
 '__invoke']` for an invokable class), and the routes are added to the given
