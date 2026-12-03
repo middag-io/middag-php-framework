@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use Closure;
+use JsonSerializable;
 use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Exception\MiddagValidationException;
@@ -137,7 +138,11 @@ class HttpKernel implements HttpKernelInterface
      *    arguments of a controller action or a route closure are resolved by
      *    name, as Symfony's ArgumentResolver does: the Request, services and
      *    route parameters coerced to the declared scalar type (a value that
-     *    cannot be coerced is a 404).
+     *    cannot be coerced is a 404). What the handler returns goes through
+     *    the kernel's built-in `kernel.view`: a Response is the response, an
+     *    array, a JsonSerializable or any other object becomes a JsonResponse,
+     *    and null or a scalar is a LogicException (a 500), as in Symfony when
+     *    no view listener answers.
      * 6. Finalize the response, success or error alike: `Vary: X-Inertia`, the
      *    action's `#[Cors]` and `#[Cache]` headers, then
      *    {@see Response::prepare()} (UTF-8 charset by default, no body for HEAD
@@ -387,11 +392,7 @@ class HttpKernel implements HttpKernelInterface
                     : $this->runRouteMiddleware(
                         $middlewares,
                         $symfonyRequest,
-                        static function () use ($call): Response {
-                            $result = $call();
-
-                            return $result instanceof Response ? $result : new JsonResponse($result);
-                        },
+                        static fn (): Response => self::controllerResponse($call()),
                     );
             } else {
                 // Handle [instance, method] format
@@ -450,18 +451,16 @@ class HttpKernel implements HttpKernelInterface
                         $symfonyRequest,
                         static function () use ($controllerInstance, $method, $args, $cache, &$action): Response {
                             $action['cache'] = $cache;
-                            $result = $controllerInstance->{$method}(...$args);
 
-                            return $result instanceof Response ? $result : new JsonResponse($result);
+                            return self::controllerResponse($controllerInstance->{$method}(...$args));
                         },
                     );
                 }
             }
 
-            // Normalize Response: if Controller returns data/array, wrap it in JsonResponse
-            if (!$response instanceof Response) {
-                $response = new JsonResponse($response);
-            }
+            // The built-in view: an array, a JsonSerializable or any other
+            // object becomes a JsonResponse; null and a scalar are refused.
+            $response = self::controllerResponse($response);
 
             // A 302 redirect from an unsafe method breaks the stock Inertia
             // client — upgrade it to 303 so the client re-GETs the destination.
@@ -1159,6 +1158,43 @@ class HttpKernel implements HttpKernelInterface
         }
 
         return $next($request);
+    }
+
+    /**
+     * The kernel's built-in `kernel.view`: turns what a controller or a route
+     * closure returned into the response.
+     *
+     * A {@see Response} is the response. An array, a {@see JsonSerializable}
+     * or any other object becomes a {@see JsonResponse} (an object without
+     * `jsonSerialize()` is encoded through its public properties). Anything
+     * else (null, a string, an int, a float, a bool) is a {@see LogicException},
+     * as Symfony's HttpKernel throws when no `kernel.view` listener turned the
+     * value into a response: a forgotten `return` is an error, never a 200
+     * with `{}`.
+     *
+     * @throws LogicException when the value is neither a Response, an array nor an object
+     */
+    private static function controllerResponse(mixed $result): Response
+    {
+        if ($result instanceof Response) {
+            return $result;
+        }
+
+        if (\is_array($result) || \is_object($result)) {
+            return new JsonResponse($result);
+        }
+
+        $message = sprintf(
+            'The controller must return a "%s" object, an array or an object, but it returned %s.',
+            Response::class,
+            null === $result ? 'null' : get_debug_type($result),
+        );
+
+        if (null === $result) {
+            $message .= ' Did you forget to add a return statement somewhere in your controller?';
+        }
+
+        throw new LogicException($message);
     }
 
     /**

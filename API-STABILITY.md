@@ -574,6 +574,19 @@ run. A `null` value reaches a nullable argument as `null`. The arguments of
 a route closure are resolved inside its route middleware chain, so a
 middleware that refuses the request answers before any argument is coerced.
 
+## Controller return values
+
+A controller action or a route handler normally returns a Symfony `Response`.
+The kernel also has a built-in `kernel.view` for JSON, the one place it
+differs from Symfony's `HttpKernel`, which has no view without a listener:
+an array, a `JsonSerializable` or any other object becomes a `JsonResponse`
+(an object without `jsonSerialize()` is encoded through its public
+properties, as `json_encode()` does). Anything else, `null` or a scalar
+(`string`, `int`, `float`, `bool`), is a `LogicException`, so the response is
+a 500: an action that forgot its `return` fails instead of answering 200 with
+`{}`. The rule is the same with and without route middleware, for an action
+and for a route closure.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and
