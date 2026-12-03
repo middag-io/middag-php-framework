@@ -86,6 +86,12 @@ final class FinalizedResponseController extends AbstractController
         return new Response('tagged');
     }
 
+    #[Cache(smaxage: 600, public: true)]
+    public function shared(int $id): Response
+    {
+        return new Response('shared ' . $id);
+    }
+
     public function page(): Response
     {
         $response = new Response('<p>page</p>');

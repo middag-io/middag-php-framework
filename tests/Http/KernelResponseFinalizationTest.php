@@ -17,9 +17,13 @@ use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\FinalizedResponseController;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
+use Middag\Framework\Tests\Http\Fixture\GroupMiddleware;
+use Middag\Framework\Tests\Http\Fixture\RedirectMiddleware;
+use Middag\Framework\Tests\Http\Fixture\RefusingPreHandleController;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -210,6 +214,50 @@ final class KernelResponseFinalizationTest extends TestCase
     }
 
     #[Test]
+    public function cacheAttributeReachesTheActionResponseThroughARouteMiddleware(): void
+    {
+        $response = $this->send(new ServerRequest('GET', '/shared-chained/7'));
+
+        self::assertSame('shared 7', (string) $response->getBody());
+        self::assertSame('group', $response->getHeaderLine('X-Chain'));
+        self::assertStringContainsString('s-maxage=600', $response->getHeaderLine('Cache-Control'));
+        self::assertStringContainsString('public', $response->getHeaderLine('Cache-Control'));
+    }
+
+    #[Test]
+    public function preHandleRefusalGetsNoCacheHeader(): void
+    {
+        // The refusal has a cacheable status, but the call never reached the
+        // action: a shared cache must not keep it under the action's policy.
+        $response = $this->send(new ServerRequest('GET', '/refused'));
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertStringNotContainsString('public', $response->getHeaderLine('Cache-Control'));
+        self::assertStringNotContainsString('s-maxage', $response->getHeaderLine('Cache-Control'));
+    }
+
+    #[Test]
+    public function routeMiddlewareRedirectGetsNoCacheHeader(): void
+    {
+        $response = $this->send(new ServerRequest('GET', '/shared-guarded/7'));
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame('/login', $response->getHeaderLine('Location'));
+        self::assertStringNotContainsString('public', $response->getHeaderLine('Cache-Control'));
+        self::assertStringNotContainsString('s-maxage', $response->getHeaderLine('Cache-Control'));
+    }
+
+    #[Test]
+    public function uncoercibleRouteValueGetsNoCacheHeader(): void
+    {
+        $response = $this->send(new ServerRequest('GET', '/shared/abc'));
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertStringNotContainsString('public', $response->getHeaderLine('Cache-Control'));
+        self::assertStringNotContainsString('s-maxage', $response->getHeaderLine('Cache-Control'));
+    }
+
+    #[Test]
     public function headRequestGetsTheHeadersWithoutTheBody(): void
     {
         $response = $this->send(new ServerRequest('HEAD', '/page'));
@@ -268,6 +316,16 @@ final class KernelResponseFinalizationTest extends TestCase
         $routes->add('missing', new Route('/missing', $action('missing'), methods: ['GET']));
         $routes->add('tagged', new Route('/tagged', $action('tagged'), methods: ['GET']));
         $routes->add('page', new Route('/page', $action('page'), methods: ['GET']));
+        $routes->add('shared', new Route('/shared/{id}', $action('shared'), methods: ['GET']));
+        $routes->add('shared_chained', new Route('/shared-chained/{id}', [
+            ...$action('shared'),
+            RouteMiddlewareStack::MIDDLEWARE_DEFAULT => [GroupMiddleware::class],
+        ], methods: ['GET']));
+        $routes->add('shared_guarded', new Route('/shared-guarded/{id}', [
+            ...$action('shared'),
+            RouteMiddlewareStack::MIDDLEWARE_DEFAULT => [RedirectMiddleware::class],
+        ], methods: ['GET']));
+        $routes->add('refused', new Route('/refused', ['_controller' => [RefusingPreHandleController::class, 'shared']], methods: ['GET']));
         $routes->add('plain', new Route('/plain', ['_controller' => [GatedController::class, 'plain']], methods: ['GET']));
 
         $psr17 = new Psr17Factory();
@@ -289,7 +347,7 @@ final class KernelResponseFinalizationTest extends TestCase
 
             public function get(string $id): mixed
             {
-                if ($id === FinalizedResponseController::class || $id === GatedController::class) {
+                if (in_array($id, [FinalizedResponseController::class, GatedController::class, RefusingPreHandleController::class], true)) {
                     return new $id();
                 }
 
@@ -302,8 +360,7 @@ final class KernelResponseFinalizationTest extends TestCase
 
             public function has(string $id): bool
             {
-                return $id === FinalizedResponseController::class
-                    || $id === GatedController::class
+                return in_array($id, [FinalizedResponseController::class, GatedController::class, RefusingPreHandleController::class], true)
                     || ($id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface);
             }
         };

@@ -543,7 +543,9 @@ Symfony's `kernel.response` listeners do:
 2. the action's `#[Cors]`: `Access-Control-Allow-Origin`,
    `Access-Control-Allow-Credentials` and `Access-Control-Expose-Headers`;
 3. the action's `#[Cache]` (Symfony's attribute), as Symfony's
-   `CacheAttributeListener` applies it: only for a cacheable status, the
+   `CacheAttributeListener` applies it: only when the call reached the
+   action (a refusal from `preHandle()`, argument resolution or a route
+   middleware gets no cache header), only for a cacheable status, the
    directives and the `Expires` and `Vary` headers the controller set win,
    the class's and the method's attributes combine (the method's wins), and
    `noStore`, `maxStale`, `staleWhileRevalidate` and `staleIfError` apply.

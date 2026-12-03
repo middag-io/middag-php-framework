@@ -266,8 +266,10 @@ class HttpKernel implements HttpKernelInterface
      *
      * $action receives the resolved [instance, method] action as soon as it is
      * known, so the finalization applies its response attributes to an error
-     * response too; `cache` holds its `#[Cache]` attributes once they are
-     * read, after the auth gate (as Symfony reads them on the arguments event).
+     * response too; `cache` holds its `#[Cache]` attributes only once the
+     * call reaches the action, after preHandle(), argument resolution and the
+     * route middleware (Symfony sets `_cache` after the controller arguments),
+     * so a refusal from any of them gets no cache header.
      *
      * @param null|array{controller: object|string, method: string, cache: list<Cache>} $action
      */
@@ -412,8 +414,11 @@ class HttpKernel implements HttpKernelInterface
                 }
 
                 // #[Cache] is read before the action runs, so an argument the
-                // kernel cannot honour fails before any side effect.
-                $action['cache'] = CacheHeaderApplier::attributes($controllerInstance, $method);
+                // kernel cannot honour fails before any side effect. It applies
+                // only once the call reaches the action, as Symfony sets `_cache`
+                // after the controller arguments: a refusal from preHandle(),
+                // argument resolution or a route middleware gets no cache header.
+                $cache = CacheHeaderApplier::attributes($controllerInstance, $method);
 
                 if ($controllerInstance instanceof ControllerInterface) {
                     // 3. Lifecycle: preHandle() always before the action.
@@ -437,12 +442,14 @@ class HttpKernel implements HttpKernelInterface
                 );
 
                 if ($middlewares === []) {
+                    $action['cache'] = $cache;
                     $response = $controllerInstance->{$method}(...$args);
                 } else {
                     $response = $this->runRouteMiddleware(
                         $middlewares,
                         $symfonyRequest,
-                        function () use ($controllerInstance, $method, $args): Response {
+                        static function () use ($controllerInstance, $method, $args, $cache, &$action): Response {
+                            $action['cache'] = $cache;
                             $result = $controllerInstance->{$method}(...$args);
 
                             return $result instanceof Response ? $result : new JsonResponse($result);
