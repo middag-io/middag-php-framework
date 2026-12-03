@@ -103,6 +103,8 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 (new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
 ```
 
+A `#[Route]` that declares no `methods` answers `GET` only (and `HEAD`); any other method gets `405`. A route that takes a form or JSON `POST`, or another method, declares it: `#[Route('/courses', name: 'courses_store', methods: ['POST'])]`.
+
 ### Where `#[Auth]` is enforced
 
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.

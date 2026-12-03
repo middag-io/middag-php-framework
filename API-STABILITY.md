@@ -467,6 +467,13 @@ The framework produces validation errors in the `middag-io/ui` shapes
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
 
+## Route methods
+
+`RouteLoader` gives each `#[Route]` the methods it declares. A route that
+declares none answers `GET` only (and `HEAD`, which the matcher allows with
+`GET`); `HttpKernel` refuses any other method with `405`. A route that takes a
+`POST` or another method declares it.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and

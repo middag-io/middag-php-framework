@@ -142,10 +142,22 @@ final class RouteLoader implements RouteLoaderInterface
                 ...$routeAttr->defaults,
             ],
             requirements: $routeAttr->requirements,
-            methods: $routeAttr->methods,
+            methods: $this->methodsOf($routeAttr),
         );
 
         $routes->add($name, $route);
+    }
+
+    /**
+     * Methods a route answers: those the #[Route] declares, else GET only
+     * (HEAD rides along with GET in the matcher). A route that takes a POST or
+     * another method declares it.
+     *
+     * @return list<string>
+     */
+    private function methodsOf(Route $routeAttr): array
+    {
+        return $routeAttr->methods !== [] ? $routeAttr->methods : ['GET'];
     }
 
     /**
