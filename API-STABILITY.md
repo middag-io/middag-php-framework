@@ -735,6 +735,24 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
   empty.
 
+## Facades
+
+`Kernel\Facade\AbstractFacade` forwards static calls to the service its
+`getFacadeAccessor()` names, resolved from the container given to
+`setFacadeContainer()`.
+
+- A method the service does not declare is handed to the service's
+  `__call()` when it has one; otherwise the call throws a
+  `BadMethodCallException`.
+- `swap()` replaces the instance until it is cleared, and the swapped instance
+  wins over the container whether caching is on or off.
+- `disableCache()` drops every resolved instance, swapped ones included, and
+  each later call resolves from the container without keeping the result. An
+  instance swapped in after `disableCache()` is still honoured.
+- `clearResolvedInstance()` clears the calling facade's instance,
+  `clearResolvedInstances()` clears all of them, and `reset()` also re-enables
+  caching and removes the container.
+
 ## Depending on the framework safely
 
 - Depend only on `@api` types.

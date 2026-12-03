@@ -20,12 +20,14 @@ use RuntimeException;
 /**
  * Static proxy to a service resolved from the DI container.
  *
- * Concrete facades declare get_facade_accessor() returning the service
+ * Concrete facades declare getFacadeAccessor() returning the service
  * interface/class to resolve. All static method calls are forwarded
- * to the resolved instance via __callStatic.
+ * to the resolved instance via __callStatic(); a method the instance does
+ * not declare reaches its __call() when it has one.
  *
- * Test-friendly: swap() replaces instances, disable_cache() forces
- * fresh resolution on every call.
+ * Test-friendly: swap() replaces the instance and wins over the container
+ * whether caching is on or off; disableCache() drops every resolved
+ * instance and forces a fresh container lookup on every later call.
  *
  * @api
  */
@@ -43,14 +45,24 @@ abstract class AbstractFacade implements FacadeInterface
     /**
      * Forward static calls to the resolved facade instance.
      *
+     * A method the instance does not declare is handed to the instance's
+     * __call() when it has one (a macroable or proxy root); otherwise the
+     * call throws.
+     *
      * @param string       $method
      * @param array<mixed> $args
+     *
+     * @throws BadMethodCallException when the instance neither declares the method nor has __call()
      */
     public static function __callStatic(string $method, array $args): mixed
     {
         $instance = static::getFacadeRoot();
 
         if (!method_exists($instance, $method)) {
+            if (method_exists($instance, '__call')) {
+                return $instance->__call($method, $args);
+            }
+
             throw new BadMethodCallException(
                 sprintf(
                     'Method [%s] does not exist on [%s] (facade accessor: %s).',
@@ -84,6 +96,10 @@ abstract class AbstractFacade implements FacadeInterface
 
     /**
      * Swap the facade's resolved instance (for testing).
+     *
+     * The swapped instance is returned until it is cleared
+     * ({@see self::clearResolvedInstance()}, {@see self::clearResolvedInstances()},
+     * {@see self::disableCache()} or {@see self::reset()}), with caching on or off.
      */
     public static function swap(object $instance): void
     {
@@ -109,11 +125,15 @@ abstract class AbstractFacade implements FacadeInterface
     }
 
     /**
-     * Disable instance caching (each call resolves fresh from container).
+     * Disable instance caching: drop every resolved instance (swapped ones
+     * included) and resolve fresh from the container on each later call.
+     *
+     * An instance swapped in after this call is still honoured.
      */
     public static function disableCache(): void
     {
         static::$cacheEnabled = false;
+        static::$resolvedInstances = [];
     }
 
     /**
@@ -135,11 +155,13 @@ abstract class AbstractFacade implements FacadeInterface
     }
 
     /**
-     * Resolve the facade instance from the container.
+     * Resolve the facade instance: a swapped or cached instance first, then the container.
+     *
+     * With caching disabled, the container result is not kept.
      */
     protected static function resolveFacadeInstance(string $name): object
     {
-        if (static::$cacheEnabled && isset(static::$resolvedInstances[$name])) {
+        if (isset(static::$resolvedInstances[$name])) {
             return static::$resolvedInstances[$name];
         }
 
