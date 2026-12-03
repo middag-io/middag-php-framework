@@ -50,7 +50,14 @@ use Middag\Framework\Shared\Enum\Operator;
  * {@see Expression}, which select()/addSelect(), orderBy(), groupBy(), the
  * left side of having() and the left side of where() accept and write
  * verbatim. The aggregate terminals (count(), sum(), avg(), min(), max())
- * build their own SQL and take a plain column.
+ * build their own SQL and take a plain column. A reserved word used as a
+ * name also needs an Expression with the engine's quoting.
+ *
+ * The check is a guard against programming errors, not input validation: a
+ * column that comes from a request (a sort or filter parameter) must be
+ * checked by the application against its own allowlist first, otherwise a
+ * bad value surfaces as an InvalidArgumentException (a 500 through the HTTP
+ * kernel).
  *
  * @api
  */

@@ -513,8 +513,14 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   `RecordConnectionInterface` and writes record or condition keys into SQL
   must check them the same way: a caller may pass keys it did not choose. `StandardSqlDialect` and
   `MysqlSqlDialect` check the column names given to `upsertClause()`.
-- Identifiers are validated, not quoted, so a column named after a reserved
-  word still needs a name the engine accepts unquoted.
+- Identifiers are validated, not quoted. A column or table named after a
+  reserved word (`order`, `group`, `user`...) is not usable as a plain
+  string: write it through an `Expression` with the engine's own quoting.
+- An identifier outside the allowlist is a programming error: the
+  `InvalidArgumentException` is not mapped to a client status, so through
+  the HTTP kernel it answers 500. A column that comes from input (a sort or
+  filter parameter) must be checked by the application against its own
+  allowlist before it reaches the query builder.
 - The raw-SQL methods (`ConnectionInterface::execute()`, `fetch()`,
   `fetchAll()`, `RecordConnectionInterface::cursor()`) run the SQL they are
   given unchanged. Never build that SQL, or an identifier passed to the query
