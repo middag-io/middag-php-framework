@@ -204,7 +204,10 @@ abstract class AbstractController implements ControllerInterface
      *
      * Same signature and default status (302) as Symfony. The kernel upgrades a
      * 301/302 answering an Inertia write (POST, PUT, PATCH, DELETE) to 303, so
-     * an Inertia form needs no explicit status.
+     * an Inertia form needs no explicit status. Any other write keeps the 302:
+     * a client follows it with the same method for PUT, PATCH and DELETE, so
+     * pass {@see Response::HTTP_SEE_OTHER} when the target must be re-fetched
+     * with GET.
      *
      * @param array<string, mixed> $parameters
      *

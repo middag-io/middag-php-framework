@@ -591,6 +591,10 @@ middleware that refuses the request answers before any argument is coerced.
   A route name with no route throws Symfony's `RouteNotFoundException`;
   `generateUrl()` and `redirectToRoute()` throw a `RuntimeException` when no
   `UrlGeneratorInterface` is bound.
+- The kernel upgrades a 301 or 302 to 303 only when it answers an Inertia
+  (`X-Inertia`) `POST`, `PUT`, `PATCH` or `DELETE`. Any other response keeps
+  its status: a write without `X-Inertia` that must be followed by a `GET`
+  passes `Response::HTTP_SEE_OTHER` to `redirectToRoute()` or `redirect()`.
 - `jsonResponse()`, `flash()` and `redirectBack()` keep their own names.
   `render()` is not part of the base: each host adapter renders its own way.
 - `setContainer()` only stores the container. `setRequest()` stores the

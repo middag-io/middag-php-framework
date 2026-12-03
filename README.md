@@ -109,7 +109,7 @@ Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::crea
 
 ### Controller helpers
 
-`AbstractController` keeps the names and signatures of Symfony's `AbstractController` where it has the same helper: `redirect()`, `redirectToRoute(string $route, array $parameters = [], int $status = 302)`, `generateUrl()` and `createNotFoundException()`. A route name with no route throws Symfony's `RouteNotFoundException`. The kernel upgrades a 301 or 302 that answers an Inertia write to 303, so an Inertia form needs no explicit status.
+`AbstractController` keeps the names and signatures of Symfony's `AbstractController` where it has the same helper: `redirect()`, `redirectToRoute(string $route, array $parameters = [], int $status = 302)`, `generateUrl()` and `createNotFoundException()`. A route name with no route throws Symfony's `RouteNotFoundException`. The kernel upgrades a 301 or 302 that answers an Inertia write to 303, so an Inertia form needs no explicit status. Any other write keeps the status it gets: a `PUT`, `PATCH` or `DELETE` sent by `fetch()` follows a 302 with the same method, so pass `Response::HTTP_SEE_OTHER` when the client must re-`GET` the target.
 
 ```php
 use Middag\Framework\Http\Controller\AbstractController;
