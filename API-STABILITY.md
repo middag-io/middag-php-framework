@@ -268,6 +268,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Middleware\VerifyCsrfMiddleware`
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Retry\RetryPolicy`
+- `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
 - `Middag\Framework\Http\Security\CsrfTokenManager`
@@ -560,7 +561,16 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
 ## Route attributes
 
 `RouteLoader` reads `#[Route]` with Symfony's `AttributeClassLoader`, so a
-route is built exactly as Symfony builds it:
+route is built as Symfony builds it, with two deliberate exceptions:
+
+- A route with a `condition` throws a `LogicException` when it is loaded if
+  `symfony/expression-language` is missing; Symfony throws only when a request
+  reaches the matcher for that route.
+- The kernel's `matchRequest()` keeps the kernel's own request context, so an
+  explicit base path the host set is kept; Symfony rebuilds the context from
+  the request.
+
+Otherwise:
 
 - Every argument applies: `methods`, `requirements`, `defaults`, `host`,
   `schemes`, `condition`, `options`, `utf8`, `priority`, `alias`, a localized
@@ -568,8 +578,10 @@ route is built exactly as Symfony builds it:
   `about.fr`, each with its `_locale`) and `env`.
 - A class-level `#[Route]` gives the path prefix and the name prefix, and its
   `methods`, `requirements`, `defaults`, `host`, `schemes` and `condition`
-  apply to every route of the class: methods and schemes are merged with the
-  method's, the rest is overridden by the method's own value. The prefix and
+  apply to every route of the class: `methods` and `schemes` are merged with
+  the method's; `requirements`, `defaults` and `options` are merged key by key,
+  the method's value winning for the same key; `host` and `condition` are
+  replaced by the method's when it sets one. The prefix and
   the path are concatenated, so `/api` with an empty path is `/api`.
 - A route without `name` gets the lowercased class and method
   (`app_controller_course_index`); further unnamed routes on the same method
@@ -670,8 +682,11 @@ route set of existing controllers in these ways:
 The value comes from whoever builds the `RouteLoader`: a host adapter passes
 its own environment mapped to these names, and a standalone app passes the
 value it runs in. An adapter that builds its loader without `env` loads no
-env-bound route. The framework's environment names map as `development` to `dev`,
-`testing` to `test` and `production` (and any other name) to `prod`.
+env-bound route. `RouteEnvironment::fromFrameworkEnvironment()` maps an
+environment name to these values: `development` to `dev`, `testing` to `test`
+and `production` (and any other name) to `prod`. The adapter resolves the name
+with its own `Environment` subclass, so host signals (a Moodle config value,
+the WordPress environment type) are taken into account, and passes the result.
 
 ## Route arguments
 
