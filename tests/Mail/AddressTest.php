@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Mail;
 use InvalidArgumentException;
 use Middag\Framework\Mail\Address;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -185,5 +186,40 @@ final class AddressTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new Address("jane@example.test\n");
+    }
+
+    #[DataProvider('recipientInjectionProvider')]
+    public function testRejectsCharactersThatSplitOrBreakARecipient(string $email): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new Address($email);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function recipientInjectionProvider(): iterable
+    {
+        yield 'comma adds a second recipient' => ['foo,attacker@evil.test'];
+
+        yield 'comma in the domain' => ['foo@example.test,attacker@evil.test'];
+
+        yield 'opening angle bracket' => ['foo<attacker@evil.test'];
+
+        yield 'closing angle bracket' => ['foo>@example.test'];
+
+        yield 'NUL byte' => ["foo\0@example.test"];
+
+        yield 'other control character' => ["foo\x01@example.test"];
+
+        yield 'DEL' => ["foo\x7F@example.test"];
+    }
+
+    public function testParseRejectsACommaInsideTheBrackets(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Address::parse('Jane <jane@example.test,attacker@evil.test>');
     }
 }

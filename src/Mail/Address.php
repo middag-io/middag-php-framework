@@ -38,12 +38,16 @@ final readonly class Address
      * name can never break a header line; a name left empty becomes null.
      *
      * @throws InvalidArgumentException when the email is empty, has no "@",
-     *                                  contains whitespace or a line break,
-     *                                  or has an empty local-part or domain
+     *                                  contains whitespace, a control
+     *                                  character (NUL, CR, LF...), a comma or
+     *                                  an angle bracket, or has an empty
+     *                                  local-part or domain. A comma or a
+     *                                  bracket would let one address become
+     *                                  several recipients in a header.
      */
     public function __construct(string $email, ?string $name = null)
     {
-        if (preg_match('/^[^@\s]+@[^@\s]+$/D', $email) !== 1) {
+        if (preg_match('/^[^@\s,<>\x00-\x1F\x7F]+@[^@\s,<>\x00-\x1F\x7F]+$/D', $email) !== 1) {
             throw new InvalidArgumentException(sprintf('"%s" is not a valid email address.', $email));
         }
 
