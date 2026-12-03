@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Security\Contract;
 
+use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Security\NativePasswordHasher;
+use SensitiveParameter;
 
 /**
  * Infrastructure port for password hashing, so domain/auth code depends on a
@@ -20,7 +22,12 @@ use Middag\Framework\Security\NativePasswordHasher;
  *
  * Deliberately NOT symfony/password-hasher: the framework declares the seam and
  * ships a PHP-native default; a host adapter may delegate to the platform's own
- * hasher (so credentials stay verifiable against existing host records).
+ * hasher (so credentials stay verifiable against existing host records). The
+ * method signatures follow Symfony's `PasswordHasherInterface`: `verify()`
+ * takes the stored hash first and the plaintext second, and a plaintext longer
+ * than {@see self::MAX_PASSWORD_LENGTH} bytes is refused. Unlike Symfony, a
+ * password is not pre-hashed before bcrypt, so hashes already stored stay
+ * verifiable (bcrypt reads only the first 72 bytes).
  *
  * Default OSS impl: {@see NativePasswordHasher} (PHP `password_hash`).
  *
@@ -29,20 +36,29 @@ use Middag\Framework\Security\NativePasswordHasher;
 interface PasswordHasherInterface
 {
     /**
+     * The longest plaintext password accepted, in bytes, as in Symfony.
+     */
+    public const int MAX_PASSWORD_LENGTH = 4096;
+
+    /**
      * Hash a plaintext password into a self-describing digest (algorithm, cost
      * and salt embedded), safe to persist.
+     *
+     * @throws MiddagValidationException when the plaintext is longer than {@see self::MAX_PASSWORD_LENGTH} bytes
      */
-    public function hash(string $plain): string;
+    public function hash(#[SensitiveParameter] string $plainPassword): string;
 
     /**
      * Verify a plaintext password against a previously stored hash, using a
-     * constant-time comparison.
+     * constant-time comparison. The stored hash comes first, as in Symfony. A
+     * plaintext longer than {@see self::MAX_PASSWORD_LENGTH} bytes never
+     * matches.
      */
-    public function verify(string $plain, string $hash): bool;
+    public function verify(string $hashedPassword, #[SensitiveParameter] string $plainPassword): bool;
 
     /**
      * True when the hash was produced with parameters weaker than the current
      * default and should be re-hashed on the next successful login.
      */
-    public function needsRehash(string $hash): bool;
+    public function needsRehash(string $hashedPassword): bool;
 }

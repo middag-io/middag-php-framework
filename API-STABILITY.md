@@ -732,6 +732,23 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
   empty.
 
+## Password hashing
+
+`Security\Contract\PasswordHasherInterface` has the method signatures of
+Symfony's `PasswordHasherInterface`:
+
+- `hash(string $plainPassword): string`,
+  `verify(string $hashedPassword, string $plainPassword): bool` (the stored
+  hash first) and `needsRehash(string $hashedPassword): bool`.
+- `MAX_PASSWORD_LENGTH` is 4096 bytes. `NativePasswordHasher::hash()` refuses
+  a longer plaintext with a `MiddagValidationException`, and `verify()`
+  returns false for it without hashing.
+- The plaintext parameters carry `#[\SensitiveParameter]`, so the password
+  does not appear in stack traces.
+- Unlike Symfony's `NativePasswordHasher`, a password is not pre-hashed before
+  bcrypt, so hashes already stored stay verifiable; bcrypt reads only the
+  first 72 bytes of a password.
+
 ## Depending on the framework safely
 
 - Depend only on `@api` types.

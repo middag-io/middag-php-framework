@@ -199,6 +199,7 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 | **Logging** | A Monolog-backed `LoggerFactory` per channel, with a `RotatingStreamHandler`. |
 | **Mail** | A `MailerInterface` port with `Mail` / `Address` / `Attachment` value objects (inline `cid:` embeds included). The OSS default `NullMailer` discards; adapters map a `Mail` onto `email_to_user()` / `wp_mail()`. |
 | **Observability** | An `ErrorReporterInterface` port (`NullErrorReporter` default, `SentryErrorReporter` behind a composer `suggest`) plus a `ProfileCollectorInterface` sink that gives bus, hook and query events a single profiling timeline. |
+| **Security** | A `PasswordHasherInterface` port with the signatures of Symfony's (`verify($hashedPassword, $plainPassword)`, a 4096-byte limit, password parameters marked `#[\SensitiveParameter]`) and a `NativePasswordHasher` default over `password_hash()`, plus an HMAC `SignatureVerifierInterface` for webhooks. |
 | **Shared / Exception** | DTOs, enums and utilities, plus a typed exception hierarchy mapped to HTTP status codes. |
 
 Full API reference, guides and examples live in the hub: **https://docs.middag.dev/framework/explanation/overview**.
