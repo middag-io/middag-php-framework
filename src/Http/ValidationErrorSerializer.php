@@ -104,8 +104,16 @@ final readonly class ValidationErrorSerializer
             return $error;
         }
 
-        return $this->translator->has($error->key, $error->domain)
-            ? $this->translator->get($error->key, $error->domain, $error->params)
-            : ($error->defaultMessage ?? $error->key);
+        $fallback = $error->defaultMessage ?? $error->key;
+
+        if (!$this->translator->has($error->key, $error->domain)) {
+            return $fallback;
+        }
+
+        // A translator that answers has() wrongly echoes the key back from
+        // get(); that is a missing translation too.
+        $message = $this->translator->get($error->key, $error->domain, $error->params);
+
+        return $message === $error->key ? $fallback : $message;
     }
 }
