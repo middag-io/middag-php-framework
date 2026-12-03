@@ -547,7 +547,9 @@ Symfony's `kernel.response` listeners do:
    action (a refusal from `preHandle()`, argument resolution or a route
    middleware gets no cache header), only for a cacheable status, the
    directives and the `Expires` and `Vary` headers the controller set win,
-   the class's and the method's attributes combine (the method's wins), and
+   the class's and the method's attributes combine as in Symfony 8 (the
+   method's wins for values and `public`/`private`, the class's for
+   `noStore`), and
    `noStore`, `maxStale`, `staleWhileRevalidate` and `staleIfError` apply.
    `etag`, `lastModified` and a condition need Symfony's ExpressionLanguage:
    the kernel refuses them with a `LogicException` (a 500) before the action

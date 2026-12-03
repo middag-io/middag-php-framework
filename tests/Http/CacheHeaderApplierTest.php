@@ -193,6 +193,39 @@ final class CacheHeaderApplierTest extends TestCase
         self::assertSame(['Accept-Language', 'Accept-Encoding'], $response->getVary());
     }
 
+    public function testOpposedNoStoreOnClassAndMethodFollowsSymfonyAndTheClassWins(): void
+    {
+        $classStores = new #[Cache(noStore: true)] class {
+            #[Cache(noStore: false)]
+            public function action(): void {}
+        };
+        $response = new Response('ok');
+        $this->applyTo($classStores, 'action', $response);
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+
+        $classAllows = new #[Cache(noStore: false)] class {
+            #[Cache(noStore: true)]
+            public function action(): void {}
+        };
+        $response = new Response('ok');
+        $this->applyTo($classAllows, 'action', $response);
+        self::assertFalse($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public function testOpposedVisibilityOnClassAndMethodKeepsTheMethods(): void
+    {
+        $controller = new #[Cache(public: true)] class {
+            #[Cache(public: false)]
+            public function action(): void {}
+        };
+        $response = new Response('ok');
+
+        $this->applyTo($controller, 'action', $response);
+
+        self::assertTrue($response->headers->hasCacheControlDirective('private'));
+        self::assertFalse($response->headers->hasCacheControlDirective('public'));
+    }
+
     public function testVaryIsLeftAloneWhenTheResponseAlreadyVaries(): void
     {
         $response = new Response('ok');

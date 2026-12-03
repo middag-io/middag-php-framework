@@ -126,11 +126,12 @@ final class CacheHeaderApplier
             if (!$hasVary && $cache->vary !== []) {
                 $response->setVary($cache->vary, false);
             }
-        }
 
-        $visibilitySet = $setByController('public') || $setByController('private');
+            // Re-read on every pass, as Symfony 8 does: the method's attribute
+            // runs first, so a public/private it sets is kept, while the
+            // class's no-store, written last, wins.
+            $visibilitySet = is_bool($cache->public) && ($setByController('public') || $setByController('private'));
 
-        foreach ($attributes as $cache) {
             if ($cache->public === true && !$visibilitySet) {
                 $response->setPublic();
             }
