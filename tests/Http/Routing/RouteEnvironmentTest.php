@@ -63,12 +63,4 @@ final class RouteEnvironmentTest extends TestCase
 
         yield 'unknown falls back to prod' => ['staging', 'prod'];
     }
-
-    #[Test]
-    public function theCurrentEnvironmentIsMapped(): void
-    {
-        putenv('MIDDAG_ENV=development');
-
-        self::assertSame('dev', RouteEnvironment::current());
-    }
 }

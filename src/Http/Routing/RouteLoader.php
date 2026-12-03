@@ -66,8 +66,8 @@ final readonly class RouteLoader implements RouteLoaderInterface
     /**
      * @param null|string $env the route environment (`dev`, `test` or `prod`) matched against
      *                         `#[Route(env: ...)]`; null loads no route that declares `env`.
-     *                         The host passes its own environment; the framework maps its
-     *                         `development`/`testing`/`production` to `dev`/`test`/`prod`.
+     *                         The host passes its own environment, resolved by its own
+     *                         `Environment` and mapped with {@see RouteEnvironment::fromFrameworkEnvironment()}.
      */
     public function __construct(
         private ?string $env = null,

@@ -25,9 +25,11 @@ use Middag\Framework\Shared\Util\Environment;
  * | `production`          | `prod`    |
  *
  * {@see RouteLoader} receives the result as its `env`: a route or class that
- * declares `env` is loaded only when one of its values equals it.
+ * declares `env` is loaded only when one of its values equals it. A host
+ * adapter resolves its environment with its own {@see Environment} subclass
+ * and passes the name through {@see self::fromFrameworkEnvironment()}.
  *
- * @internal
+ * @api
  */
 final class RouteEnvironment
 {
@@ -48,13 +50,5 @@ final class RouteEnvironment
             Environment::ENV_TESTING => self::TEST,
             default => self::PROD,
         };
-    }
-
-    /**
-     * The route env for the framework's current {@see Environment::getEnvironment()}.
-     */
-    public static function current(): string
-    {
-        return self::fromFrameworkEnvironment(Environment::getEnvironment());
     }
 }
