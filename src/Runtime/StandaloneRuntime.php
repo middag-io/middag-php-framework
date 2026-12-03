@@ -65,8 +65,9 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
  * behaviour, and the only safe default for a host that may have no worker
  * process at all. A queue nobody drains is worse than a slow request. Pass
  * transports (e.g. {@see InMemoryTransport} for a test, or
- * {@see DoctrineTransportFactory} for a durable one) plus the routes that use
- * them to go async.
+ * {@see DoctrineTransportFactory} for a durable one) to go async: a message is
+ * sent to the transports the `routes` map names for it or, when the map does
+ * not name it, to the ones its `#[AsMessage]` names, as in Symfony.
  *
  * @api
  */
@@ -78,15 +79,21 @@ final class StandaloneRuntime
 
     private readonly TransportLocator $transports;
 
+    private readonly bool $hasTransports;
+
     /**
      * @param PDO                               $pdo        the ONE open connection this process uses
      * @param ContainerInterface                $services   resolves command handlers and signal consumers by class
      *                                                      name; {@see ServiceMap} is enough for a small host
      * @param array<string, TransportInterface> $transports transport name => transport. Empty (the default) means
-     *                                                      every message is handled synchronously.
+     *                                                      every message is handled synchronously, `#[AsMessage]`
+     *                                                      included.
      * @param array<class-string, list<string>> $routes     command FQCN => the transport names it is sent to.
-     *                                                      A command absent from this map is handled inline even
-     *                                                      when transports exist.
+     *                                                      As in Symfony's SendersLocator, the map wins over the
+     *                                                      message's `#[AsMessage]` transport; a command in
+     *                                                      neither is handled inline even when transports
+     *                                                      exist. With transports and an empty map,
+     *                                                      `#[AsMessage]` alone decides.
      * @param iterable<MiddlewareInterface>     $middleware prepended ahead of the send/handle stack
      */
     public function __construct(
@@ -98,6 +105,7 @@ final class StandaloneRuntime
         private readonly iterable $middleware = [],
     ) {
         $this->transports = new TransportLocator($transports);
+        $this->hasTransports = $transports !== [];
     }
 
     public function pdo(): PDO
@@ -133,9 +141,21 @@ final class StandaloneRuntime
      */
     public function bus(): MessageBusInterface
     {
-        return $this->bus ??= (new MessageBusFactory())->create(
+        if ($this->bus instanceof MessageBusInterface) {
+            return $this->bus;
+        }
+
+        // Symfony's SendersLocator reads #[AsMessage] when the routes map does
+        // not name the message, so it is built whenever there is somewhere to
+        // send to, even with an empty map. With no transports and no routes
+        // there is none: every message is handled inline.
+        $senders = $this->hasTransports || $this->routes !== []
+            ? new SendersLocator($this->routes, $this->transports)
+            : null;
+
+        return $this->bus = (new MessageBusFactory())->create(
             $this->services,
-            $this->routes === [] ? null : new SendersLocator($this->routes, $this->transports),
+            $senders,
             null,
             $this->middleware,
         );
