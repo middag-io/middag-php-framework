@@ -12,10 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Transport;
 
+use ArrayObject;
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
 use InvalidArgumentException;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Retry\MultiplierRetryPolicy;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Transport\MiddagDoctrineTransport;
 use Middag\Framework\Runtime\ServiceMap;
@@ -26,6 +28,7 @@ use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\BusNameStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
@@ -139,6 +142,57 @@ final class DoctrineTransportFactoryTest extends TestCase
 
         self::assertSame(['durable'], RecordCommandHandler::$handled);
         self::assertSame(0, $this->queueDepth($dbal), 'An acked message must leave the pipe.');
+    }
+
+    /**
+     * The bridge's reject() deletes the row, so a failed handler must not be
+     * rejected without a retry copy: the worker sends the message back with a
+     * DelayStamp and a RedeliveryStamp, as Symfony's retry listener does, and
+     * only rejects it once the retries are spent.
+     */
+    #[Test]
+    public function aFailingHandlerIsRetriedThroughTheTableNotDeleted(): void
+    {
+        $dbal = $this->connection();
+        $pdo = $dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+
+        $calls = new ArrayObject();
+        $kernel = new StandaloneRuntime(
+            pdo: $pdo,
+            services: new ServiceMap([
+                RecordCommand::class . 'Handler' => static fn (): object => new readonly class($calls) {
+                    /** @param ArrayObject<int, string> $calls */
+                    public function __construct(private ArrayObject $calls) {}
+
+                    public function __invoke(RecordCommand $command): never
+                    {
+                        $this->calls->append($command->value);
+
+                        throw new RuntimeException('handler down');
+                    }
+                },
+            ]),
+            transports: [DoctrineTransportFactory::ALIAS => $this->transport($dbal)],
+            routes: [RecordCommand::class => [DoctrineTransportFactory::ALIAS]],
+        );
+
+        $kernel->bus()->dispatch(new RecordCommand('fragile'));
+
+        // No delay, so each drain() picks the retry up at once.
+        $worker = $kernel->worker(
+            DoctrineTransportFactory::ALIAS,
+            retryPolicy: new MultiplierRetryPolicy(delayMilliseconds: 0, multiplier: 1.0, jitter: false),
+        );
+
+        for ($drain = 1; $drain <= 3; ++$drain) {
+            self::assertSame(1, $worker->drain());
+            self::assertSame(1, $this->queueDepth($dbal), 'the failed message is still a row, waiting for its retry');
+        }
+
+        self::assertSame(1, $worker->drain());
+        self::assertCount(4, $calls, 'the first attempt and 3 retries');
+        self::assertSame(0, $this->queueDepth($dbal), 'rejected once the retries are spent');
     }
 
     /**

@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Mail;
 use InvalidArgumentException;
 use Middag\Framework\Mail\Address;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -141,5 +142,84 @@ final class AddressTest extends TestCase
 
         self::assertSame($original->email, $parsed->email);
         self::assertSame($original->name, $parsed->name);
+    }
+
+    public function testStripsLineBreaksFromTheDisplayName(): void
+    {
+        $address = new Address('jane@example.test', "Jane\r\nBcc: victim@example.test");
+
+        self::assertSame('JaneBcc: victim@example.test', $address->name);
+        self::assertSame('"JaneBcc: victim@example.test" <jane@example.test>', $address->toString());
+        self::assertDoesNotMatchRegularExpression('/[\r\n]/', $address->toString());
+    }
+
+    public function testStripsControlCharactersButKeepsTabsAndTrims(): void
+    {
+        $address = new Address('jane@example.test', "  Jane\x00\x1B\x7F\tDoe\n ");
+
+        self::assertSame("Jane\tDoe", $address->name);
+    }
+
+    public function testDisplayNameLeftEmptyBecomesNull(): void
+    {
+        self::assertNull((new Address('jane@example.test', "\r\n"))->name);
+        self::assertNull((new Address('jane@example.test', ''))->name);
+        self::assertSame('jane@example.test', (new Address('jane@example.test', " \n "))->toString());
+    }
+
+    public function testParseStripsControlCharactersFromTheDisplayName(): void
+    {
+        $address = Address::parse("Jane\x0BDoe <jane@example.test>");
+
+        self::assertSame('JaneDoe <jane@example.test>', $address->toString());
+    }
+
+    public function testParseRejectsALineBreakInTheDisplayName(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Address::parse("Jane\r\nBcc: victim@example.test <jane@example.test>");
+    }
+
+    public function testRejectsEmailWithTrailingLineBreak(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new Address("jane@example.test\n");
+    }
+
+    #[DataProvider('recipientInjectionProvider')]
+    public function testRejectsCharactersThatSplitOrBreakARecipient(string $email): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new Address($email);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function recipientInjectionProvider(): iterable
+    {
+        yield 'comma adds a second recipient' => ['foo,attacker@evil.test'];
+
+        yield 'comma in the domain' => ['foo@example.test,attacker@evil.test'];
+
+        yield 'opening angle bracket' => ['foo<attacker@evil.test'];
+
+        yield 'closing angle bracket' => ['foo>@example.test'];
+
+        yield 'NUL byte' => ["foo\0@example.test"];
+
+        yield 'other control character' => ["foo\x01@example.test"];
+
+        yield 'DEL' => ["foo\x7F@example.test"];
+    }
+
+    public function testParseRejectsACommaInsideTheBrackets(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Address::parse('Jane <jane@example.test,attacker@evil.test>');
     }
 }

@@ -15,17 +15,16 @@ namespace Middag\Framework\Http\Request;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
+use Middag\Framework\Http\Serializer\SerializerFactory;
 use Middag\Framework\Translation\TranslatableMessage;
 use ReflectionClass;
 use ReflectionNamedType;
-use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
 use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\Component\Serializer\Exception\PartialDenormalizationException;
 use Symfony\Component\Serializer\NameConverter\CamelCaseToSnakeCaseNameConverter;
-use Symfony\Component\Serializer\Normalizer\ArrayDenormalizer;
-use Symfony\Component\Serializer\Normalizer\BackedEnumNormalizer;
+use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
+use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
-use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
 use Symfony\Component\Serializer\Serializer;
 use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
@@ -75,6 +74,10 @@ final readonly class DtoHydrator
             /** @var T $dto */
             $dto = $this->serializer()->denormalize($this->coerceScalars($dtoClass, $input), $dtoClass, null, [
                 DenormalizerInterface::COLLECT_DENORMALIZATION_ERRORS => true,
+                // Form and query input carries dates such as "2026-12-24", not
+                // RFC 3339: opt in to the loose DateTime parser explicitly, as
+                // Symfony 8.1 asks instead of deprecating the implicit default.
+                DateTimeNormalizer::FORMAT_KEY => null,
             ]);
         } catch (PartialDenormalizationException $partialDenormalizationException) {
             $data = $partialDenormalizationException->getData();
@@ -83,7 +86,7 @@ final readonly class DtoHydrator
             $dto = is_object($data) ? $data : null;
 
             foreach ($this->denormalizationErrors($partialDenormalizationException) as $error) {
-                $bag->add($errors, $bag->fieldName($error->getPath()), $bag->denormalizationMessage());
+                $bag->add($errors, $bag->fieldName($error->getPath(), $this->nameConverter(), $dtoClass), $bag->denormalizationMessage());
             }
         }
 
@@ -97,7 +100,7 @@ final readonly class DtoHydrator
         }
 
         foreach ($this->validator()->validate($dto) as $violation) {
-            $bag->add($errors, $bag->fieldName($violation->getPropertyPath()), $bag->messageFor($violation));
+            $bag->add($errors, $bag->fieldName($violation->getPropertyPath(), $this->nameConverter(), $dtoClass), $bag->messageFor($violation));
         }
 
         if ($errors !== []) {
@@ -127,7 +130,7 @@ final readonly class DtoHydrator
     private function coerceScalars(string $dtoClass, array $input): array
     {
         $reflectionClass = new ReflectionClass($dtoClass);
-        $nameConverter = new CamelCaseToSnakeCaseNameConverter();
+        $nameConverter = $this->nameConverter();
 
         foreach ($reflectionClass->getProperties() as $property) {
             $type = $property->getType();
@@ -138,7 +141,7 @@ final readonly class DtoHydrator
                 continue;
             }
 
-            $key = $nameConverter->normalize($property->getName());
+            $key = $nameConverter->normalize($property->getName(), $dtoClass);
             $value = $input[$key] ?? null;
 
             if (!is_string($value)) {
@@ -176,16 +179,12 @@ final readonly class DtoHydrator
 
     private function serializer(): Serializer
     {
-        $normalizer = new ObjectNormalizer(
-            nameConverter: new CamelCaseToSnakeCaseNameConverter(),
-            propertyTypeExtractor: new ReflectionExtractor(),
-        );
+        return SerializerFactory::create(new CamelCaseToSnakeCaseNameConverter());
+    }
 
-        return new Serializer([
-            new BackedEnumNormalizer(),
-            new ArrayDenormalizer(),
-            $normalizer,
-        ]);
+    private function nameConverter(): MetadataAwareNameConverter
+    {
+        return SerializerFactory::nameConverter(new CamelCaseToSnakeCaseNameConverter());
     }
 
     private function validator(): ValidatorInterface

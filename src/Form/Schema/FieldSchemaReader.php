@@ -13,12 +13,23 @@ declare(strict_types=1);
 namespace Middag\Framework\Form\Schema;
 
 use Middag\Framework\Form\Attribute\Field;
+use Middag\Framework\Form\Field\AbstractField;
 use Middag\Framework\Form\Field\GenericField;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Shared\Enum\FieldType;
+use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionNamedType;
 use ReflectionProperty;
+use Symfony\Component\Validator\Constraint;
+use Symfony\Component\Validator\Constraints\AbstractComparison;
+use Symfony\Component\Validator\Constraints\Callback;
+use Symfony\Component\Validator\Constraints\Choice;
+use Symfony\Component\Validator\Constraints\Composite;
+use Symfony\Component\Validator\Constraints\Expression;
+use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Constraints\Range;
+use Symfony\Component\Validator\Constraints\When;
 
 /**
  * Builds a form field schema from a class's `#[Field]` properties.
@@ -27,6 +38,13 @@ use ReflectionProperty;
  * a DTO instead of hand-building them with the `FieldFactory`. Each annotated
  * property becomes a field whose name is the property name in snake_case, with
  * the type taken from the attribute or inferred from the property's PHP type.
+ * The property's Symfony constraints (`#[Assert\*]`) travel with the field as
+ * custom rules, so the form validator enforces them on the server; a
+ * `#[Assert\NotBlank]` also marks the field required. Constraints that need the
+ * object or class (a `Callback` naming a method, `Expression`, `When`, a
+ * comparison with a `propertyPath`) are left out of the field: the form
+ * validator sees the submitted value alone, and `#[ValidatedDto]` still
+ * applies them to the hydrated object.
  * Results are cached per class, so reflection runs once.
  *
  * @api
@@ -56,13 +74,13 @@ final class FieldSchemaReader
                 continue;
             }
 
-            $fields[] = $this->build($property, $attributes[0]->newInstance());
+            $fields[] = $this->applyConstraints($property, $this->build($property, $attributes[0]->newInstance()));
         }
 
         return $this->cache[$class] = $fields;
     }
 
-    private function build(ReflectionProperty $property, Field $field): FieldInterface
+    private function build(ReflectionProperty $property, Field $field): GenericField
     {
         $instance = new GenericField(
             $this->toSnakeCase($property->getName()),
@@ -94,6 +112,82 @@ final class FieldSchemaReader
         }
 
         return $instance;
+    }
+
+    /**
+     * Carry the property's Symfony constraints (`#[Assert\*]`) that validate
+     * the bare value as the field's custom rules, so the form validator
+     * enforces them; a `NotBlank` also marks the field required.
+     */
+    private function applyConstraints(ReflectionProperty $property, AbstractField $field): AbstractField
+    {
+        foreach ($property->getAttributes(Constraint::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
+            $constraint = $this->standalone($attribute->newInstance(), $property->getDeclaringClass()->getName());
+
+            if (!$constraint instanceof Constraint) {
+                continue;
+            }
+
+            if ($constraint instanceof NotBlank) {
+                $field->required();
+            }
+
+            $field->rule($constraint);
+        }
+
+        return $field;
+    }
+
+    /**
+     * The constraint as one that validates the bare value, or null when it
+     * needs the object or class it is declared on: the form validator checks
+     * the submitted value alone, so those stay with `#[ValidatedDto]`, which
+     * validates the hydrated object. That is a `Callback` naming a method, an
+     * `Expression` or `When`, a comparison or `Range` reading another
+     * property (`propertyPath`), and a composite holding one of these. A
+     * `Choice` callback naming a static method of the class is bound to it.
+     *
+     * @param class-string $class
+     */
+    private function standalone(Constraint $constraint, string $class): ?Constraint
+    {
+        if ($constraint instanceof Callback) {
+            // A string names a method of the object being validated.
+            return is_string($constraint->callback) || $constraint->callback === null ? null : $constraint;
+        }
+
+        if ($constraint instanceof Expression || $constraint instanceof When) {
+            return null;
+        }
+
+        if ($constraint instanceof AbstractComparison && $constraint->propertyPath !== null) {
+            return null;
+        }
+
+        if ($constraint instanceof Range && ($constraint->minPropertyPath !== null || $constraint->maxPropertyPath !== null)) {
+            return null;
+        }
+
+        if ($constraint instanceof Choice && $constraint->callback !== null && $constraint->callback !== '') {
+            if (is_string($constraint->callback) && is_callable([$class, $constraint->callback])) {
+                $bound = clone $constraint;
+                $bound->callback = [$class, $constraint->callback];
+
+                return $bound;
+            }
+
+            return is_callable($constraint->callback) ? $constraint : null;
+        }
+
+        if ($constraint instanceof Composite) {
+            foreach ($constraint->getNestedConstraints() as $nested) {
+                if (!$this->standalone($nested, $class) instanceof Constraint) {
+                    return null;
+                }
+            }
+        }
+
+        return $constraint;
     }
 
     private function inferType(ReflectionProperty $property): FieldType

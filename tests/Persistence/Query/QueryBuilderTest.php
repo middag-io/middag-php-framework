@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Persistence\Query;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\Page;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Query\RelationRef;
@@ -398,7 +399,7 @@ final class QueryBuilderTest extends TestCase
     public function testGroupByAndHaving(): void
     {
         [$sql, $bindings] = QueryBuilder::for('orders')
-            ->select('customer_id', 'COUNT(*) AS total')
+            ->select('customer_id', new Expression('COUNT(*) AS total'))
             ->groupBy('customer_id')
             ->having('total', '>', 5)
             ->compile();
@@ -547,9 +548,9 @@ final class QueryBuilderTest extends TestCase
         // HAVING references the aggregate expression, not the SELECT alias:
         // alias-in-HAVING is a MySQL extension SQLite/PostgreSQL reject.
         $rows = $builder
-            ->select('active', 'COUNT(*) AS total')
+            ->select('active', new Expression('COUNT(*) AS total'))
             ->groupBy('active')
-            ->having('COUNT(*)', '>', 1)
+            ->having(new Expression('COUNT(*)'), '>', 1)
             ->get();
 
         self::assertCount(1, $rows);
@@ -724,7 +725,7 @@ final class QueryBuilderTest extends TestCase
     public function testHavingAndOrHavingCompile(): void
     {
         [$sql, $bindings] = QueryBuilder::for('users')
-            ->select('active', 'COUNT(*) AS c')
+            ->select('active', new Expression('COUNT(*) AS c'))
             ->groupBy('active')
             ->having('c', '>', 1)
             ->orHaving('c', '=', 0)
@@ -870,7 +871,7 @@ final class QueryBuilderTest extends TestCase
     public function testHavingAndOrHavingTwoArgShortcut(): void
     {
         [$sql, $bindings] = QueryBuilder::for('users')
-            ->select('active', 'COUNT(*) AS c')
+            ->select('active', new Expression('COUNT(*) AS c'))
             ->groupBy('active')
             ->having('c', 1)
             ->orHaving('c', 2)

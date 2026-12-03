@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Form;
 
 use Middag\Framework\Form\ConditionEvaluator;
+use Middag\Framework\Form\Field\GenericField;
 use Middag\Framework\Form\Field\IntField;
 use Middag\Framework\Form\Field\TextField;
+use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Translation\Contract\TranslatorInterface;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -247,6 +249,81 @@ final class FormValidatorTest extends TestCase
 
         // The required child inside the group is reached and validated.
         self::assertArrayHasKey('a', $errors);
+    }
+
+    #[Test]
+    public function selectRejectsAValueOutsideItsOptions(): void
+    {
+        $field = FieldFactory::select('status')->options(['open' => 'Open', 'closed' => 'Closed']);
+
+        $errors = $this->validator()->validate([$field], ['status' => 'deleted']);
+
+        self::assertInstanceOf(FieldMessage::class, $errors['status']);
+        self::assertSame('validation.choice', $errors['status']->key);
+        self::assertSame([], $this->validator()->validate([$field], ['status' => 'closed']));
+    }
+
+    #[Test]
+    public function choiceValuesCompareAsStrings(): void
+    {
+        $radio = FieldFactory::radio('level')->options([1 => 'Low', 2 => 'High']);
+        $native = (new GenericField('kind', FieldType::NativeSelect))->required();
+        $structured = FieldFactory::select('plan')->options([['value' => 'pro', 'label' => 'Pro']]);
+
+        self::assertSame([], $this->validator()->validate([$radio, $structured], ['level' => '2', 'plan' => 'pro']));
+        self::assertSame([], $this->validator()->validate([$radio], ['level' => 1]));
+        self::assertArrayHasKey('level', $this->validator()->validate([$radio], ['level' => '3']));
+        self::assertArrayHasKey('plan', $this->validator()->validate([$structured], ['plan' => 'free']));
+        // No static options: nothing to check the value against.
+        self::assertSame([], $this->validator()->validate([$native], ['kind' => 'anything']));
+    }
+
+    #[Test]
+    public function optionsFromALoaderAreNotChecked(): void
+    {
+        $field = FieldFactory::select('owner')->optionsFrom(static fn (): array => ['1' => 'Ada']);
+
+        self::assertSame([], $this->validator()->validate([$field], ['owner' => '99']));
+    }
+
+    #[Test]
+    public function multiselectRejectsAnUnknownItemAndANonList(): void
+    {
+        $field = FieldFactory::multiselect('tags')->options(['a' => 'A', 'b' => 'B']);
+
+        self::assertSame([], $this->validator()->validate([$field], ['tags' => ['a', 'b']]));
+        self::assertArrayHasKey('tags', $this->validator()->validate([$field], ['tags' => ['a', 'z']]));
+
+        $errors = $this->validator()->validate([$field], ['tags' => 'a']);
+        self::assertInstanceOf(FieldMessage::class, $errors['tags']);
+        self::assertSame('validation.type', $errors['tags']->key);
+    }
+
+    #[Test]
+    public function anArrayOnASingleValueFieldIsOneTypeError(): void
+    {
+        $text = (new TextField('title'))->max(10)->pattern('/^a/');
+        $select = FieldFactory::select('status')->options(['open' => 'Open']);
+
+        $errors = $this->validator()->validate([$text, $select], ['title' => ['x', 'y'], 'status' => ['open']]);
+
+        self::assertInstanceOf(FieldMessage::class, $errors['title']);
+        self::assertSame('validation.type', $errors['title']->key);
+        self::assertSame('scalar', $errors['title']->params['type'] ?? null);
+        self::assertInstanceOf(FieldMessage::class, $errors['status']);
+        self::assertSame('validation.type', $errors['status']->key);
+    }
+
+    #[Test]
+    public function aNotBlankRuleMakesTheFieldRequiredWithItsOwnMessage(): void
+    {
+        $field = (new TextField('name'))->rule(new Assert\NotBlank(message: 'Name is required.'));
+
+        $errors = $this->validator()->validate([$field], ['name' => '']);
+
+        self::assertInstanceOf(FieldMessage::class, $errors['name']);
+        self::assertSame('Name is required.', $errors['name']->message);
+        self::assertInstanceOf(FieldMessage::class, $this->validator()->validate([$field->required()], [])['name']);
     }
 
     private function validator(): FormValidator

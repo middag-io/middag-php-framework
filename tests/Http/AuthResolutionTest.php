@@ -705,38 +705,24 @@ final class AuthResolutionTest extends TestCase
      */
     private function dispatchDebug(mixed $controller): array
     {
-        $previous = $_ENV['APP_DEBUG'] ?? null;
-        $_ENV['APP_DEBUG'] = '1';
-
-        try {
-            $response = $this->dispatch($controller);
-        } finally {
-            if ($previous === null) {
-                unset($_ENV['APP_DEBUG']);
-            } else {
-                $_ENV['APP_DEBUG'] = $previous;
-            }
-        }
+        $response = $this->dispatch($controller, true);
 
         self::assertSame(500, $response->getStatusCode());
 
-        /** @var array<string, mixed> $body */
-        $body = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
-
-        return $body;
+        return json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
     }
 
-    private function dispatch(mixed $controller): ResponseInterface
+    private function dispatch(mixed $controller, bool $debug = false): ResponseInterface
     {
         $routes = new RouteCollection();
         $routes->add('target', new Route('/target', ['_controller' => $controller]));
 
-        $kernel = $this->kernel($routes, new SessionAuthenticator(new ArraySession()));
+        $kernel = $this->kernel($routes, new SessionAuthenticator(new ArraySession()), $debug);
 
         return $kernel->handle((new ServerRequest('GET', '/target'))->withHeader('Accept', 'application/json'));
     }
 
-    private function kernel(RouteCollection $routes, ?AuthenticatorInterface $authenticator): HttpKernel
+    private function kernel(RouteCollection $routes, ?AuthenticatorInterface $authenticator, bool $debug = false): HttpKernel
     {
         $psr17 = new Psr17Factory();
 
@@ -762,6 +748,7 @@ final class AuthResolutionTest extends TestCase
             new RequestContext(),
             new HttpFoundationFactory(),
             new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
+            $debug,
         );
     }
 }

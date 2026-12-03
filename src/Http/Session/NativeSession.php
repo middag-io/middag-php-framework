@@ -22,6 +22,16 @@ use Middag\Framework\Http\Contract\SessionInterface;
  * and tests never trip a "headers already sent" warning). Wire it behind
  * {@see SessionInterface} and start it once via {@see StartSessionMiddleware}.
  *
+ * The session opens with the defaults a Symfony application gets:
+ * `use_strict_mode` and `use_only_cookies` on, an `HttpOnly` cookie with
+ * `SameSite=Lax`, and the `Secure` flag when the request is HTTPS (the `HTTPS`
+ * server variable; behind a TLS-terminating proxy set `session.cookie_secure`
+ * yourself). Options are only ever tightened: a flag that is off is turned
+ * on and an empty SameSite becomes `Lax`, while a value the host set through
+ * php.ini or `ini_set()` (a `Strict` or `None` SameSite, a secure cookie) is
+ * kept. A session the host already started is left untouched, which is also
+ * the way to open it with other options.
+ *
  * @api
  */
 final class NativeSession implements SessionInterface
@@ -36,7 +46,7 @@ final class NativeSession implements SessionInterface
         // path below is unreachable in any test run (R-05).
         // @codeCoverageIgnoreStart
         if (session_status() === \PHP_SESSION_NONE) {
-            session_start();
+            session_start(NativeSessionOptions::resolve(NativeSessionOptions::currentIni(), $_SERVER));
         }
         // @codeCoverageIgnoreEnd
     }

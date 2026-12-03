@@ -30,6 +30,9 @@ use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Kernel\Attribute\Lazy;
+use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Loader\DiscoveryAliases;
+use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractHookRegister;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
@@ -40,6 +43,7 @@ use Middag\Framework\Logging\Resolver\LogChannelBinder;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Translation\Contract\TranslatorInterface;
 use Psr\Clock\ClockInterface;
 use Psr\SimpleCache\CacheInterface;
@@ -60,8 +64,26 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
  * Convention-based service auto-discovery and registration.
  *
  * Scans configured directories for PHP classes matching suffix patterns,
- * registers them in the Symfony DI container with autowiring enabled,
- * and auto-creates interface aliases for single-interface implementations.
+ * registers them in the Symfony DI container with autowiring enabled, and
+ * aliases each project interface that exactly one discovered class
+ * implements. The rules follow Symfony's resource loader (`FileLoader`):
+ *
+ * - a service id the host registered before discovery (in
+ *   {@see BootstrapInterface::configure()}) is never replaced: discovery
+ *   skips a class the host already defined, and never overwrites an alias
+ *   the host set;
+ * - an interface implemented by several discovered classes gets no alias
+ *   (register the one you want explicitly); the scan runs in a sorted,
+ *   deterministic order;
+ * - `#[Exclude]` skips a class; `#[When]`/`#[WhenNot]` keep or skip it by the
+ *   framework {@see Environment} (`dev`, `test` and `prod` match
+ *   `development`, `testing` and `production`);
+ * - `#[AsAlias]` declares an alias, with Symfony's rules; it replaces a
+ *   framework default binding but not an id the host registered.
+ *
+ * The other Symfony DI attributes (`#[Autowire]`, `#[Target]`,
+ * `#[AutoconfigureTag]`, `#[AsDecorator]`, ...) work as in Symfony: the
+ * compiler passes read them, not the scan.
  *
  * Platform-agnostic: adapters and plugins extend this to configure
  * their own scan directories and suffix rules.
@@ -121,6 +143,9 @@ class ServiceProvider
     /** Root namespace for the project. Override in subclass. */
     protected const ROOT_NAMESPACE = '';
 
+    /** Aliases of the discovery pass {@see self::register()} is running, applied at its end. */
+    private static ?DiscoveryAliases $pendingAliases = null;
+
     /**
      * Scan and register all discovered services in the container.
      *
@@ -136,16 +161,27 @@ class ServiceProvider
      */
     public static function register(ContainerBuilder $container, string $basePath): void
     {
+        $aliases = new DiscoveryAliases();
+
         static::registerCoreBindings($container);
 
-        foreach (static::SCAN_DIRS as $directory) {
-            $fullPath = $basePath . '/' . $directory;
+        $previous = self::$pendingAliases;
+        self::$pendingAliases = $aliases;
 
-            if (!is_dir($fullPath)) {
-                continue;
+        try {
+            foreach (static::SCAN_DIRS as $directory) {
+                $fullPath = $basePath . '/' . $directory;
+
+                if (!is_dir($fullPath)) {
+                    continue;
+                }
+
+                static::scanDirectory($container, $fullPath, $basePath);
             }
 
-            static::scanDirectory($container, $fullPath, $basePath);
+            $aliases->apply($container);
+        } finally {
+            self::$pendingAliases = $previous;
         }
     }
 
@@ -399,13 +435,22 @@ class ServiceProvider
             new RecursiveDirectoryIterator($directory, RecursiveDirectoryIterator::SKIP_DOTS),
         );
 
+        // Filesystem order is not stable across machines: sort, so the
+        // registration order (and any error) is the same everywhere.
+        $files = [];
+
         /** @var SplFileInfo $file */
         foreach ($iterator as $file) {
-            if ($file->getExtension() !== 'php') {
-                continue;
+            if ($file->getExtension() === 'php') {
+                $files[] = $file->getPathname();
             }
+        }
 
-            $relativePath = str_replace($basePath . '/src/', '', $file->getPathname());
+        sort($files, SORT_STRING);
+        $environment = Environment::getEnvironment();
+
+        foreach ($files as $pathname) {
+            $relativePath = str_replace($basePath . '/src/', '', $pathname);
 
             // Skip ignored directories.
             foreach (static::IGNORE_DIRS as $ignoreDir) {
@@ -424,21 +469,29 @@ class ServiceProvider
 
             $reflection = new ReflectionClass($className);
 
-            $definition = new Definition($className);
-            $definition->setAutowired(true);
-            $definition->setAutoconfigured(true);
-            $definition->setPublic(true);
-
-            // A class marked #[Lazy] is handed out as a ghost proxy, deferring
-            // its real construction until first use (see ContainerFactory's
-            // LazyServiceInstantiator wiring).
-            if ($reflection->getAttributes(Lazy::class) !== []) {
-                $definition->setLazy(true);
+            if (DiscoveryConditions::isExcluded($reflection, $environment)) {
+                continue;
             }
 
-            $container->setDefinition($className, $definition);
+            // A definition the host registered for this class wins: discovery
+            // never replaces it with a generic autowired one.
+            if (!$container->has($className)) {
+                $definition = new Definition($className);
+                $definition->setAutowired(true);
+                $definition->setAutoconfigured(true);
+                $definition->setPublic(true);
 
-            LogChannelBinder::apply($container, $definition, $reflection);
+                // A class marked #[Lazy] is handed out as a ghost proxy, deferring
+                // its real construction until first use (see ContainerFactory's
+                // LazyServiceInstantiator wiring).
+                if ($reflection->getAttributes(Lazy::class) !== []) {
+                    $definition->setLazy(true);
+                }
+
+                $container->setDefinition($className, $definition);
+
+                LogChannelBinder::apply($container, $definition, $reflection);
+            }
 
             static::registerInterfaceAliases($container, $reflection, $className);
         }
@@ -511,7 +564,12 @@ class ServiceProvider
     }
 
     /**
-     * Auto-alias: if a class implements exactly one project-scoped interface, create an alias.
+     * Record the class's project-scoped interfaces and its `#[AsAlias]`
+     * attributes. The aliases are created once the whole discovery pass is
+     * done (see {@see DiscoveryAliases}): an interface is aliased only when
+     * exactly one discovered class implements it, and never over an id that
+     * is already in the container. Called outside {@see self::register()},
+     * the class's aliases are applied at once, with the same guards.
      *
      * @param ReflectionClass<object> $reflection
      */
@@ -520,17 +578,19 @@ class ServiceProvider
         ReflectionClass $reflection,
         string $className,
     ): void {
-        $interfaces = $reflection->getInterfaces();
         $projectInterfaces = [];
 
-        foreach ($interfaces as $interface) {
-            if (str_starts_with($interface->getName(), static::ROOT_NAMESPACE . '\\')) {
-                $projectInterfaces[] = $interface->getName();
+        foreach ($reflection->getInterfaceNames() as $interface) {
+            if (str_starts_with($interface, static::ROOT_NAMESPACE . '\\')) {
+                $projectInterfaces[] = $interface;
             }
         }
 
-        if (count($projectInterfaces) === 1) {
-            $container->setAlias($projectInterfaces[0], $className)->setPublic(true);
+        $aliases = self::$pendingAliases ?? new DiscoveryAliases();
+        $aliases->collect($reflection, $projectInterfaces, Environment::getEnvironment());
+
+        if (!self::$pendingAliases instanceof DiscoveryAliases) {
+            $aliases->apply($container);
         }
     }
 }

@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Persistence;
 use DateTime;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
 use PDO;
@@ -137,9 +138,10 @@ final class ModelCastingTest extends TestCase
             protected array $guarded = ['*'];
         };
 
-        $model->fill(['anything' => 'x']);
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Add [anything] to the $fillable property');
 
-        self::assertNull($model->getAttribute('anything'));
+        $model->fill(['anything' => 'x']);
     }
 
     #[Test]

@@ -26,8 +26,14 @@ use Middag\Ui\Shared\Enum\FieldType;
  * (string → TEXT, int → INT, float → FLOAT, bool → CHECKBOX,
  * DateTimeInterface → DATE, otherwise TEXT).
  *
- * Server-side validation stays on `#[Assert\*]` (the validator already reads
- * Symfony constraints); this attribute only declares the field/widget shape.
+ * Server-side validation stays on `#[Assert\*]`: the field built from the
+ * property carries the property's Symfony constraints that validate the bare
+ * value, which the form validator enforces on the value converted to the
+ * field type (`'42'` to `42` for an int); `#[ValidatedDto]` validates the
+ * hydrated object against all of them, including those that need the object
+ * (`Callback` naming a method, `Expression`, a `propertyPath` comparison).
+ * A `#[Assert\NotBlank]` also marks the field required. This
+ * attribute only declares the field/widget shape.
  * It covers the declarative-scalar subset — options, conditions and entity
  * pickers still use the fluent `schema()` path, which this coexists with.
  *

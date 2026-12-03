@@ -92,6 +92,11 @@ interface SqlDialectInterface
      * Standard/SQLite/PostgreSQL: ` ON CONFLICT (a) DO UPDATE SET b = excluded.b`;
      * MySQL dialects emit ` ON DUPLICATE KEY UPDATE b = VALUES(b)` instead.
      *
+     * The column names are written into the SQL text. The query builder only
+     * passes bare `[A-Za-z_][A-Za-z0-9_]*` names; the bundled dialects throw
+     * an InvalidArgumentException for anything else, and an implementer should
+     * do the same.
+     *
      * @param list<string> $uniqueBy
      * @param list<string> $update
      *

@@ -25,6 +25,11 @@ use Middag\Framework\Exception\MiddagPersistenceException;
  *
  * Records and conditions are plain assoc arrays at this boundary; adapters
  * convert to/from their native row shape (e.g. host stdClass/object rows).
+ * Treat the table and every record or condition key as untrusted: the query
+ * builder, `Model` and `AbstractRepository` check them before they call
+ * insert(), but a direct caller may not, so an adapter that writes them into
+ * SQL text checks each key is a bare column name first (as
+ * `PdoConnectionAdapter` does) and never quotes its way around a bad one.
  *
  * `update()` and `delete()` return nothing: when the caller needs an affected
  * count it uses {@see ConnectionInterface::execute()}, whose count may be 0 when

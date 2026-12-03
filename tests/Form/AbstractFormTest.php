@@ -87,6 +87,17 @@ final class AbstractFormTest extends TestCase
         self::assertSame(['title' => 'A valid title'], $form->validated());
     }
 
+    #[Test]
+    public function validatedDropsKeysTheSchemaDoesNotDeclare(): void
+    {
+        $form = $this->form();
+        $form->hydrate(['title' => 'A valid title', 'role' => 'admin']);
+        $form->validate();
+
+        self::assertSame(['title' => 'A valid title'], $form->validated());
+        self::assertSame(['title' => 'A valid title', 'role' => 'admin'], $form->state()->values());
+    }
+
     public function testValidateDelegatesToAnyFormValidatorInterfaceImplementation(): void
     {
         $validator = new class implements FormValidatorInterface {

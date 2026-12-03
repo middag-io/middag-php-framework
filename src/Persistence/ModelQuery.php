@@ -14,6 +14,7 @@ namespace Middag\Framework\Persistence;
 
 use BadMethodCallException;
 use Closure;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\Page;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\Relation;
@@ -72,7 +73,7 @@ final class ModelQuery
     // FLUENT PASSTHROUGH (rebinds the immutable builder, returns $this)
     // ========================================================================
 
-    public function where(Closure|string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
+    public function where(Closure|Expression|string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
     {
         $this->query = match (func_num_args()) {
             1 => $this->query->where($column),
@@ -84,7 +85,7 @@ final class ModelQuery
         return $this;
     }
 
-    public function orWhere(Closure|string $column, mixed $operator = null, mixed $value = null): static
+    public function orWhere(Closure|Expression|string $column, mixed $operator = null, mixed $value = null): static
     {
         $this->query = match (func_num_args()) {
             1 => $this->query->orWhere($column),
@@ -136,7 +137,7 @@ final class ModelQuery
         return $this;
     }
 
-    public function orderBy(string $column, string $direction = 'asc'): static
+    public function orderBy(Expression|string $column, string $direction = 'asc'): static
     {
         $this->query = $this->query->orderBy($column, $direction);
 
@@ -178,7 +179,7 @@ final class ModelQuery
         return $this;
     }
 
-    public function select(string ...$columns): static
+    public function select(Expression|string ...$columns): static
     {
         $this->query = $this->query->select(...$columns);
 
@@ -219,14 +220,14 @@ final class ModelQuery
         return $this;
     }
 
-    public function groupBy(string ...$columns): static
+    public function groupBy(Expression|string ...$columns): static
     {
         $this->query = $this->query->groupBy(...$columns);
 
         return $this;
     }
 
-    public function having(string $column, mixed $operator = null, mixed $value = null): static
+    public function having(Expression|string $column, mixed $operator = null, mixed $value = null): static
     {
         $this->query = match (func_num_args()) {
             2 => $this->query->having($column, $operator),
@@ -236,7 +237,7 @@ final class ModelQuery
         return $this;
     }
 
-    public function orHaving(string $column, mixed $operator = null, mixed $value = null): static
+    public function orHaving(Expression|string $column, mixed $operator = null, mixed $value = null): static
     {
         $this->query = match (func_num_args()) {
             2 => $this->query->orHaving($column, $operator),
@@ -246,7 +247,7 @@ final class ModelQuery
         return $this;
     }
 
-    public function orderByDesc(string $column): static
+    public function orderByDesc(Expression|string $column): static
     {
         $this->query = $this->query->orderByDesc($column);
 

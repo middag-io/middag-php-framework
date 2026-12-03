@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Database;
 
+use InvalidArgumentException;
 use Middag\Framework\Database\MysqlSqlDialect;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -123,5 +124,19 @@ final class MysqlSqlDialectTest extends TestCase
     public function upsertClauseIsEmptyWhenNoConflictTargetAndNoUpdate(): void
     {
         self::assertSame('', (new MysqlSqlDialect())->upsertClause([], []));
+    }
+
+    #[Test]
+    public function upsertClauseRejectsAConflictColumnOutsideTheGrammar(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        (new MysqlSqlDialect())->upsertClause(['id) DO NOTHING; DROP TABLE t; --'], ['name']);
+    }
+
+    #[Test]
+    public function upsertClauseRejectsAnUpdateColumnOutsideTheGrammar(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        (new MysqlSqlDialect())->upsertClause(['id'], ['name = 1, role']);
     }
 }

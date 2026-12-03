@@ -44,7 +44,8 @@ interface AttemptStoreInterface
 
     /**
      * Record that item $id's attempt failed with $e, and that it should next
-     * become eligible at $availableAt (epoch seconds).
+     * become eligible at $availableAt (epoch seconds). $e is the handler's own
+     * exception, unwrapped from the bus's HandlerFailedException.
      */
     public function recordFailure(int $id, Throwable $e, int $availableAt): void;
 

@@ -33,9 +33,10 @@ use Symfony\Component\Messenger\Stamp\NonSendableStampInterface;
  * Envelope it yields, where `$id` is the row id `AttemptStoreInterface`
  * expects back (recordSuccess/recordFailure/markDead) and `$item` is the
  * `AttemptableInterface` returned by the claim that produced this envelope.
- * When a transport has no retry bookkeeping (e.g. {@see InMemoryTransport}),
- * it simply never attaches this stamp — the worker treats its absence as
- * "nothing to record" and falls back to a plain ack/reject drain.
+ * When a transport has no retry bookkeeping (e.g. {@see InMemoryTransport}
+ * or the Doctrine transport), it simply never attaches this stamp — the
+ * worker then retries the way symfony/messenger does, by sending the envelope
+ * back to the transport with a delay and a redelivery count.
  *
  * In-process only, exactly like Symfony's own {@see ReceivedStamp}: it
  * carries a live object graph (the row), not wire data, so it implements

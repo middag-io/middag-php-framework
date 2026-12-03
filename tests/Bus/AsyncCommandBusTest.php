@@ -119,8 +119,9 @@ final class AsyncCommandBusTest extends TestCase
         $transport = new InMemoryTransport();
         $transport->send(new Envelope(new RecordCommand('doomed')));
 
-        // A bus that always fails: drain() must reject the envelope and keep
-        // running — never rethrow out of the loop.
+        // A bus that always fails: drain() must keep running, never rethrow
+        // out of the loop. Each failure re-sends the message for retry (as
+        // Symfony does) until the default 3 retries are spent.
         $bus = new class implements MessageBusInterface {
             public function dispatch(object $message, array $stamps = []): Envelope
             {
@@ -130,10 +131,12 @@ final class AsyncCommandBusTest extends TestCase
 
         $worker = new CommandWorker($transport, $bus);
 
-        $handled = $worker->drain();
+        for ($attempt = 1; $attempt <= 4; ++$attempt) {
+            self::assertSame(1, $worker->drain(), 'the failed message still counts as processed');
+        }
 
-        self::assertSame(1, $handled, 'the failed message still counts as processed');
-        self::assertSame([], iterator_to_array($transport->get()), 'rejected, not left on the queue');
+        self::assertSame([], iterator_to_array($transport->get()), 'rejected after the last retry, not left on the queue');
+        self::assertSame(0, $worker->drain());
     }
 
     /**

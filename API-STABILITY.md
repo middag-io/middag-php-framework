@@ -364,6 +364,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\Mapper\AbstractMapper`
 - `Middag\Framework\Persistence\Model`
 - `Middag\Framework\Persistence\ModelQuery`
+- `Middag\Framework\Persistence\Query\Expression`
 - `Middag\Framework\Persistence\Query\Page`
 - `Middag\Framework\Persistence\Query\QueryBuilder`
 - `Middag\Framework\Persistence\Query\RelationRef`
@@ -466,6 +467,95 @@ The framework produces validation errors in the `middag-io/ui` shapes
 - In the 422 body and in the flashed errors, a structured message is
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
+- A field error is keyed by the snake_case name the client sent. A nested or
+  indexed path is written in dot notation, segment by segment: a violation on
+  `[tags][1]` or `items[0].streetName` is keyed `tags.1` or
+  `items.0.street_name`.
+
+## SQL identifiers
+
+The query layer binds every value as a parameter. Identifiers cannot be
+bound, so the framework checks each one against an allowlist before it
+builds any SQL, and throws an `InvalidArgumentException` for anything else:
+
+- A name is `[A-Za-z_][A-Za-z0-9_]*`. A table is `table` or `schema.table`; a
+  column is up to three names joined by dots (`table.column`). An alias is
+  one name. Surrounding whitespace, quotes, backticks, comments, parentheses
+  and statement separators are rejected.
+- `QueryBuilder` checks the table it is built for, every column a `where*()`,
+  `whereColumn()`, `groupBy()`, `update()`, `upsert()`, `sum()`, `avg()`,
+  `min()`, `max()`, `value()`, `pluck()` and `find()` take, every record key
+  `insert()`, `insertGetId()` and `updateOrInsert()` write, and the join
+  table, alias, operator (`=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`) and columns.
+  A select item is `*`, `table.*` or a column, the column optionally
+  followed by `alias` or `AS alias`. `having()` and `orderBy()` take a
+  column; the order direction is `asc` or `desc`, in any case. A join
+  table may carry its alias (`'posts AS p'`); the dialect's table prefix
+  applies to the name only. `upsert()` and `insert()` column names are bare
+  names.
+- A plain string is always checked. An aggregate or a function written as
+  a string (`COUNT(*)`, `SUM(amount)`, `LOWER(name)`) is rejected; pass it
+  as a `Persistence\Query\Expression`, which `select()`, `addSelect()`,
+  `orderBy()`, `orderByDesc()`, `groupBy()`, the left side of `having()` and
+  `orHaving()` and the left side of `where()` and `orWhere()` accept (and
+  `ModelQuery` and `Model::where()` pass through). An `Expression` is written
+  into the SQL verbatim, with no check and no quoting; the value compared
+  against it is still bound. Never build an `Expression` from user input.
+  `count()`, `sum()`, `avg()`, `min()` and `max()` build their own aggregate
+  over a checked column.
+- `Model::save()` and `AbstractRepository::save()` insert through the query
+  builder, so the table and every attribute or record key are checked before
+  the record reaches `RecordConnectionInterface::insert()`, whatever the
+  adapter. Their updates and deletes already go through the builder.
+- `PdoConnectionAdapter`'s record helpers (`insert()`, `update()`,
+  `delete()`, `find()`, `findAll()`) check the table and require every
+  record or condition key to be a bare name. An adapter that implements
+  `RecordConnectionInterface` and writes record or condition keys into SQL
+  must check them the same way: a caller may pass keys it did not choose. `StandardSqlDialect` and
+  `MysqlSqlDialect` check the column names given to `upsertClause()`.
+- Identifiers are validated, not quoted. A column or table named after a
+  reserved word (`order`, `group`, `user`...) is not usable as a plain
+  string: write it through an `Expression` with the engine's own quoting.
+- An identifier outside the allowlist is a programming error: the
+  `InvalidArgumentException` is not mapped to a client status, so through
+  the HTTP kernel it answers 500. A column that comes from input (a sort or
+  filter parameter) must be checked by the application against its own
+  allowlist before it reaches the query builder.
+- The raw-SQL methods (`ConnectionInterface::execute()`, `fetch()`,
+  `fetchAll()`, `RecordConnectionInterface::cursor()`) run the SQL they are
+  given unchanged. Never build that SQL, or an identifier passed to the query
+  builder, from user input: map a user's choice (a sort column, say) onto a
+  fixed list of identifiers first.
+
+## Model mass assignment
+
+`Model` follows Eloquent's mass-assignment rules for the constructor,
+`fill()`, `create()`, `firstOrNew()`, `firstOrCreate()` and
+`updateOrCreate()`:
+
+- `$guarded` defaults to `['*']`: mass assignment on a model that declares
+  neither `$fillable` nor `$guarded` throws a `LogicException` naming the key,
+  as Eloquent's `MassAssignmentException` does. `setAttribute()`, property
+  writes and rows hydrated from the database are not mass assignment.
+- A key listed in `$fillable` is always assigned, even when `$guarded` lists
+  it. With `$fillable` declared, any other key is dropped.
+- A `$guarded` list blocks its keys, compared case-insensitively. With
+  `$guarded = []` and no `$fillable`, every key is assigned except one that
+  holds a dot or starts with an underscore.
+- Otherwise a dropped key is skipped silently. A key that is assigned but is not a bare
+  column name still never reaches the insert: `save()` checks every
+  attribute key (see [SQL identifiers](#sql-identifiers)) and throws an
+  `InvalidArgumentException` first.
+- `isFillable()` and `isGuarded()` answer for one key.
+- `$hidden` lists attributes that `toArray()` and `jsonSerialize()` leave
+  out, so they stay out of `json_encode()` and of Inertia props. Inertia
+  serializes a model through `jsonSerialize()` whether it is a prop itself,
+  an item of a `Page` from `paginate()` (normalized as its list of items) or
+  a property of a DTO: any `JsonSerializable` object nested in a prop goes
+  through its own `jsonSerialize()` before the getter-based object
+  normalizer is tried. A hidden attribute is still
+  readable through `getAttribute()` and still persisted. `getHidden()`
+  returns the list.
 
 ## Route arguments
 
@@ -528,10 +618,11 @@ middleware that refuses the request answers before any argument is coerced.
   sub-request runs as a main request.
 - Debug is the host's decision. The `$debug` argument of `HttpKernel`,
   `HttpKernelFactory::create()` and `DefaultExceptionRenderer` is `?bool`,
-  `null` by default: `true` or `false` is final, and only `null` falls back to
-  `$_ENV['APP_DEBUG'] === '1'` or a truthy `MIDDAG_DEBUG` constant. With
-  debug, the JSON body adds a `debug` object (message, class, file, trace) and
-  a browser gets the developer page for a 5xx.
+  `null` by default: only `true` turns debug on; `null` means off, like
+  `false`. The environment (`$_ENV['APP_DEBUG']`, the `MIDDAG_DEBUG`
+  constant) is never read. With debug, a 5xx JSON body adds a `debug` object
+  (message, class, file, trace) and a browser gets the developer page for a
+  5xx. A 4xx response never carries a `debug` object.
 
 ## Response finalization
 
