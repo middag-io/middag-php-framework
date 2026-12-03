@@ -600,9 +600,8 @@ middleware that refuses the request answers before any argument is coerced.
 - Host extension points: `preHandle()` (run by the kernel before every
   action), `handle()` (the adapter's page flow, never called by the kernel),
   and `initializeRequest()` (a subclass calls the parent).
-- `container()` returns the injected container and throws a `LogicException`
-  when there is none. `isInertiaRequest()`, `inertiaLocation()` and
-  `inertiaRedirect()` delegate to `InertiaAdapter`.
+- `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate
+  to `InertiaAdapter`.
 - `Http\Controller\ApiResponses` is the trait with the API helpers:
   `errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`
   and `unauthorized()`. `AbstractApiController` uses it, and so can a host API

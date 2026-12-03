@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Controller;
 
-use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Http\Session\FlashBag;
@@ -76,22 +75,14 @@ final class AbstractControllerTest extends TestCase
     }
 
     #[Test]
-    public function containerThrowsAClearLogicExceptionWithoutOne(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('has no service container');
-
-        (new AbstractControllerTestController())->exposeContainer();
-    }
-
-    #[Test]
-    public function containerReturnsTheInjectedContainer(): void
+    public function aSubclassMayKeepAPrivateContainerHelper(): void
     {
         $container = $this->container();
-        $controller = new AbstractControllerTestController();
+        $controller = new AbstractControllerPrivateContainerController();
         $controller->setContainer($container);
 
-        $this->assertSame($container, $controller->exposeContainer());
+        $this->assertSame($container, $controller->exposeOwnContainer());
+        $this->assertNull((new AbstractControllerPrivateContainerController())->exposeOwnContainer());
     }
 
     #[Test]
@@ -378,11 +369,6 @@ final class AbstractControllerTestController extends AbstractController
 {
     public int $initializations = 0;
 
-    public function exposeContainer(): ContainerInterface
-    {
-        return $this->container();
-    }
-
     /**
      * @param array<string, mixed> $parameters
      */
@@ -471,5 +457,24 @@ final class AbstractControllerTestController extends AbstractController
     {
         ++$this->initializations;
         parent::initializeRequest();
+    }
+}
+
+/**
+ * A host adapter base declares its own private container() helper; the
+ * framework base must leave that name free.
+ *
+ * @internal
+ */
+final class AbstractControllerPrivateContainerController extends AbstractController
+{
+    public function exposeOwnContainer(): ?ContainerInterface
+    {
+        return $this->container();
+    }
+
+    private function container(): ?ContainerInterface
+    {
+        return $this->container ?? null;
     }
 }

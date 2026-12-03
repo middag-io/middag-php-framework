@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Controller;
 
-use LogicException;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
@@ -133,26 +132,6 @@ abstract class AbstractController implements ControllerInterface
      * @param string             $context      Platform-specific context type the adapter interprets
      */
     public function setRequireCapabilities(array $capabilities, string $context = 'system', int $instanceId = 0): void {}
-
-    /**
-     * The service container.
-     *
-     * @throws LogicException when no container was injected: the controller
-     *                        was built outside the kernel, which is what calls
-     *                        {@see self::setContainer()}
-     */
-    protected function container(): ContainerInterface
-    {
-        if (!isset($this->container)) {
-            throw new LogicException(sprintf(
-                '%s has no service container: it was constructed outside the HTTP kernel, which is what calls '
-                . 'setContainer(). Resolve it through the kernel, or call setContainer() before using it.',
-                static::class,
-            ));
-        }
-
-        return $this->container;
-    }
 
     /**
      * Retrieve a service from the container safely.
