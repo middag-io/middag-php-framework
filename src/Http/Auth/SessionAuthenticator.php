@@ -18,7 +18,8 @@ use Middag\Framework\Http\Contract\SessionInterface;
 /**
  * Session-backed authenticator — the batteries-included {@see AuthenticatorInterface}.
  *
- * Persists the authenticated identity under a single reserved session key. Holds
+ * Persists the authenticated identity under a single reserved session key;
+ * login rotates the session id and logout invalidates the session. Holds
  * no credential logic: the application verifies the password (or token, OIDC,
  * …) against its own user store, then calls {@see self::login()} with the
  * resolved id. Swap the {@see SessionInterface} backend (native vs in-memory)
@@ -51,9 +52,19 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
         ]);
     }
 
+    /**
+     * Invalidate the whole session, as Symfony's logout does by default
+     * (Session::invalidate(): clear, then migrate to a new id).
+     *
+     * Dropping only the identity would leave the previous user's flash
+     * messages, CSRF token and any other data readable under the same id.
+     * Write data meant for the next request (a "logged out" flash) after
+     * calling this.
+     */
     public function logout(): void
     {
-        $this->session->remove(self::SESSION_KEY);
+        $this->session->clear();
+        $this->session->regenerate();
     }
 
     public function check(): bool

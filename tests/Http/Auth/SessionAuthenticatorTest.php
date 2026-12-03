@@ -89,6 +89,39 @@ final class SessionAuthenticatorTest extends TestCase
         $this->assertSame(42, (new SessionAuthenticator($session))->id());
     }
 
+    #[Test]
+    public function logoutDropsEverySessionValueNotOnlyTheIdentity(): void
+    {
+        $session = new ArraySession(['_csrf_token' => 'abc', '_flash' => ['success' => ['Saved']]]);
+        $auth = new SessionAuthenticator($session);
+        $auth->login(7);
+
+        $auth->logout();
+
+        $this->assertFalse($auth->check());
+        $this->assertFalse($session->has('_csrf_token'));
+        $this->assertFalse($session->has('_flash'));
+    }
+
+    #[Test]
+    public function logoutClearsThenRegeneratesTheSessionId(): void
+    {
+        $session = $this->recordingSession();
+        $auth = new SessionAuthenticator($session);
+        $auth->login(42);
+
+        $session->set('other', 'value');
+        $session->calls = [];
+
+        $auth->logout();
+
+        // Same order as Symfony's Session::invalidate(): wipe the data, then
+        // move to a fresh id so the old one carries nothing forward.
+        $this->assertSame(['clear', 'regenerate'], $session->calls);
+        $this->assertFalse($session->has('other'));
+        $this->assertNull($auth->id());
+    }
+
     /**
      * @return object{calls: list<string>}&SessionInterface
      */
@@ -126,6 +159,7 @@ final class SessionAuthenticatorTest extends TestCase
 
             public function clear(): void
             {
+                $this->calls[] = 'clear';
                 $this->data = [];
             }
 
