@@ -90,8 +90,8 @@ abstract class Model implements JsonSerializable
 
     /**
      * Attributes closed to mass assignment. The default ['*'] closes every
-     * attribute that $fillable does not list, so a model that declares
-     * neither assigns nothing from an array. Set it to a list of keys to
+     * attribute that $fillable does not list, so mass assignment on a model
+     * that declares neither throws a LogicException, as in Eloquent. Set it to a list of keys to
      * block only those (matched case-insensitively), or to [] to open every
      * key; even then a key with a dot or a leading underscore is skipped, and
      * a key that is not a bare column name is rejected when the record is
@@ -404,9 +404,17 @@ abstract class Model implements JsonSerializable
      */
     public function fill(array $attributes): static
     {
+        $totallyGuarded = $this->fillable === [] && $this->guarded === ['*'];
+
         foreach ($attributes as $key => $value) {
             if ($this->isFillable($key)) {
                 $this->setAttribute($key, $value);
+            } elseif ($totallyGuarded) {
+                throw new LogicException(sprintf(
+                    'Add [%s] to the $fillable property to allow mass assignment on [%s].',
+                    $key,
+                    static::class,
+                ));
             }
         }
 

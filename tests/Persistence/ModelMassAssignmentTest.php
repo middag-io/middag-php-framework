@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Persistence;
 
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Persistence\Model;
@@ -47,36 +48,47 @@ final class ModelMassAssignmentTest extends TestCase
     }
 
     #[Test]
-    public function aModelThatDeclaresNeitherListAssignsNothingFromAnArray(): void
+    public function aModelThatDeclaresNeitherListRefusesMassAssignment(): void
     {
-        $model = new class(['name' => 'Ada', 'role' => 'admin']) extends Model {
+        $model = new class extends Model {
             protected string $table = 'accounts';
         };
 
-        self::assertSame([], $model->getAttributes());
         self::assertTrue($model->isGuarded('name'));
         self::assertFalse($model->isFillable('name'));
-
-        $model->fill(['name' => 'Ada']);
-        self::assertSame([], $model->getAttributes());
 
         // Direct assignment is not mass assignment.
         $model->setAttribute('name', 'Ada');
         $model->role = 'admin';
         self::assertSame(['name' => 'Ada', 'role' => 'admin'], $model->getAttributes());
+
+        // An empty array is not an attempt to assign anything.
+        $model->fill([]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Add [name] to the $fillable property');
+        $model->fill(['name' => 'Ada']);
     }
 
     #[Test]
-    public function createOnAClosedModelDropsEveryKey(): void
+    public function constructingAClosedModelWithAttributesThrows(): void
+    {
+        $this->expectException(LogicException::class);
+
+        new class(['name' => 'Ada']) extends Model {
+            protected string $table = 'accounts';
+        };
+    }
+
+    #[Test]
+    public function firstOrNewOnAClosedModelThrowsInsteadOfDroppingKeys(): void
     {
         $class = new class extends Model {
             protected string $table = 'accounts';
         };
 
-        $model = $class::firstOrNew(['name' => 'Ada'], ['role' => 'admin']);
-
-        self::assertSame([], $model->getAttributes());
-        self::assertFalse($model->exists());
+        $this->expectException(LogicException::class);
+        $class::firstOrNew(['name' => 'Ada'], ['role' => 'admin']);
     }
 
     #[Test]

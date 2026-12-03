@@ -523,15 +523,16 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
 `fill()`, `create()`, `firstOrNew()`, `firstOrCreate()` and
 `updateOrCreate()`:
 
-- `$guarded` defaults to `['*']`: a model that declares neither `$fillable`
-  nor `$guarded` assigns nothing from an array. `setAttribute()`, property
+- `$guarded` defaults to `['*']`: mass assignment on a model that declares
+  neither `$fillable` nor `$guarded` throws a `LogicException` naming the key,
+  as Eloquent's `MassAssignmentException` does. `setAttribute()`, property
   writes and rows hydrated from the database are not mass assignment.
 - A key listed in `$fillable` is always assigned, even when `$guarded` lists
   it. With `$fillable` declared, any other key is dropped.
 - A `$guarded` list blocks its keys, compared case-insensitively. With
   `$guarded = []` and no `$fillable`, every key is assigned except one that
   holds a dot or starts with an underscore.
-- Dropped keys are skipped silently. A key that is assigned but is not a bare
+- Otherwise a dropped key is skipped silently. A key that is assigned but is not a bare
   column name still never reaches the insert: `save()` checks every
   attribute key (see [SQL identifiers](#sql-identifiers)) and throws an
   `InvalidArgumentException` first.
