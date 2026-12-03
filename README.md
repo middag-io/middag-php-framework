@@ -127,6 +127,8 @@ final class TaskController extends AbstractController
 
 The controller reads the request the kernel dispatches (`setRequest()`), never the PHP globals. A host adapter extends the base through `preHandle()`, `handle()` and the `initializeRequest()` hook, which runs each time a request is bound. `container()` returns the injected container and throws a `LogicException` when the controller was built outside the kernel. `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate to `InertiaAdapter`. `jsonResponse()` and `flash()` keep their own names; `render()` belongs to each host adapter.
 
+`AbstractApiController` answers JSON only and takes its error helpers (`errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`, `unauthorized()`) from the `ApiResponses` trait, which a host API base can use on its own. The `$debug` argument of `errorResponse()` reaches the body only for a 5xx while the kernel runs with `debug: true`.
+
 ### Cross-origin calls
 
 There is no global CORS preflight. A route called from another origin declares `#[Cors]`, and its `headers` must list every non-simple request header the client sends; without `headers`, a browser refuses a `Content-Type: application/json` request:

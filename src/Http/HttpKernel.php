@@ -42,6 +42,7 @@ use Middag\Framework\Http\Resolver\RouteParameterResolver;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Response\ThrowableResponseMapper;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
@@ -338,6 +339,10 @@ class HttpKernel implements HttpKernelInterface
             $symfonyRequest->attributes->add($parameters);
             unset($parameters['_controller'], $parameters['_route']);
             $symfonyRequest->attributes->set('_route_params', $parameters);
+
+            // The controller's error helpers attach their debug detail only
+            // when the host turned debug on for this kernel.
+            ErrorEnvelope::markDebug($symfonyRequest, $this->debug === true);
 
             // Execute Controller
             $resolved = $this->resolveController($controller, $symfonyRequest);

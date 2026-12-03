@@ -249,6 +249,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\SessionInterface`
 - `Middag\Framework\Http\Controller\AbstractApiController`
 - `Middag\Framework\Http\Controller\AbstractController`
+- `Middag\Framework\Http\Controller\ApiResponses`
 - `Middag\Framework\Http\DefaultExceptionRenderer`
 - `Middag\Framework\Http\FatalErrorHandler`
 - `Middag\Framework\Http\HttpClientFactory`
@@ -598,6 +599,15 @@ middleware that refuses the request answers before any argument is coerced.
 - `container()` returns the injected container and throws a `LogicException`
   when there is none. `isInertiaRequest()`, `inertiaLocation()` and
   `inertiaRedirect()` delegate to `InertiaAdapter`.
+- `Http\Controller\ApiResponses` is the trait with the API helpers:
+  `errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`
+  and `unauthorized()`. `AbstractApiController` uses it, and so can a host API
+  base that extends the host page base instead. A class that uses it extends
+  `AbstractController` and provides `jsonResponse()`.
+- The `$debug` argument of `errorResponse()` reaches the body, as `debug`, only
+  for a 5xx answered while the kernel runs with debug on (`debug: true` given
+  to `HttpKernel` or `HttpKernelFactory::create()`), the rule the exception
+  renderer follows. Otherwise it is dropped.
 
 ## Error responses
 

@@ -13,16 +13,22 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Controller;
 
 use Middag\Framework\Http\Controller\AbstractApiController;
+use Middag\Framework\Http\Controller\AbstractController;
+use Middag\Framework\Http\Controller\ApiResponses;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversTrait;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * @internal
  */
 #[CoversClass(AbstractApiController::class)]
+#[CoversTrait(ApiResponses::class)]
 final class AbstractApiControllerTest extends TestCase
 {
     #[Test]
@@ -80,13 +86,54 @@ final class AbstractApiControllerTest extends TestCase
     }
 
     #[Test]
-    public function errorResponseAttachesDebugWhenProvided(): void
+    public function errorResponseAttachesDebugToA5xxWhenTheKernelRunsWithDebug(): void
     {
-        $response = (new AbstractApiControllerTestController())->exposeErrorResponse('Boom', Response::HTTP_INTERNAL_SERVER_ERROR, ['trace' => 'x']);
+        $controller = new AbstractApiControllerTestController();
+        $controller->setRequest($this->requestWithDebug(true));
 
-        $body = $this->decode($response);
+        $response = $controller->exposeErrorResponse('Boom', Response::HTTP_INTERNAL_SERVER_ERROR, ['trace' => 'x']);
+
         $this->assertSame(500, $response->getStatusCode());
-        $this->assertSame(['trace' => 'x'], $body['debug']);
+        $this->assertSame(['trace' => 'x'], $this->decode($response)['debug']);
+    }
+
+    #[Test]
+    public function errorResponseDropsDebugWithoutKernelDebug(): void
+    {
+        $withoutRequest = (new AbstractApiControllerTestController())->exposeErrorResponse('Boom', Response::HTTP_INTERNAL_SERVER_ERROR, ['trace' => 'x']);
+        $this->assertArrayNotHasKey('debug', $this->decode($withoutRequest));
+
+        $controller = new AbstractApiControllerTestController();
+        $controller->setRequest($this->requestWithDebug(false));
+
+        $debugOff = $controller->exposeErrorResponse('Boom', Response::HTTP_INTERNAL_SERVER_ERROR, ['trace' => 'x']);
+        $this->assertArrayNotHasKey('debug', $this->decode($debugOff));
+
+        $controller->setRequest(Request::create('/'));
+        $unmarked = $controller->exposeErrorResponse('Boom', Response::HTTP_INTERNAL_SERVER_ERROR, ['trace' => 'x']);
+        $this->assertArrayNotHasKey('debug', $this->decode($unmarked));
+    }
+
+    #[Test]
+    public function errorResponseNeverAttachesDebugToA4xx(): void
+    {
+        $controller = new AbstractApiControllerTestController();
+        $controller->setRequest($this->requestWithDebug(true));
+
+        $response = $controller->exposeErrorResponse('Nope', Response::HTTP_BAD_REQUEST, ['trace' => 'x']);
+
+        $this->assertArrayNotHasKey('debug', $this->decode($response));
+    }
+
+    #[Test]
+    public function theApiResponsesTraitServesAHostBaseThatDoesNotExtendTheApiController(): void
+    {
+        $controller = new ApiResponsesHostController();
+
+        $this->assertSame(['data' => 'host', 'host' => true], $this->decode($controller->exposeCreated('host')));
+        $this->assertSame(201, $controller->exposeCreated('host')->getStatusCode());
+        $this->assertSame(404, $controller->exposeNotFound()->getStatusCode());
+        $this->assertSame(204, $controller->exposeNoContent()->getStatusCode());
     }
 
     #[Test]
@@ -124,6 +171,14 @@ final class AbstractApiControllerTest extends TestCase
         $unauthorized = $controller->exposeUnauthorized('Token expired');
         $this->assertSame(401, $unauthorized->getStatusCode());
         $this->assertSame('Token expired', $this->decode($unauthorized)['message']);
+    }
+
+    private function requestWithDebug(bool $debug): Request
+    {
+        $request = Request::create('/');
+        ErrorEnvelope::markDebug($request, $debug);
+
+        return $request;
     }
 
     /**
@@ -182,5 +237,35 @@ final class AbstractApiControllerTestController extends AbstractApiController
     public function exposeUnauthorized(string $message = 'Unauthorized'): JsonResponse
     {
         return $this->unauthorized($message);
+    }
+}
+
+/**
+ * A host-style API base: extends the page base, takes the helpers by trait.
+ *
+ * @internal
+ */
+final class ApiResponsesHostController extends AbstractController
+{
+    use ApiResponses;
+
+    public function exposeCreated(mixed $data = []): JsonResponse
+    {
+        return $this->created($data);
+    }
+
+    public function exposeNotFound(): JsonResponse
+    {
+        return $this->notFound();
+    }
+
+    public function exposeNoContent(): Response
+    {
+        return $this->noContent();
+    }
+
+    protected function jsonResponse(mixed $data, int $status = Response::HTTP_OK): JsonResponse
+    {
+        return parent::jsonResponse(['data' => $data, 'host' => true], $status);
     }
 }
