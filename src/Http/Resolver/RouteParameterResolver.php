@@ -17,13 +17,21 @@ use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionType;
 use RuntimeException;
+use Stringable;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Route Parameter Resolver.
  *
  * Resolves parameters mapped from the route definition (e.g., {id}, {slug}).
  * Acts as a fallback for scalar types (int, string) or untyped arguments.
- * Performs automatic type casting for basic scalar types.
+ *
+ * A value typed `int`, `float`, `bool` or `string` is coerced the way Symfony's
+ * RequestAttributeValueResolver coerces it: as PHP would when passing it to the
+ * typed argument, so a zero-padded `06` still resolves to `6`, while a value
+ * that cannot be coerced (`abc` for an `int`, an overflowing integer, `maybe`
+ * for a `bool`) is a {@see NotFoundHttpException} (404) instead of a silent
+ * `0`, `0.0` or `false`. A `null` value reaches a nullable parameter as `null`.
  *
  * @internal
  *
@@ -58,7 +66,8 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
      * @param ReflectionParameter  $parameter
      * @param array<string, mixed> $routeParams
      *
-     * @throws RuntimeException when the parameter is missing and no default is provided
+     * @throws RuntimeException      when the parameter is missing and no default is provided
+     * @throws NotFoundHttpException when the value cannot be coerced to the declared scalar type
      */
     public function resolve(ReflectionParameter $parameter, array $routeParams): mixed
     {
@@ -68,16 +77,9 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
         if (array_key_exists($name, $routeParams)) {
             $value = $routeParams[$name];
 
-            // Automatic Type Casting
-            // Routes often return strings (from URL), but Controllers might expect strict types.
             $type = $parameter->getType();
             if ($type instanceof ReflectionNamedType) {
-                return match ($type->getName()) {
-                    'int' => (int) $value,
-                    'bool' => filter_var($value, FILTER_VALIDATE_BOOL),
-                    'float' => (float) $value,
-                    default => $value,
-                };
+                return $this->coerce($name, $type, $value);
             }
 
             return $value;
@@ -89,5 +91,81 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
         }
 
         throw new RuntimeException(sprintf("Route parameter '%s' is missing and has no default value.", $name));
+    }
+
+    /**
+     * Coerce a route value to the declared scalar type, or answer a 404.
+     *
+     * Mirrors PHP's coercive passing of a value to a typed argument (the rule
+     * Symfony's RequestAttributeValueResolver applies), written out because
+     * this file runs under strict types.
+     *
+     * @throws NotFoundHttpException when the value cannot be coerced
+     */
+    private function coerce(string $name, ReflectionNamedType $type, mixed $value): mixed
+    {
+        if (null === $value && $type->allowsNull()) {
+            return null;
+        }
+
+        $coerced = match ($type->getName()) {
+            'string' => \is_scalar($value) || $value instanceof Stringable ? (string) $value : null,
+            'bool' => filter_var($value, FILTER_VALIDATE_BOOL, ['flags' => FILTER_NULL_ON_FAILURE | FILTER_REQUIRE_SCALAR]),
+            'int' => $this->toInt($value),
+            'float' => $this->toFloat($value),
+            default => $value,
+        };
+
+        if (null === $coerced) {
+            throw new NotFoundHttpException(sprintf('The value for the "%s" route parameter is invalid.', $name));
+        }
+
+        return $coerced;
+    }
+
+    /**
+     * An int, a bool, an integral float in range or a numeric string with an
+     * integral value in range; null for anything else.
+     */
+    private function toInt(mixed $value): ?int
+    {
+        if (\is_int($value)) {
+            return $value;
+        }
+
+        if (\is_bool($value)) {
+            return (int) $value;
+        }
+
+        if (\is_string($value)) {
+            if (!is_numeric($value)) {
+                return null;
+            }
+
+            $value += 0;
+
+            if (\is_int($value)) {
+                return $value;
+            }
+        }
+
+        if (\is_float($value) && is_finite($value) && floor($value) === $value
+            && $value >= (float) PHP_INT_MIN && $value < (float) PHP_INT_MAX) {
+            return (int) $value;
+        }
+
+        return null;
+    }
+
+    /**
+     * A float, an int, a bool or a numeric string; null for anything else.
+     */
+    private function toFloat(mixed $value): ?float
+    {
+        if (\is_float($value) || \is_int($value) || \is_bool($value)) {
+            return (float) $value;
+        }
+
+        return \is_string($value) && is_numeric($value) ? (float) $value : null;
     }
 }

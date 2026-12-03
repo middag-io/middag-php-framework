@@ -19,8 +19,8 @@ use Throwable;
  *
  * One place builds the debug HTML for an uncaught throwable (class, message,
  * file:line, stack trace) so the {@see HttpKernel} and the {@see StandaloneKernel}
- * render identical pages instead of the StandaloneKernel swallowing the trace
- * behind a bare "Internal Server Error". Output is fully escaped.
+ * render identical pages (both through {@see DefaultExceptionRenderer}).
+ * Output is fully escaped.
  *
  * @internal
  */

@@ -14,15 +14,18 @@ namespace Middag\Framework\Tests\Http\Resolver;
 
 use Middag\Framework\Http\Resolver\RouteParameterResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use ReflectionParameter;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Fallback resolver for route scalars: claims untyped and builtin parameters,
- * casts by the declared scalar type, and falls back to defaults.
+ * coerces by the declared scalar type as Symfony's RequestAttributeValueResolver
+ * does (404 when the value cannot be coerced), and falls back to defaults.
  *
  * @internal
  */
@@ -63,6 +66,59 @@ final class RouteParameterResolverTest extends TestCase
         $this->assertFalse($resolver->resolve($this->param('scalars', 'active'), ['active' => '0']));
         $this->assertSame(3.5, $resolver->resolve($this->param('scalars', 'ratio'), ['ratio' => '3.5']));
         $this->assertSame('hello', $resolver->resolve($this->param('scalars', 'slug'), ['slug' => 'hello']));
+    }
+
+    #[Test]
+    public function coercesValuesAsPhpWouldPassThemToTheTypedArgument(): void
+    {
+        $resolver = new RouteParameterResolver();
+
+        $this->assertSame(6, $resolver->resolve($this->param('scalars', 'id'), ['id' => '06']));
+        $this->assertSame(-3, $resolver->resolve($this->param('scalars', 'id'), ['id' => '-3']));
+        $this->assertSame(1000, $resolver->resolve($this->param('scalars', 'id'), ['id' => '1e3']));
+        $this->assertSame(7, $resolver->resolve($this->param('scalars', 'id'), ['id' => 7]));
+        $this->assertSame(2.0, $resolver->resolve($this->param('scalars', 'ratio'), ['ratio' => '2']));
+        $this->assertTrue($resolver->resolve($this->param('scalars', 'active'), ['active' => 'yes']));
+        $this->assertFalse($resolver->resolve($this->param('scalars', 'active'), ['active' => 'off']));
+        $this->assertSame('5', $resolver->resolve($this->param('scalars', 'slug'), ['slug' => 5]));
+    }
+
+    #[Test]
+    #[DataProvider('uncoercibleValues')]
+    public function aValueThatCannotBeCoercedIsNotFound(string $method, string $name, mixed $value): void
+    {
+        $this->expectException(NotFoundHttpException::class);
+        $this->expectExceptionMessage(sprintf('The value for the "%s" route parameter is invalid.', $name));
+
+        (new RouteParameterResolver())->resolve($this->param($method, $name), [$name => $value]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, mixed}>
+     */
+    public static function uncoercibleValues(): iterable
+    {
+        yield 'int from letters' => ['scalars', 'id', 'abc'];
+
+        yield 'int from a fraction' => ['scalars', 'id', '1.5'];
+
+        yield 'int overflow' => ['scalars', 'id', '99999999999999999999'];
+
+        yield 'int from empty' => ['scalars', 'id', ''];
+
+        yield 'int from null' => ['scalars', 'id', null];
+
+        yield 'float from letters' => ['scalars', 'ratio', 'abc'];
+
+        yield 'bool from a word' => ['scalars', 'active', 'maybe'];
+
+        yield 'string from an array' => ['scalars', 'slug', ['a']];
+    }
+
+    #[Test]
+    public function aNullValueReachesANullableParameter(): void
+    {
+        $this->assertNull((new RouteParameterResolver())->resolve($this->param('nullable', 'id'), ['id' => null]));
     }
 
     #[Test]
@@ -121,6 +177,8 @@ final class RouteParameterResolverController
     public function withUnion(int|string $mixed): void {}
 
     public function withDefault(int $page = 1): void {}
+
+    public function nullable(?int $id): void {}
 
     public function service(RouteParameterResolverService $svc): void {}
 }

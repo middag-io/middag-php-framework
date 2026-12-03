@@ -103,6 +103,21 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 (new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
 ```
 
+### Cross-origin calls
+
+There is no global CORS preflight. A route called from another origin declares `#[Cors]`, and its `headers` must list every non-simple request header the client sends; without `headers`, a browser refuses a `Content-Type: application/json` request:
+
+```php
+use Middag\Framework\Http\Attribute\Cors;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route('/api/tickets', methods: ['POST'])]
+#[Cors(origins: ['https://app.example.test'], methods: ['POST'], headers: ['Content-Type'])]
+public function create(): Response { /* ... */ }
+```
+
+A preflight from an origin or for a method the policy does not allow gets a 204 without CORS headers, as NelmioCorsBundle answers it.
+
 ### Where `#[Auth]` is enforced
 
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.

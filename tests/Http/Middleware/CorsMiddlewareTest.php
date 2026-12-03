@@ -81,9 +81,9 @@ final class CorsMiddlewareTest extends TestCase
     #[Test]
     public function correctsAPreflightStyleResponseFromTheInnerHandler(): void
     {
-        // Mimics the kernel's hardcoded OPTIONS preflight (ACAO: *): the
-        // middleware overwrites it so preflight and real response agree under a
-        // credentialed allow-list.
+        // An inner handler that answered with a wildcard (ACAO: *): the
+        // middleware overwrites it so the pipeline's credentialed allow-list
+        // wins.
         $request = (new ServerRequest('OPTIONS', '/api'))->withHeader('Origin', 'https://app.test');
         $handler = new class implements RequestHandlerInterface {
             public function handle(ServerRequestInterface $request): ResponseInterface

@@ -19,19 +19,25 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Applies the per-route CORS headers declared by `#[Cors]` (method, then class)
- * to the actual-request response.
+ * Applies the per-route CORS policy declared by `#[Cors]` (method, then class).
+ *
+ * {@see self::apply()} shapes the actual-request response, success or error:
+ * `Access-Control-Allow-Origin`, `Access-Control-Allow-Credentials` and
+ * `Access-Control-Expose-Headers`. {@see self::applyPreflight()} shapes the
+ * kernel's answer to a preflight on that route: `Access-Control-Allow-Origin`,
+ * `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`,
+ * `Access-Control-Allow-Credentials` and `Access-Control-Max-Age`.
  *
  * A wildcard origin list emits `Access-Control-Allow-Origin: *`; a specific list
- * echoes the request `Origin` only when it is allowed (and adds `Vary: Origin`),
- * otherwise no CORS header is emitted and the browser blocks the read. The
- * OPTIONS preflight is unaffected (the kernel keeps its global default).
+ * echoes the request `Origin` only when it is on the list, never any other
+ * origin, and always adds `Vary: Origin`. An origin outside the list gets no
+ * CORS header at all, so the browser blocks the read.
  *
  * @internal
  */
 final class CorsHeaderApplier
 {
-    public static function apply(object $controller, string $method, Request $request, Response $response): void
+    public static function apply(object|string $controller, string $method, Request $request, Response $response): void
     {
         $cors = self::resolve($controller, $method);
 
@@ -39,18 +45,45 @@ final class CorsHeaderApplier
             return;
         }
 
-        $allowOrigin = self::resolveAllowOrigin($cors->origins, $request->headers->get('Origin'));
+        $allowOrigin = self::allowOrigin($cors, $request, $response);
 
         if ($allowOrigin === null) {
             return;
         }
 
         $headers = $response->headers;
-        $headers->set('Access-Control-Allow-Origin', $allowOrigin);
 
-        if ($cors->methods !== []) {
-            $headers->set('Access-Control-Allow-Methods', implode(', ', $cors->methods));
+        if ($cors->credentials) {
+            $headers->set('Access-Control-Allow-Credentials', 'true');
         }
+
+        if ($cors->exposeHeaders !== []) {
+            $headers->set('Access-Control-Expose-Headers', implode(', ', $cors->exposeHeaders));
+        }
+    }
+
+    /**
+     * Answer a preflight for a route that carries `#[Cors]`.
+     *
+     * `Access-Control-Allow-Methods` lists the attribute's methods, or the
+     * requested method when the attribute lists none (the route itself matched
+     * it). A requested method outside the attribute's list, like an origin
+     * outside its origins, gets no CORS header.
+     */
+    public static function applyPreflight(Cors $cors, string $requestedMethod, Request $request, Response $response): void
+    {
+        $methods = array_map(strtoupper(...), $cors->methods);
+
+        if ($methods !== [] && !in_array($requestedMethod, $methods, true)) {
+            return;
+        }
+
+        if (self::allowOrigin($cors, $request, $response) === null) {
+            return;
+        }
+
+        $headers = $response->headers;
+        $headers->set('Access-Control-Allow-Methods', implode(', ', $methods !== [] ? $methods : [$requestedMethod]));
 
         if ($cors->headers !== []) {
             $headers->set('Access-Control-Allow-Headers', implode(', ', $cors->headers));
@@ -60,27 +93,21 @@ final class CorsHeaderApplier
             $headers->set('Access-Control-Allow-Credentials', 'true');
         }
 
-        if ($cors->exposeHeaders !== []) {
-            $headers->set('Access-Control-Expose-Headers', implode(', ', $cors->exposeHeaders));
-        }
-
         if ($cors->maxAge !== null) {
             $headers->set('Access-Control-Max-Age', (string) $cors->maxAge);
         }
-
-        if ($allowOrigin !== '*') {
-            $vary = $response->getVary();
-
-            if (!in_array('Origin', $vary, true)) {
-                $vary[] = 'Origin';
-                $response->setVary($vary);
-            }
-        }
     }
 
-    private static function resolve(object $controller, string $method): ?Cors
+    /**
+     * The `#[Cors]` of an action: the method's, else the class's (the class's
+     * only for an action answered by `__call`).
+     */
+    public static function resolve(object|string $controller, string $method): ?Cors
     {
-        $attributes = (new ReflectionMethod($controller, $method))->getAttributes(Cors::class);
+        // An action answered by __call has no method to carry attributes.
+        $attributes = method_exists($controller, $method)
+            ? (new ReflectionMethod($controller, $method))->getAttributes(Cors::class)
+            : [];
 
         if ($attributes === []) {
             $attributes = (new ReflectionClass($controller))->getAttributes(Cors::class);
@@ -90,18 +117,34 @@ final class CorsHeaderApplier
     }
 
     /**
-     * @param list<string> $origins
+     * Set `Access-Control-Allow-Origin` and return its value, or null when the
+     * origin is not allowed. A policy with specific origins makes the response
+     * vary on `Origin` either way, so a cache never serves one origin's answer
+     * to another.
      */
-    private static function resolveAllowOrigin(array $origins, ?string $requestOrigin): ?string
+    private static function allowOrigin(Cors $cors, Request $request, Response $response): ?string
     {
-        if (in_array('*', $origins, true)) {
+        if (in_array('*', $cors->origins, true)) {
+            $response->headers->set('Access-Control-Allow-Origin', '*');
+
             return '*';
         }
 
-        if ($requestOrigin !== null && in_array($requestOrigin, $origins, true)) {
-            return $requestOrigin;
+        $vary = $response->getVary();
+
+        if (!in_array('Origin', $vary, true)) {
+            $vary[] = 'Origin';
+            $response->setVary($vary);
         }
 
-        return null;
+        $origin = $request->headers->get('Origin');
+
+        if ($origin === null || !in_array($origin, $cors->origins, true)) {
+            return null;
+        }
+
+        $response->headers->set('Access-Control-Allow-Origin', $origin);
+
+        return $origin;
     }
 }

@@ -18,11 +18,24 @@ use InvalidArgumentException;
 /**
  * Declares per-route CORS for a controller action (method- or class-level).
  *
- * Applied to the actual-request response (the GET/POST/… response), setting the
- * `Access-Control-Allow-*` headers; a non-wildcard origin list echoes the
- * request `Origin` only when it is on the list and adds `Vary: Origin`. The
- * OPTIONS preflight stays on the kernel's global default — this attribute
- * overrides the response headers, not the preflight.
+ * The kernel answers a CORS preflight (an OPTIONS request with `Origin` and
+ * `Access-Control-Request-Method`) only for a route that carries this
+ * attribute: it matches the route by path with the requested method, before
+ * authentication, and answers 204 with `Access-Control-Allow-Origin`,
+ * `Access-Control-Allow-Methods` (`$methods`, or the requested method when the
+ * list is empty), `Access-Control-Allow-Headers` (`$headers`),
+ * `Access-Control-Allow-Credentials` and `Access-Control-Max-Age` (`$maxAge`).
+ * A requested method outside `$methods` gets no CORS header. Without the
+ * attribute there is no preflight answer: the OPTIONS request is matched like
+ * any other method (usually a 405 with `Allow`).
+ *
+ * The actual response (success or error, the kernel's 401, 422 and 500
+ * included) gets `Access-Control-Allow-Origin`,
+ * `Access-Control-Allow-Credentials` and `Access-Control-Expose-Headers`.
+ *
+ * A non-wildcard origin list echoes the request `Origin` only when it is on the
+ * list, never another origin, and adds `Vary: Origin`; any other origin gets no
+ * CORS header. The wildcard cannot be combined with credentials.
  *
  * Symfony has no CORS attribute (its ecosystem uses NelmioCorsBundle's YAML
  * config), so this is framework-owned and platform-agnostic.
