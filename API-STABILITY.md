@@ -515,6 +515,15 @@ run. A `null` value reaches a nullable argument as `null`.
   argument (a `NullLogger` by default); the kernel's default renderer gets the
   container's `Psr\Log\LoggerInterface` when one is bound. A logger that
   throws does not change the response.
+- `StandaloneKernel` maps a throwable that escapes its inner handler (one
+  thrown by a PSR-15 middleware in front of the kernel, say) as `HttpKernel`
+  does, through `DefaultExceptionRenderer` with its own debug flag, and logs a
+  5xx to the PHP error log (`ErrorLogFallbackLogger`). `handle()` with
+  `$catch` false catches nothing, as Symfony's `HttpKernel`: the throwable
+  propagates, from an inner `HttpKernel` too (a request exception as a
+  `BadRequestHttpException`, a routing failure as a `NotFoundHttpException`
+  or `MethodNotAllowedHttpException`). Its `$type` argument has no effect: a
+  sub-request runs as a main request.
 - Debug is the host's decision. The `$debug` argument of `HttpKernel`,
   `HttpKernelFactory::create()` and `DefaultExceptionRenderer` is `?bool`,
   `null` by default: `true` or `false` is final, and only `null` falls back to
@@ -543,7 +552,7 @@ Symfony's `kernel.response` listeners do:
    PSR-7 bridge: a HEAD request gets no body, a 204 or 304 has no body nor
    `Content-Type`, a `text/*` type carries its charset and cookies are
    `Secure` by default on HTTPS. `StandaloneKernel` prepares the responses it
-   returns too, its own 500 included.
+   returns too, its own error responses included.
 
 A CORS preflight (an `OPTIONS` request with `Origin` and
 `Access-Control-Request-Method`) is answered only for a route whose action

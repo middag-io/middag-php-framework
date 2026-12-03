@@ -15,7 +15,6 @@ namespace Middag\Framework\Http;
 use Closure;
 use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
-use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Cors;
@@ -43,6 +42,7 @@ use Middag\Framework\Http\Resolver\RouteParameterResolver;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\Response\ThrowableResponseMapper;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Http\Session\FlashBag;
@@ -61,17 +61,11 @@ use ReflectionMethod;
 use RuntimeException;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\Cache;
-use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
-use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
-use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Messenger\Exception\WrappedExceptionsInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
@@ -279,7 +273,13 @@ class HttpKernel implements HttpKernelInterface
      */
     private function dispatch(Request $symfonyRequest, ?array &$action): Response
     {
-        $isJson = $this->isJsonRequest($symfonyRequest);
+        $isJson = ThrowableResponseMapper::isJsonRequest($symfonyRequest);
+
+        // StandaloneKernel::handle($request, $type, false) asks for the
+        // throwable instead of an error response, as Symfony's HttpKernel
+        // does with $catch false. The flag is transport, not a route value.
+        $catch = !$symfonyRequest->attributes->getBoolean(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE);
+        $symfonyRequest->attributes->remove(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE);
 
         try {
             // Sync the routing context with the real request BEFORE matching, as
@@ -456,8 +456,12 @@ class HttpKernel implements HttpKernelInterface
             // client — upgrade it to 303 so the client re-GETs the destination.
             return $this->enforceInertiaRedirect($symfonyRequest, $response);
         } catch (Throwable $throwable) {
+            if (!$catch) {
+                throw ThrowableResponseMapper::escaping($throwable);
+            }
+
             // Peel the bus wrapper first, then map by type (typed status).
-            return $this->mapThrowable($this->unwrapHandlerFailure($throwable), $symfonyRequest, $isJson);
+            return $this->mapThrowable(ThrowableResponseMapper::unwrap($throwable), $symfonyRequest, $isJson);
         }
     }
 
@@ -649,33 +653,6 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
-     * Unwrap a Symfony Messenger {@see HandlerFailedException} down to the
-     * exception the handler actually threw.
-     *
-     * The single dispatch bus wraps any handler exception in
-     * HandlerFailedException, masking typed framework exceptions
-     * (MiddagNotFoundException → 404, MiddagValidationException → 422, …) behind a
-     * generic RuntimeException → 500. Peeling it here lets a command handler throw
-     * the same typed exception a controller would and get the same HTTP status —
-     * no duplicate guard in the controller. Recurses to survive nested buses.
-     */
-    private function unwrapHandlerFailure(Throwable $throwable): Throwable
-    {
-        while ($throwable instanceof WrappedExceptionsInterface) {
-            $wrapped = $throwable->getWrappedExceptions();
-            $inner = $wrapped === [] ? $throwable->getPrevious() : reset($wrapped);
-
-            if (!$inner instanceof Throwable || $inner === $throwable) {
-                break;
-            }
-
-            $throwable = $inner;
-        }
-
-        return $throwable;
-    }
-
-    /**
      * Resolve the exception renderer.
      *
      * Prefers an explicitly injected renderer, then a container-bound
@@ -717,15 +694,14 @@ class HttpKernel implements HttpKernelInterface
      * Map an already-unwrapped throwable to an HTTP response.
      *
      * MiddagValidationException is matched first (kept in the kernel for its
-     * field-level error map and flash redirect); other typed MiddagExceptions
-     * map to their declared status (the message is shown only below 500, as
-     * the renderer contract asks), HttpFoundation request exceptions map to a
-     * 400 Bad Request, routing exceptions become a NotFoundHttpException (404)
-     * or a MethodNotAllowedHttpException (405 with Allow) as in Symfony's
-     * RouterListener, Symfony HTTP exceptions map to their own status and headers (the message
-     * is shown only below 500; a server error shows the status text), and
-     * anything else falls through to a 500. Body construction is delegated to
-     * the resolved {@see ExceptionRendererInterface}.
+     * field-level error map and flash redirect); everything else goes through
+     * the mapping {@see ThrowableResponseMapper} shares with
+     * {@see StandaloneKernel}: typed MiddagExceptions map to their declared
+     * status, HttpFoundation request exceptions to a 400 Bad Request, routing
+     * exceptions to a 404 or a 405 with Allow as in Symfony's RouterListener,
+     * Symfony HTTP exceptions to their own status and headers, and anything
+     * else to a 500. Body construction is delegated to the resolved
+     * {@see ExceptionRendererInterface}.
      */
     private function mapThrowable(Throwable $throwable, Request $request, bool $isJson): Response
     {
@@ -733,57 +709,7 @@ class HttpKernel implements HttpKernelInterface
             return $this->createValidationResponse($throwable, $request, $isJson);
         }
 
-        $renderer = $this->exceptionRenderer();
-
-        if ($throwable instanceof MiddagException) {
-            $status = $throwable->getStatusCode();
-            $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR
-                ? $throwable->getMessage()
-                : (Response::$statusTexts[$status] ?? 'Server Error');
-
-            if (Response::HTTP_INTERNAL_SERVER_ERROR === $status) {
-                $message = 'Server Error';
-            }
-
-            return $renderer->render($throwable, $request, $status, 'framework_error', $message, $isJson);
-        }
-
-        // A malformed request (untrusted or invalid Host, malformed JSON body,
-        // invalid method override) is the client's fault: 400, as Symfony's
-        // HttpKernel converts it to a BadRequestHttpException. The body carries
-        // the status text, never the message, which may echo client input.
-        if ($throwable instanceof RequestExceptionInterface) {
-            $badRequest = new BadRequestHttpException($throwable->getMessage(), $throwable);
-
-            return $renderer->render($badRequest, $request, Response::HTTP_BAD_REQUEST, 'http_error', Response::$statusTexts[Response::HTTP_BAD_REQUEST], $isJson);
-        }
-
-        // Routing failures map as Symfony's RouterListener maps them, so the
-        // HTTP exception branch below renders them and a 405 carries the Allow
-        // header.
-        if ($throwable instanceof ResourceNotFoundException) {
-            $throwable = new NotFoundHttpException('Route not found', $throwable);
-        } elseif ($throwable instanceof MethodNotAllowedException) {
-            $throwable = new MethodNotAllowedHttpException($throwable->getAllowedMethods(), 'Method not allowed', $throwable);
-        }
-
-        if ($throwable instanceof HttpExceptionInterface) {
-            $status = $throwable->getStatusCode();
-            $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR && '' !== $throwable->getMessage()
-                ? $throwable->getMessage()
-                : (Response::$statusTexts[$status] ?? 'Error');
-            $errorCode = match ($status) {
-                Response::HTTP_NOT_FOUND => 'not_found',
-                Response::HTTP_METHOD_NOT_ALLOWED => 'method_not_allowed',
-                default => 'http_error',
-            };
-            $response = $renderer->render($throwable, $request, $status, $errorCode, $message, $isJson);
-            $response->headers->add($throwable->getHeaders());
-
-            return $response;
-        }
-
-        return $renderer->render($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, 'server_error', 'Server Error', $isJson);
+        return ThrowableResponseMapper::map($throwable, $request, $isJson, $this->exceptionRenderer());
     }
 
     /**
@@ -1513,27 +1439,5 @@ class HttpKernel implements HttpKernelInterface
         $instance->setRequest($request);
 
         return $instance;
-    }
-
-    /**
-     * Determines if the client expects a JSON response.
-     */
-    private function isJsonRequest(Request $request): bool
-    {
-        // Inertia visits are XHR and send Content-Type: application/json, but the
-        // protocol forbids answering them with a bare JSON body — the client
-        // hard-fails with "All Inertia requests must receive a valid Inertia
-        // response" and the page dies. Errors must come back as 303-to-referer
-        // with the messages flashed, which createValidationResponse() already
-        // does on the non-JSON branch. So this check runs BEFORE the XHR one.
-        if ($request->headers->get('X-Inertia')) {
-            return false;
-        }
-
-        if ($request->isXmlHttpRequest()) {
-            return true;
-        }
-
-        return str_contains((string) $request->headers->get('Accept', ''), 'application/json');
     }
 }
