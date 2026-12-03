@@ -373,16 +373,20 @@ class HttpKernel implements HttpKernelInterface
             // `_locale`) never shift them.
             if (is_callable($resolved) && !is_array($resolved)) {
                 $handler = Closure::fromCallable($resolved);
-                $args = $this->buildParameterResolver($symfonyRequest)->resolveClosureArguments($handler, $parameters);
+                // The arguments are resolved inside the chain, so a route
+                // middleware refuses before any argument is coerced, built or
+                // validated.
+                $parameterResolver = $this->buildParameterResolver($symfonyRequest);
+                $call = static fn (): mixed => $handler(...$parameterResolver->resolveClosureArguments($handler, $parameters));
                 $middlewares = $this->resolveRouteMiddleware($middlewareStack);
 
                 $response = $middlewares === []
-                    ? $handler(...$args)
+                    ? $call()
                     : $this->runRouteMiddleware(
                         $middlewares,
                         $symfonyRequest,
-                        static function () use ($handler, $args): Response {
-                            $result = $handler(...$args);
+                        static function () use ($call): Response {
+                            $result = $call();
 
                             return $result instanceof Response ? $result : new JsonResponse($result);
                         },

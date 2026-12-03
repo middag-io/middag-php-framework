@@ -480,7 +480,9 @@ Symfony's `RequestAttributeValueResolver` coerces it, that is as PHP would pass
 it to the typed argument: `06` reaches an `int` as `6`. A value that cannot be
 coerced (`abc` or an overflowing number for an `int`, `maybe` for a `bool`) is
 a `NotFoundHttpException`, so the response is a 404 and the action does not
-run. A `null` value reaches a nullable argument as `null`.
+run. A `null` value reaches a nullable argument as `null`. The arguments of
+a route closure are resolved inside its route middleware chain, so a
+middleware that refuses the request answers before any argument is coerced.
 
 ## Error responses
 
