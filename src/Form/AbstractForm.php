@@ -19,6 +19,7 @@ use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\Contract\FormInterface;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FormState;
+use Middag\Ui\Shared\Enum\FieldType;
 
 /**
  * Base form class — implements the full lifecycle defined by FormInterface.
@@ -73,11 +74,17 @@ abstract class AbstractForm implements FormInterface
     /**
      * {@inheritdoc}
      *
+     * Only the values of the fields that schema() declares (layout elements
+     * flattened, display-only static and header fields left out): a key the
+     * form does not declare is dropped, so forwarding validated() to a
+     * service never mass-assigns undeclared input. {@see self::state()} still
+     * holds the whole submission, to repopulate the form.
+     *
      * @return array<string, mixed>
      */
     public function validated(): array
     {
-        return $this->state->values();
+        return array_intersect_key($this->state->values(), array_flip($this->fieldNames($this->schema())));
     }
 
     /**
@@ -97,5 +104,33 @@ abstract class AbstractForm implements FormInterface
     public function state(): FormState
     {
         return $this->state;
+    }
+
+    /**
+     * The names of the input fields in a schema, layout elements flattened.
+     *
+     * @param array<int, FieldInterface|LayoutElementInterface> $items
+     *
+     * @return list<string>
+     */
+    private function fieldNames(array $items): array
+    {
+        $names = [];
+
+        foreach ($items as $item) {
+            if ($item instanceof LayoutElementInterface) {
+                array_push($names, ...$this->fieldNames($item->children()));
+
+                continue;
+            }
+
+            $definition = $item->toDefinition();
+
+            if (!in_array($definition->type, [FieldType::Static, FieldType::Header], true)) {
+                $names[] = $definition->name;
+            }
+        }
+
+        return $names;
     }
 }
