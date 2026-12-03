@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Database;
 
+use InvalidArgumentException;
 use Middag\Framework\Database\StandardSqlDialect;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -108,5 +109,19 @@ final class StandardSqlDialectTest extends TestCase
             ' ON CONFLICT (email) DO NOTHING',
             (new StandardSqlDialect())->upsertClause(['email'], []),
         );
+    }
+
+    #[Test]
+    public function upsertClauseRejectsAConflictColumnOutsideTheGrammar(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        (new StandardSqlDialect())->upsertClause(['id) DO NOTHING; DROP TABLE t; --'], ['name']);
+    }
+
+    #[Test]
+    public function upsertClauseRejectsAnUpdateColumnOutsideTheGrammar(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        (new StandardSqlDialect())->upsertClause(['id'], ['name = 1, role']);
     }
 }

@@ -12,11 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence;
 
+use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\Page;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Tests\Persistence\Fixture\NoTableModel;
@@ -216,7 +220,7 @@ final class ModelTest extends TestCase
         self::assertCount(1, $cog);
         self::assertSame('Cog', $cog[0]->getAttribute('name'));
 
-        $groups = Widget::query()->select('active', 'COUNT(*) AS total')->groupBy('active')->get();
+        $groups = Widget::query()->select('active', new Expression('COUNT(*) AS total'))->groupBy('active')->get();
         self::assertCount(2, $groups);
     }
 
@@ -230,5 +234,19 @@ final class ModelTest extends TestCase
         self::assertCount(2, $models);
         self::assertContainsOnlyInstancesOf(Widget::class, $models);
         self::assertSame('Gear', $models[0]->getAttribute('name'));
+    }
+
+    public function testSaveRejectsAnAttributeKeyThatIsNotAColumnNameBeforeTheConnectionSeesIt(): void
+    {
+        $connection = $this->createMock(ConnectionAdapterInterface::class);
+        $connection->method('dialect')->willReturn(new StandardSqlDialect());
+        $connection->expects(self::never())->method('insert');
+        Model::setConnection($connection);
+
+        $widget = new Widget();
+        $widget->setAttribute('name`) VALUES ((SELECT 1))#', 'x');
+
+        $this->expectException(InvalidArgumentException::class);
+        $widget->save();
     }
 }

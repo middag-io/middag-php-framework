@@ -23,6 +23,7 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Contract\CastInterface;
 use Middag\Framework\Persistence\Contract\ConnectionResolverInterface;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\BelongsTo;
 use Middag\Framework\Persistence\Relation\BelongsToMany;
@@ -39,6 +40,11 @@ use ReflectionMethod;
  * and the {@see ConnectionAdapterInterface} record helpers (writes). It ships plain
  * attribute fill/cast, fluent finders (find/all/where/first), and a save()
  * that routes to performInsert()/performUpdate().
+ *
+ * Mass assignment is closed by default, as in Eloquent: $guarded is ['*'],
+ * so declare $fillable for the keys fill()/create() may set. $hidden keeps
+ * attributes out of toArray()/jsonSerialize() and so out of JSON and Inertia
+ * props.
  *
  * Deliberately minimal: there are NO domain events here. save() is NOT final
  * and persistence lives in the protected performInsert()/performUpdate() seams
@@ -73,11 +79,36 @@ abstract class Model implements JsonSerializable
 
     protected ?string $connectionName = null;
 
-    /** @var list<string> */
+    /**
+     * Attributes open to mass assignment (the constructor, fill(), create(),
+     * firstOrNew(), firstOrCreate(), updateOrCreate()). When declared it wins:
+     * a listed key is assigned even under the default $guarded.
+     *
+     * @var list<string>
+     */
     protected array $fillable = [];
 
-    /** @var list<string> */
-    protected array $guarded = [];
+    /**
+     * Attributes closed to mass assignment. The default ['*'] closes every
+     * attribute that $fillable does not list, so mass assignment on a model
+     * that declares neither throws a LogicException, as in Eloquent. Set it to a list of keys to
+     * block only those (matched case-insensitively), or to [] to open every
+     * key; even then a key with a dot or a leading underscore is skipped, and
+     * a key that is not a bare column name is rejected when the record is
+     * inserted, before it reaches the connection.
+     *
+     * @var list<string>
+     */
+    protected array $guarded = ['*'];
+
+    /**
+     * Attributes left out of toArray() and jsonSerialize(), and so out of
+     * JSON and Inertia props. They stay readable through getAttribute() and
+     * are still persisted.
+     *
+     * @var list<string>
+     */
+    protected array $hidden = [];
 
     /** @var array<string, string> */
     protected array $casts = [];
@@ -254,7 +285,7 @@ abstract class Model implements JsonSerializable
     /**
      * @return ModelQuery<static>
      */
-    public static function where(Closure|string $column, mixed $operator = null, mixed $value = null): ModelQuery
+    public static function where(Closure|Expression|string $column, mixed $operator = null, mixed $value = null): ModelQuery
     {
         return match (func_num_args()) {
             1 => static::query()->where($column),
@@ -373,9 +404,17 @@ abstract class Model implements JsonSerializable
      */
     public function fill(array $attributes): static
     {
+        $totallyGuarded = $this->fillable === [] && $this->guarded === ['*'];
+
         foreach ($attributes as $key => $value) {
             if ($this->isFillable($key)) {
                 $this->setAttribute($key, $value);
+            } elseif ($totallyGuarded) {
+                throw new LogicException(sprintf(
+                    'Add [%s] to the $fillable property to allow mass assignment on [%s].',
+                    $key,
+                    static::class,
+                ));
             }
         }
 
@@ -383,11 +422,12 @@ abstract class Model implements JsonSerializable
     }
 
     /**
-     * Whitelist/blacklist gate for mass assignment.
+     * Whether mass assignment may set $key (Eloquent's rules).
      *
-     * A non-empty $fillable is a strict allow-list (only listed keys pass). When
-     * $fillable is empty the model is mass-assignable by default, except keys in
-     * $guarded; setting $guarded to ['*'] locks every attribute.
+     * A key listed in $fillable is fillable. Otherwise a guarded key is not
+     * (see {@see isGuarded()}). Otherwise the key is fillable only when
+     * $fillable is empty and the key has no dot and no leading underscore.
+     * With the default $guarded = ['*'] and no $fillable, nothing is.
      */
     public function isFillable(string $key): bool
     {
@@ -395,11 +435,44 @@ abstract class Model implements JsonSerializable
             return true;
         }
 
-        if ($this->fillable !== []) {
+        if ($this->isGuarded($key)) {
             return false;
         }
 
-        return !in_array($key, $this->guarded, true) && $this->guarded !== ['*'];
+        return $this->fillable === [] && !str_contains($key, '.') && !str_starts_with($key, '_');
+    }
+
+    /**
+     * Whether $guarded blocks $key: always under ['*'], otherwise when the
+     * key is listed, compared case-insensitively.
+     */
+    public function isGuarded(string $key): bool
+    {
+        if ($this->guarded === []) {
+            return false;
+        }
+
+        if ($this->guarded === ['*']) {
+            return true;
+        }
+
+        foreach ($this->guarded as $guarded) {
+            if (strcasecmp($guarded, $key) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The attributes toArray() and jsonSerialize() leave out.
+     *
+     * @return list<string>
+     */
+    public function getHidden(): array
+    {
+        return $this->hidden;
     }
 
     public function setAttribute(string $key, mixed $value): static
@@ -557,12 +630,18 @@ abstract class Model implements JsonSerializable
     }
 
     /**
+     * The attributes with their casts applied, minus the keys in $hidden.
+     *
      * @return array<string, mixed>
      */
     public function toArray(): array
     {
         $result = [];
         foreach (array_keys($this->attributes) as $key) {
+            if (in_array($key, $this->hidden, true)) {
+                continue;
+            }
+
             $result[$key] = $this->getAttribute($key);
         }
 
@@ -703,7 +782,9 @@ abstract class Model implements JsonSerializable
             $this->attributes[$this->getUpdatedAtColumn()] ??= $now;
         }
 
-        $id = $this->resolveConnection()->insert($this->getTable(), $this->attributesForInsert());
+        // Through the builder, so the table and every attribute key are checked
+        // before the record reaches the connection.
+        $id = QueryBuilder::on($this->resolveConnection(), $this->getTable())->insert($this->attributesForInsert());
 
         if ($this->incrementing) {
             $this->attributes[$this->primaryKey] = $id;

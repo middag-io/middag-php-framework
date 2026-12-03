@@ -30,6 +30,13 @@ use Throwable;
  * conservative ANSI baseline through supports(): transactions and streaming
  * only; RETURNING/UPSERT/JSON/schema-diff are left to engine-specific adapters.
  *
+ * The record helpers (insert, update, delete, find, findAll) bind every value
+ * and check every identifier before building SQL: the table must be `table` or
+ * `schema.table` and each column key a bare `[A-Za-z_][A-Za-z0-9_]*` name, or
+ * an {@see \InvalidArgumentException} is thrown. The raw-SQL methods (execute,
+ * fetch, fetchAll, cursor) run the SQL they are given unchanged: never build
+ * that SQL from user input; pass values as parameters.
+ *
  * @api
  */
 final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
@@ -114,7 +121,8 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             throw new MiddagPersistenceException('SQL insert failed: empty record.');
         }
 
-        $columns = array_keys($record);
+        $table = SqlIdentifier::table($table);
+        $columns = $this->columnNames($record);
         $placeholders = array_map(static fn (string $column): string => ':' . $column, $columns);
 
         $sql = sprintf(
@@ -147,7 +155,8 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             return;
         }
 
-        $assignments = array_map(static fn (string $column): string => sprintf('%s = :%s', $column, $column), array_keys($record));
+        $table = SqlIdentifier::table($table);
+        $assignments = array_map(static fn (string $column): string => sprintf('%s = :%s', $column, $column), $this->columnNames($record));
 
         $sql = sprintf('UPDATE %s SET %s WHERE id = :id', $table, implode(', ', $assignments));
 
@@ -171,6 +180,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             throw new MiddagPersistenceException('SQL delete failed: refusing to delete all rows (empty conditions).');
         }
 
+        $table = SqlIdentifier::table($table);
         [$where, $params] = $this->buildWhere($conditions);
 
         $sql = sprintf('DELETE FROM %s%s', $table, $where);
@@ -185,6 +195,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
     public function find(string $table, array $conditions): ?array
     {
+        $table = SqlIdentifier::table($table);
         [$where, $params] = $this->buildWhere($conditions);
 
         return $this->fetch(sprintf('SELECT * FROM %s%s', $table, $where), $params);
@@ -192,6 +203,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
     public function findAll(string $table, array $conditions = []): array
     {
+        $table = SqlIdentifier::table($table);
         [$where, $params] = $this->buildWhere($conditions);
 
         return $this->fetchAll(sprintf('SELECT * FROM %s%s', $table, $where), $params);
@@ -226,9 +238,25 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             return ['', []];
         }
 
-        $clauses = array_map(static fn (string $column): string => sprintf('%s = :%s', $column, $column), array_keys($conditions));
+        $clauses = array_map(static fn (string $column): string => sprintf('%s = :%s', $column, $column), $this->columnNames($conditions));
 
         return [' WHERE ' . implode(' AND ', $clauses), $conditions];
+    }
+
+    /**
+     * Validate the keys of a record or condition map as bare column names;
+     * each key is also the name of its placeholder.
+     *
+     * @param array<array-key, mixed> $record
+     *
+     * @return list<string>
+     */
+    private function columnNames(array $record): array
+    {
+        return array_map(
+            static fn (int|string $column): string => SqlIdentifier::name((string) $column),
+            array_keys($record),
+        );
     }
 
     /**

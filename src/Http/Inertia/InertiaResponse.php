@@ -456,6 +456,9 @@ final class InertiaResponse
      * (`#[Ignore]`, `#[SerializedName]`, `#[MaxDepth]`, `#[Context]`...).
      * `#[MaxDepth]` is enforced (Symfony's `enable_max_depth`); property names
      * stay as declared unless `#[SerializedName]` renames them.
+     * A nested JsonSerializable object (a `Model` held by a DTO or listed in a
+     * paginated `Page`) goes through its own jsonSerialize(), so `$hidden`
+     * attributes stay out; a Traversable such as `Page` is normalized as its items.
      */
     private function normalize(mixed $value): mixed
     {

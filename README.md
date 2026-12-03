@@ -103,6 +103,8 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 (new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
 ```
 
+Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
+
 ### Where `#[Auth]` is enforced
 
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
@@ -124,6 +126,37 @@ $courses = QueryBuilder::on($conn, 'courses')
     ->orderBy('title')
     ->get();                     // array<int, array<string, mixed>>
 ```
+
+Values are always bound as parameters. Table names, columns (including the record keys `insert()`, `Model::save()` and `AbstractRepository::save()` write), aliases, the select list and the order direction are checked against an allowlist (`[A-Za-z_][A-Za-z0-9_]*` per dotted segment, `[AS] alias`, `*`, `asc`/`desc`) and anything else throws an `InvalidArgumentException` before SQL is built. A plain string is always checked, so an aggregate or a function (`COUNT(*)`, `SUM(amount)`) goes through an `Expression`, which the builder writes verbatim:
+
+```php
+use Middag\Framework\Persistence\Query\Expression;
+
+$totals = QueryBuilder::on($conn, 'orders')
+    ->select('customer_id', new Expression('SUM(amount) AS spent'))
+    ->groupBy('customer_id')
+    ->having(new Expression('SUM(amount)'), '>', 100) // the value is still bound
+    ->get();
+```
+
+`select()`, `addSelect()`, `orderBy()`, `groupBy()` and the left side of `having()` and `where()` take an `Expression`; `count()`, `sum()`, `avg()`, `min()` and `max()` build their own aggregate. An `Expression` is not checked or quoted: never build one, or an identifier, from user input; map a user's choice onto a fixed list. The rules are in [`API-STABILITY.md`](API-STABILITY.md#sql-identifiers).
+
+A `Model` is closed to mass assignment by default (`$guarded = ['*']`, as in Eloquent): declare `$fillable` for the keys `create()` and `fill()` may set, and `$hidden` for the attributes `toArray()`, `jsonSerialize()` and Inertia props leave out (also when the model sits in a `paginate()` page or inside a DTO prop):
+
+```php
+use Middag\Framework\Persistence\Model;
+
+final class Account extends Model
+{
+    protected string $table = 'accounts';
+
+    protected array $fillable = ['name', 'email', 'password'];
+
+    protected array $hidden = ['password'];
+}
+```
+
+The rules are in [`API-STABILITY.md`](API-STABILITY.md#model-mass-assignment).
 
 ## What's inside
 

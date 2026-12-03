@@ -19,6 +19,7 @@ use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -34,7 +35,8 @@ use Throwable;
 /**
  * A MiddagException reaches the client with its message only below 500; a
  * server error is generic on the wire and its message goes to the bound logger.
- * The host's debug flag wins over APP_DEBUG.
+ * The debug detail appears only for a 5xx and only when the host passes
+ * debug true; APP_DEBUG and MIDDAG_DEBUG never turn it on.
  *
  * @internal
  */
@@ -63,7 +65,31 @@ final class KernelMiddagExceptionMessageTest extends TestCase
     }
 
     #[Test]
-    public function hostDebugFalseOverridesAppDebug(): void
+    public function clientErrorNeverCarriesDebugEvenWithHostDebugTrue(): void
+    {
+        $body = $this->dispatch(new MiddagNotFoundException('Course 42 not found'), true, null);
+
+        self::assertSame('Course 42 not found', $body['message']);
+        self::assertArrayNotHasKey('debug', $body);
+    }
+
+    #[Test]
+    public function serverErrorCarriesDebugOnlyWithHostDebugTrue(): void
+    {
+        $on = $this->dispatch(new RuntimeException('secret detail'), true, null);
+        $off = $this->dispatch(new RuntimeException('secret detail'), false, null);
+        $unset = $this->dispatch(new RuntimeException('secret detail'), null, null);
+
+        self::assertIsArray($on['debug'] ?? null);
+        self::assertSame('secret detail', $on['debug']['message'] ?? null);
+        self::assertArrayNotHasKey('debug', $off);
+        self::assertSame('Server Error', $off['message']);
+        self::assertArrayNotHasKey('debug', $unset);
+        self::assertSame('Server Error', $unset['message']);
+    }
+
+    #[Test]
+    public function appDebugEnvironmentNeverTurnsDebugOn(): void
     {
         $previous = $_ENV['APP_DEBUG'] ?? null;
         $_ENV['APP_DEBUG'] = '1';
@@ -80,7 +106,23 @@ final class KernelMiddagExceptionMessageTest extends TestCase
         }
 
         self::assertArrayNotHasKey('debug', $hostOff);
-        self::assertArrayHasKey('debug', $hostUnset);
+        self::assertArrayNotHasKey('debug', $hostUnset);
+        self::assertSame('Server Error', $hostUnset['message']);
+    }
+
+    #[Test]
+    #[RunInSeparateProcess]
+    public function middagDebugConstantNeverTurnsDebugOn(): void
+    {
+        unset($_ENV['APP_DEBUG']);
+        define('MIDDAG_DEBUG', true);
+
+        $hostUnset = $this->dispatch(new RuntimeException('secret detail'), null, null);
+        $clientError = $this->dispatch(new MiddagNotFoundException('Course 42 not found'), null, null);
+
+        self::assertArrayNotHasKey('debug', $hostUnset);
+        self::assertSame('Server Error', $hostUnset['message']);
+        self::assertArrayNotHasKey('debug', $clientError);
     }
 
     /**

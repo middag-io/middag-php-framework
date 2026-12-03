@@ -12,12 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Database;
 
+use Closure;
+use InvalidArgumentException;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -336,7 +339,63 @@ final class PdoConnectionAdapterTest extends TestCase
         self::assertNull($row['name']);
     }
 
+    #[Test]
+    #[DataProvider('identifierInjections')]
+    public function recordHelpersRejectAnIdentifierOutsideTheGrammar(Closure $call): void
+    {
+        $adapter = $this->seeded();
+
+        try {
+            $call($adapter);
+            self::fail('The identifier was accepted.');
+        } catch (InvalidArgumentException) {
+            // Expected: refused before any SQL was prepared.
+        }
+
+        self::assertCount(2, $adapter->findAll('t'));
+    }
+
     // ---- fixtures ----------------------------------------------------------
+
+    // ---- identifiers ---------------------------------------------------------
+
+    /**
+     * @return iterable<string, array{Closure(PdoConnectionAdapter): mixed}>
+     */
+    public static function identifierInjections(): iterable
+    {
+        yield 'insert table' => [static fn (PdoConnectionAdapter $a): int => $a->insert('t; DROP TABLE t', ['name' => 'x'])];
+
+        yield 'insert column' => [static fn (PdoConnectionAdapter $a): int => $a->insert('t', ['name) VALUES (1); DROP TABLE t; --' => 'x'])];
+
+        yield 'insert list keys' => [static fn (PdoConnectionAdapter $a): int => $a->insert('t', ['x'])];
+
+        yield 'update table' => [static fn (PdoConnectionAdapter $a): null => $a->update('t SET name = 1 --', ['id' => 1, 'name' => 'x'])];
+
+        yield 'update column' => [static fn (PdoConnectionAdapter $a): null => $a->update('t', ['id' => 1, 'name = 1, id' => 'x'])];
+
+        yield 'delete table' => [static fn (PdoConnectionAdapter $a): null => $a->delete('t WHERE 1=1 --', ['id' => 1])];
+
+        yield 'delete condition column' => [static fn (PdoConnectionAdapter $a): null => $a->delete('t', ['1=1 OR id' => 1])];
+
+        yield 'find table' => [static fn (PdoConnectionAdapter $a): ?array => $a->find('t UNION SELECT 1, 2', ['id' => 1])];
+
+        yield 'find condition column' => [static fn (PdoConnectionAdapter $a): ?array => $a->find('t', ['t.id' => 1])];
+
+        yield 'findAll table' => [static fn (PdoConnectionAdapter $a): array => $a->findAll('(SELECT * FROM t)')];
+
+        yield 'findAll condition column' => [static fn (PdoConnectionAdapter $a): array => $a->findAll('t', ['id OR 1=1 --' => 1])];
+    }
+
+    #[Test]
+    public function recordHelpersAcceptASchemaQualifiedTable(): void
+    {
+        $adapter = $this->seeded();
+
+        self::assertSame(['id' => 1, 'name' => 'a'], $adapter->find('main.t', ['id' => 1]));
+        $adapter->update('main.t', ['id' => 1, 'name' => 'z']);
+        self::assertSame('z', $adapter->find('t', ['id' => 1])['name'] ?? null);
+    }
 
     private function seeded(): PdoConnectionAdapter
     {

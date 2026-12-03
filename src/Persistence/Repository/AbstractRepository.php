@@ -70,7 +70,9 @@ abstract class AbstractRepository implements RepositoryInterface
         $record = $this->mapper()->domainToDb($entity);
 
         if ($entity->getId() === null) {
-            $this->connection->insert($this->table(), $record);
+            // Through the builder, so the table and every record key are checked
+            // before the record reaches the connection.
+            $this->query()->insert($record);
 
             return;
         }
