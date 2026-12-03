@@ -12,8 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Routing;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Routing\RouteLoader;
-use Middag\Framework\Kernel\Module\AbstractModule;
+use Middag\Framework\Tests\Http\Fixture\Discovery\AbstractRoutedController;
 use Middag\Framework\Tests\Http\Fixture\PrefixedController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -25,8 +26,9 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * Class-level #[Route] contributes a path + name prefix, and the generated
- * name fallback is fully-qualified (collision-resistant).
+ * Class-level #[Route] contributes a path + name prefix, the generated name
+ * fallback is fully-qualified (collision-resistant), and an explicit class
+ * that cannot be loaded is refused.
  *
  * @internal
  */
@@ -56,17 +58,36 @@ final class RouteLoaderTest extends TestCase
     }
 
     #[Test]
-    public function nullMissingAndAbstractClassesAreSkipped(): void
+    public function aNullClassNameLoadsNothing(): void
     {
-        $loader = new RouteLoader();
-        $container = $this->container();
-
         $routes = new RouteCollection();
-        $loader->loadRoutes($routes, $container);
-        $loader->loadRoutes($routes, $container, 'Totally\Missing\Controller');
-        $loader->loadRoutes($routes, $container, AbstractModule::class);
+        (new RouteLoader())->loadRoutes($routes, $this->container());
 
-        $this->assertCount(0, $routes, 'null, missing and abstract classes register no routes');
+        $this->assertCount(0, $routes);
+    }
+
+    #[Test]
+    public function aMissingClassIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Class "Totally\Missing\Controller" does not exist.');
+
+        (new RouteLoader())->loadRoutes(new RouteCollection(), $this->container(), 'Totally\Missing\Controller');
+    }
+
+    #[Test]
+    public function anAbstractClassIsRefusedAndNeverRegistered(): void
+    {
+        $container = new ContainerBuilder();
+
+        try {
+            (new RouteLoader())->loadRoutes(new RouteCollection(), $container, AbstractRoutedController::class);
+            $this->fail('an abstract class must be refused');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            $this->assertStringContainsString('is abstract', $invalidArgumentException->getMessage());
+        }
+
+        $this->assertFalse($container->has(AbstractRoutedController::class));
     }
 
     #[Test]
@@ -80,6 +101,7 @@ final class RouteLoaderTest extends TestCase
         $this->assertTrue($container->has(PrefixedController::class));
         $definition = $container->getDefinition(PrefixedController::class);
         $this->assertTrue($definition->isAutowired());
+        $this->assertTrue($definition->isAutoconfigured());
         $this->assertTrue($definition->isPublic());
     }
 
@@ -102,7 +124,7 @@ final class RouteLoaderTest extends TestCase
 
         $route = $routes->get('thing');
         $this->assertNotNull($route, 'the #[Route] method is registered while __construct/__destruct are skipped');
-        // No class-level #[Route] → joinPath returns the bare method path.
+        // No class-level #[Route]: the method path is used as is.
         $this->assertSame('/thing', $route->getPath());
     }
 

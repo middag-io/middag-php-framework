@@ -49,6 +49,7 @@
     "psr/simple-cache": "^2.0 || ^3.0",
     "symfony/cache": "^7.4 || ^8.1",
     "symfony/clock": "^7.4 || ^8.1",
+    "symfony/config": "^7.4 || ^8.1",
     "symfony/dependency-injection": "^7.4 || ^8.1",
     "symfony/deprecation-contracts": "^3.5",
     "symfony/event-dispatcher-contracts": "^3.0",
@@ -76,7 +77,8 @@
     "phpunit/phpunit": "^11.0",
     "rector/rector": "2.8.4",
     "sentry/sentry": "^4.0",
-    "symfony/doctrine-messenger": "^7.4 || ^8.1"
+    "symfony/doctrine-messenger": "^7.4 || ^8.1",
+    "symfony/expression-language": "^7.4 || ^8.1"
   },
   "suggest": {
     "doctrine/dbal": "DbalSchemaBuilderAdapter — standalone schema/migrations via DBAL (^4.4.5)",
@@ -89,6 +91,7 @@
     "symfony/amqp-messenger": "AMQP/RabbitMQ async transport for the command worker (^7.4 || ^8.1)",
     "symfony/console": "Recommended CLI layer to expose the command worker and schedule runner as console commands (^7.4 || ^8.1)",
     "symfony/doctrine-messenger": "Persistent DB-backed async transport / outbox for the command worker (^7.4 || ^8.1)",
+    "symfony/expression-language": "Required to use route conditions (#[Route(condition: ...)]); a route with a condition fails to load without it (^7.4 || ^8.1)",
     "symfony/lock": "Recommended single-run locking around the command worker and schedule runner (concurrency is a host concern by design) (^7.4 || ^8.1)",
     "symfony/mailer": "Recommended SMTP/API transport behind MailerInterface for standalone delivery (^7.4 || ^8.1)",
     "symfony/rate-limiter": "Recommended throttling for HTTP endpoints and worker consumption (^7.4 || ^8.1)",
