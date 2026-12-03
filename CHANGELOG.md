@@ -40,6 +40,31 @@
 * **persistence:** take aggregates through an explicit raw Expression ([5cfd201](https://github.com/middag-io/middag-php-framework/commit/5cfd2012b90a9181f7c2fade656dd53633c6c32e))
 
 
+### Consumer impact
+
+**Breaking**
+- **CORS preflight:** `OPTIONS` is no longer answered globally with `204` and `Access-Control-Allow-Origin: *`. A CORS preflight is answered only for a route that carries `#[Cors]`, matched by path with the method from `Access-Control-Request-Method`, before authentication. Any other `OPTIONS` request is matched like any method (`405` with `Allow`, or `404`). A route called from another origin must declare `#[Cors]`, and its `headers` must list the non-simple headers the client sends, for example `headers: ['Content-Type']` for JSON. A preflight from a refused origin or for a refused method gets `204` without CORS headers.
+- **SQL identifiers:** table, column, alias, select item, join, `where`/`group by`/`having`/`order by` targets and direction, and `insert`/`update`/`upsert` keys are checked against an allowlist (`[A-Za-z_][A-Za-z0-9_]*` per dotted segment, `*`, `table.*`, `[AS] alias`). Anything else throws `InvalidArgumentException` (a `500` through the kernel). Identifiers are validated, not quoted. A sort or filter column that comes from input must be checked by the application against its own list.
+- **Raw SQL:** aggregates, functions and reserved words as plain strings (`select('COUNT(*) AS total')`) now throw. Wrap them in the new `Middag\Framework\Persistence\Query\Expression`, which is written verbatim and must never be built from user input.
+- **`Model` mass assignment:** `$guarded` defaults to `['*']`. Mass assignment on a model that declares neither `$fillable` nor `$guarded` throws a `LogicException`, as Eloquent does. Declare `$fillable` (or `$guarded = []`). The new `$hidden` keeps attributes out of `toArray()`, `jsonSerialize()` and Inertia props, also inside a DTO or a `paginate()` page.
+- **Error debug detail:** debug is on only with an explicit `debug: true`. `null` is off, and `APP_DEBUG`/`MIDDAG_DEBUG` are no longer read. The JSON `debug` block appears only on `5xx`.
+- **Mail:** `Address` rejects a comma, `<`, `>`, NUL or any control character in the email, and strips line breaks and control characters from the display name.
+- **`#[AsAlias]`:** it replaces any earlier binding of its id, a host binding included, as in Symfony. Automatic interface aliases never replace an existing id. An interface with several discovered implementations gets no alias.
+- **Forms:** `validated()` returns only declared fields. Choice fields reject values outside their options. `#[Assert\*]` on a `#[Field]` property is enforced. Nested error keys use dot notation (`items.0.name`).
+- **Messenger:** a failed message on a transport without an attempt row (Doctrine, InMemory, Redis) is retried, 3 times with 1000 ms doubled, instead of being dropped. `MultiplierRetryPolicy` with `maxDelay = 0` means no cap.
+- **Route closures:** arguments are resolved by parameter name, after the route middleware.
+
+**Behaviour aligned with Symfony**
+- **405 and 400:** a `405` carries `Allow`. An invalid Host, malformed JSON or an invalid method override answers `400`, not `500`. Custom exception renderers receive `NotFoundHttpException`/`MethodNotAllowedHttpException`/`BadRequestHttpException`, with the original exception as `getPrevious()`.
+- **Response finalization:** `Response::prepare()` runs on every response, so `HEAD` has no body and `204`/`304` have no body. `#[Cors]` and `#[Cache]` headers also reach error responses of their route.
+- **Routing:** after a match, `_route`, `_controller` and `_route_params` are on the request. The request context keeps ports and the query string. `GET`/`HEAD` on `/path/` for a route `/path` (or over the wrong declared scheme) answers `301` to the canonical URL.
+- **Route values:** an `int`/`float`/`bool` route value that cannot be coerced answers `404` instead of being cast.
+- **`#[Cache]`:** headers set by the controller win. `noStore`, `maxStale`, `staleWhileRevalidate` and `staleIfError` apply. `etag`, `lastModified` and `if` throw a `LogicException`. Class and method attributes combine as in Symfony 8: the method's values and `public`/`private` win, and the class's `noStore` wins. On Symfony 7.4 an opposed `noStore` resolves the other way (the method's wins there).
+- **Sessions:** `NativeSession` starts with strict mode, cookies only, `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS. Logout clears the session and rotates its id.
+- **Serialization:** Inertia props and `#[ValidatedDto]` honour the Symfony serializer attributes. Dates, time zones, intervals, Uids and backed enums are normalized and denormalized.
+- **`StandaloneKernel`:** maps errors like `HttpKernel`, logs `5xx` and honours `$catch = false`.
+
+
 ### Documentation
 
 * note identifier allowlist limits, session defaults and the retry limit ([ead77e3](https://github.com/middag-io/middag-php-framework/commit/ead77e39dcd5b30e71150925e31aedc7357d20fb))
