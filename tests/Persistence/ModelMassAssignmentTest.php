@@ -201,4 +201,63 @@ final class ModelMassAssignmentTest extends TestCase
         self::assertSame(['name' => 'Ada'], $decoded['props']['account']);
         self::assertStringNotContainsString('secret', (string) $response->getContent());
     }
+
+    #[Test]
+    public function hiddenAttributesStayOutOfAPaginatedInertiaProp(): void
+    {
+        $this->pdo->exec("INSERT INTO accounts (name, role, password) VALUES ('Ada', 'admin', 'secret')");
+        $model = new class extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $hidden = ['password'];
+        };
+
+        $page = $model::query()->paginate(1, 20);
+
+        $request = Request::create('/accounts', 'GET', server: ['HTTP_X_INERTIA' => 'true']);
+        $response = (new InertiaResponse('Accounts', ['accounts' => $page], $request))->toResponse();
+
+        $decoded = json_decode((string) $response->getContent(), true);
+        self::assertIsArray($decoded);
+        self::assertSame([['id' => 1, 'name' => 'Ada', 'role' => 'admin']], $decoded['props']['accounts']);
+        self::assertStringNotContainsString('secret', (string) $response->getContent());
+        self::assertStringNotContainsString('password', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function hiddenAttributesStayOutOfAModelWrappedInADtoProp(): void
+    {
+        $model = new class extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $hidden = ['password'];
+        };
+        $model->setAttribute('name', 'Ada');
+        $model->setAttribute('password', 'secret');
+
+        $dto = new ModelMassAssignmentDto($model, 'owner');
+
+        $request = Request::create('/accounts/1', 'GET', server: ['HTTP_X_INERTIA' => 'true']);
+        $response = (new InertiaResponse('Account', ['membership' => $dto], $request))->toResponse();
+
+        $decoded = json_decode((string) $response->getContent(), true);
+        self::assertIsArray($decoded);
+        self::assertSame(['account' => ['name' => 'Ada'], 'label' => 'owner'], $decoded['props']['membership']);
+        self::assertStringNotContainsString('secret', (string) $response->getContent());
+    }
+}
+
+/**
+ * A DTO that carries a Model as a public property.
+ *
+ * @internal
+ */
+final readonly class ModelMassAssignmentDto
+{
+    public function __construct(
+        public Model $account,
+        public string $label,
+    ) {}
 }

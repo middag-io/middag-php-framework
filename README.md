@@ -141,7 +141,7 @@ $totals = QueryBuilder::on($conn, 'orders')
 
 `select()`, `addSelect()`, `orderBy()`, `groupBy()` and the left side of `having()` and `where()` take an `Expression`; `count()`, `sum()`, `avg()`, `min()` and `max()` build their own aggregate. An `Expression` is not checked or quoted: never build one, or an identifier, from user input; map a user's choice onto a fixed list. The rules are in [`API-STABILITY.md`](API-STABILITY.md#sql-identifiers).
 
-A `Model` is closed to mass assignment by default (`$guarded = ['*']`, as in Eloquent): declare `$fillable` for the keys `create()` and `fill()` may set, and `$hidden` for the attributes `toArray()`, `jsonSerialize()` and Inertia props leave out:
+A `Model` is closed to mass assignment by default (`$guarded = ['*']`, as in Eloquent): declare `$fillable` for the keys `create()` and `fill()` may set, and `$hidden` for the attributes `toArray()`, `jsonSerialize()` and Inertia props leave out (also when the model sits in a `paginate()` page or inside a DTO prop):
 
 ```php
 use Middag\Framework\Persistence\Model;

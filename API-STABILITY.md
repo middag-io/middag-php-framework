@@ -537,8 +537,12 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   `InvalidArgumentException` first.
 - `isFillable()` and `isGuarded()` answer for one key.
 - `$hidden` lists attributes that `toArray()` and `jsonSerialize()` leave
-  out, so they stay out of `json_encode()` and of Inertia props, which
-  serialize a model through `jsonSerialize()`. A hidden attribute is still
+  out, so they stay out of `json_encode()` and of Inertia props. Inertia
+  serializes a model through `jsonSerialize()` whether it is a prop itself,
+  an item of a `Page` from `paginate()` (normalized as its list of items) or
+  a property of a DTO: any `JsonSerializable` object nested in a prop goes
+  through its own `jsonSerialize()` before the getter-based object
+  normalizer is tried. A hidden attribute is still
   readable through `getAttribute()` and still persisted. `getHidden()`
   returns the list.
 

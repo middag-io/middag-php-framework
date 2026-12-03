@@ -22,6 +22,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Normalizer\JsonSerializableNormalizer;
 use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
 use Symfony\Component\Serializer\Serializer;
 use Throwable;
@@ -449,7 +450,12 @@ final class InertiaResponse
      * Normalize a value to a JSON-safe scalar/array.
      *
      * Passes through: null, scalar, array, JsonSerializable.
-     * Normalizes via ObjectNormalizer: any other object (domain entities, DTOs).
+     * Normalizes via the Serializer: any other object (domain entities, DTOs,
+     * a paginated `Page`). Inside it, a nested JsonSerializable object (a
+     * `Model` held by a DTO or listed in a `Page`) goes through its own
+     * jsonSerialize(), so `$hidden` attributes stay out, and only the rest go
+     * through ObjectNormalizer's getters. A Traversable such as `Page` is
+     * normalized as its items.
      */
     private function normalize(mixed $value): mixed
     {
@@ -475,7 +481,7 @@ final class InertiaResponse
         if (is_object($value)) {
             static $serializer = null;
             $serializer ??= new Serializer(
-                [new ObjectNormalizer()],
+                [new JsonSerializableNormalizer(), new ObjectNormalizer()],
                 [new JsonEncoder()],
             );
 
