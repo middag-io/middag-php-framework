@@ -159,9 +159,12 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
     private function logServerError(Throwable $throwable, int $statusCode): void
     {
         try {
-            $this->logger->error($throwable->getMessage(), [
+            // A fixed template: the exception message goes to the context, so a
+            // "{placeholder}" inside it is never interpolated by the logger.
+            $this->logger->error('Unhandled exception rendered as {status}: {message}', [
                 'exception' => $throwable,
                 'status' => $statusCode,
+                'message' => $throwable->getMessage(),
             ]);
         } catch (Throwable) {
             // The response matters more than the log line.

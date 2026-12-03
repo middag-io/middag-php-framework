@@ -161,7 +161,8 @@ final class DefaultExceptionRendererTest extends TestCase
         self::assertSame('Server Error', $html->getContent());
         self::assertStringNotContainsString('gateway', $json->getContent() . $html->getContent());
 
-        self::assertSame(['Payment gateway unreachable, try later', 'Payment gateway unreachable, try later'], $logger->messagesAtLevel('error'));
+        self::assertSame(['Unhandled exception rendered as {status}: {message}', 'Unhandled exception rendered as {status}: {message}'], $logger->messagesAtLevel('error'));
+        self::assertSame('Payment gateway unreachable, try later', $logger->records[0]['context']['message']);
         self::assertSame($exception, $logger->records[0]['context']['exception']);
         self::assertSame(500, $logger->records[0]['context']['status']);
     }

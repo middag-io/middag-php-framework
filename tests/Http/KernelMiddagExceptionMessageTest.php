@@ -50,7 +50,8 @@ final class KernelMiddagExceptionMessageTest extends TestCase
 
         self::assertSame('Server Error', $body['message']);
         self::assertArrayNotHasKey('debug', $body);
-        self::assertSame(['Payment gateway unreachable'], $logger->messagesAtLevel('error'));
+        self::assertSame(['Unhandled exception rendered as {status}: {message}'], $logger->messagesAtLevel('error'));
+        self::assertSame('Payment gateway unreachable', $logger->records[0]['context']['message']);
     }
 
     #[Test]
