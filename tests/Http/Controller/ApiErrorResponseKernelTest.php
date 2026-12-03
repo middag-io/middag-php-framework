@@ -30,8 +30,8 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * The API error helpers through the kernel: the `debug` field follows the
- * kernel's debug flag.
+ * The API error helpers through the kernel: one envelope with the exception
+ * renderer, and a `debug` field that follows the kernel's debug flag.
  *
  * @internal
  */
@@ -54,6 +54,25 @@ final class ApiErrorResponseKernelTest extends TestCase
     public function aClientErrorNeverCarriesDebug(): void
     {
         $this->assertArrayNotHasKey('debug', $this->body($this->kernel(true), '/client-error'));
+    }
+
+    #[Test]
+    public function errorResponseWritesTheEnvelopeOfTheExceptionRenderer(): void
+    {
+        $kernel = $this->kernel(null);
+
+        $this->assertSame(
+            ['success' => false, 'error' => 'not_found', 'message' => 'Ticket 9 not found'],
+            $this->body($kernel, '/missing'),
+        );
+        $this->assertSame(
+            ['success' => false, 'error' => 'not_found', 'message' => 'Route not found'],
+            $this->body($kernel, '/no-such-route'),
+        );
+        $this->assertSame(
+            ['success' => false, 'error' => 'http_error', 'message' => 'Bad input'],
+            $this->body($kernel, '/client-error'),
+        );
     }
 
     /**

@@ -731,9 +731,11 @@ class HttpKernel implements HttpKernelInterface
     /**
      * Build the response for a failed validation.
      *
-     * JSON/XHR/API clients get a 422 with the field-level error map
-     * (`{message, errors:{field:…}}`, each structured message in the ui
-     * `FieldMessage` shape), consumed by API clients directly.
+     * JSON/XHR/API clients get a 422 with the error envelope plus the
+     * field-level error map (`{success: false, error: 'validation_failed',
+     * message, errors: {field: …}}`, each structured message in the ui
+     * `FieldMessage` shape), consumed by API clients directly. It is the
+     * framework's own shape, not RFC 9457 problem details.
      *
      * Browser/Inertia clients complete the post-redirect-get loop when a
      * {@see FlashBag} is bound: the errors are flashed to the session as a ui
@@ -768,12 +770,11 @@ class HttpKernel implements HttpKernelInterface
         // gets its field map nested under the bag name here.
         $errors = $serializer->serialize($exception->errors());
 
-        return new JsonResponse([
-            'success' => false,
-            'error' => 'validation_failed',
-            'message' => $exception->getMessage(),
-            'errors' => $errorBag !== null ? [$errorBag => $errors] : $errors,
-        ], $exception->getStatusCode());
+        return new JsonResponse(
+            ErrorEnvelope::body('validation_failed', $exception->getMessage())
+            + ['errors' => $errorBag !== null ? [$errorBag => $errors] : $errors],
+            $exception->getStatusCode(),
+        );
     }
 
     private function resolveTranslator(): TranslatorInterface

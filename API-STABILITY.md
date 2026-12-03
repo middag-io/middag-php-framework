@@ -465,6 +465,10 @@ The framework produces validation errors in the `middag-io/ui` shapes
   `FormErrors`.
 - `ShareFlashMiddleware` shares what `pullErrors()` returns as the `errors`
   prop, which matches the ui `SharedProps` `errors` slot in both cases.
+- The 422 body is the error envelope plus the field map:
+  `{success: false, error: 'validation_failed', message, errors}`. Each field
+  is keyed as below; this is the `middag-io/ui` shape, not RFC 9457 problem
+  details nor Symfony's `violations` list.
 - In the 422 body and in the flashed errors, a structured message is
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
@@ -604,7 +608,8 @@ middleware that refuses the request answers before any argument is coerced.
   and `unauthorized()`. `AbstractApiController` uses it, and so can a host API
   base that extends the host page base instead. A class that uses it extends
   `AbstractController` and provides `jsonResponse()`.
-- The `$debug` argument of `errorResponse()` reaches the body, as `debug`, only
+- `errorResponse()` writes the error envelope of [Error responses](#error-responses).
+  The `$debug` argument of `errorResponse()` reaches the body, as `debug`, only
   for a 5xx answered while the kernel runs with debug on (`debug: true` given
   to `HttpKernel` or `HttpKernelFactory::create()`), the rule the exception
   renderer follows. Otherwise it is dropped.
@@ -614,6 +619,15 @@ middleware that refuses the request answers before any argument is coerced.
 `HttpKernel` maps an exception to a status and a client-safe message, and
 `DefaultExceptionRenderer` writes the body:
 
+- A JSON error has one envelope, `{success: false, error, message}`, whoever
+  writes it: `DefaultExceptionRenderer`, the 422 of a failed validation (which
+  adds `errors`) and `ApiResponses::errorResponse()`. `error` is a machine
+  code taken from the status, the same for a `MiddagException`, a Symfony
+  HTTP exception and `errorResponse()`: `not_found` (404),
+  `method_not_allowed` (405), `http_error` (any other status). An exception
+  that is neither is `server_error`; a failed validation is
+  `validation_failed`. The envelope is the framework's own shape, not RFC 9457
+  problem details.
 - Below 500, the response carries the exception's message: a
   `MiddagException`'s own message, or the message of a Symfony HTTP exception
   (its status text when that message is empty).

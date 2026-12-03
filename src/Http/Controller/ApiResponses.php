@@ -37,20 +37,18 @@ use Symfony\Component\HttpFoundation\Response;
 trait ApiResponses
 {
     /**
-     * Send the JSON error envelope: `{ success: false, message, error_code }`.
+     * Send the JSON error envelope: `{ success: false, error, message }`.
      *
-     * `error_code` mirrors the HTTP `$status`. `$debug` is attached under
-     * `debug` only for a 5xx answered while the kernel runs with debug on (the
-     * host passed `debug: true` to {@see HttpKernel}); otherwise it is dropped,
-     * as the exception renderer drops its own debug detail.
+     * The same envelope the kernel's exception renderer writes: `error` is the
+     * machine code of `$status` (`not_found` for 404, `method_not_allowed` for
+     * 405, `http_error` otherwise). `$debug` is attached under `debug` only for
+     * a 5xx answered while the kernel runs with debug on (the host passed
+     * `debug: true` to {@see HttpKernel}); otherwise it is dropped, as the
+     * exception renderer drops its own debug detail.
      */
     protected function errorResponse(string $message, int $status = Response::HTTP_BAD_REQUEST, mixed $debug = null): JsonResponse
     {
-        $data = [
-            'success' => false,
-            'message' => $message,
-            'error_code' => $status,
-        ];
+        $data = ErrorEnvelope::body(ErrorEnvelope::errorCode($status), $message);
 
         if ($debug !== null && $status >= Response::HTTP_INTERNAL_SERVER_ERROR && ErrorEnvelope::debugEnabled($this->request)) {
             $data['debug'] = $debug;

@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use Middag\Framework\Exception\MiddagAuthorizationException;
+use Middag\Framework\Exception\MiddagDomainException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Http\HttpKernel;
@@ -19,6 +21,7 @@ use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -27,6 +30,8 @@ use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
@@ -54,6 +59,34 @@ final class KernelMiddagExceptionMessageTest extends TestCase
         self::assertArrayNotHasKey('debug', $body);
         self::assertSame(['Unhandled exception rendered as {status}: {message}'], $logger->messagesAtLevel('error'));
         self::assertSame('Payment gateway unreachable', $logger->records[0]['context']['message']);
+    }
+
+    #[Test]
+    #[DataProvider('errorCodes')]
+    public function aMiddagExceptionGetsTheErrorCodeOfItsStatusLikeAnHttpException(Throwable $exception, string $errorCode): void
+    {
+        $body = $this->dispatch($exception, false, null);
+
+        self::assertSame($errorCode, $body['error']);
+        self::assertSame(['success', 'error', 'message'], array_keys($body));
+    }
+
+    /**
+     * @return iterable<string, array{Throwable, string}>
+     */
+    public static function errorCodes(): iterable
+    {
+        yield 'MiddagNotFoundException' => [new MiddagNotFoundException('Course 42 not found'), 'not_found'];
+
+        yield 'NotFoundHttpException' => [new NotFoundHttpException('Course 42 not found'), 'not_found'];
+
+        yield 'MiddagAuthorizationException' => [new MiddagAuthorizationException('No access'), 'http_error'];
+
+        yield 'AccessDeniedHttpException' => [new AccessDeniedHttpException('No access'), 'http_error'];
+
+        yield 'MiddagDomainException' => [new MiddagDomainException('Bad state'), 'http_error'];
+
+        yield 'MiddagInfrastructureException' => [new MiddagInfrastructureException('Gateway down'), 'http_error'];
     }
 
     #[Test]

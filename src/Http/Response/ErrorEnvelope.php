@@ -15,11 +15,13 @@ namespace Middag\Framework\Http\Response;
 use Middag\Framework\Http\Controller\ApiResponses;
 use Middag\Framework\Http\HttpKernel;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use WeakMap;
 
 /**
- * Pieces of the JSON error envelope shared by the kernel and the API
- * controller helpers.
+ * The one JSON error envelope, `{success: false, error, message}`, shared by
+ * the exception renderer, the validation response and the API controller
+ * helpers, with the machine code each HTTP status maps to.
  *
  * @internal
  */
@@ -33,6 +35,33 @@ final class ErrorEnvelope
      * @var null|WeakMap<Request, true>
      */
     private static ?WeakMap $debugRequests = null;
+
+    /**
+     * The `error` code of a mapped status: `not_found` for 404,
+     * `method_not_allowed` for 405, `http_error` for any other status.
+     */
+    public static function errorCode(int $status): string
+    {
+        return match ($status) {
+            Response::HTTP_NOT_FOUND => 'not_found',
+            Response::HTTP_METHOD_NOT_ALLOWED => 'method_not_allowed',
+            default => 'http_error',
+        };
+    }
+
+    /**
+     * The envelope body.
+     *
+     * @return array{success: false, error: string, message: string}
+     */
+    public static function body(string $errorCode, string $message): array
+    {
+        return [
+            'success' => false,
+            'error' => $errorCode,
+            'message' => $message,
+        ];
+    }
 
     /**
      * Record the debug flag of the kernel that dispatches `$request`; called

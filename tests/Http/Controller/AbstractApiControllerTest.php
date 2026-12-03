@@ -80,7 +80,7 @@ final class AbstractApiControllerTest extends TestCase
 
         $this->assertSame(400, $response->getStatusCode());
         $this->assertSame(
-            ['success' => false, 'message' => 'Nope', 'error_code' => 400],
+            ['success' => false, 'error' => 'http_error', 'message' => 'Nope'],
             $this->decode($response),
         );
     }
@@ -163,10 +163,12 @@ final class AbstractApiControllerTest extends TestCase
         $notFound = $controller->exposeNotFound();
         $this->assertSame(404, $notFound->getStatusCode());
         $this->assertSame('Resource not found', $this->decode($notFound)['message']);
+        $this->assertSame('not_found', $this->decode($notFound)['error']);
 
         $forbidden = $controller->exposeForbidden();
         $this->assertSame(403, $forbidden->getStatusCode());
         $this->assertSame('Access denied', $this->decode($forbidden)['message']);
+        $this->assertSame('http_error', $this->decode($forbidden)['error']);
 
         $unauthorized = $controller->exposeUnauthorized('Token expired');
         $this->assertSame(401, $unauthorized->getStatusCode());
