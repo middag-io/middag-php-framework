@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Form\Renderer;
 
+use Middag\Framework\Form\Field\DurationField;
 use Middag\Framework\Form\Field\EntityPickerField;
 use Middag\Framework\Form\Field\FileField;
 use Middag\Framework\Form\Field\GenericField;
@@ -64,7 +65,7 @@ final class InertiaSchemaWireTest extends TestCase
     /** @return iterable<string, array{0: string}> */
     public static function formNames(): iterable
     {
-        foreach (['flat_fields', 'nested_layout', 'validation_and_options', 'conditions', 'translatable_section', 'unlabelled_section'] as $name) {
+        foreach (['flat_fields', 'nested_layout', 'validation_and_options', 'conditions', 'translatable_section', 'unlabelled_section', 'duration', 'extended_conditions'] as $name) {
             yield $name => [$name];
         }
     }
@@ -105,6 +106,18 @@ final class InertiaSchemaWireTest extends TestCase
                     ->hiddenWhen('type', ConditionOperator::In, ['y', 'z'])
                     ->requiredWhen('type', ConditionOperator::Neq, 3)
                     ->disabledWhen('type', ConditionOperator::NotIn, [1, 2]),
+            ],
+            'duration' => [
+                (new DurationField('timeout'))->label('Timeout')->units([60, 3600, 86400])->defaultUnit(3600),
+                (new DurationField('grace'))->label('Grace'),
+            ],
+            'extended_conditions' => [
+                (new IntField('age'))->default(21),
+                (new TextField('reason'))
+                    ->visibleWhen('age', ConditionOperator::Gte, 18)
+                    ->hiddenWhen('age', ConditionOperator::Empty, null)
+                    ->requiredWhen('reason', ConditionOperator::Matches, '^[a-z]+$')
+                    ->disabledWhen('age', ConditionOperator::Truthy, null),
             ],
             'translatable_section' => [
                 Section::of('t')->label(Translatable::of('sec_t', 'core'))->fields(new TextField('x')),

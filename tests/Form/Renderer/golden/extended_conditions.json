@@ -1,0 +1,50 @@
+{
+    "schema": [
+        {
+            "kind": "field",
+            "key": "age",
+            "component": "int",
+            "props": {
+                "label": "",
+                "required": false
+            }
+        },
+        {
+            "kind": "field",
+            "key": "reason",
+            "component": "text",
+            "props": {
+                "label": "",
+                "required": false,
+                "visible_when": {
+                    "field": "age",
+                    "operator": "gte",
+                    "value": "18"
+                },
+                "hidden_when": {
+                    "field": "age",
+                    "operator": "empty",
+                    "value": ""
+                },
+                "required_when": {
+                    "field": "reason",
+                    "operator": "matches",
+                    "value": "^[a-z]+$"
+                },
+                "disabled_when": {
+                    "field": "age",
+                    "operator": "truthy",
+                    "value": ""
+                }
+            }
+        }
+    ],
+    "values": {
+        "age": 21,
+        "title": "Hi"
+    },
+    "errors": {
+        "title": "bad"
+    },
+    "meta": []
+}

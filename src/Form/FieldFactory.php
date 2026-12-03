@@ -98,7 +98,7 @@ final class FieldFactory
 
     public static function datetime(string $name): DateField
     {
-        return new DateField($name, FieldType::Datetime);
+        return new DateField($name, FieldType::DateTime);
     }
 
     public static function duration(string $name): DurationField

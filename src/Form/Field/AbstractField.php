@@ -158,6 +158,14 @@ abstract class AbstractField implements FieldInterface
     /**
      * Show this field only while `$field`'s value `$op`-compares to `$value`.
      *
+     * For {@see ConditionOperator::Matches}, `$value` is a regular expression
+     * pattern in the subset that ECMAScript without flags and PCRE share,
+     * without delimiters or flags (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`); PCRE-only
+     * syntax never matches (see API-STABILITY.md). The same rule applies to
+     * every `*When()` method.
+     * Truthy/falsy follow the PHP boolean cast (falsy: null, false, 0, '0', ''
+     * and []); empty is a missing key, null, '' or [].
+     *
      * Appends a {@see Condition::KIND_VISIBLE_WHEN} condition. Client-only: it is
      * serialized into the field's client props and is NOT enforced server-side by
      * {@see FormValidator}.

@@ -16,6 +16,7 @@ use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -93,6 +94,51 @@ final class ConditionEvaluatorTest extends TestCase
         self::assertFalse($this->eval(ConditionOperator::Falsy, 'agree', null, ['agree' => 'yes']));
     }
 
+    /**
+     * Falsy is null, false, 0, '0', '' and []; everything else is truthy.
+     *
+     * @param array<string, mixed> $values
+     */
+    #[Test]
+    #[DataProvider('truthinessCases')]
+    public function truthinessFollowsTheServerSemantics(array $values, bool $truthy): void
+    {
+        self::assertSame($truthy, $this->eval(ConditionOperator::Truthy, 'v', null, $values));
+        self::assertSame(!$truthy, $this->eval(ConditionOperator::Falsy, 'v', null, $values));
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, bool}> */
+    public static function truthinessCases(): iterable
+    {
+        yield 'missing' => [[], false];
+
+        yield 'null' => [['v' => null], false];
+
+        yield 'false' => [['v' => false], false];
+
+        yield 'int 0' => [['v' => 0], false];
+
+        yield 'string 0' => [['v' => '0'], false];
+
+        yield 'empty string' => [['v' => ''], false];
+
+        yield 'empty array' => [['v' => []], false];
+
+        yield 'true' => [['v' => true], true];
+
+        yield 'int 1' => [['v' => 1], true];
+
+        yield 'string 1' => [['v' => '1'], true];
+
+        yield 'string false' => [['v' => 'false'], true];
+
+        yield 'string 0.0' => [['v' => '0.0'], true];
+
+        yield 'space' => [['v' => ' '], true];
+
+        yield 'non-empty array' => [['v' => [0]], true];
+    }
+
     #[Test]
     public function existsRequiresPresentNonNullKey(): void
     {
@@ -112,14 +158,217 @@ final class ConditionEvaluatorTest extends TestCase
     }
 
     #[Test]
-    public function matchesAppliesARegularExpression(): void
+    public function falsyScalarsAreNotEmpty(): void
     {
-        self::assertTrue($this->eval(ConditionOperator::Matches, 'code', '/^AB\d+$/', ['code' => 'AB123']));
-        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', '/^AB\d+$/', ['code' => 'XY123']));
+        // Empty is narrower than falsy: 0, '0' and false are values.
+        self::assertFalse($this->eval(ConditionOperator::Empty, 'note', null, ['note' => 0]));
+        self::assertFalse($this->eval(ConditionOperator::Empty, 'note', null, ['note' => '0']));
+        self::assertFalse($this->eval(ConditionOperator::Empty, 'note', null, ['note' => false]));
+    }
+
+    #[Test]
+    public function matchesTakesAPatternWithoutDelimiters(): void
+    {
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'code', '^AB\d+$', ['code' => 'AB123']));
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', '^AB\d+$', ['code' => 'XY123']));
+        // Unanchored, like RegExp.prototype.test().
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'code', 'B1', ['code' => 'AB123']));
+        // No flags: matching is case-sensitive.
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', '^ab', ['code' => 'AB123']));
         // Non-string actual value never matches.
-        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', '/^\d+$/', ['code' => 123]));
-        // Invalid pattern is suppressed and treated as no match.
-        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', 'not-a-regex', ['code' => 'AB']));
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', '^\d+$', ['code' => 123]));
+        // Non-string pattern never matches.
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', 123, ['code' => '123']));
+    }
+
+    #[Test]
+    public function matchesTreatsADelimitedValueAsALiteralPattern(): void
+    {
+        // The value is not a PHP pattern: "/^AB$/" looks for the slashes too.
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', '/^AB$/', ['code' => 'AB']));
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'code', '/AB/', ['code' => 'x/AB/y']));
+    }
+
+    #[Test]
+    public function matchesAcceptsAnUnescapedSlash(): void
+    {
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'date', '^\d{2}/\d{2}$', ['date' => '12/31']));
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'date', '^\d{2}/\d{2}$', ['date' => '12-31']));
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'path', '^/a/b/$', ['path' => '/a/b/']));
+    }
+
+    #[Test]
+    public function matchesKeepsAnAlreadyEscapedSlash(): void
+    {
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'date', '^\d{2}\/\d{2}$', ['date' => '12/31']));
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'date', '^\d{2}\/\d{2}$', ['date' => '12\/31']));
+        // An escaped backslash followed by a slash: a literal "\" then a "/".
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'path', '^a\\\/b$', ['path' => 'a\/b']));
+        // A slash inside a character class.
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'path', '^[/x]+$', ['path' => '/x/']));
+    }
+
+    #[Test]
+    public function matchesWorksByCodePoint(): void
+    {
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^.{4}$', ['name' => 'João']));
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^São Paulo$', ['name' => 'São Paulo']));
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^[à-ú]+$', ['name' => 'éí']));
+        // $ matches only at the very end, as in ECMAScript.
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'name', '^abc$', ['name' => "abc\n"]));
+    }
+
+    #[Test]
+    #[DataProvider('invalidPatterns')]
+    public function anInvalidPatternIsFalseWithoutAWarning(string $pattern): void
+    {
+        $warnings = [];
+        set_error_handler(static function (int $errno, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+
+            return true;
+        });
+
+        try {
+            $result = $this->eval(ConditionOperator::Matches, 'code', $pattern, ['code' => 'AB(']);
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertFalse($result);
+        self::assertSame([], $warnings);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidPatterns(): iterable
+    {
+        yield 'unclosed group' => ['AB('];
+
+        yield 'unclosed class' => ['[a-'];
+
+        yield 'dangling quantifier' => ['*a'];
+
+        yield 'trailing backslash' => ['AB\\'];
+
+        yield 'trailing backslash in a class' => ['[a\\'];
+
+        yield 'unclosed class after a range' => ['[a-z'];
+    }
+
+    #[Test]
+    #[DataProvider('ecmascriptSemantics')]
+    public function matchesFollowsEcmascriptWithoutFlags(string $pattern, string $subject, bool $expected): void
+    {
+        self::assertSame($expected, $this->eval(ConditionOperator::Matches, 'f', $pattern, ['f' => $subject]));
+    }
+
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function ecmascriptSemantics(): iterable
+    {
+        // \w, \d and \b are ASCII-only without the u flag.
+        yield '\w is ASCII' => ['^\w+$', 'José', false];
+
+        yield '\w ASCII word' => ['^\w+$', 'Jose_1', true];
+
+        yield '\d is ASCII' => ['^\d+$', "\u{663}", false];
+
+        yield '\d in a class is ASCII' => ['^[\d]+$', "\u{663}", false];
+
+        yield '\b is ASCII' => ['\bé', 'é', false];
+
+        // \s and \S use the ECMAScript whitespace set.
+        yield '\s matches NBSP' => ['^\s$', "\u{A0}", true];
+
+        yield '\s matches U+3000' => ['^\s$', "\u{3000}", true];
+
+        yield '\s in a class matches U+FEFF' => ['^[a\s]$', "\u{FEFF}", true];
+
+        yield '\S rejects NBSP' => ['^\S$', "\u{A0}", false];
+
+        yield '\v is vertical tab only' => ['^\v$', "\n", false];
+
+        // . excludes every ECMAScript line terminator.
+        yield 'dot skips CR' => ['^.$', "\r", false];
+
+        yield 'dot skips U+2028' => ['^.$', "\u{2028}", false];
+
+        yield 'dot matches a letter' => ['^.$', 'é', true];
+
+        // \uXXXX is a code point; a surrogate pair is one code point.
+        yield 'A' => ['^A$', 'A', true];
+
+        yield 'é' => ['^café$', 'café', true];
+
+        yield '\u in a class' => ['^[à-ú]+$', 'éí', true];
+
+        yield 'surrogate pair' => ['^😀$', "\u{1F600}", true];
+
+        yield 'lone surrogate' => ['\uD83D', "\u{1F600}", false];
+
+        yield '\xHH' => ['^\x41$', 'A', true];
+
+        yield '\0' => ['^a\0$', "a\0", true];
+
+        // [] never matches; [^] matches any character, line terminators included.
+        yield 'empty class' => ['a[]', 'a]', false];
+
+        yield 'negated empty class' => ['^a[^]$', "a\n", true];
+
+        // "[" inside a class is literal, not a POSIX class.
+        yield 'bracket in a class' => ['^[[:a]+$', ':[a', true];
+
+        yield 'groups and lookarounds' => ['^(?:a)(?=b)(?!c)b(?<n>d)\k<n>(?<=d)$', 'abdd', true];
+
+        yield 'lazy quantifier' => ['^a+?$', 'aa', true];
+
+        yield 'escaped non-ASCII letter' => ['^\é$', 'é', true];
+
+        yield 'control escape' => ['^\cJ$', "\n", true];
+
+        yield 'escaped syntax' => ['^\.\*\$$', '.*$', true];
+    }
+
+    #[Test]
+    #[DataProvider('pcreOnlyPatterns')]
+    public function pcreOnlySyntaxNeverMatches(string $pattern, string $subject): void
+    {
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'f', $pattern, ['f' => $subject]));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function pcreOnlyPatterns(): iterable
+    {
+        yield 'inline flag' => ['(?i)abc', 'ABC'];
+
+        yield 'scoped inline flag' => ['(?i:abc)', 'ABC'];
+
+        yield 'atomic group' => ['(?>a)', 'a'];
+
+        yield 'verb' => ['(*UTF)a', 'a'];
+
+        yield 'quoting' => ['\Q/\E', '/'];
+
+        yield 'start anchor' => ['\Aa', 'a'];
+
+        yield 'end anchor' => ['a\z', 'a'];
+
+        yield 'property' => ['\p{L}', 'a'];
+
+        yield 'braced hex' => ['\x{41}', 'A'];
+
+        yield 'braced unicode' => ['\u{41}', 'A'];
+
+        yield 'possessive' => ['^a++$', 'aa'];
+
+        yield '\S in a class' => ['[\S]', 'a'];
+
+        yield 'legacy octal' => ['\01', "\1"];
+    }
+
+    #[Test]
+    public function aSubjectThatIsNotUtf8NeverMatches(): void
+    {
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'code', '.', ['code' => "\xff"]));
     }
 
     /**

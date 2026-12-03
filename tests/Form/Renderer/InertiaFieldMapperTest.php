@@ -134,8 +134,8 @@ final class InertiaFieldMapperTest extends TestCase
     public function conditionsBecomeDiscreteFormConditionProps(): void
     {
         // The framework's conditions[] array becomes per-kind FormCondition props
-        // ({field, operator, value}), with the operator vocabulary mapped to the
-        // lib's closed union (eq -> equals).
+        // ({field, operator, value}), with the operator sent as its wire value
+        // (Eq -> equals).
         $def = $this->def(FieldType::Text, conditions: [
             new Condition('status', ConditionOperator::Eq, 'done', Condition::KIND_VISIBLE_WHEN),
             new Condition('status', ConditionOperator::Eq, 'done', Condition::KIND_REQUIRED_WHEN),
@@ -149,7 +149,28 @@ final class InertiaFieldMapperTest extends TestCase
     }
 
     #[Test]
-    public function conditionOperatorVocabularyIsMappedToTheLibUnion(): void
+    #[DataProvider('allConditionOperators')]
+    public function everyConditionOperatorIsSentAsItsWireValue(ConditionOperator $operator): void
+    {
+        // FormCondition.operator accepts the whole ConditionOperator catalogue,
+        // so each operator reaches the wire as its own value.
+        $props = (new InertiaFieldMapper())->map(
+            $this->def(FieldType::Text, conditions: [new Condition('x', $operator, 'v', Condition::KIND_VISIBLE_WHEN)]),
+        )['props'];
+
+        self::assertSame($operator->value, $props['visible_when']['operator']);
+    }
+
+    /** @return iterable<string, array{ConditionOperator}> */
+    public static function allConditionOperators(): iterable
+    {
+        foreach (ConditionOperator::cases() as $case) {
+            yield $case->name => [$case];
+        }
+    }
+
+    #[Test]
+    public function conditionOperatorWireValuesAreTheFormConditionVocabulary(): void
     {
         $mapper = new InertiaFieldMapper();
 
@@ -161,8 +182,89 @@ final class InertiaFieldMapperTest extends TestCase
         self::assertSame('not_equals', $op(ConditionOperator::Neq));
         self::assertSame('in', $op(ConditionOperator::In));
         self::assertSame('not_in', $op(ConditionOperator::NotIn));
-        // Operators with no client-form equivalent pass their raw wire value.
         self::assertSame('gt', $op(ConditionOperator::Gt));
+        self::assertSame('gte', $op(ConditionOperator::Gte));
+        self::assertSame('lt', $op(ConditionOperator::Lt));
+        self::assertSame('lte', $op(ConditionOperator::Lte));
+        self::assertSame('truthy', $op(ConditionOperator::Truthy));
+        self::assertSame('falsy', $op(ConditionOperator::Falsy));
+        self::assertSame('exists', $op(ConditionOperator::Exists));
+        self::assertSame('empty', $op(ConditionOperator::Empty));
+        self::assertSame('matches', $op(ConditionOperator::Matches));
+    }
+
+    #[Test]
+    #[DataProvider('matchesPatterns')]
+    public function aMatchesPatternReachesTheWireUnchanged(string $pattern): void
+    {
+        // `matches` takes an ECMAScript-compatible pattern without delimiters or
+        // flags on both sides: the mapper adds no delimiters and escapes nothing.
+        $props = (new InertiaFieldMapper())->map($this->def(FieldType::Text, conditions: [
+            new Condition('code', ConditionOperator::Matches, $pattern, Condition::KIND_REQUIRED_WHEN),
+        ]))['props'];
+
+        self::assertSame(
+            ['field' => 'code', 'operator' => 'matches', 'value' => $pattern],
+            $props['required_when'],
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function matchesPatterns(): iterable
+    {
+        yield 'plain' => ['^AB\d+$'];
+
+        yield 'slash' => ['^\d{2}/\d{2}$'];
+
+        yield 'escaped slash' => ['^\d{2}\/\d{2}$'];
+
+        yield 'unicode' => ['^São Paulo$'];
+    }
+
+    #[Test]
+    public function durationUnitsAndDefaultUnitBecomeTypedProps(): void
+    {
+        $props = (new InertiaFieldMapper())->map($this->def(FieldType::Duration, attributes: [
+            'units' => [60, '3600', 60, 0, -5, 86400],
+            'default_unit' => 3600,
+        ]))['props'];
+
+        self::assertSame([60, 3600, 86400], $props['units']);
+        self::assertSame(3600, $props['defaultUnit']);
+        self::assertArrayNotHasKey('default_unit', $props);
+    }
+
+    #[Test]
+    public function durationWithoutUnitsEmitsNeitherKey(): void
+    {
+        $props = (new InertiaFieldMapper())->map($this->def(FieldType::Duration))['props'];
+
+        self::assertArrayNotHasKey('units', $props);
+        self::assertArrayNotHasKey('defaultUnit', $props);
+    }
+
+    #[Test]
+    public function durationDropsAnEmptyUnitListAndANonPositiveDefaultUnit(): void
+    {
+        $props = (new InertiaFieldMapper())->map($this->def(FieldType::Duration, attributes: [
+            'units' => [0, -60],
+            'default_unit' => 0,
+        ]))['props'];
+
+        self::assertArrayNotHasKey('units', $props);
+        self::assertArrayNotHasKey('defaultUnit', $props);
+    }
+
+    #[Test]
+    public function durationUnitsAreIgnoredOnOtherFieldTypes(): void
+    {
+        $props = (new InertiaFieldMapper())->map($this->def(FieldType::Int, attributes: [
+            'units' => [60],
+            'default_unit' => 60,
+        ]))['props'];
+
+        self::assertArrayNotHasKey('units', $props);
+        self::assertArrayNotHasKey('defaultUnit', $props);
     }
 
     #[Test]
