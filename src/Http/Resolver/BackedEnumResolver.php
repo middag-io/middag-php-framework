@@ -90,7 +90,9 @@ final class BackedEnumResolver implements MethodArgumentResolverInterface
         try {
             return $enum::from($value);
         } catch (TypeError|ValueError $error) {
-            throw new NotFoundHttpException(sprintf('Could not resolve the "%s $%s" controller argument: ', $enum, $name) . $error->getMessage(), $error);
+            // Symfony appends the ValueError text, which echoes the raw input and
+            // the enum class; the client only gets the parameter name here.
+            throw new NotFoundHttpException(sprintf('The value for the "%s" parameter is invalid.', $name), $error);
         }
     }
 }

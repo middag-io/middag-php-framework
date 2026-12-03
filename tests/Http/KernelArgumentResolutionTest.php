@@ -140,7 +140,13 @@ final class KernelArgumentResolutionTest extends TestCase
     {
         $action = explode('/', $routePath)[1];
 
-        self::assertSame(404, $this->get($path, [$action, $routePath])->getStatusCode());
+        $response = $this->get($path, [$action, $routePath]);
+
+        self::assertSame(404, $response->getStatusCode());
+        // The body never echoes the client's value or an internal class name.
+        $segment = (string) array_slice(explode('/', $path), -1)[0];
+        self::assertStringNotContainsString($segment, (string) $response->getBody());
+        self::assertStringNotContainsString('Fixture', (string) $response->getBody());
     }
 
     /**
