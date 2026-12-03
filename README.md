@@ -67,7 +67,7 @@ final class CourseController extends AbstractController
 
 `CourseCatalog` is your service and `index()` stays plain PHP, so the domain it calls runs unchanged standalone, inside Moodle, or inside WordPress. On a host, the controller itself extends the adapter's base controller instead of `AbstractController`; the method body does not change.
 
-The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. The Moodle and WordPress adapters do this for you. A standalone app calls it while it configures the container, so the controller is registered as a service before the container is compiled:
+The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). Coming from `2.0.0-rc.9`, some URLs change: a class prefix with an empty method path is `/api`, no longer `/api/`; an invokable class with only a class-level `#[Route]` now gets a route; the class's `methods`, `host` and `schemes` now apply to its routes; a parameter default makes its placeholder optional; repeated unnamed `#[Route]` on one method each register (`_1`, `_2`). See [Route changes](API-STABILITY.md#route-changes-from-200-rc9). A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). A `condition` sees `request`, `context` and `params` as in Symfony and needs `symfony/expression-language` (`composer require symfony/expression-language`); without it the route fails when it loads. A host adapter builds the loader for you and decides which environment it passes. A standalone app calls it while it configures the container, so the controller is registered as a service before the container is compiled:
 
 ```php
 use Middag\Framework\Http\HttpKernelFactory;
@@ -87,10 +87,12 @@ final class AppBootstrap implements BootstrapInterface
     {
         $builder->autowire(CourseCatalog::class)->setPublic(true);
 
-        // Reads #[Route] and registers the controller as an autowired service.
+        // Reads #[Route] and registers the controller as an autowired service;
+        // an unknown or abstract class throws an InvalidArgumentException.
         // RouteLoader::discoverRoutes() scans whole directories instead.
+        // The env ('dev', 'test' or 'prod') selects the #[Route(env: ...)] routes.
         $this->routes = new RouteCollection();
-        (new RouteLoader())->loadRoutes($this->routes, $builder, CourseController::class);
+        (new RouteLoader(env: 'prod'))->loadRoutes($this->routes, $builder, CourseController::class);
     }
 
     // platform(), getProjectRoot() and getOptions() omitted.
@@ -118,7 +120,7 @@ use Symfony\Component\Routing\Attribute\Route;
 public function create(): Response { /* ... */ }
 ```
 
-A preflight from an origin or for a method the policy does not allow gets a 204 without CORS headers, as NelmioCorsBundle answers it.
+A preflight from an origin or for a method the policy does not allow gets a 204 without CORS headers, as NelmioCorsBundle answers it. A preflight is answered only where the actual request would reach the route: over another scheme than the route requires, or on a path that differs from it only by its trailing slash, it goes through normal matching.
 
 ### Sessions
 

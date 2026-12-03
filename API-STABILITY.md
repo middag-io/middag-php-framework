@@ -268,6 +268,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Middleware\VerifyCsrfMiddleware`
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Retry\RetryPolicy`
+- `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
 - `Middag\Framework\Http\Security\CsrfTokenManager`
@@ -557,6 +558,136 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   readable through `getAttribute()` and still persisted. `getHidden()`
   returns the list.
 
+## Route attributes
+
+`RouteLoader` reads `#[Route]` with Symfony's `AttributeClassLoader`, so a
+route is built as Symfony builds it, with two deliberate exceptions:
+
+- A route with a `condition` throws a `LogicException` when it is loaded if
+  `symfony/expression-language` is missing; Symfony throws only when a request
+  reaches the matcher for that route.
+- The kernel's `matchRequest()` keeps the kernel's own request context, so an
+  explicit base path the host set is kept; Symfony rebuilds the context from
+  the request.
+
+Otherwise:
+
+- Every argument applies: `methods`, `requirements`, `defaults`, `host`,
+  `schemes`, `condition`, `options`, `utf8`, `priority`, `alias`, a localized
+  path (`['en' => '/about', 'fr' => '/a-propos']` gives `about.en` and
+  `about.fr`, each with its `_locale`) and `env`.
+- A class-level `#[Route]` gives the path prefix and the name prefix, and its
+  `methods`, `requirements`, `defaults`, `host`, `schemes` and `condition`
+  apply to every route of the class: `methods` and `schemes` are merged with
+  the method's; `requirements`, `defaults` and `options` are merged key by key,
+  the method's value winning for the same key; `host` and `condition` are
+  replaced by the method's when it sets one. The prefix and
+  the path are concatenated, so `/api` with an empty path is `/api`.
+- A route without `name` gets the lowercased class and method
+  (`app_controller_course_index`); further unnamed routes on the same method
+  get `_1`, `_2`. A method that declares a single route also gets the alias
+  `Class::method`.
+- A method parameter with a default value makes its placeholder optional.
+- An invokable class with `#[Route]` only on the class registers that route
+  for `__invoke`, with the class name as alias.
+- `requirements` without a placeholder key are refused with an
+  `InvalidArgumentException`.
+- A route or class that declares `env` is loaded only in one of those
+  environments (see [Route env](#route-env)).
+- `condition` is evaluated by Symfony's matcher against the request, as in
+  Symfony: the expression sees `context` (the `RequestContext`), `request`
+  (the HttpFoundation `Request`) and `params` (the matched route
+  parameters), so `request.headers.get('X-Flag') == '1'` works. The
+  `env()` and `service()` functions of the full-stack framework are not
+  available. A CORS preflight matches the route with a copy of the preflight
+  request that carries the requested method: `request` has the preflight's
+  headers, and `request.getMethod()` and `context.getMethod()` give the
+  requested method.
+- A condition needs `symfony/expression-language`, which the framework only
+  suggests. Without it, loading a route that has a condition (its own or the
+  class's) throws a `LogicException` with Symfony's message (it ends with
+  `Try running "composer require symfony/expression-language".`) when the
+  route loads, not when a request reaches it.
+
+The `_controller` default is the array `[class, method]` (`[class,
+'__invoke']` for an invokable class), and the routes are added to the given
+`RouteCollection` with their priority and aliases. A loaded controller is
+registered in a `ContainerBuilder` as autowired, autoconfigured and public,
+unless the container already holds it. `loadRoutes()` with a null class loads
+nothing and throws an `InvalidArgumentException` for a class that does not
+exist or is abstract; `discoverRoutes()` skips abstract classes.
+
+Every consumer of the collection reads the same `_controller`: the HTTP kernel
+dispatches it, a host page that matches a path itself calls `[class, method]`
+on the controller the container holds, and a host REST registrar walks the
+`RouteCollection` and destructures `[$class, $method]` from each route.
+Matching is Symfony's `RedirectableUrlMatcher` through the kernel: an unknown
+path answers 404, a known path with another method 405 with Symfony's `Allow`
+list, `HEAD` is served by a `GET` route without a body, a `GET` or `HEAD`
+request that differs only by a trailing slash, or that reaches an `https`
+route over `http`, is redirected (301) keeping the host, a non-default port
+and the query string, and a route with a higher `priority` is tried first.
+
+### Route changes from `2.0.0-rc.9`
+
+Up to `2.0.0-rc.9`, `RouteLoader` read `#[Route]` itself and applied only
+`path`, `name`, `requirements`, `defaults` and `methods` of the method, and the
+path and name prefixes of the class. Reading through Symfony changes the
+route set of existing controllers in these ways:
+
+- **Empty path under a class prefix.** `#[Route('/api')]` on the class with
+  `#[Route('')]` on a method is `/api`; it was `/api/`. `/api/` now answers a
+  301 to `/api` for `GET` and `HEAD`, and 404 for other methods. Generate
+  URLs by route name rather than writing them.
+- **Invokable classes.** A class with `__invoke()` and a `#[Route]` only on
+  the class now registers that route for `[class, '__invoke']`; it registered
+  none.
+- **Class-level arguments.** The class `#[Route]`'s `methods`, `host`,
+  `schemes`, `requirements`, `defaults` and `condition` now apply to every
+  route of the class, so a route that answered any method, host or scheme can
+  now answer 405, 404 or a 301 to `https`.
+- **Method arguments that were ignored.** `host`, `schemes`, `condition`,
+  `options`, `utf8`, `priority`, `alias` and `env` now apply. A localized path
+  registers one route per locale (`about.en`, `about.fr`) instead of the first
+  path under the bare name. A route or class with `env` is skipped unless
+  `RouteLoader` gets that environment (see [Route env](#route-env)); it was
+  loaded everywhere.
+- **Optional placeholders.** A method parameter with a default value makes its
+  placeholder optional: `#[Route('/pages/{page}')]` on
+  `pages(int $page = 1)` also matches `/pages`, which answered 404.
+- **Repeated unnamed routes.** Several `#[Route]` without `name` on one method
+  each register, as `<generated>`, `<generated>_1`, `<generated>_2`; the later
+  ones replaced the earlier under one name, so only the last path was served.
+- **Generated names.** A route without `name` still gets the lowercased class
+  and method, and a method with a single route also gets the alias
+  `Class::method`. `name: ''` is now the empty name, as in Symfony; it got
+  the generated name. Omit `name` to get a generated one.
+
+### Route env
+
+`RouteLoader` takes the environment as its constructor argument,
+`new RouteLoader(env: 'dev')`, and applies it as Symfony's
+`AttributeClassLoader` does:
+
+- The accepted values are Symfony's short names: `dev`, `test` and `prod`.
+  `#[Route(env: ...)]` takes one of them or a list.
+- A route, or a class whose `#[Route]` declares `env`, is loaded only when the
+  loader's env is one of the declared values. A route without `env` is loaded
+  in every environment.
+- With the default `env: null`, every route and class that declares `env` is
+  skipped.
+- A route that is not loaded does not exist: its URL answers 404 like any
+  unknown path, never 403 or 405.
+
+The value comes from whoever builds the `RouteLoader`: a host adapter passes
+its own environment mapped to these names, and a standalone app passes the
+value it runs in. An adapter that builds its loader without `env` loads no
+env-bound route. `RouteEnvironment::fromFrameworkEnvironment()` maps an
+environment name to these values: `development` to `dev`, `testing` to `test`
+and `production` (and any other name) to `prod`. The adapter resolves the name
+with its own `Environment` subclass, so host signals (a Moodle config value,
+the WordPress environment type) are taken into account, and passes the result.
+
 ## Route arguments
 
 A route parameter reaches an argument of the same name, for a controller
@@ -655,6 +786,9 @@ A CORS preflight (an `OPTIONS` request with `Origin` and
 `Access-Control-Request-Method`) is answered only for a route whose action
 carries `#[Cors]`: the route is matched by path with the requested method,
 before authentication, and the answer is a 204 with the attribute's policy.
+The route's host and scheme restrictions apply: a preflight over another
+scheme, or on a path that differs from the route only by its trailing slash,
+is not answered, because the actual request would get a 301 there.
 Any other `OPTIONS` request is matched like any other method, so it usually
 gets a 405 with `Allow`, or a 404. A policy with specific origins never
 reflects another origin, and the wildcard origin cannot be combined with
