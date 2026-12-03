@@ -51,7 +51,8 @@ final readonly class HttpKernelFactory
      * @param RouteCollection                 $routes            the routes the kernel matches
      * @param RequestContext                  $context           shared with a URL generator, so generated URLs follow
      *                                                           the request the kernel is handling
-     * @param bool                            $debug             render the developer exception page instead of the opaque one
+     * @param null|bool                       $debug             render the developer exception page instead of the opaque one;
+     *                                                           null lets the default renderer read APP_DEBUG and MIDDAG_DEBUG
      * @param null|ExceptionRendererInterface $exceptionRenderer replaces the default error rendering
      * @param null|string                     $basePath          entry-point path written into $context as its base URL
      */
@@ -59,7 +60,7 @@ final readonly class HttpKernelFactory
         ContainerInterface $container,
         RouteCollection $routes,
         RequestContext $context = new RequestContext(),
-        bool $debug = false,
+        ?bool $debug = null,
         ?ExceptionRendererInterface $exceptionRenderer = null,
         ?string $basePath = null,
     ): HttpKernelInterface {

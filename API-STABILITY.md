@@ -467,6 +467,34 @@ The framework produces validation errors in the `middag-io/ui` shapes
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
 
+## Error responses
+
+`HttpKernel` maps an exception to a status and a client-safe message, and
+`DefaultExceptionRenderer` writes the body:
+
+- Below 500, the response carries the exception's message: a
+  `MiddagException`'s own message, or the message of a Symfony HTTP exception
+  (its status text when that message is empty).
+- From 500, without debug, the response carries only a generic message:
+  `Server Error` for a 500 and the status text for any other 5xx
+  (`Service Unavailable` for a 503). This holds for a `MiddagException` too,
+  even when its message was written for users. `HttpKernel` never passes an
+  exception's own message for a 5xx to an `ExceptionRendererInterface` (the
+  throwable itself still reaches it), and `DefaultExceptionRenderer`, without
+  debug, replaces any message it is given for a 5xx.
+- `DefaultExceptionRenderer` logs every 5xx at `error` level, with the
+  exception message and `['exception' => $throwable, 'status' => $statusCode]`
+  as context. It takes an optional PSR-3 logger as its second constructor
+  argument (a `NullLogger` by default); the kernel's default renderer gets the
+  container's `Psr\Log\LoggerInterface` when one is bound. A logger that
+  throws does not change the response.
+- Debug is the host's decision. The `$debug` argument of `HttpKernel`,
+  `HttpKernelFactory::create()` and `DefaultExceptionRenderer` is `?bool`,
+  `null` by default: `true` or `false` is final, and only `null` falls back to
+  `$_ENV['APP_DEBUG'] === '1'` or a truthy `MIDDAG_DEBUG` constant. With
+  debug, the JSON body adds a `debug` object (message, class, file, trace) and
+  a browser gets the developer page for a 5xx.
+
 ## Form conditions
 
 `AbstractField::visibleWhen()`, `hiddenWhen()`, `requiredWhen()` and

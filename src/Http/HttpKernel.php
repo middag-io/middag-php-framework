@@ -51,6 +51,7 @@ use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionFunction;
@@ -112,7 +113,7 @@ class HttpKernel implements HttpKernelInterface
         private readonly RequestContext $context,
         private readonly HttpFoundationFactory $foundationFactory,
         private readonly PsrHttpFactory $psrFactory,
-        private readonly bool $debug = false,
+        private readonly ?bool $debug = null,
         private readonly ?ExceptionRendererInterface $exceptionRenderer = null,
         private readonly ?string $basePath = null,
     ) {}
@@ -629,7 +630,8 @@ class HttpKernel implements HttpKernelInterface
      * Prefers an explicitly injected renderer, then a container-bound
      * {@see ExceptionRendererInterface} (so adapters can theme error pages
      * without touching kernel construction), and finally the OSS default that
-     * preserves the framework's JSON envelope and debug page.
+     * preserves the framework's JSON envelope and debug page. The default gets
+     * the container's {@see LoggerInterface} when one is bound.
      */
     private function exceptionRenderer(): ExceptionRendererInterface
     {
@@ -645,7 +647,19 @@ class HttpKernel implements HttpKernelInterface
             }
         }
 
-        return new DefaultExceptionRenderer($this->debug);
+        $logger = null;
+
+        try {
+            if ($this->container->has(LoggerInterface::class)) {
+                $logger = $this->container->get(LoggerInterface::class);
+            }
+        } catch (Throwable) {
+            // A broken logger binding must not turn the error page into another error.
+        }
+
+        return $logger instanceof LoggerInterface
+            ? new DefaultExceptionRenderer($this->debug, $logger)
+            : new DefaultExceptionRenderer($this->debug);
     }
 
     /**
@@ -653,7 +667,8 @@ class HttpKernel implements HttpKernelInterface
      *
      * MiddagValidationException is matched first (kept in the kernel for its
      * field-level error map and flash redirect); other typed MiddagExceptions
-     * map to their declared status, routing exceptions keep their 404/405,
+     * map to their declared status (the message is shown only below 500, as
+     * the renderer contract asks), routing exceptions keep their 404/405,
      * Symfony HTTP exceptions map to their own status and headers (the message
      * is shown only below 500; a server error shows the status text), and
      * anything else falls through to a 500. Body construction is delegated to
@@ -668,7 +683,16 @@ class HttpKernel implements HttpKernelInterface
         $renderer = $this->exceptionRenderer();
 
         if ($throwable instanceof MiddagException) {
-            return $renderer->render($throwable, $request, $throwable->getStatusCode(), 'framework_error', $throwable->getMessage(), $isJson);
+            $status = $throwable->getStatusCode();
+            $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR
+                ? $throwable->getMessage()
+                : (Response::$statusTexts[$status] ?? 'Server Error');
+
+            if (Response::HTTP_INTERNAL_SERVER_ERROR === $status) {
+                $message = 'Server Error';
+            }
+
+            return $renderer->render($throwable, $request, $status, 'framework_error', $message, $isJson);
         }
 
         if ($throwable instanceof ResourceNotFoundException) {
