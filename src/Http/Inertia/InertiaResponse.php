@@ -17,13 +17,13 @@ use JsonSerializable;
 use Middag\Framework\Http\Contract\DeferrableInterface;
 use Middag\Framework\Http\Contract\IgnoreFirstLoadInterface;
 use Middag\Framework\Http\Contract\MergeableInterface;
+use Middag\Framework\Http\Serializer\SerializerFactory;
 use stdClass;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
-use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
-use Symfony\Component\Serializer\Serializer;
+use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
+use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
 use Throwable;
 
 /**
@@ -449,7 +449,13 @@ final class InertiaResponse
      * Normalize a value to a JSON-safe scalar/array.
      *
      * Passes through: null, scalar, array, JsonSerializable.
-     * Normalizes via ObjectNormalizer: any other object (domain entities, DTOs).
+     * Any other object goes through the serializer of {@see SerializerFactory}:
+     * dates become RFC 3339 strings, Uids their string form, backed enums their
+     * value, and other objects (domain entities, DTOs) are normalized by the
+     * object normalizer, which honours the Symfony serializer attributes
+     * (`#[Ignore]`, `#[SerializedName]`, `#[MaxDepth]`, `#[Context]`...).
+     * `#[MaxDepth]` is enforced (Symfony's `enable_max_depth`); property names
+     * stay as declared unless `#[SerializedName]` renames them.
      */
     private function normalize(mixed $value): mixed
     {
@@ -474,14 +480,12 @@ final class InertiaResponse
 
         if (is_object($value)) {
             static $serializer = null;
-            $serializer ??= new Serializer(
-                [new ObjectNormalizer()],
-                [new JsonEncoder()],
-            );
+            $serializer ??= SerializerFactory::create();
 
             return $serializer->normalize($value, null, [
-                ObjectNormalizer::CIRCULAR_REFERENCE_HANDLER => static fn (object $o): string => $o::class,
-                ObjectNormalizer::SKIP_NULL_VALUES => false,
+                AbstractNormalizer::CIRCULAR_REFERENCE_HANDLER => static fn (object $o): string => $o::class,
+                AbstractObjectNormalizer::SKIP_NULL_VALUES => false,
+                AbstractObjectNormalizer::ENABLE_MAX_DEPTH => true,
             ]);
         }
 

@@ -30,7 +30,16 @@ use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
  * input keys map to camelCase properties, scalar types are coerced), validates
  * the object, and injects it — throwing
  * {@see MiddagValidationException} (HTTP 422) with a
- * `field => message(s)` map on failure, before the action runs.
+ * `field => message(s)` map on failure, before the action runs. A nested or
+ * indexed error is keyed in dot notation (`tags.1`, `items.0.street_name`).
+ *
+ * Hydration goes through the Symfony Serializer wired as in a Symfony
+ * application: the serializer attributes on the DTO apply (`#[SerializedName]`
+ * renames the input key, `#[Ignore]` keeps a property out of the input,
+ * `#[Context]` and `#[DiscriminatorMap]` work as documented by Symfony), and
+ * `DateTimeInterface`, `DateTimeZone`, `DateInterval`, Uid and backed-enum
+ * properties are denormalized by their own normalizers; an unparsable value
+ * is a field error.
  *
  * This is the typed-object counterpart to {@see AbstractFormRequest}'s
  * `rules()`-array validation; the DTO stays a plain, reusable class (no
