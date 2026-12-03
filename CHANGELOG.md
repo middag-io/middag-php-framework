@@ -1,5 +1,75 @@
 # Changelog
 
+## [2.0.0-rc.9](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.8...v2.0.0-rc.9) (2026-12-03)
+
+
+### Bug Fixes
+
+* **bus:** retry failed messages the way Symfony Messenger does ([164ea77](https://github.com/middag-io/middag-php-framework/commit/164ea7757c97dc770c1185f8076f23346a5d0ff1))
+* **database:** validate SQL identifiers before building SQL ([9a2f3c0](https://github.com/middag-io/middag-php-framework/commit/9a2f3c03b3338d0dbd82f080d894df1fd607cb96))
+* follow Symfony and Eloquent defaults outside routing, validate SQL identifiers ([e503259](https://github.com/middag-io/middag-php-framework/commit/e503259cab87090d21b4fb74257c68d6b087e5c2))
+* **form:** enforce property constraints of #[Field] fields ([b0358d2](https://github.com/middag-io/middag-php-framework/commit/b0358d2c9dfe5dac535c8192d110e2988316a1c2))
+* **form:** return only declared fields from validated() ([fa3c328](https://github.com/middag-io/middag-php-framework/commit/fa3c3286d655c28b1de6750c52577abab65767c9))
+* **form:** validate #[Field] constraints on the typed value only ([0c2b261](https://github.com/middag-io/middag-php-framework/commit/0c2b26183a775e2ec83721a902ee69f657415df5))
+* **form:** validate choice fields against their options ([c2f57bf](https://github.com/middag-io/middag-php-framework/commit/c2f57bf69e7df4d67829696115d8cd24ac8b079b))
+* **http:** align the kernel with Symfony's HttpKernel and routing ([69cd95f](https://github.com/middag-io/middag-php-framework/commit/69cd95f42d5414aa5190c122b61d0f3c148c1197))
+* **http:** answer 404 for a route value that cannot be coerced ([1b6f547](https://github.com/middag-io/middag-php-framework/commit/1b6f547ec6c7c699025a432e566addc2fb38d5f9))
+* **http:** apply #[Cache] only once the call reaches the action ([f1f287e](https://github.com/middag-io/middag-php-framework/commit/f1f287ecca493af6a818f64f5b27dc6eece49f78))
+* **http:** finalize responses and answer preflight the way Symfony does ([bc623b7](https://github.com/middag-io/middag-php-framework/commit/bc623b73b5b1434d1e2fae4c27b9ee26f56c4947))
+* **http:** invalidate the session on logout ([28f8767](https://github.com/middag-io/middag-php-framework/commit/28f876789dd7998d2a73943bdd568c45abfd0b4c))
+* **http:** keep hidden Model attributes out of nested Inertia props ([2b1b1a8](https://github.com/middag-io/middag-php-framework/commit/2b1b1a8947926875764d8f84c3008b3326bfa7c3))
+* **http:** keep indexes in validation error keys ([0ca69da](https://github.com/middag-io/middag-php-framework/commit/0ca69da0684861b0b5d591a87d134757c0b673ca))
+* **http:** map request and routing errors the way Symfony does ([1cd1a81](https://github.com/middag-io/middag-php-framework/commit/1cd1a81ac06762ea371fb25b687559c7bf9d73a0))
+* **http:** map StandaloneKernel errors as HttpKernel does ([0b26fe3](https://github.com/middag-io/middag-php-framework/commit/0b26fe341efbed7fa8328cdbab0e5acf9a56d3e3))
+* **http:** match routes the way Symfony's RouterListener does ([13e66b8](https://github.com/middag-io/middag-php-framework/commit/13e66b8aa967fc6ead4b78a122da1154bc538c79))
+* **http:** opt in to the loose date parser when hydrating DTOs ([5da92ef](https://github.com/middag-io/middag-php-framework/commit/5da92ef1a5117b80a1242392ab2380e02dc74b90))
+* **http:** read session test response headers on PHP 8.3 ([d1808c7](https://github.com/middag-io/middag-php-framework/commit/d1808c7e9a6a37b336912e38e042496801a4251b))
+* **http:** resolve class and method #[Cache] in Symfony 8's order ([91b02a0](https://github.com/middag-io/middag-php-framework/commit/91b02a06a7f6e54b0e5b875476d751da7065f739))
+* **http:** resolve route closure arguments by name ([dec3d50](https://github.com/middag-io/middag-php-framework/commit/dec3d50be45c14c440b31360b059253a5b87cb61))
+* **http:** run route middleware before resolving closure arguments ([bd0e652](https://github.com/middag-io/middag-php-framework/commit/bd0e652894af4208ab5d63c642a5f9d3dfb65ad6))
+* **http:** show error debug detail only for 5xx with explicit debug ([da6ae44](https://github.com/middag-io/middag-php-framework/commit/da6ae44c60a9ee30f9265744f8821ca9ea0d5fce))
+* **http:** start the native session with safe cookie options ([b3e3f1a](https://github.com/middag-io/middag-php-framework/commit/b3e3f1a678d8f6213ae591bb2f78a122956381f3))
+* **http:** wire the serializer the way a Symfony application does ([64c5a9f](https://github.com/middag-io/middag-php-framework/commit/64c5a9f2a7b9ef615c1286dcab197164ade20c45))
+* **kernel:** follow Symfony's loader rules in service discovery ([561e215](https://github.com/middag-io/middag-php-framework/commit/561e2158f9796e5d1695f8877e0e581a86c52ea4))
+* **kernel:** let #[AsAlias] replace an earlier binding as Symfony does ([988357d](https://github.com/middag-io/middag-php-framework/commit/988357d708fad92c5482ac1db263f0f3b327aa81))
+* **mail:** reject commas, angle brackets and control characters in an address ([93198dc](https://github.com/middag-io/middag-php-framework/commit/93198dc277a2d411c10b1929f970193b3df2262d))
+* **mail:** strip line breaks from the address display name ([c0aebd7](https://github.com/middag-io/middag-php-framework/commit/c0aebd7d557b969c065653b66716ae284991d809))
+* **persistence:** check insert record keys before the connection ([a248c88](https://github.com/middag-io/middag-php-framework/commit/a248c883e6183d52748cb80e71a6308a13220668))
+* **persistence:** close Model mass assignment by default and add hidden ([acf9298](https://github.com/middag-io/middag-php-framework/commit/acf929801373a8409249f7e9ec278baab797ad80))
+* **persistence:** refuse mass assignment on a totally guarded model ([67cfd48](https://github.com/middag-io/middag-php-framework/commit/67cfd48ff1bb8acf76f7ff1548946ae8bc475b86))
+* **persistence:** take aggregates through an explicit raw Expression ([5cfd201](https://github.com/middag-io/middag-php-framework/commit/5cfd2012b90a9181f7c2fade656dd53633c6c32e))
+
+
+### Consumer impact
+
+**Breaking**
+- **CORS preflight:** `OPTIONS` is no longer answered globally with `204` and `Access-Control-Allow-Origin: *`. A CORS preflight is answered only for a route that carries `#[Cors]`, matched by path with the method from `Access-Control-Request-Method`, before authentication. Any other `OPTIONS` request is matched like any method (`405` with `Allow`, or `404`). A route called from another origin must declare `#[Cors]`, and its `headers` must list the non-simple headers the client sends, for example `headers: ['Content-Type']` for JSON. A preflight from a refused origin or for a refused method gets `204` without CORS headers.
+- **SQL identifiers:** table, column, alias, select item, join, `where`/`group by`/`having`/`order by` targets and direction, and `insert`/`update`/`upsert` keys are checked against an allowlist (`[A-Za-z_][A-Za-z0-9_]*` per dotted segment, `*`, `table.*`, `[AS] alias`). Anything else throws `InvalidArgumentException` (a `500` through the kernel). Identifiers are validated, not quoted. A sort or filter column that comes from input must be checked by the application against its own list.
+- **Raw SQL:** aggregates, functions and reserved words as plain strings (`select('COUNT(*) AS total')`) now throw. Wrap them in the new `Middag\Framework\Persistence\Query\Expression`, which is written verbatim and must never be built from user input.
+- **`Model` mass assignment:** `$guarded` defaults to `['*']`. Mass assignment on a model that declares neither `$fillable` nor `$guarded` throws a `LogicException`, as Eloquent does. Declare `$fillable` (or `$guarded = []`). The new `$hidden` keeps attributes out of `toArray()`, `jsonSerialize()` and Inertia props, also inside a DTO or a `paginate()` page.
+- **Error debug detail:** debug is on only with an explicit `debug: true`. `null` is off, and `APP_DEBUG`/`MIDDAG_DEBUG` are no longer read. The JSON `debug` block appears only on `5xx`.
+- **Mail:** `Address` rejects a comma, `<`, `>`, NUL or any control character in the email, and strips line breaks and control characters from the display name.
+- **`#[AsAlias]`:** it replaces any earlier binding of its id, a host binding included, as in Symfony. Automatic interface aliases never replace an existing id. An interface with several discovered implementations gets no alias.
+- **Forms:** `validated()` returns only declared fields. Choice fields reject values outside their options. `#[Assert\*]` on a `#[Field]` property is enforced. Nested error keys use dot notation (`items.0.name`).
+- **Messenger:** a failed message on a transport without an attempt row (Doctrine, InMemory, Redis) is retried, 3 times with 1000 ms doubled, instead of being dropped. `MultiplierRetryPolicy` with `maxDelay = 0` means no cap.
+- **Route closures:** arguments are resolved by parameter name, after the route middleware.
+
+**Behaviour aligned with Symfony**
+- **405 and 400:** a `405` carries `Allow`. An invalid Host, malformed JSON or an invalid method override answers `400`, not `500`. Custom exception renderers receive `NotFoundHttpException`/`MethodNotAllowedHttpException`/`BadRequestHttpException`, with the original exception as `getPrevious()`.
+- **Response finalization:** `Response::prepare()` runs on every response, so `HEAD` has no body and `204`/`304` have no body. `#[Cors]` and `#[Cache]` headers also reach error responses of their route.
+- **Routing:** after a match, `_route`, `_controller` and `_route_params` are on the request. The request context keeps ports and the query string. `GET`/`HEAD` on `/path/` for a route `/path` (or over the wrong declared scheme) answers `301` to the canonical URL.
+- **Route values:** an `int`/`float`/`bool` route value that cannot be coerced answers `404` instead of being cast.
+- **`#[Cache]`:** headers set by the controller win. `noStore`, `maxStale`, `staleWhileRevalidate` and `staleIfError` apply. `etag`, `lastModified` and `if` throw a `LogicException`. Class and method attributes combine as in Symfony 8: the method's values and `public`/`private` win, and the class's `noStore` wins. On Symfony 7.4 an opposed `noStore` resolves the other way (the method's wins there).
+- **Sessions:** `NativeSession` starts with strict mode, cookies only, `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS. Logout clears the session and rotates its id.
+- **Serialization:** Inertia props and `#[ValidatedDto]` honour the Symfony serializer attributes. Dates, time zones, intervals, Uids and backed enums are normalized and denormalized.
+- **`StandaloneKernel`:** maps errors like `HttpKernel`, logs `5xx` and honours `$catch = false`.
+
+
+### Documentation
+
+* note identifier allowlist limits, session defaults and the retry limit ([ead77e3](https://github.com/middag-io/middag-php-framework/commit/ead77e39dcd5b30e71150925e31aedc7357d20fb))
+* show #[Cors] with the headers a JSON client sends ([4721ed4](https://github.com/middag-io/middag-php-framework/commit/4721ed4113c9d0b0fc5c0d7165a7b5694d66ecc3))
+
 ## [2.0.0-rc.8](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.7...v2.0.0-rc.8) (2026-12-03)
 
 
