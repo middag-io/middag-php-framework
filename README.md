@@ -234,6 +234,8 @@ Full API reference, guides and examples live in the hub: **https://docs.middag.d
 
 An adapter is a thin layer that implements the bridge contracts (`BootstrapInterface`, `ConfigResolverInterface`, `ConnectionAdapterInterface`, `HostEventBridgeInterface`, `UserContextResolverInterface`, `TranslatorInterface`). Every port has an open-source default or is optional: `EnvConfigResolver`, `PdoConnectionAdapter`, `SessionUserContextResolver` (or `NullUserContextResolver`) and `FallbackTranslator` ship in this package, so the framework runs standalone with no adapter at all. `BootstrapInterface` is written by the app or the adapter, and the ports with no default here are listed, with who fulfils each, in [Ports without an open-source implementation](API-STABILITY.md#ports-without-an-open-source-implementation). Form rendering goes through `FormRendererInterface`, which lives in `middag-io/ui`.
 
+`Bus\Contract\SignalDispatcherInterface` extends PSR-14's `Psr\EventDispatcher\EventDispatcherInterface` with the same `dispatch()` method. No dispatcher ships in this package: the product wires one (any PSR-14 dispatcher fits behind the contract) and binds the contract in its container.
+
 ## Open source and MIDDAG
 
 The framework, the Moodle and WordPress adapters, and `middag-io/ui` are open source under Apache-2.0.

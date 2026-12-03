@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Contract;
 
+use Psr\EventDispatcher\EventDispatcherInterface;
+
 /**
  * Signal dispatcher contract.
  *
@@ -23,17 +25,21 @@ namespace Middag\Framework\Bus\Contract;
  * (Symfony EventDispatcher, Moodle events, WordPress hooks) or to a
  * downstream signal/outbox implementation.
  *
- * No OSS implementation ships in this framework: the publish-side seam is
- * fulfilled by a downstream package or a host adapter. Standalone consumers
- * should model side-effects via hooks + async commands (see the demo)
- * rather than relying on a bundled dispatcher.
+ * It extends PSR-14's {@see EventDispatcherInterface} with the same
+ * signature, so an implementation is a PSR-14 dispatcher (it honours
+ * `StoppableEventInterface`) and any PSR-14 consumer accepts it.
+ *
+ * No OSS implementation ships in this framework: the product (a downstream
+ * package or a host adapter) wires the dispatcher and binds this contract.
+ * Standalone consumers should model side-effects via hooks + async commands
+ * (see the demo) rather than relying on a bundled dispatcher.
  *
  * @api
  */
-interface SignalDispatcherInterface
+interface SignalDispatcherInterface extends EventDispatcherInterface
 {
     /**
-     * Dispatch a signal to all registered listeners.
+     * Dispatch a signal to all registered listeners (PSR-14 `dispatch()`).
      *
      * @template T of object
      *

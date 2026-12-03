@@ -426,7 +426,7 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 | `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
 | `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. |
-| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. No open-source implementation ships; see the table below. |
+| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. It extends PSR-14's `Psr\EventDispatcher\EventDispatcherInterface` with the same `dispatch()` method, so an implementation is a PSR-14 dispatcher. No open-source implementation ships: the product wires the dispatcher; see the table below. |
 
 ### Ports without an open-source implementation
 
