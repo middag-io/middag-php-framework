@@ -207,8 +207,9 @@ class HttpKernel implements HttpKernelInterface
      *
      * Precedence: attribute on the method > attribute on the class > none (no flags).
      *
-     * After applying flags from the platform-agnostic `Auth` contract, delegates
-     * to {@see self::applyPlatformAuth()} — a no-op hook in the framework,
+     * After applying flags from the platform-agnostic `Auth` contract, always
+     * delegates to {@see self::applyPlatformAuth()}, for a public route
+     * (`#[Auth(login: false)]`) and a route without `#[Auth]` too — a no-op hook in the framework,
      * overridden by adapters (Moodle, WordPress) to read platform-specific
      * attributes (e.g. `#[Sesskey]` on Moodle, `#[Nonce]` on WordPress).
      *
@@ -220,38 +221,19 @@ class HttpKernel implements HttpKernelInterface
     {
         $auth = $this->resolveAuth($controller, $method);
 
-        if ($auth instanceof Auth) {
-            if (!$auth->login) {
-                // Public route: signal controllers that run their own auth pass
-                // (via the opt-in PublicRouteAwareInterface) to skip it. Page
-                // controllers do not implement it and are left untouched
-                // (handle() already honours the flags).
-                if ($controller instanceof PublicRouteAwareInterface) {
-                    $controller->disableAuthentication();
-                }
-
-                return;
-            }
-
-            $controller->setRequireLogin();
-
-            // String surface: the union of capabilities with the nearest declared
-            // context and instance id. Exact only when every declaration on the
-            // path shares one scope; the requirements below keep each capability's
-            // own scope, and adapters should prefer them.
-            if ($auth->capabilities !== []) {
-                $controller->setRequireCapabilities($auth->capabilities, $auth->context, $auth->instanceId);
-            }
-
-            // Rich surface: forward the full CapabilityRequirement list to
-            // adapters that opt in, so per-requirement context/host/definition
-            // survives instead of being flattened to the class-wide context.
-            // The string-surface call above stays for adapters that do not implement it.
-            if ($auth->requirements !== [] && $controller instanceof CapabilityRequirementAwareInterface) {
-                $controller->setRequireCapabilityRequirements($auth->requirements);
-            }
+        if ($auth instanceof Auth && $auth->login) {
+            $this->applyLoginRequirement($controller, $auth);
+        } elseif ($auth instanceof Auth && $controller instanceof PublicRouteAwareInterface) {
+            // Public route: signal controllers that run their own auth pass
+            // (via the opt-in PublicRouteAwareInterface) to skip it. Page
+            // controllers do not implement it and are left untouched
+            // (handle() already honours the flags).
+            $controller->disableAuthentication();
         }
 
+        // Every route reaches the platform hook, a public one included, so
+        // platform attributes that relax or add checks (a CSRF opt-out, say)
+        // apply to it too.
         $this->applyPlatformAuth($controller, $method);
     }
 
@@ -264,12 +246,39 @@ class HttpKernel implements HttpKernelInterface
      *
      * Seam for adapters: an override may read platform attributes from the
      * controller class or method and set flags on the controller. It runs once
-     * per dispatched route, before the controller handles the request, and must
-     * not write the response.
+     * per dispatched route, public routes included, after the generic `#[Auth]`
+     * flags and before the controller handles the request, and must not write
+     * the response.
      */
     protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
         // No-op in the framework. Adapters override.
+    }
+
+    /**
+     * Forward a login-required #[Auth] to the controller: the login flag, the
+     * string capability surface and, for adapters that opt in, the rich
+     * CapabilityRequirement list.
+     */
+    private function applyLoginRequirement(ControllerInterface $controller, Auth $auth): void
+    {
+        $controller->setRequireLogin();
+
+        // String surface: the union of capabilities with the nearest declared
+        // context and instance id. Exact only when every declaration on the
+        // path shares one scope; the requirements below keep each capability's
+        // own scope, and adapters should prefer them.
+        if ($auth->capabilities !== []) {
+            $controller->setRequireCapabilities($auth->capabilities, $auth->context, $auth->instanceId);
+        }
+
+        // Rich surface: forward the full CapabilityRequirement list to
+        // adapters that opt in, so per-requirement context/host/definition
+        // survives instead of being flattened to the class-wide context.
+        // The string-surface call above stays for adapters that do not implement it.
+        if ($auth->requirements !== [] && $controller instanceof CapabilityRequirementAwareInterface) {
+            $controller->setRequireCapabilityRequirements($auth->requirements);
+        }
     }
 
     /**
