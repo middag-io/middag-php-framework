@@ -53,6 +53,14 @@ interface PasswordHasherInterface
      * constant-time comparison. The stored hash comes first, as in Symfony. A
      * plaintext longer than {@see self::MAX_PASSWORD_LENGTH} bytes never
      * matches.
+     *
+     * Both parameters are strings, so arguments passed in the wrong order
+     * raise no error and simply never match. Passing them by name keeps the
+     * order explicit:
+     *
+     * ```php
+     * $hasher->verify(hashedPassword: $storedHash, plainPassword: $password);
+     * ```
      */
     public function verify(string $hashedPassword, #[SensitiveParameter] string $plainPassword): bool;
 

@@ -761,6 +761,20 @@ Symfony's `PasswordHasherInterface`:
   bcrypt, so hashes already stored stay verifiable; bcrypt reads only the
   first 72 bytes of a password.
 
+Through `2.0.0-rc.9` the contract was `verify(string $plain, string $hash)`,
+plaintext first. Both parameters are strings, so a call that keeps the old
+order raises no error: it just returns false, and every login fails. Swap the
+arguments at each call site and, to make the order explicit, pass them by name:
+
+```php
+$hasher->verify(hashedPassword: $storedHash, plainPassword: $password);
+```
+
+A named call that still uses the old names (`plain:`, `hash:`) fails with an
+`Error` for an unknown named parameter instead of returning false. An
+implementation of the interface swaps and renames its parameters the same way;
+`hash()` and `needsRehash()` keep their order and only rename the parameter.
+
 ## Depending on the framework safely
 
 - Depend only on `@api` types.
