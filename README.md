@@ -131,7 +131,7 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 
 | Concern | What it does |
 |---|---|
-| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery, `AbstractModule`, `AbstractFacade`, and a per-instance WordPress-style `HookManager`. |
+| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery by Symfony's loader rules (host bindings win, an interface with several implementations gets no alias, `#[Exclude]`, `#[When]`, `#[WhenNot]` and `#[AsAlias]` honoured), `AbstractModule`, `AbstractFacade`, and a per-instance WordPress-style `HookManager`. |
 | **Http** | A PSR-15 HTTP kernel built by `HttpKernelFactory` and served outside a host by `Http\StandaloneKernel`, attribute routing (Symfony's `#[Route]`, read into a `RouteCollection` by `RouteLoader`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
 | **Inertia** | The Inertia v3 page object with `component`, `props`, `url` and `version`, plus lazy (`optional`), deferred (`defer`, `deferredProps`), rescued (`rescuedProps`) and merge props (`merge` / `deepMerge`, `matchPropsOn`), partial reloads and asset versioning. Not emitted yet: the page-level `flash` (flash messages travel as a shared prop), `encryptHistory`, `clearHistory`, `prependProps`, `scrollProps`, `onceProps` and `sharedProps`, and there is no server-side rendering. |
 | **Form** | `AbstractForm` over the `FormValidatorInterface` contract, a set of field types (text, select, date, file, and more), and an Inertia renderer. |
