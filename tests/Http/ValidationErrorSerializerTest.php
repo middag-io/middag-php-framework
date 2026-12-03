@@ -71,6 +71,32 @@ final class ValidationErrorSerializerTest extends TestCase
     }
 
     #[Test]
+    public function fallsBackToDefaultMessageWhenTheTranslatorEchoesTheKey(): void
+    {
+        $translator = new class implements TranslatorInterface {
+            public function get(string $key, string $component = '', array $params = []): string
+            {
+                return $key;
+            }
+
+            public function has(string $key, string $component = ''): bool
+            {
+                return true;
+            }
+        };
+
+        $serializer = new ValidationErrorSerializer($translator);
+
+        $out = $serializer->serialize([
+            'agent_id' => new TranslatableMessage('validation.type', 'validators', ['type' => 'numeric'], 'This value should be of type numeric.'),
+            'name' => new TranslatableMessage('validation.blank', 'validators'),
+        ]);
+
+        self::assertSame('This value should be of type numeric.', $out['agent_id']['message']);
+        self::assertSame('validation.blank', $out['name']['message']);
+    }
+
+    #[Test]
     public function passesRawStringsThroughAndSerialisesLists(): void
     {
         $serializer = new ValidationErrorSerializer(new FallbackTranslator());
