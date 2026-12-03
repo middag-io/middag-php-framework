@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Controller;
 
+use LogicException;
 use Middag\Framework\Http\Contract\ControllerInterface;
+use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
 use Middag\Framework\Http\Session\FlashBag;
 use Psr\Container\ContainerExceptionInterface;
@@ -22,7 +24,10 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Throwable;
 
 /**
  * Abstract base controller — platform-agnostic parent for all HTTP controllers.
@@ -30,6 +35,13 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * Provides PSR-11 container injection, Symfony request handling, and basic
  * response helpers. Platform adapters (Moodle, WP) extend this class to add
  * platform-specific page setup, auth, and rendering logic.
+ *
+ * The helpers that carry a Symfony `AbstractController` name follow its
+ * signature and behaviour: {@see self::redirect()},
+ * {@see self::redirectToRoute()}, {@see self::generateUrl()} and
+ * {@see self::createNotFoundException()}. The others keep their own names
+ * ({@see self::jsonResponse()}, {@see self::flash()}); `render()` is left to
+ * each host adapter, whose page rendering differs.
  *
  * @api
  *
@@ -41,10 +53,18 @@ abstract class AbstractController implements ControllerInterface
 
     protected ?Request $request = null;
 
-    /** @var array<string, mixed> */
+    /**
+     * The query parameters of the bound request; set by {@see self::initializeRequest()}.
+     *
+     * @var array<string, mixed>
+     */
     protected array $params = [];
 
-    /** @var array<string, mixed> */
+    /**
+     * The decoded body of the bound request; set by {@see self::initializeRequest()}.
+     *
+     * @var array<string, mixed>
+     */
     protected array $payload = [];
 
     /**
@@ -58,16 +78,20 @@ abstract class AbstractController implements ControllerInterface
 
     /**
      * Inject the service container.
-     * Called automatically by the HttpKernel during resolution.
+     *
+     * Called automatically by the HttpKernel during resolution. It only stores
+     * the container: the request state comes from {@see self::setRequest()}.
      */
     public function setContainer(ContainerInterface $container): void
     {
         $this->container = $container;
-        $this->initializeRequest();
     }
 
     /**
-     * Inject the current HTTP request.
+     * Inject the current HTTP request, then run {@see self::initializeRequest()}.
+     *
+     * The kernel calls it with the request it dispatches; the controller never
+     * builds a request from the PHP globals.
      */
     public function setRequest(Request $request): void
     {
@@ -76,20 +100,22 @@ abstract class AbstractController implements ControllerInterface
     }
 
     /**
-     * Host page-controller entry point.
+     * Host extension point: the adapter's entry point for its page flow.
      *
-     * Empty by default and NOT called by the kernel — the kernel invokes the
-     * route-matched action method. An adapter's page controller overrides this
-     * and invokes it from its own flow to apply auth, context resolution, and
-     * page setup.
+     * Empty by default. The kernel invokes the route-matched action, not this
+     * method; a host adapter overrides it to apply its login, context and page
+     * setup, and calls it from its own flow (from {@see self::preHandle()} or
+     * before rendering).
      */
     public function handle(): void {}
 
     /**
-     * Pre-handle hook: run before handle() in the kernel pipeline.
+     * Host extension point: runs before every route-matched action.
      *
-     * Empty by default. Subclasses override to configure auth flags
-     * and call parent::pre_handle() or handle() explicitly.
+     * The kernel calls it after the route's auth flags are applied and before
+     * the action's arguments are resolved. Empty by default; a host adapter
+     * overrides it to run its own checks (login, capabilities, CSRF) or to call
+     * {@see self::handle()}.
      */
     public function preHandle(): void {}
 
@@ -107,6 +133,26 @@ abstract class AbstractController implements ControllerInterface
      * @param string             $context      Platform-specific context type the adapter interprets
      */
     public function setRequireCapabilities(array $capabilities, string $context = 'system', int $instanceId = 0): void {}
+
+    /**
+     * The service container.
+     *
+     * @throws LogicException when no container was injected: the controller
+     *                        was built outside the kernel, which is what calls
+     *                        {@see self::setContainer()}
+     */
+    protected function container(): ContainerInterface
+    {
+        if (!isset($this->container)) {
+            throw new LogicException(sprintf(
+                '%s has no service container: it was constructed outside the HTTP kernel, which is what calls '
+                . 'setContainer(). Resolve it through the kernel, or call setContainer() before using it.',
+                static::class,
+            ));
+        }
+
+        return $this->container;
+    }
 
     /**
      * Retrieve a service from the container safely.
@@ -175,24 +221,55 @@ abstract class AbstractController implements ControllerInterface
     }
 
     /**
-     * Redirect to a named route, resolving `{param}` placeholders.
+     * Redirect to a named route, as Symfony's `AbstractController::redirectToRoute()`.
      *
-     * Defaults to 303 See Other — the status Inertia expects after a write so
-     * the client re-GETs the destination. Requires a Symfony
-     * {@see UrlGeneratorInterface} bound in the container (the standalone boot
-     * wires one over the app's RouteCollection); throws if none is available.
+     * Same signature and default status (302) as Symfony. The kernel upgrades a
+     * 301/302 answering an Inertia write (POST, PUT, PATCH, DELETE) to 303, so
+     * an Inertia form needs no explicit status.
      *
-     * @param array<string, mixed> $params
+     * @param array<string, mixed> $parameters
+     *
+     * @throws RouteNotFoundException when no route carries that name
+     * @throws RuntimeException       when no {@see UrlGeneratorInterface} is bound
      */
-    protected function redirectToRoute(string $name, array $params = [], int $status = Response::HTTP_SEE_OTHER): RedirectResponse
+    protected function redirectToRoute(string $route, array $parameters = [], int $status = Response::HTTP_FOUND): RedirectResponse
+    {
+        return $this->redirect($this->generateUrl($route, $parameters), $status);
+    }
+
+    /**
+     * Generate a URL for a named route, as Symfony's `AbstractController::generateUrl()`.
+     *
+     * Requires a Symfony {@see UrlGeneratorInterface} bound in the container
+     * (the standalone boot wires one over the app's RouteCollection).
+     *
+     * @param array<string, mixed> $parameters
+     * @param int                  $referenceType one of the UrlGeneratorInterface constants
+     *
+     * @throws RouteNotFoundException when no route carries that name
+     * @throws RuntimeException       when no {@see UrlGeneratorInterface} is bound
+     */
+    protected function generateUrl(string $route, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH): string
     {
         $generator = $this->getService(UrlGeneratorInterface::class);
 
         if (!$generator instanceof UrlGeneratorInterface) {
-            throw new RuntimeException('No UrlGeneratorInterface bound; cannot resolve route "' . $name . '".');
+            throw new RuntimeException('No UrlGeneratorInterface bound; cannot resolve route "' . $route . '".');
         }
 
-        return new RedirectResponse($generator->generate($name, $params), $status);
+        return $generator->generate($route, $parameters, $referenceType);
+    }
+
+    /**
+     * Return a 404 exception to throw, as Symfony's `AbstractController::createNotFoundException()`.
+     *
+     *     throw $this->createNotFoundException('Task not found');
+     *
+     * The kernel answers it with a 404 and the message.
+     */
+    protected function createNotFoundException(string $message = 'Not Found', ?Throwable $previous = null): NotFoundHttpException
+    {
+        return new NotFoundHttpException($message, $previous);
     }
 
     /**
@@ -228,10 +305,52 @@ abstract class AbstractController implements ControllerInterface
         }
     }
 
-    private function initializeRequest(): void
+    /**
+     * Whether the current request is an Inertia visit (`X-Inertia: true`).
+     */
+    protected function isInertiaRequest(): bool
+    {
+        return $this->request instanceof Request && $this->request->headers->get('X-Inertia') === 'true';
+    }
+
+    /**
+     * Send the client to a named route outside the Inertia app: a 409 with
+     * `X-Inertia-Location` for an Inertia visit, a plain redirect otherwise.
+     *
+     * Delegates to {@see InertiaAdapter::location()}.
+     *
+     * @param array<string, mixed> $params
+     */
+    protected function inertiaLocation(string $route, array $params = []): RedirectResponse|Response
+    {
+        return InertiaAdapter::location($route, $params);
+    }
+
+    /**
+     * Redirect to a named Inertia page with 303 See Other, so the client
+     * follows with a GET.
+     *
+     * Delegates to {@see InertiaAdapter::redirect()}.
+     *
+     * @param array<string, mixed> $params
+     */
+    protected function inertiaRedirect(string $route, array $params = []): RedirectResponse
+    {
+        return InertiaAdapter::redirect($route, $params);
+    }
+
+    /**
+     * Hook run each time {@see self::setRequest()} binds a request.
+     *
+     * Fills {@see self::$params} with the query string and
+     * {@see self::$payload} with the decoded body of the bound request. A host
+     * adapter overrides it to set up or reset its own per-request state, and
+     * calls `parent::initializeRequest()`.
+     */
+    protected function initializeRequest(): void
     {
         if (!$this->request instanceof Request) {
-            $this->request = Request::createFromGlobals();
+            return;
         }
 
         $this->params = $this->request->query->all();

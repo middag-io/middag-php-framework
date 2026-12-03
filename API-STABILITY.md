@@ -574,6 +574,31 @@ run. A `null` value reaches a nullable argument as `null`. The arguments of
 a route closure are resolved inside its route middleware chain, so a
 middleware that refuses the request answers before any argument is coerced.
 
+## Controller base
+
+`Http\Controller\AbstractController` is the base the host adapters extend.
+
+- The helpers that share a name with Symfony's `AbstractController` share its
+  signature and behaviour: `redirect(string $url, int $status = 302)`,
+  `redirectToRoute(string $route, array $parameters = [], int $status = 302)`,
+  `generateUrl(string $route, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH)`
+  and `createNotFoundException(string $message = 'Not Found', ?Throwable $previous = null)`.
+  A route name with no route throws Symfony's `RouteNotFoundException`;
+  `generateUrl()` and `redirectToRoute()` throw a `RuntimeException` when no
+  `UrlGeneratorInterface` is bound.
+- `jsonResponse()`, `flash()` and `redirectBack()` keep their own names.
+  `render()` is not part of the base: each host adapter renders its own way.
+- `setContainer()` only stores the container. `setRequest()` stores the
+  request the kernel dispatches and runs the `initializeRequest()` hook, which
+  fills `$params` and `$payload` from it; the controller never builds a
+  request from the PHP globals.
+- Host extension points: `preHandle()` (run by the kernel before every
+  action), `handle()` (the adapter's page flow, never called by the kernel),
+  and `initializeRequest()` (a subclass calls the parent).
+- `container()` returns the injected container and throws a `LogicException`
+  when there is none. `isInertiaRequest()`, `inertiaLocation()` and
+  `inertiaRedirect()` delegate to `InertiaAdapter`.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and

@@ -105,6 +105,28 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 
 Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
 
+### Controller helpers
+
+`AbstractController` keeps the names and signatures of Symfony's `AbstractController` where it has the same helper: `redirect()`, `redirectToRoute(string $route, array $parameters = [], int $status = 302)`, `generateUrl()` and `createNotFoundException()`. A route name with no route throws Symfony's `RouteNotFoundException`. The kernel upgrades a 301 or 302 that answers an Inertia write to 303, so an Inertia form needs no explicit status.
+
+```php
+use Middag\Framework\Http\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+
+final class TaskController extends AbstractController
+{
+    public function complete(int $id, TaskList $tasks): RedirectResponse
+    {
+        $task = $tasks->find($id) ?? throw $this->createNotFoundException('Task not found');
+        $tasks->complete($task);
+
+        return $this->redirectToRoute('tasks.show', ['id' => $id]);
+    }
+}
+```
+
+The controller reads the request the kernel dispatches (`setRequest()`), never the PHP globals. A host adapter extends the base through `preHandle()`, `handle()` and the `initializeRequest()` hook, which runs each time a request is bound. `container()` returns the injected container and throws a `LogicException` when the controller was built outside the kernel. `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate to `InertiaAdapter`. `jsonResponse()` and `flash()` keep their own names; `render()` belongs to each host adapter.
+
 ### Cross-origin calls
 
 There is no global CORS preflight. A route called from another origin declares `#[Cors]`, and its `headers` must list every non-simple request header the client sends; without `headers`, a browser refuses a `Content-Type: application/json` request:

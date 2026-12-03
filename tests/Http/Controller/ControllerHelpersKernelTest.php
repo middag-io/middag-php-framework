@@ -1,0 +1,153 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Http\Controller;
+
+use Middag\Framework\Http\Controller\AbstractController;
+use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\Response\ThrowableResponseMapper;
+use Middag\Framework\Tests\Http\Fixture\HelperActionsController;
+use Nyholm\Psr7\Factory\Psr17Factory;
+use Nyholm\Psr7\ServerRequest;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
+use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
+use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\Routing\Exception\RouteNotFoundException;
+use Symfony\Component\Routing\Generator\UrlGenerator;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+
+/**
+ * The Symfony-named controller helpers, seen through the kernel.
+ *
+ * @internal
+ */
+#[CoversClass(AbstractController::class)]
+final class ControllerHelpersKernelTest extends TestCase
+{
+    #[Test]
+    public function createNotFoundExceptionIsAnsweredWithA404(): void
+    {
+        $response = $this->handle((new ServerRequest('GET', '/missing'))->withHeader('Accept', 'application/json'));
+
+        $this->assertSame(404, $response->getStatusCode());
+        $body = json_decode((string) $response->getBody(), true);
+        $this->assertIsArray($body);
+        $this->assertSame('Task 7 not found', $body['message']);
+        $this->assertSame('not_found', $body['error']);
+    }
+
+    #[Test]
+    public function redirectToRouteDefaultsTo302AsInSymfony(): void
+    {
+        $response = $this->handle(new ServerRequest('GET', '/to-route'));
+
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame('/tasks/5', $response->getHeaderLine('Location'));
+    }
+
+    #[Test]
+    public function redirectToRouteAfterAnInertiaWriteIsUpgradedTo303(): void
+    {
+        $response = $this->handle((new ServerRequest('POST', '/to-route'))->withHeader('X-Inertia', 'true'));
+
+        $this->assertSame(303, $response->getStatusCode());
+        $this->assertSame('/tasks/5', $response->getHeaderLine('Location'));
+    }
+
+    #[Test]
+    public function redirectToAnUnknownRouteThrowsRouteNotFoundException(): void
+    {
+        $this->expectException(RouteNotFoundException::class);
+
+        $this->kernel()->handle(
+            (new ServerRequest('GET', '/to-unknown'))->withAttribute(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE, true),
+        );
+    }
+
+    #[Test]
+    public function generateUrlTakesTheSymfonyReferenceType(): void
+    {
+        $response = $this->handle(new ServerRequest('GET', 'http://example.test/url'));
+
+        $this->assertSame(
+            ['path' => '/tasks/5', 'absolute' => 'http://example.test/tasks/5'],
+            json_decode((string) $response->getBody(), true),
+        );
+    }
+
+    #[Test]
+    public function theControllerReadsTheDispatchedRequest(): void
+    {
+        $request = (new ServerRequest('POST', '/state?page=2', ['Content-Type' => 'application/json', 'X-Inertia' => 'true']))
+            ->withQueryParams(['page' => '2'])
+            ->withBody((new Psr17Factory())->createStream('{"title":"Write docs"}'));
+
+        $response = $this->handle($request);
+
+        $this->assertSame(
+            ['params' => ['page' => '2'], 'payload' => ['title' => 'Write docs'], 'inertia' => true],
+            json_decode((string) $response->getBody(), true),
+        );
+    }
+
+    private function handle(ServerRequest $request): ResponseInterface
+    {
+        return $this->kernel()->handle($request);
+    }
+
+    private function kernel(): HttpKernel
+    {
+        $routes = new RouteCollection();
+        $routes->add('tasks.show', new Route('/tasks/{id}', ['_controller' => [HelperActionsController::class, 'state']]));
+        $routes->add('missing', new Route('/missing', ['_controller' => [HelperActionsController::class, 'missing']]));
+        $routes->add('to_route', new Route('/to-route', ['_controller' => [HelperActionsController::class, 'toRoute']]));
+        $routes->add('to_unknown', new Route('/to-unknown', ['_controller' => [HelperActionsController::class, 'toUnknownRoute']]));
+        $routes->add('url', new Route('/url', ['_controller' => [HelperActionsController::class, 'url']]));
+        $routes->add('state', new Route('/state', ['_controller' => [HelperActionsController::class, 'state']]));
+
+        $context = new RequestContext();
+        $generator = new UrlGenerator($routes, $context);
+        $psr17 = new Psr17Factory();
+
+        return new HttpKernel(
+            new readonly class($generator) implements ContainerInterface {
+                public function __construct(private UrlGeneratorInterface $generator) {}
+
+                public function get(string $id): mixed
+                {
+                    if ($id === UrlGeneratorInterface::class) {
+                        return $this->generator;
+                    }
+
+                    throw new RuntimeException('Unbound service: ' . $id);
+                }
+
+                public function has(string $id): bool
+                {
+                    return $id === UrlGeneratorInterface::class;
+                }
+            },
+            $routes,
+            $context,
+            new HttpFoundationFactory(),
+            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
+        );
+    }
+}

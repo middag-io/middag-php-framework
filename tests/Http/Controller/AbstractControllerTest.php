@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Controller;
 
+use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Http\Session\FlashBag;
@@ -26,11 +27,14 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
+use Throwable;
 
 /**
  * @internal
@@ -39,12 +43,100 @@ use Symfony\Component\Routing\RouteCollection;
 final class AbstractControllerTest extends TestCase
 {
     #[Test]
-    public function setContainerWithoutARequestBuildsOneFromGlobals(): void
+    public function setContainerLeavesTheRequestStateAlone(): void
     {
         $controller = new AbstractControllerTestController();
         $controller->setContainer($this->container());
 
-        $this->assertInstanceOf(Request::class, $controller->exposeRequest());
+        $this->assertNotInstanceOf(Request::class, $controller->exposeRequest());
+        $this->assertSame([], $controller->exposeParams());
+        $this->assertSame([], $controller->exposePayload());
+    }
+
+    #[Test]
+    public function setContainerDoesNotRunTheRequestHook(): void
+    {
+        $controller = new AbstractControllerTestController();
+        $controller->setContainer($this->container());
+        $controller->setRequest(Request::create('/tasks', 'GET'));
+
+        $this->assertSame([], $controller->exposePayload());
+        $this->assertSame(1, $controller->initializations);
+    }
+
+    #[Test]
+    public function initializeRequestIsAHookRunOncePerBoundRequest(): void
+    {
+        $controller = new AbstractControllerTestController();
+        $controller->setRequest(Request::create('/a?x=1'));
+        $controller->setRequest(Request::create('/b?y=2'));
+
+        $this->assertSame(2, $controller->initializations);
+        $this->assertSame(['y' => '2'], $controller->exposeParams());
+    }
+
+    #[Test]
+    public function containerThrowsAClearLogicExceptionWithoutOne(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('has no service container');
+
+        (new AbstractControllerTestController())->exposeContainer();
+    }
+
+    #[Test]
+    public function containerReturnsTheInjectedContainer(): void
+    {
+        $container = $this->container();
+        $controller = new AbstractControllerTestController();
+        $controller->setContainer($container);
+
+        $this->assertSame($container, $controller->exposeContainer());
+    }
+
+    #[Test]
+    public function generateUrlAndRedirectToRouteThrowRouteNotFoundForAnUnknownName(): void
+    {
+        $controller = new AbstractControllerTestController();
+        $controller->setContainer($this->container([UrlGeneratorInterface::class => $this->urlGenerator()]));
+
+        try {
+            $controller->exposeGenerateUrl('tasks.unknown');
+            $this->fail('generateUrl() should throw.');
+        } catch (RouteNotFoundException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $this->expectException(RouteNotFoundException::class);
+        $controller->exposeRedirectToRoute('tasks.unknown');
+    }
+
+    #[Test]
+    public function createNotFoundExceptionFollowsTheSymfonySignature(): void
+    {
+        $previous = new RuntimeException('db miss');
+        $controller = new AbstractControllerTestController();
+
+        $default = $controller->exposeCreateNotFoundException();
+        $this->assertSame('Not Found', $default->getMessage());
+        $this->assertSame(404, $default->getStatusCode());
+
+        $custom = $controller->exposeCreateNotFoundException('Task 7 not found', $previous);
+        $this->assertSame('Task 7 not found', $custom->getMessage());
+        $this->assertSame($previous, $custom->getPrevious());
+    }
+
+    #[Test]
+    public function isInertiaRequestReadsTheXInertiaHeader(): void
+    {
+        $controller = new AbstractControllerTestController();
+        $this->assertFalse($controller->exposeIsInertiaRequest());
+
+        $controller->setRequest(Request::create('/tasks'));
+        $this->assertFalse($controller->exposeIsInertiaRequest());
+
+        $controller->setRequest(Request::create('/tasks', server: ['HTTP_X_INERTIA' => 'true']));
+        $this->assertTrue($controller->exposeIsInertiaRequest());
     }
 
     #[Test]
@@ -187,7 +279,7 @@ final class AbstractControllerTest extends TestCase
 
         $response = $controller->exposeRedirectToRoute('tasks.show', ['id' => 5]);
 
-        $this->assertSame(303, $response->getStatusCode());
+        $this->assertSame(302, $response->getStatusCode());
         $this->assertSame('/tasks/5', $response->getTargetUrl());
     }
 
@@ -284,6 +376,33 @@ final class AbstractControllerTest extends TestCase
  */
 final class AbstractControllerTestController extends AbstractController
 {
+    public int $initializations = 0;
+
+    public function exposeContainer(): ContainerInterface
+    {
+        return $this->container();
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     */
+    public function exposeGenerateUrl(string $route, array $parameters = []): string
+    {
+        return $this->generateUrl($route, $parameters);
+    }
+
+    public function exposeCreateNotFoundException(string $message = 'Not Found', ?Throwable $previous = null): NotFoundHttpException
+    {
+        return !$previous instanceof Throwable && $message === 'Not Found'
+            ? $this->createNotFoundException()
+            : $this->createNotFoundException($message, $previous);
+    }
+
+    public function exposeIsInertiaRequest(): bool
+    {
+        return $this->isInertiaRequest();
+    }
+
     public function exposeRequest(): ?Request
     {
         return $this->request;
@@ -333,9 +452,9 @@ final class AbstractControllerTestController extends AbstractController
     /**
      * @param array<string, mixed> $params
      */
-    public function exposeRedirectToRoute(string $name, array $params = []): RedirectResponse
+    public function exposeRedirectToRoute(string $route, array $params = []): RedirectResponse
     {
-        return $this->redirectToRoute($name, $params);
+        return $this->redirectToRoute($route, $params);
     }
 
     public function exposeRedirectBack(): RedirectResponse
@@ -346,5 +465,11 @@ final class AbstractControllerTestController extends AbstractController
     public function exposeFlash(string $key, mixed $value): void
     {
         $this->flash($key, $value);
+    }
+
+    protected function initializeRequest(): void
+    {
+        ++$this->initializations;
+        parent::initializeRequest();
     }
 }

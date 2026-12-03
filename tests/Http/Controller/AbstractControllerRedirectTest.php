@@ -44,7 +44,7 @@ final class AbstractControllerRedirectTest extends TestCase
         $response = $controller->callRedirectToRoute('tasks.show', ['id' => 5]);
 
         $this->assertInstanceOf(RedirectResponse::class, $response);
-        $this->assertSame(303, $response->getStatusCode());
+        $this->assertSame(302, $response->getStatusCode());
         $this->assertSame('/tasks/5', $response->getTargetUrl());
     }
 
@@ -93,9 +93,9 @@ final class AbstractControllerRedirectTest extends TestCase
     {
         $controller = new class extends AbstractController {
             /** @param array<string, mixed> $params */
-            public function callRedirectToRoute(string $name, array $params): RedirectResponse
+            public function callRedirectToRoute(string $route, array $params): RedirectResponse
             {
-                return $this->redirectToRoute($name, $params);
+                return $this->redirectToRoute($route, $params);
             }
 
             public function callRedirectBack(): RedirectResponse
