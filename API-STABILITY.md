@@ -667,9 +667,10 @@ route set of existing controllers in these ways:
 - A route that is not loaded does not exist: its URL answers 404 like any
   unknown path, never 403 or 405.
 
-The value comes from the host. The Moodle and WordPress adapters pass their
-own environment, mapped to these names. A standalone app passes the value it
-runs in. The framework's environment names map as `development` to `dev`,
+The value comes from whoever builds the `RouteLoader`: a host adapter passes
+its own environment mapped to these names, and a standalone app passes the
+value it runs in. An adapter that builds its loader without `env` loads no
+env-bound route. The framework's environment names map as `development` to `dev`,
 `testing` to `test` and `production` (and any other name) to `prod`.
 
 ## Route arguments
