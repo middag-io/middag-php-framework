@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Fixture;
 use Middag\Framework\Http\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
@@ -32,6 +33,11 @@ final class HelperActionsController extends AbstractController
     public function toRoute(): RedirectResponse
     {
         return $this->redirectToRoute('tasks.show', ['id' => 5]);
+    }
+
+    public function toRouteSeeOther(): RedirectResponse
+    {
+        return $this->redirectToRoute('tasks.show', ['id' => 5], Response::HTTP_SEE_OTHER);
     }
 
     public function toUnknownRoute(): RedirectResponse

@@ -19,6 +19,7 @@ use Middag\Framework\Tests\Http\Fixture\HelperActionsController;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -72,6 +73,48 @@ final class ControllerHelpersKernelTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('writeMethods')]
+    public function redirectToRouteAfterAWriteWithoutInertiaKeeps302AsInSymfony(string $method): void
+    {
+        $response = $this->handle(new ServerRequest($method, '/to-route'));
+
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame('/tasks/5', $response->getHeaderLine('Location'));
+    }
+
+    #[Test]
+    #[DataProvider('writeMethods')]
+    public function redirectToRouteKeepsAnExplicit303AfterAWriteWithoutInertia(string $method): void
+    {
+        $response = $this->handle(new ServerRequest($method, '/to-route-see-other'));
+
+        $this->assertSame(303, $response->getStatusCode());
+        $this->assertSame('/tasks/5', $response->getHeaderLine('Location'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function writeMethods(): iterable
+    {
+        yield 'POST' => ['POST'];
+
+        yield 'PUT' => ['PUT'];
+
+        yield 'PATCH' => ['PATCH'];
+
+        yield 'DELETE' => ['DELETE'];
+    }
+
+    #[Test]
+    public function redirectToRouteAfterAnInertiaPutIsUpgradedTo303(): void
+    {
+        $response = $this->handle((new ServerRequest('PUT', '/to-route'))->withHeader('X-Inertia', 'true'));
+
+        $this->assertSame(303, $response->getStatusCode());
+    }
+
+    #[Test]
     public function redirectToAnUnknownRouteThrowsRouteNotFoundException(): void
     {
         $this->expectException(RouteNotFoundException::class);
@@ -118,6 +161,7 @@ final class ControllerHelpersKernelTest extends TestCase
         $routes->add('tasks.show', new Route('/tasks/{id}', ['_controller' => [HelperActionsController::class, 'state']]));
         $routes->add('missing', new Route('/missing', ['_controller' => [HelperActionsController::class, 'missing']]));
         $routes->add('to_route', new Route('/to-route', ['_controller' => [HelperActionsController::class, 'toRoute']]));
+        $routes->add('to_route_see_other', new Route('/to-route-see-other', ['_controller' => [HelperActionsController::class, 'toRouteSeeOther']]));
         $routes->add('to_unknown', new Route('/to-unknown', ['_controller' => [HelperActionsController::class, 'toUnknownRoute']]));
         $routes->add('url', new Route('/url', ['_controller' => [HelperActionsController::class, 'url']]));
         $routes->add('state', new Route('/state', ['_controller' => [HelperActionsController::class, 'state']]));
