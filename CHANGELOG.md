@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0-rc.5](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.4...v2.0.0-rc.5) (2026-12-03)
+
+
+### Documentation
+
+* add UPGRADING.md that starts at 2.0.0 ([65aba0d](https://github.com/middag-io/middag-php-framework/commit/65aba0dde86a213dedcb4c96f0926b8e4e467ad8))
+* drop the PHP support sentence the hub does not state ([0fecb08](https://github.com/middag-io/middag-php-framework/commit/0fecb08504fba34df620525eb781eb5e85b0daa7))
+* state the support and floor rules in the words of the normative hub pages ([d1be736](https://github.com/middag-io/middag-php-framework/commit/d1be7365461074d62ca3bb96ad04c9e16f9a4737))
+* state what TranslatorInterface::has() promises ([1f17ccd](https://github.com/middag-io/middag-php-framework/commit/1f17ccdb38d28380a6386d59f454c5011b0343ca))
+* text and governance before 2.0.0 ([d493a0e](https://github.com/middag-io/middag-php-framework/commit/d493a0efbbfe119afa8592b5de85ba9377deaaf6))
+
 ## [2.0.0-rc.4](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.3...v2.0.0-rc.4) (2026-12-02)
 
 
