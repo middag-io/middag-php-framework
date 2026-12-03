@@ -25,18 +25,35 @@ use InvalidArgumentException;
  */
 final readonly class Address
 {
+    public string $email;
+
     /**
-     * @throws InvalidArgumentException when the email is empty, has no "@",
-     *                                  contains whitespace, or has an empty
-     *                                  local-part or domain
+     * Display name, or null when none was given or nothing is left of it.
      */
-    public function __construct(
-        public string $email,
-        public ?string $name = null,
-    ) {
-        if (preg_match('/^[^@\s]+@[^@\s]+$/', $this->email) !== 1) {
-            throw new InvalidArgumentException(sprintf('"%s" is not a valid email address.', $this->email));
+    public ?string $name;
+
+    /**
+     * Like symfony/mime's Address, control characters (CR and LF included)
+     * are stripped from the display name and the result is trimmed, so the
+     * name can never break a header line; a name left empty becomes null.
+     *
+     * @throws InvalidArgumentException when the email is empty, has no "@",
+     *                                  contains whitespace or a line break,
+     *                                  or has an empty local-part or domain
+     */
+    public function __construct(string $email, ?string $name = null)
+    {
+        if (preg_match('/^[^@\s]+@[^@\s]+$/D', $email) !== 1) {
+            throw new InvalidArgumentException(sprintf('"%s" is not a valid email address.', $email));
         }
+
+        $this->email = $email;
+
+        if ($name !== null) {
+            $name = trim((string) preg_replace('/[\x00-\x08\x0A-\x1F\x7F]/', '', $name));
+        }
+
+        $this->name = $name === '' ? null : $name;
     }
 
     /**
