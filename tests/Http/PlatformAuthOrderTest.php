@@ -84,7 +84,7 @@ final class PlatformAuthOrderTest extends TestCase
         $kernel = new class($this->container(), $routes, new RequestContext(), new HttpFoundationFactory(), new PsrHttpFactory($psr17, $psr17, $psr17, $psr17)) extends HttpKernel {
             protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
             {
-                $attributes = new ReflectionMethod($controller, $method)->getAttributes(PlatformCheckOptOut::class);
+                $attributes = (new ReflectionMethod($controller, $method))->getAttributes(PlatformCheckOptOut::class);
 
                 if ($attributes !== [] && $controller instanceof PlatformAuthController) {
                     $controller->relaxPlatformCheck();
@@ -92,7 +92,7 @@ final class PlatformAuthOrderTest extends TestCase
             }
         };
 
-        $response = $kernel->handle(new ServerRequest('GET', '/' . $action)->withHeader('Accept', 'application/json'));
+        $response = $kernel->handle((new ServerRequest('GET', '/' . $action))->withHeader('Accept', 'application/json'));
 
         $this->assertSame(200, $response->getStatusCode());
 

@@ -120,7 +120,7 @@ final class NativePasswordHasherTest extends TestCase
             foreach (['hash' => 'plainPassword', 'verify' => 'plainPassword'] as $method => $name) {
                 $parameter = null;
 
-                foreach (new ReflectionMethod($type, $method)->getParameters() as $candidate) {
+                foreach ((new ReflectionMethod($type, $method))->getParameters() as $candidate) {
                     if ($candidate->getName() === $name) {
                         $parameter = $candidate;
                     }
