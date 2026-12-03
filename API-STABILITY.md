@@ -605,6 +605,52 @@ unless the container already holds it. `loadRoutes()` with a null class loads
 nothing and throws an `InvalidArgumentException` for a class that does not
 exist or is abstract; `discoverRoutes()` skips abstract classes.
 
+Every consumer of the collection reads the same `_controller`: the HTTP kernel
+dispatches it, a host page that matches a path itself calls `[class, method]`
+on the controller the container holds, and a host REST registrar walks the
+`RouteCollection` and destructures `[$class, $method]` from each route.
+Matching is Symfony's `RedirectableUrlMatcher` through the kernel: an unknown
+path answers 404, a known path with another method 405 with Symfony's `Allow`
+list, `HEAD` is served by a `GET` route without a body, a `GET` or `HEAD`
+request that differs only by a trailing slash, or that reaches an `https`
+route over `http`, is redirected (301) keeping the host, a non-default port
+and the query string, and a route with a higher `priority` is tried first.
+
+### Route changes from `2.0.0-rc.9`
+
+Up to `2.0.0-rc.9`, `RouteLoader` read `#[Route]` itself and applied only
+`path`, `name`, `requirements`, `defaults` and `methods` of the method, and the
+path and name prefixes of the class. Reading through Symfony changes the
+route set of existing controllers in these ways:
+
+- **Empty path under a class prefix.** `#[Route('/api')]` on the class with
+  `#[Route('')]` on a method is `/api`; it was `/api/`. `/api/` now answers a
+  301 to `/api` for `GET` and `HEAD`, and 404 for other methods. Generate
+  URLs by route name rather than writing them.
+- **Invokable classes.** A class with `__invoke()` and a `#[Route]` only on
+  the class now registers that route for `[class, '__invoke']`; it registered
+  none.
+- **Class-level arguments.** The class `#[Route]`'s `methods`, `host`,
+  `schemes`, `requirements`, `defaults` and `condition` now apply to every
+  route of the class, so a route that answered any method, host or scheme can
+  now answer 405, 404 or a 301 to `https`.
+- **Method arguments that were ignored.** `host`, `schemes`, `condition`,
+  `options`, `utf8`, `priority`, `alias` and `env` now apply. A localized path
+  registers one route per locale (`about.en`, `about.fr`) instead of the first
+  path under the bare name. A route or class with `env` is skipped unless
+  `RouteLoader` gets that environment (see [Route env](#route-env)); it was
+  loaded everywhere.
+- **Optional placeholders.** A method parameter with a default value makes its
+  placeholder optional: `#[Route('/pages/{page}')]` on
+  `pages(int $page = 1)` also matches `/pages`, which answered 404.
+- **Repeated unnamed routes.** Several `#[Route]` without `name` on one method
+  each register, as `<generated>`, `<generated>_1`, `<generated>_2`; the later
+  ones replaced the earlier under one name, so only the last path was served.
+- **Generated names.** A route without `name` still gets the lowercased class
+  and method, and a method with a single route also gets the alias
+  `Class::method`. `name: ''` is now the empty name, as in Symfony; it got
+  the generated name. Omit `name` to get a generated one.
+
 ### Route env
 
 `RouteLoader` takes the environment as its constructor argument,
