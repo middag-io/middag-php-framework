@@ -19,6 +19,7 @@ use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Kernel\ServiceProvider;
 use Middag\Framework\Tests\Form\Fixture\ProfileDto;
+use Middag\Framework\Tests\Form\Fixture\StatusDto;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Shared\Enum\FieldType;
@@ -156,6 +157,65 @@ final class FieldSchemaReaderTest extends TestCase
         self::assertInstanceOf(FieldMessage::class, $errors['name']);
         self::assertSame('validation.not_blank', $errors['name']->key);
         self::assertSame([], $validator->validate($fields, ['email' => 'ada@example.com', 'name' => 'Ada']));
+    }
+
+    public function testAFormEncodedIntegerPassesATypeConstraint(): void
+    {
+        $dto = new class {
+            #[Field]
+            #[Assert\Type('integer')]
+            #[Assert\Range(min: 18)]
+            public int $age = 0;
+        };
+
+        $fields = (new FieldSchemaReader())->read($dto::class);
+        $validator = new FormValidator(new ConditionEvaluator());
+
+        self::assertSame([], $validator->validate($fields, ['age' => '42']));
+
+        $errors = $validator->validate($fields, ['age' => '12']);
+        self::assertInstanceOf(FieldMessage::class, $errors['age']);
+        self::assertSame('validation.range.too_low', $errors['age']->key);
+
+        $errors = $validator->validate($fields, ['age' => 'abc']);
+        self::assertArrayHasKey('age', $errors);
+    }
+
+    public function testAChoiceCallbackNamingAStaticMethodIsBoundToTheClass(): void
+    {
+        $fields = (new FieldSchemaReader())->read(StatusDto::class);
+        $validator = new FormValidator(new ConditionEvaluator());
+
+        self::assertSame([], $validator->validate($fields, ['status' => 'open']));
+
+        $errors = $validator->validate($fields, ['status' => 'bogus']);
+        self::assertInstanceOf(FieldMessage::class, $errors['status']);
+        self::assertSame('validation.choice', $errors['status']->key);
+    }
+
+    public function testConstraintsThatNeedTheObjectAreLeftToTheHydratedDto(): void
+    {
+        $dto = new class {
+            #[Field]
+            public string $password = '';
+
+            #[Field]
+            #[Assert\EqualTo(propertyPath: 'password')]
+            #[Assert\Callback('checkRepeat')]
+            #[Assert\Sequentially([new Assert\NotNull(), new Assert\NotEqualTo(propertyPath: 'password')])]
+            #[Assert\Length(min: 3)]
+            public string $repeat = '';
+
+            public function checkRepeat(): void {}
+        };
+
+        $fields = (new FieldSchemaReader())->read($dto::class);
+        $rules = $fields[1]->toDefinition()->attributes['custom_rules'] ?? [];
+
+        self::assertIsArray($rules);
+        self::assertCount(1, $rules);
+        self::assertInstanceOf(Assert\Length::class, $rules[0]);
+        self::assertSame([], (new FormValidator(new ConditionEvaluator()))->validate($fields, ['password' => 'secret', 'repeat' => 'other']));
     }
 
     /**

@@ -36,7 +36,10 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * bag: required (NotBlank, static or condition-based), max/min/pattern
  * (interpreted by field type — numeric value vs string length), plus any custom
  * Symfony constraint attached via `AbstractField::rule()`. A custom `NotBlank`
- * rule makes the field required and replaces the default one.
+ * rule makes the field required and replaces the default one. Before the
+ * custom constraints run, a string submitted to an INT, FLOAT or CHECKBOX field is
+ * converted to that type when it can be (`'42'` becomes `42`), as
+ * `#[ValidatedDto]` does, so a `Type('integer')` rule accepts a form post.
  *
  * A select, native select, radio or multiselect with static options only
  * accepts their values (Symfony's `Choice`, `multiple` for the multiselect;
@@ -146,6 +149,12 @@ final readonly class FormValidator implements FormValidatorInterface
             array_push($violations, ...$validator->validate($value, $constraints));
         }
 
+        $custom = $this->customConstraints($def->attributes);
+
+        if ($custom !== []) {
+            array_push($violations, ...$validator->validate($this->typedValue($def, $value), $custom));
+        }
+
         $choices = $this->allowedChoices($def);
 
         if ($choices === null || $value === null || $value === '') {
@@ -163,6 +172,27 @@ final readonly class FormValidator implements FormValidatorInterface
         array_push($violations, ...$choice);
 
         return $violations;
+    }
+
+    /**
+     * A submitted string as the field's type, the way `#[ValidatedDto]`
+     * converts it before validating: an integer string for an INT field, a
+     * numeric string for a FLOAT field and a boolean string for a CHECKBOX
+     * field. A value that does not convert is left as submitted, so a type
+     * constraint reports it.
+     */
+    private function typedValue(FieldDefinition $def, mixed $value): mixed
+    {
+        if (!is_string($value)) {
+            return $value;
+        }
+
+        return match ($def->type) {
+            FieldType::Int => preg_match('/^-?\d++$/', $value) === 1 ? (int) $value : $value,
+            FieldType::Float => is_numeric($value) ? (float) $value : $value,
+            FieldType::Checkbox => filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $value,
+            default => $value,
+        };
     }
 
     /**
@@ -260,7 +290,7 @@ final readonly class FormValidator implements FormValidatorInterface
      * `max`/`min` bound the numeric value for INT/FLOAT fields and the string
      * length for every other type; `pattern` applies to non-numeric fields only.
      * Custom Symfony constraints carried in `attributes['custom_rules']` are
-     * appended verbatim.
+     * validated separately, against the typed value ({@see self::typedValue()}).
      *
      * @return list<Constraint>
      */
@@ -289,10 +319,6 @@ final readonly class FormValidator implements FormValidatorInterface
 
         if (!$isNumericField && isset($attributes['pattern'])) {
             $constraints[] = new Assert\Regex((string) $attributes['pattern']);
-        }
-
-        foreach ($this->customConstraints($attributes) as $constraint) {
-            $constraints[] = $constraint;
         }
 
         return $constraints;
