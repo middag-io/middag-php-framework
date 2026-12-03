@@ -314,6 +314,18 @@ final class FormValidatorTest extends TestCase
         self::assertSame('validation.type', $errors['status']->key);
     }
 
+    #[Test]
+    public function aNotBlankRuleMakesTheFieldRequiredWithItsOwnMessage(): void
+    {
+        $field = (new TextField('name'))->rule(new Assert\NotBlank(message: 'Name is required.'));
+
+        $errors = $this->validator()->validate([$field], ['name' => '']);
+
+        self::assertInstanceOf(FieldMessage::class, $errors['name']);
+        self::assertSame('Name is required.', $errors['name']->message);
+        self::assertInstanceOf(FieldMessage::class, $this->validator()->validate([$field->required()], [])['name']);
+    }
+
     private function validator(): FormValidator
     {
         return new FormValidator(new ConditionEvaluator());

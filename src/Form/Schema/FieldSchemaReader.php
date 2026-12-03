@@ -13,12 +13,16 @@ declare(strict_types=1);
 namespace Middag\Framework\Form\Schema;
 
 use Middag\Framework\Form\Attribute\Field;
+use Middag\Framework\Form\Field\AbstractField;
 use Middag\Framework\Form\Field\GenericField;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Shared\Enum\FieldType;
+use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionNamedType;
 use ReflectionProperty;
+use Symfony\Component\Validator\Constraint;
+use Symfony\Component\Validator\Constraints\NotBlank;
 
 /**
  * Builds a form field schema from a class's `#[Field]` properties.
@@ -27,6 +31,9 @@ use ReflectionProperty;
  * a DTO instead of hand-building them with the `FieldFactory`. Each annotated
  * property becomes a field whose name is the property name in snake_case, with
  * the type taken from the attribute or inferred from the property's PHP type.
+ * The property's Symfony constraints (`#[Assert\*]`) travel with the field as
+ * custom rules, so the form validator enforces them on the server; a
+ * `#[Assert\NotBlank]` also marks the field required.
  * Results are cached per class, so reflection runs once.
  *
  * @api
@@ -56,13 +63,13 @@ final class FieldSchemaReader
                 continue;
             }
 
-            $fields[] = $this->build($property, $attributes[0]->newInstance());
+            $fields[] = $this->applyConstraints($property, $this->build($property, $attributes[0]->newInstance()));
         }
 
         return $this->cache[$class] = $fields;
     }
 
-    private function build(ReflectionProperty $property, Field $field): FieldInterface
+    private function build(ReflectionProperty $property, Field $field): GenericField
     {
         $instance = new GenericField(
             $this->toSnakeCase($property->getName()),
@@ -94,6 +101,26 @@ final class FieldSchemaReader
         }
 
         return $instance;
+    }
+
+    /**
+     * Carry the property's Symfony constraints (`#[Assert\*]`) as the field's
+     * custom rules, so the form validator enforces them; a `NotBlank` also
+     * marks the field required.
+     */
+    private function applyConstraints(ReflectionProperty $property, AbstractField $field): AbstractField
+    {
+        foreach ($property->getAttributes(Constraint::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
+            $constraint = $attribute->newInstance();
+
+            if ($constraint instanceof NotBlank) {
+                $field->required();
+            }
+
+            $field->rule($constraint);
+        }
+
+        return $field;
     }
 
     private function inferType(ReflectionProperty $property): FieldType

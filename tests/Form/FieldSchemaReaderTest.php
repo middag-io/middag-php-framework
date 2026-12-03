@@ -14,15 +14,19 @@ namespace Middag\Framework\Tests\Form;
 
 use DateTimeImmutable;
 use Middag\Framework\Form\Attribute\Field;
+use Middag\Framework\Form\ConditionEvaluator;
+use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Kernel\ServiceProvider;
 use Middag\Framework\Tests\Form\Fixture\ProfileDto;
 use Middag\Ui\Form\FieldDefinition;
+use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Shared\Enum\FieldType;
 use Middag\Ui\Shared\ValueObject\Translatable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Validator\Constraints as Assert;
 
 /**
  * #[Field] turns DTO properties into a form field schema: name in snake_case,
@@ -125,6 +129,33 @@ final class FieldSchemaReaderTest extends TestCase
         self::assertSame(FieldType::Float, $types['ratio']);
         self::assertSame(FieldType::Date, $types['when']);
         self::assertSame(FieldType::Text, $types['loose']);
+    }
+
+    public function testPropertyConstraintsAreEnforcedByTheFormValidator(): void
+    {
+        $dto = new class {
+            #[Field]
+            #[Assert\Email]
+            #[Assert\Length(max: 20)]
+            public string $email = '';
+
+            #[Field]
+            #[Assert\NotBlank]
+            public string $name = '';
+        };
+
+        $fields = (new FieldSchemaReader())->read($dto::class);
+        $validator = new FormValidator(new ConditionEvaluator());
+
+        self::assertTrue($fields[1]->toDefinition()->constraints->required);
+
+        $errors = $validator->validate($fields, ['email' => 'not-an-email', 'name' => '']);
+
+        self::assertInstanceOf(FieldMessage::class, $errors['email']);
+        self::assertSame('validation.email', $errors['email']->key);
+        self::assertInstanceOf(FieldMessage::class, $errors['name']);
+        self::assertSame('validation.not_blank', $errors['name']->key);
+        self::assertSame([], $validator->validate($fields, ['email' => 'ada@example.com', 'name' => 'Ada']));
     }
 
     /**

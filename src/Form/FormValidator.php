@@ -35,7 +35,8 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * Symfony constraints from the typed `FieldConstraints` and the untyped attribute
  * bag: required (NotBlank, static or condition-based), max/min/pattern
  * (interpreted by field type — numeric value vs string length), plus any custom
- * Symfony constraint attached via `AbstractField::rule()`.
+ * Symfony constraint attached via `AbstractField::rule()`. A custom `NotBlank`
+ * rule makes the field required and replaces the default one.
  *
  * A select, native select, radio or multiselect with static options only
  * accepts their values (Symfony's `Choice`, `multiple` for the multiselect;
@@ -240,7 +241,7 @@ final readonly class FormValidator implements FormValidatorInterface
      */
     private function isFieldRequired(FieldDefinition $def, array $values): bool
     {
-        if ($def->constraints->required) {
+        if ($def->constraints->required || $this->hasCustomNotBlank($def)) {
             return true;
         }
 
@@ -267,7 +268,7 @@ final readonly class FormValidator implements FormValidatorInterface
     {
         $constraints = [];
 
-        if ($isRequired) {
+        if ($isRequired && !$this->hasCustomNotBlank($def)) {
             $constraints[] = new Assert\NotBlank();
         }
 
@@ -295,6 +296,22 @@ final readonly class FormValidator implements FormValidatorInterface
         }
 
         return $constraints;
+    }
+
+    /**
+     * Whether a custom rule is a `NotBlank`: it makes the field required, and
+     * stands in for the default `NotBlank` so its own message is the one
+     * reported.
+     */
+    private function hasCustomNotBlank(FieldDefinition $def): bool
+    {
+        foreach ($this->customConstraints($def->attributes) as $constraint) {
+            if ($constraint instanceof Assert\NotBlank) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
