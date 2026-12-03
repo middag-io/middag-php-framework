@@ -469,7 +469,12 @@ The framework produces validation errors in the `middag-io/ui` shapes
 
 ## Route arguments
 
-A route parameter reaches an action argument of the same name. When the
+A route parameter reaches an argument of the same name, for a controller
+action and for a route closure (or any other callable route handler) alike,
+as in Symfony's `ArgumentResolver`: a closure is never called with the matched
+parameters spread by position, so a route default that is not a placeholder
+(`_format`, `_locale`) does not shift its arguments, and it can take the
+`Request` and container services as an action does. When the
 argument is typed `int`, `float`, `bool` or `string`, the value is coerced as
 Symfony's `RequestAttributeValueResolver` coerces it, that is as PHP would pass
 it to the typed argument: `06` reaches an `int` as `6`. A value that cannot be

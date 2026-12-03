@@ -139,7 +139,11 @@ class HttpKernel implements HttpKernelInterface
      *    GET or HEAD request that differs only by its trailing slash or its
      *    scheme gets a 301 to the canonical URL.
      * 4. Resolve the Controller from the Container.
-     * 5. Execute the Controller (HttpFoundation Request/Response inside).
+     * 5. Execute the Controller (HttpFoundation Request/Response inside). The
+     *    arguments of a controller action or a route closure are resolved by
+     *    name, as Symfony's ArgumentResolver does: the Request, services and
+     *    route parameters coerced to the declared scalar type (a value that
+     *    cannot be coerced is a 404).
      * 6. Finalize the response, success or error alike: `Vary: X-Inertia`, the
      *    action's `#[Cors]` and `#[Cache]` headers, then
      *    {@see Response::prepare()} (UTF-8 charset by default, no body for HEAD
@@ -317,7 +321,7 @@ class HttpKernel implements HttpKernelInterface
             // adapter or a fluent facade downstream) travels on the route
             // defaults. Read it before the keys are stripped: they are kernel
             // vocabulary, not handler arguments, so they must not survive into
-            // the closure argument splat or the request attributes below.
+            // the handler arguments or the request attributes below.
             $middlewareStack = RouteMiddlewareStack::fromRouteDefaults($routeName, $parameters);
 
             unset(
@@ -362,17 +366,23 @@ class HttpKernel implements HttpKernelInterface
             // Handle closures/callables directly. A closure has no class/method to
             // reflect, so its chain is whatever the route declared — but it IS a
             // chain: skipping it here is what left `Route::…->middleware()` on a
-            // closure handler silently unprotected.
+            // closure handler silently unprotected. Its arguments are resolved
+            // by name through the same resolver chain as a controller action,
+            // as Symfony's ArgumentResolver does for any controller callable:
+            // the route defaults that are not placeholders (`_format`,
+            // `_locale`) never shift them.
             if (is_callable($resolved) && !is_array($resolved)) {
+                $handler = Closure::fromCallable($resolved);
+                $args = $this->buildParameterResolver($symfonyRequest)->resolveClosureArguments($handler, $parameters);
                 $middlewares = $this->resolveRouteMiddleware($middlewareStack);
 
                 $response = $middlewares === []
-                    ? $resolved(...array_values($parameters))
+                    ? $handler(...$args)
                     : $this->runRouteMiddleware(
                         $middlewares,
                         $symfonyRequest,
-                        static function () use ($resolved, $parameters): Response {
-                            $result = $resolved(...array_values($parameters));
+                        static function () use ($handler, $args): Response {
+                            $result = $handler(...$args);
 
                             return $result instanceof Response ? $result : new JsonResponse($result);
                         },
