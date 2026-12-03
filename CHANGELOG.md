@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-rc.6](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.5...v2.0.0-rc.6) (2026-12-03)
+
+
+### Features
+
+* carry the duration units, pass every condition operator and use the DateTime case ([8f4fbc9](https://github.com/middag-io/middag-php-framework/commit/8f4fbc9dcbbd5f05005bedee861ba9206a97168d))
+* evaluate a matches condition as an ECMAScript-compatible pattern without delimiters ([7039bcc](https://github.com/middag-io/middag-php-framework/commit/7039bccad1d28ef87b2f3c2bf018990887b31a2b))
+
 ## [2.0.0-rc.5](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.4...v2.0.0-rc.5) (2026-12-03)
 
 
