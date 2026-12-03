@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.7](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.6...v2.0.0-rc.7) (2026-12-03)
+
+
+### Bug Fixes
+
+* use the default message when the translator echoes the key back ([8d73c75](https://github.com/middag-io/middag-php-framework/commit/8d73c759e52128720e79eb4cc6b1cbb7c264429b))
+
 ## [2.0.0-rc.6](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.5...v2.0.0-rc.6) (2026-12-03)
 
 
