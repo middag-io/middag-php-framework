@@ -467,6 +467,38 @@ The framework produces validation errors in the `middag-io/ui` shapes
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
 
+## SQL identifiers
+
+The query layer binds every value as a parameter. Identifiers cannot be
+bound, so the framework checks each one against an allowlist before it
+builds any SQL, and throws an `InvalidArgumentException` for anything else:
+
+- A name is `[A-Za-z_][A-Za-z0-9_]*`. A table is `table` or `schema.table`; a
+  column is up to three names joined by dots (`table.column`). An alias is
+  one name. Surrounding whitespace, quotes, backticks, comments, parentheses
+  and statement separators are rejected.
+- `QueryBuilder` checks the table it is built for, every column a `where*()`,
+  `whereColumn()`, `groupBy()`, `update()`, `upsert()`, `sum()`, `avg()`,
+  `min()`, `max()`, `value()`, `pluck()` and `find()` take, and the join
+  table, alias, operator (`=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`) and columns.
+  A select item is `*`, `table.*`, a column or an aggregate (`COUNT(*)`,
+  `COUNT|SUM|AVG|MIN|MAX([DISTINCT] column)`), optionally followed by
+  `alias` or `AS alias`. `having()` and `orderBy()` take a column or an
+  aggregate; the order direction is `asc` or `desc`, in any case. A join
+  table may carry its alias (`'posts AS p'`); the dialect's table prefix
+  applies to the name only. `upsert()` column names are bare names.
+- `PdoConnectionAdapter`'s record helpers (`insert()`, `update()`,
+  `delete()`, `find()`, `findAll()`) check the table and require every
+  record or condition key to be a bare name. `StandardSqlDialect` and
+  `MysqlSqlDialect` check the column names given to `upsertClause()`.
+- Identifiers are validated, not quoted, so a column named after a reserved
+  word still needs a name the engine accepts unquoted.
+- The raw-SQL methods (`ConnectionInterface::execute()`, `fetch()`,
+  `fetchAll()`, `RecordConnectionInterface::cursor()`) run the SQL they are
+  given unchanged. Never build that SQL, or an identifier passed to the query
+  builder, from user input: map a user's choice (a sort column, say) onto a
+  fixed list of identifiers first.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and

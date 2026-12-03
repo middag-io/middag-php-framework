@@ -97,6 +97,11 @@ readonly class MysqlSqlDialect implements SqlDialectInterface
 
     public function upsertClause(array $uniqueBy, array $update): string
     {
+        // Column names are written into the SQL text; refuse anything that is
+        // not a bare identifier (throws InvalidArgumentException).
+        $uniqueBy = array_map(SqlIdentifier::name(...), $uniqueBy);
+        $update = array_map(SqlIdentifier::name(...), $update);
+
         if ($update === []) {
             // "do nothing" on conflict — MySQL has no NOTHING, so no-op the PK column.
             $noop = $uniqueBy[0] ?? null;

@@ -18,6 +18,7 @@ use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Database\SqlIdentifier;
 use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Persistence\Contract\QueryBuilderInterface;
 use Middag\Framework\Shared\Enum\Operator;
@@ -36,6 +37,16 @@ use Middag\Framework\Shared\Enum\Operator;
  * branched and reused without aliasing surprises. The read path compiles ANSI
  * SQL with positional `?` placeholders; the per-row write helpers on the
  * {@see ConnectionAdapterInterface} own their own placeholder style.
+ *
+ * Values are always bound. Identifiers cannot be bound, so every identifier
+ * a method takes (table, column, select item, alias, join target and operator,
+ * GROUP BY / ORDER BY / HAVING target, write column) is checked against an
+ * allowlist when the method is called and an {@see InvalidArgumentException}
+ * is thrown before any SQL is built: names are `[A-Za-z_][A-Za-z0-9_]*`, joined
+ * by dots (`table.column`); select items may be `*`, `table.*`, an aggregate
+ * (`COUNT(*)`, `SUM(col)`, `COUNT(DISTINCT col)`) and carry `[AS] alias`;
+ * HAVING and ORDER BY also take an aggregate. Identifiers are validated, not
+ * quoted. There is no raw-expression method.
  *
  * @api
  */
@@ -94,7 +105,9 @@ final class QueryBuilder implements QueryBuilderInterface
     public function __construct(
         private string $table,
         private ?ConnectionAdapterInterface $connection = null,
-    ) {}
+    ) {
+        $this->table = SqlIdentifier::table($table);
+    }
 
     /**
      * Build an OFF-mode (connection-less) builder for SQL inspection.
@@ -144,7 +157,7 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->pushWhere([
             'type' => 'basic',
             'boolean' => $this->normalizeBoolean($boolean),
-            'column' => $column,
+            'column' => SqlIdentifier::column($column),
             'operator' => $resolved,
             'value' => $value,
         ]);
@@ -177,7 +190,7 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->pushWhere([
             'type' => 'in',
             'boolean' => $this->normalizeBoolean($boolean),
-            'column' => $column,
+            'column' => SqlIdentifier::column($column),
             'values' => array_values($values),
             'not' => $not,
         ]);
@@ -204,7 +217,7 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->pushWhere([
             'type' => 'between',
             'boolean' => $this->normalizeBoolean($boolean),
-            'column' => $column,
+            'column' => SqlIdentifier::column($column),
             'min' => $min,
             'max' => $max,
             'not' => $not,
@@ -216,7 +229,7 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->pushWhere([
             'type' => 'null',
             'boolean' => $this->normalizeBoolean($boolean),
-            'column' => $column,
+            'column' => SqlIdentifier::column($column),
             'not' => $not,
         ]);
     }
@@ -250,9 +263,9 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->pushWhere([
             'type' => 'column',
             'boolean' => $this->normalizeBoolean($boolean),
-            'first' => $first,
+            'first' => SqlIdentifier::column($first),
             'operator' => $sqlOperator,
-            'second' => $second,
+            'second' => SqlIdentifier::column($second),
         ]);
     }
 
@@ -273,6 +286,8 @@ final class QueryBuilder implements QueryBuilderInterface
 
     public function select(string ...$columns): static
     {
+        $columns = array_map(SqlIdentifier::selectItem(...), $columns);
+
         return $this->copy(function (self $q) use ($columns): void {
             $q->columns = $columns === [] ? ['*'] : array_values($columns);
         });
@@ -280,6 +295,8 @@ final class QueryBuilder implements QueryBuilderInterface
 
     public function addSelect(string ...$columns): static
     {
+        $columns = array_map(SqlIdentifier::selectItem(...), $columns);
+
         return $this->copy(function (self $q) use ($columns): void {
             $base = $q->columns === ['*'] ? [] : $q->columns;
             $q->columns = array_values(array_merge($base, $columns));
@@ -320,10 +337,8 @@ final class QueryBuilder implements QueryBuilderInterface
 
     public function orderBy(string $column, string $direction = 'asc'): static
     {
-        $normalized = strtolower($direction);
-        if ($normalized !== 'asc' && $normalized !== 'desc') {
-            throw new InvalidArgumentException(sprintf('Order direction must be "asc" or "desc", got "%s".', $direction));
-        }
+        $column = SqlIdentifier::expression($column);
+        $normalized = SqlIdentifier::direction($direction);
 
         return $this->copy(function (self $q) use ($column, $normalized): void {
             $q->orders[] = ['column' => $column, 'direction' => $normalized];
@@ -400,6 +415,8 @@ final class QueryBuilder implements QueryBuilderInterface
 
     public function groupBy(string ...$columns): static
     {
+        $columns = array_map(SqlIdentifier::column(...), $columns);
+
         return $this->copy(function (self $q) use ($columns): void {
             $q->groups = array_values(array_merge($q->groups, $columns));
         });
@@ -411,6 +428,8 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function having(string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
     {
+        $column = SqlIdentifier::expression($column);
+
         if (func_num_args() < 3) {
             if (func_num_args() < 2) {
                 throw new InvalidArgumentException('having() requires a value or a comparison operator and value.');
@@ -661,7 +680,7 @@ final class QueryBuilder implements QueryBuilderInterface
         $assignments = [];
         $bindings = [];
         foreach ($values as $column => $value) {
-            $assignments[] = $column . ' = ?';
+            $assignments[] = SqlIdentifier::column((string) $column) . ' = ?';
             $bindings[] = $value;
         }
 
@@ -766,9 +785,11 @@ final class QueryBuilder implements QueryBuilderInterface
         }
 
         /** @var array<int, array<string, mixed>> $rows */
-        $columns = array_keys($rows[0]);
-        $uniqueBy = is_string($uniqueBy) ? [$uniqueBy] : $uniqueBy;
-        $update ??= array_values(array_diff($columns, $uniqueBy));
+        $columns = array_map(static fn (int|string $column): string => SqlIdentifier::name((string) $column), array_keys($rows[0]));
+        $uniqueBy = array_map(SqlIdentifier::name(...), is_string($uniqueBy) ? [$uniqueBy] : $uniqueBy);
+        $update = $update === null
+            ? array_values(array_diff($columns, $uniqueBy))
+            : array_map(SqlIdentifier::name(...), $update);
 
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
@@ -939,6 +960,12 @@ final class QueryBuilder implements QueryBuilderInterface
 
     private function addJoin(string $type, string $table, string $first, string $operator, string $second, ?string $alias = null): static
     {
+        [$table, $inlineAlias] = SqlIdentifier::joinTarget($table);
+        $alias = $alias !== null ? SqlIdentifier::alias($alias) : $inlineAlias;
+        $first = SqlIdentifier::column($first);
+        $operator = SqlIdentifier::joinOperator($operator);
+        $second = SqlIdentifier::column($second);
+
         return $this->copy(function (self $q) use ($type, $table, $first, $operator, $second, $alias): void {
             $join = [
                 'type' => $type,
@@ -1149,6 +1176,7 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     private function rawAggregate(string $function, string $column): mixed
     {
+        $column = SqlIdentifier::column($column);
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
 
