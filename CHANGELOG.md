@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.0-rc.8](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.7...v2.0.0-rc.8) (2026-12-03)
+
+
+### Features
+
+* host decides debug and 5xx responses hide exception messages ([832b11b](https://github.com/middag-io/middag-php-framework/commit/832b11b9c9db566951784a07d837828b66885bdb))
+
+
+### Bug Fixes
+
+* log server errors with a fixed message template ([4baf29b](https://github.com/middag-io/middag-php-framework/commit/4baf29b3002bd37e6d43fbecafd702faba734bf8))
+
 ## [2.0.0-rc.7](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.6...v2.0.0-rc.7) (2026-12-03)
 
 
