@@ -37,6 +37,12 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * (interpreted by field type — numeric value vs string length), plus any custom
  * Symfony constraint attached via `AbstractField::rule()`.
  *
+ * A select, native select, radio or multiselect with static options only
+ * accepts their values (Symfony's `Choice`, `multiple` for the multiselect;
+ * compared as strings). Options from a loader are not checked here. A field
+ * that takes one value (text, number, single choice, hidden...) reports an
+ * array or object as a type error instead of validating it.
+ *
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
  * own treatment of null/empty for length and regex constraints and keeping
  * comparison constraints from firing on an empty string.
@@ -51,6 +57,26 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final readonly class FormValidator implements FormValidatorInterface
 {
+    /**
+     * Field types whose value is one scalar.
+     *
+     * @var list<FieldType>
+     */
+    private const array SINGLE_VALUE_TYPES = [
+        FieldType::Text,
+        FieldType::Textarea,
+        FieldType::Password,
+        FieldType::Otp,
+        FieldType::Email,
+        FieldType::Url,
+        FieldType::Int,
+        FieldType::Float,
+        FieldType::Select,
+        FieldType::NativeSelect,
+        FieldType::Radio,
+        FieldType::Hidden,
+    ];
+
     public function __construct(
         private ConditionEvaluator $evaluator,
         private ?TranslatorInterface $translator = null,
@@ -80,28 +106,99 @@ final readonly class FormValidator implements FormValidatorInterface
                 continue;
             }
 
-            $constraints = $this->constraintsFor($def, $isRequired);
-
-            if ($constraints === []) {
-                continue;
-            }
-
-            $violations = $validator->validate($value, $constraints);
-
-            if (count($violations) === 0) {
-                continue;
-            }
-
             $messages = [];
 
-            foreach ($violations as $violation) {
+            foreach ($this->violationsFor($validator, $def, $value, $isRequired) as $violation) {
                 $messages[] = $this->fieldMessage($violation);
+            }
+
+            if ($messages === []) {
+                continue;
             }
 
             $errors[$def->name] = count($messages) === 1 ? $messages[0] : $messages;
         }
 
         return $errors;
+    }
+
+    /**
+     * The violations of one submitted value.
+     *
+     * A field that takes one value refuses an array (or object) with a single
+     * type error, so length, pattern and choice checks never see it. A
+     * select, native select, radio or multiselect with static options also
+     * refuses a value outside them (Symfony's `Choice`).
+     *
+     * @return list<ConstraintViolationInterface>
+     */
+    private function violationsFor(ValidatorInterface $validator, FieldDefinition $def, mixed $value, bool $isRequired): array
+    {
+        if ($value !== null && !is_scalar($value) && in_array($def->type, self::SINGLE_VALUE_TYPES, true)) {
+            return [...$validator->validate($value, [new Assert\Type('scalar')])];
+        }
+
+        $violations = [];
+        $constraints = $this->constraintsFor($def, $isRequired);
+
+        if ($constraints !== []) {
+            array_push($violations, ...$validator->validate($value, $constraints));
+        }
+
+        $choices = $this->allowedChoices($def);
+
+        if ($choices === null || $value === null || $value === '') {
+            return $violations;
+        }
+
+        if ($def->type === FieldType::Multiselect) {
+            $choice = is_array($value)
+                ? $validator->validate(array_map($this->choiceValue(...), $value), [new Assert\Choice(choices: $choices, multiple: true)])
+                : $validator->validate($value, [new Assert\Type('array')]);
+        } else {
+            $choice = $validator->validate($this->choiceValue($value), [new Assert\Choice(choices: $choices)]);
+        }
+
+        array_push($violations, ...$choice);
+
+        return $violations;
+    }
+
+    /**
+     * The values a choice field accepts, as the strings the renderer sends
+     * them as, or null when the field is not a choice field or its options
+     * are not static (an options loader is resolved at render time only).
+     *
+     * @return null|list<string>
+     */
+    private function allowedChoices(FieldDefinition $def): ?array
+    {
+        if (!in_array($def->type, [FieldType::Select, FieldType::NativeSelect, FieldType::Radio, FieldType::Multiselect], true)) {
+            return null;
+        }
+
+        if (isset($def->attributes['options_loader']) || $def->options === []) {
+            return null;
+        }
+
+        $choices = [];
+
+        foreach ($def->options as $key => $option) {
+            $choices[] = is_array($option) && isset($option['value'], $option['label']) && is_scalar($option['value'])
+                ? (string) $option['value']
+                : (string) $key;
+        }
+
+        return $choices;
+    }
+
+    /**
+     * A submitted choice as the string an option value is compared with
+     * (`'1'` and `1` select the same option).
+     */
+    private function choiceValue(mixed $value): mixed
+    {
+        return is_scalar($value) ? (string) $value : $value;
     }
 
     /**
