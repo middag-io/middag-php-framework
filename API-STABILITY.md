@@ -732,6 +732,18 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
   empty.
 
+## In-memory transport
+
+`Bus\Transport\InMemoryTransport` extends Symfony Messenger's
+`InMemoryTransport` and keeps its contract: `send()` adds a
+`TransportMessageIdStamp`; a message sent with a `DelayStamp` is returned by
+`get()` only once the delay has passed, on the optional PSR-20 clock of the
+constructor (the system clock by default); `ack()` and `reject()` remove the
+message by that id and throw Messenger's `LogicException` for an envelope
+without it; `getSent()`, `getAcknowledged()`, `getRejected()` and `reset()`
+expose and clear the history. A retry the worker sends back with a delay is
+therefore drained only once it is due, as with any other transport.
+
 ## Password hashing
 
 `Security\Contract\PasswordHasherInterface` has the method signatures of
