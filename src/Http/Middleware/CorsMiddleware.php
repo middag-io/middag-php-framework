@@ -19,16 +19,17 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 /**
- * Mirrors CORS headers onto the actual (non-preflight) response.
+ * Adds CORS headers to every downstream response whose request `Origin` is
+ * allowed, as one policy for a whole PSR-15 pipeline.
  *
- * The kernel answers the OPTIONS preflight, but without
- * `Access-Control-Allow-Origin` on the *real* response the browser still blocks a
- * cross-origin XHR from reading it. This middleware adds the header to the
- * downstream response when the request's `Origin` is allowed, so the preflight
- * and the actual response agree.
+ * It does not answer a preflight itself: the kernel answers one only for a
+ * route that carries `#[Cors]`, and any other OPTIONS request reaches the
+ * matcher (usually a 405). Use `#[Cors]` for per-route policies; use this
+ * middleware to stamp one policy on the responses of the whole pipeline. It
+ * overwrites the `Access-Control-Allow-*` headers the inner handler set.
  *
  * Origins are an explicit allow-list; the default `['*']` echoes `*`
- * (credential-less, matching the kernel preflight). Pass explicit origins plus
+ * (credential-less). An origin outside the list is never reflected. Pass explicit origins plus
  * `allowCredentials: true` for cookie / Authorization cross-origin flows, where
  * the spec forbids the `*` wildcard.
  *

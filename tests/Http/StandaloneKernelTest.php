@@ -25,7 +25,8 @@ use Symfony\Component\HttpFoundation\Request as SfRequest;
 
 /**
  * The StandaloneKernel honours the debug flag instead of always masking the
- * stack trace behind a bare 500.
+ * stack trace behind a bare 500, and prepares every response it returns for
+ * the request, as Symfony's ResponseListener does.
  *
  * @internal
  */
@@ -74,6 +75,29 @@ final class StandaloneKernelTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $kernel->handle(SfRequest::create('/'), catch: false);
+    }
+
+    #[Test]
+    public function headResponseFromAnyInnerHandlerHasNoBody(): void
+    {
+        $kernel = new StandaloneKernel($this->succeedingInner(200, 'payload'));
+
+        $response = $kernel->handle(SfRequest::create('/', 'HEAD'));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('', (string) $response->getContent());
+        $this->assertSame('text/html; charset=UTF-8', $response->headers->get('Content-Type'));
+    }
+
+    #[Test]
+    public function errorResponseIsPreparedForAHeadRequest(): void
+    {
+        $kernel = new StandaloneKernel($this->throwingInner('boom'), debug: false);
+
+        $response = $kernel->handle(SfRequest::create('/', 'HEAD'));
+
+        $this->assertSame(500, $response->getStatusCode());
+        $this->assertSame('', (string) $response->getContent());
     }
 
     private function succeedingInner(int $status, string $body): HttpKernelInterface

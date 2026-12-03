@@ -507,6 +507,38 @@ The framework produces validation errors in the `middag-io/ui` shapes
   debug, the JSON body adds a `debug` object (message, class, file, trace) and
   a browser gets the developer page for a 5xx.
 
+## Response finalization
+
+`HttpKernel` finalizes every response it returns, success or error alike (the
+auth gate's refusals, a failed validation and a mapped exception included), as
+Symfony's `kernel.response` listeners do:
+
+1. `Vary: X-Inertia`;
+2. the action's `#[Cors]`: `Access-Control-Allow-Origin`,
+   `Access-Control-Allow-Credentials` and `Access-Control-Expose-Headers`;
+3. the action's `#[Cache]` (Symfony's attribute), as Symfony's
+   `CacheAttributeListener` applies it: only for a cacheable status, the
+   directives and the `Expires` and `Vary` headers the controller set win,
+   the class's and the method's attributes combine (the method's wins), and
+   `noStore`, `maxStale`, `staleWhileRevalidate` and `staleIfError` apply.
+   `etag`, `lastModified` and a condition need Symfony's ExpressionLanguage:
+   the kernel refuses them with a `LogicException` (a 500) before the action
+   runs;
+4. `Response::prepare()`, after a default `UTF-8` charset, just before the
+   PSR-7 bridge: a HEAD request gets no body, a 204 or 304 has no body nor
+   `Content-Type`, a `text/*` type carries its charset and cookies are
+   `Secure` by default on HTTPS. `StandaloneKernel` prepares the responses it
+   returns too, its own 500 included.
+
+A CORS preflight (an `OPTIONS` request with `Origin` and
+`Access-Control-Request-Method`) is answered only for a route whose action
+carries `#[Cors]`: the route is matched by path with the requested method,
+before authentication, and the answer is a 204 with the attribute's policy.
+Any other `OPTIONS` request is matched like any other method, so it usually
+gets a 405 with `Allow`, or a 404. A policy with specific origins never
+reflects another origin, and the wildcard origin cannot be combined with
+credentials.
+
 ## Form conditions
 
 `AbstractField::visibleWhen()`, `hiddenWhen()`, `requiredWhen()` and

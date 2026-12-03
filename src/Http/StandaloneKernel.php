@@ -56,9 +56,27 @@ final readonly class StandaloneKernel implements SfHttpKernelInterface
     /**
      * Handle a Symfony HttpFoundation Request and return an HttpFoundation Response.
      *
-     * Converts: SfRequest → PSR-7 ServerRequest → PSR-7 Response → SfResponse
+     * Converts: SfRequest → PSR-7 ServerRequest → PSR-7 Response → SfResponse.
+     * The returned response is prepared for the request
+     * ({@see SfResponse::prepare()}, UTF-8 charset by default), as Symfony's
+     * ResponseListener does, the 500 built here included: a HEAD request gets
+     * no body.
      */
     public function handle(SfRequest $request, int $type = self::MAIN_REQUEST, bool $catch = true): SfResponse
+    {
+        return $this->prepare($this->respond($request, $catch), $request);
+    }
+
+    private function prepare(SfResponse $response, SfRequest $request): SfResponse
+    {
+        if (null === $response->getCharset()) {
+            $response->setCharset('UTF-8');
+        }
+
+        return $response->prepare($request);
+    }
+
+    private function respond(SfRequest $request, bool $catch): SfResponse
     {
         try {
             $psrRequest = $this->toPsr->createRequest($request);

@@ -22,9 +22,9 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * #[Cors] sets per-route CORS headers on the actual-request response: wildcard
- * passes through, an allowlist echoes the matching origin (with Vary), a
- * disallowed origin gets none.
+ * #[Cors] sets per-route CORS headers on the actual-request response and on the
+ * preflight answer: wildcard passes through, an allowlist echoes the matching
+ * origin (with Vary), a disallowed origin or method gets none.
  *
  * @internal
  */
@@ -39,7 +39,9 @@ final class CorsHeaderApplierTest extends TestCase
         CorsHeaderApplier::apply(new CorsController(), 'open', $this->request(null), $response);
 
         self::assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
-        self::assertSame('GET, POST', $response->headers->get('Access-Control-Allow-Methods'));
+        // Allow-Methods belongs to the preflight answer, not the actual response.
+        self::assertFalse($response->headers->has('Access-Control-Allow-Methods'));
+        self::assertNotContains('Origin', $response->getVary());
     }
 
     public function testAllowlistEchoesMatchingOriginAndVaries(): void
@@ -60,6 +62,9 @@ final class CorsHeaderApplierTest extends TestCase
         CorsHeaderApplier::apply(new CorsController(), 'restricted', $this->request('https://evil.example'), $response);
 
         self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
+        self::assertFalse($response->headers->has('Access-Control-Allow-Credentials'));
+        // The answer depends on the origin, so caches must key on it.
+        self::assertContains('Origin', $response->getVary());
     }
 
     public function testNoOpWhenActionHasNoAttribute(): void
@@ -78,7 +83,7 @@ final class CorsHeaderApplierTest extends TestCase
         new Cors(origins: ['*'], credentials: true);
     }
 
-    public function testHeadersExposeHeadersAndMaxAgeAreEmitted(): void
+    public function testActualResponseEmitsExposeHeadersButNotThePreflightHeaders(): void
     {
         $controller = new class {
             #[Cors(origins: ['*'], methods: ['GET'], headers: ['X-Custom'], exposeHeaders: ['X-Total'], maxAge: 600)]
@@ -88,9 +93,44 @@ final class CorsHeaderApplierTest extends TestCase
 
         CorsHeaderApplier::apply($controller, 'action', $this->request(null), $response);
 
-        self::assertSame('X-Custom', $response->headers->get('Access-Control-Allow-Headers'));
         self::assertSame('X-Total', $response->headers->get('Access-Control-Expose-Headers'));
+        self::assertFalse($response->headers->has('Access-Control-Allow-Headers'));
+        self::assertFalse($response->headers->has('Access-Control-Max-Age'));
+    }
+
+    public function testPreflightEmitsMethodsHeadersAndMaxAge(): void
+    {
+        $cors = new Cors(origins: ['https://app.example'], methods: ['get', 'POST'], headers: ['X-Custom'], credentials: true, exposeHeaders: ['X-Total'], maxAge: 600);
+        $response = new Response('', 204);
+
+        CorsHeaderApplier::applyPreflight($cors, 'POST', $this->request('https://app.example'), $response);
+
+        self::assertSame('https://app.example', $response->headers->get('Access-Control-Allow-Origin'));
+        self::assertSame('GET, POST', $response->headers->get('Access-Control-Allow-Methods'));
+        self::assertSame('X-Custom', $response->headers->get('Access-Control-Allow-Headers'));
+        self::assertSame('true', $response->headers->get('Access-Control-Allow-Credentials'));
         self::assertSame('600', $response->headers->get('Access-Control-Max-Age'));
+        self::assertFalse($response->headers->has('Access-Control-Expose-Headers'));
+    }
+
+    public function testPreflightWithoutMethodsListsTheRequestedOne(): void
+    {
+        $response = new Response('', 204);
+
+        CorsHeaderApplier::applyPreflight(new Cors(), 'PATCH', $this->request('https://any.example'), $response);
+
+        self::assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
+        self::assertSame('PATCH', $response->headers->get('Access-Control-Allow-Methods'));
+    }
+
+    public function testPreflightForAnUnlistedMethodGetsNoCorsHeader(): void
+    {
+        $response = new Response('', 204);
+
+        CorsHeaderApplier::applyPreflight(new Cors(methods: ['GET']), 'DELETE', $this->request('https://app.example'), $response);
+
+        self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
+        self::assertFalse($response->headers->has('Access-Control-Allow-Methods'));
     }
 
     private function request(?string $origin): Request
