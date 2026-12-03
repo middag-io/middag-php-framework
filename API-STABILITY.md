@@ -467,6 +467,16 @@ The framework produces validation errors in the `middag-io/ui` shapes
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
 
+## Route arguments
+
+A route parameter reaches an action argument of the same name. When the
+argument is typed `int`, `float`, `bool` or `string`, the value is coerced as
+Symfony's `RequestAttributeValueResolver` coerces it, that is as PHP would pass
+it to the typed argument: `06` reaches an `int` as `6`. A value that cannot be
+coerced (`abc` or an overflowing number for an `int`, `maybe` for a `bool`) is
+a `NotFoundHttpException`, so the response is a 404 and the action does not
+run. A `null` value reaches a nullable argument as `null`.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and
