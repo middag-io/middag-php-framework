@@ -33,13 +33,16 @@ use Middag\Framework\Http\Contract\PublicRouteAwareInterface;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
+use Middag\Framework\Http\Resolver\BackedEnumResolver;
 use Middag\Framework\Http\Resolver\ContainerResolver;
+use Middag\Framework\Http\Resolver\DateTimeResolver;
 use Middag\Framework\Http\Resolver\FormRequestResolver;
 use Middag\Framework\Http\Resolver\FormResolver;
 use Middag\Framework\Http\Resolver\InertiaResolver;
 use Middag\Framework\Http\Resolver\MethodParameterResolver;
 use Middag\Framework\Http\Resolver\RequestResolver;
 use Middag\Framework\Http\Resolver\RouteParameterResolver;
+use Middag\Framework\Http\Resolver\UidResolver;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
@@ -137,8 +140,11 @@ class HttpKernel implements HttpKernelInterface
      * 5. Execute the Controller (HttpFoundation Request/Response inside). The
      *    arguments of a controller action or a route closure are resolved by
      *    name, as Symfony's ArgumentResolver does: the Request, services and
-     *    route parameters coerced to the declared scalar type (a value that
-     *    cannot be coerced is a 404). What the handler returns goes through
+     *    route parameters coerced to the declared scalar type, a backed enum,
+     *    a date or a Symfony uid (a value that cannot be coerced is a 404), a
+     *    variadic spread from an array route value, then the default value or
+     *    `null` for a nullable argument. Symfony's `#[Map*]` value resolver
+     *    attributes are refused with a LogicException. What the handler returns goes through
      *    the kernel's built-in `kernel.view`: a Response is the response, an
      *    array, a JsonSerializable or any other object becomes a JsonResponse,
      *    and null or a scalar is a LogicException (a 500), as in Symfony when
@@ -1202,8 +1208,13 @@ class HttpKernel implements HttpKernelInterface
      *
      * Composes a {@see MethodParameterResolver} over the ordered
      * {@see MethodArgumentResolverInterface}
-     * chain (RequestResolver, FormRequestResolver, FormResolver, ContainerResolver,
-     * InertiaResolver, RouteParameterResolver). It must be constructed per-request —
+     * chain (RequestResolver, FormRequestResolver, FormResolver,
+     * ValidatedDtoResolver, UidResolver, BackedEnumResolver, DateTimeResolver,
+     * ContainerResolver, InertiaResolver, RouteParameterResolver), with
+     * DefaultValueResolver as the fallback. The value resolvers come before
+     * the container, as Symfony ranks them before its service resolver, so a
+     * route value of an enum, date or uid type is never taken from the
+     * container. It must be constructed per-request —
      * not fetched from the container — so that the request-bound resolvers
      * (RequestResolver, FormRequestResolver, FormResolver) receive the SAME $request
      * instance the kernel uses, including route params already populated in
@@ -1216,6 +1227,9 @@ class HttpKernel implements HttpKernelInterface
             new FormRequestResolver($this->container, $request),
             new FormResolver($this->container, $request),
             new ValidatedDtoResolver($request),
+            new UidResolver(),
+            new BackedEnumResolver(),
+            new DateTimeResolver(),
             new ContainerResolver($this->container),
             new InertiaResolver($this->container),
             new RouteParameterResolver(),

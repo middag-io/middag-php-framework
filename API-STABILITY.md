@@ -574,6 +574,39 @@ run. A `null` value reaches a nullable argument as `null`. The arguments of
 a route closure are resolved inside its route middleware chain, so a
 middleware that refuses the request answers before any argument is coerced.
 
+The kernel keeps its own resolver chain and ports the rest of Symfony's
+default value resolvers onto it:
+
+- an argument typed with a backed enum gets the case whose backing value is
+  the route value (`BackedEnumValueResolver`); a numeric string reaches an
+  int-backed enum as it would reach an `int`;
+- an argument typed `DateTimeInterface` (built as `DateTimeImmutable`),
+  `DateTime`, `DateTimeImmutable` or a subclass gets the route value parsed as
+  a date, a non-negative integer being a Unix timestamp
+  (`DateTimeValueResolver`, without a clock); an empty value is `null` for a
+  nullable argument and the current time otherwise;
+- an argument typed with a Symfony uid class (`Uuid`, `Ulid` or a subclass)
+  gets `fromString()` of the route value (`UidValueResolver`);
+- a variadic argument whose name the route carries gets the route value
+  spread, which must be an array (`VariadicValueResolver`); each value of a
+  variadic typed `int`, `float`, `bool` or `string` is coerced as a single
+  value is;
+- an argument with no value gets its default, or `null` when it is typed and
+  nullable and not variadic (`DefaultValueResolver`): an absent `?int $page`
+  is `null`, and so is a nullable service the container does not have. An
+  untyped argument is not nullable here, as in Symfony.
+
+A route value that is no case of the enum, not a valid date or not a valid
+uid is a `NotFoundHttpException` (404), as in Symfony. An argument that no
+resolver can fill is still an error (a 500).
+
+Symfony's value resolver attributes (`#[MapQueryParameter]`,
+`#[MapQueryString]`, `#[MapRequestPayload]`, `#[MapUploadedFile]`,
+`#[MapDateTime]`, any other `#[Map*]` of a Symfony package, and
+`#[ValueResolver]`) are refused: an argument that carries one is a
+`LogicException` (a 500), instead of the attribute being silently ignored.
+Read the value from the `Request`, or use `#[ValidatedDto]` or a form request.
+
 ## Controller return values
 
 A controller action or a route handler normally returns a Symfony `Response`.

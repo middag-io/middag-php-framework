@@ -103,6 +103,8 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 (new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
 ```
 
+Action arguments resolve by name, as with Symfony's `ArgumentResolver`: the `Request`, services, route values coerced to scalars, backed enums, dates and Symfony uids (an invalid route value is a 404), variadics, defaults, and `null` for an absent nullable argument. Symfony's `#[Map*]` value resolver attributes are refused with a `LogicException`; see *Route arguments* in [`API-STABILITY.md`](API-STABILITY.md).
+
 An action may also return an array, a `JsonSerializable` or another object, and the kernel answers it as JSON; `null` or a scalar is a `LogicException`, so a forgotten `return` is an error rather than a 200 with `{}`. See *Controller return values* in [`API-STABILITY.md`](API-STABILITY.md).
 
 Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).

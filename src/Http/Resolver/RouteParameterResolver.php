@@ -32,6 +32,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * that cannot be coerced (`abc` for an `int`, an overflowing integer, `maybe`
  * for a `bool`) is a {@see NotFoundHttpException} (404) instead of a silent
  * `0`, `0.0` or `false`. A `null` value reaches a nullable parameter as `null`.
+ * Without a route value, the parameter gets its default, or `null` when it is
+ * typed and nullable (Symfony's DefaultValueResolver).
  *
  * @internal
  *
@@ -79,18 +81,14 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
 
             $type = $parameter->getType();
             if ($type instanceof ReflectionNamedType) {
-                return $this->coerce($name, $type, $value);
+                return self::coerce($name, $type, $value);
             }
 
             return $value;
         }
 
-        // 2. Fallback to default value if defined in method signature
-        if ($parameter->isDefaultValueAvailable()) {
-            return $parameter->getDefaultValue();
-        }
-
-        throw new RuntimeException(sprintf("Route parameter '%s' is missing and has no default value.", $name));
+        // 2. Fallback to the default value, or null for a typed nullable argument
+        return DefaultValueResolver::absent($parameter);
     }
 
     /**
@@ -100,9 +98,11 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
      * Symfony's RequestAttributeValueResolver applies), written out because
      * this file runs under strict types.
      *
+     * The kernel coerces each value of a variadic argument through it too.
+     *
      * @throws NotFoundHttpException when the value cannot be coerced
      */
-    private function coerce(string $name, ReflectionNamedType $type, mixed $value): mixed
+    public static function coerce(string $name, ReflectionNamedType $type, mixed $value): mixed
     {
         if (null === $value && $type->allowsNull()) {
             return null;
@@ -111,8 +111,8 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
         $coerced = match ($type->getName()) {
             'string' => \is_scalar($value) || $value instanceof Stringable ? (string) $value : null,
             'bool' => filter_var($value, FILTER_VALIDATE_BOOL, ['flags' => FILTER_NULL_ON_FAILURE | FILTER_REQUIRE_SCALAR]),
-            'int' => $this->toInt($value),
-            'float' => $this->toFloat($value),
+            'int' => self::coerceInt($value),
+            'float' => self::coerceFloat($value),
             default => $value,
         };
 
@@ -127,7 +127,7 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
      * An int, a bool, an integral float in range or a numeric string with an
      * integral value in range; null for anything else.
      */
-    private function toInt(mixed $value): ?int
+    public static function coerceInt(mixed $value): ?int
     {
         if (\is_int($value)) {
             return $value;
@@ -160,7 +160,7 @@ final class RouteParameterResolver implements MethodArgumentResolverInterface
     /**
      * A float, an int, a bool or a numeric string; null for anything else.
      */
-    private function toFloat(mixed $value): ?float
+    private static function coerceFloat(mixed $value): ?float
     {
         if (\is_float($value) || \is_int($value) || \is_bool($value)) {
             return (float) $value;
