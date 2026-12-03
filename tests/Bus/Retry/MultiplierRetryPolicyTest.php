@@ -130,10 +130,56 @@ final class MultiplierRetryPolicyTest extends TestCase
     }
 
     #[Test]
-    public function rejectsNonPositiveMultiplier(): void
+    #[DataProvider('multipliersBelowOne')]
+    public function rejectsAMultiplierBelowOneLikeSymfony(float $multiplier): void
     {
         $this->expectException(InvalidArgumentException::class);
-        new MultiplierRetryPolicy(delayMilliseconds: 100, multiplier: 0.0, maxDelayMilliseconds: 1000);
+        new MultiplierRetryPolicy(delayMilliseconds: 100, multiplier: $multiplier, maxDelayMilliseconds: 1000);
+    }
+
+    /**
+     * @return iterable<string, array{float}>
+     */
+    public static function multipliersBelowOne(): iterable
+    {
+        yield 'zero' => [0.0];
+
+        yield 'a shrinking backoff' => [0.5];
+    }
+
+    #[Test]
+    public function aMultiplierOfOneKeepsTheDelayConstant(): void
+    {
+        $policy = new MultiplierRetryPolicy(delayMilliseconds: 500, multiplier: 1.0, jitter: false);
+
+        self::assertSame(500, $policy->getWaitingTime(new FakeAttemptable(attempts: 1)));
+        self::assertSame(500, $policy->getWaitingTime(new FakeAttemptable(attempts: 5)));
+    }
+
+    #[Test]
+    public function defaultsMatchTheSymfonyRetryStrategyDefaults(): void
+    {
+        $policy = new MultiplierRetryPolicy(jitter: false);
+
+        self::assertSame(1000, $policy->getWaitingTime(new FakeAttemptable(attempts: 1)), '1000 ms base');
+        self::assertSame(2000, $policy->getWaitingTime(new FakeAttemptable(attempts: 2)), 'multiplier 2');
+        self::assertSame(512_000, $policy->getWaitingTime(new FakeAttemptable(attempts: 10)), 'no cap');
+    }
+
+    #[Test]
+    public function aZeroMaxDelayMeansNoCapLikeSymfony(): void
+    {
+        $policy = new MultiplierRetryPolicy(delayMilliseconds: 1000, multiplier: 2.0, maxDelayMilliseconds: 0, jitter: false);
+
+        self::assertSame(8000, $policy->getWaitingTime(new FakeAttemptable(attempts: 4)), 'not capped to 0 ms');
+    }
+
+    #[Test]
+    public function anUncappedDelayNeverOverflowsAnInt(): void
+    {
+        $policy = new MultiplierRetryPolicy(delayMilliseconds: 1000, multiplier: 10.0, jitter: false);
+
+        self::assertSame(PHP_INT_MAX, $policy->getWaitingTime(new FakeAttemptable(attempts: 400)));
     }
 
     #[Test]

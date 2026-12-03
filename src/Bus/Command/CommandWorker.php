@@ -20,13 +20,20 @@ use Middag\Framework\Bus\Contract\MessageBusInterface;
 use Middag\Framework\Bus\Contract\TransportInterface;
 use Middag\Framework\Bus\Retry\AttemptStamp;
 use Middag\Framework\Bus\Retry\AttemptStoreInterface;
+use Middag\Framework\Bus\Retry\FailureClassifier;
+use Middag\Framework\Bus\Retry\MultiplierRetryPolicy;
+use Middag\Framework\Bus\Retry\RedeliveryAttempt;
 use Middag\Framework\Bus\Retry\RetryPolicyInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
+use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\StampInterface;
 use Throwable;
 
@@ -45,16 +52,31 @@ use Throwable;
  * long-lived caller simply calls drain() again in its own loop; that is also
  * what makes drain() safe to call from a one-shot cron tick.
  *
- * Retry bookkeeping: when a received Envelope carries an
- * {@see AttemptStamp} — see that class for the transport-side contract — and
- * both a {@see RetryPolicyInterface} and an {@see AttemptStoreInterface} are
- * configured, a handler failure is classified via the policy and recorded on
- * the row (`recordFailure()`/`markDead()`), never on envelope stamps. Without
- * the stamp, or without both collaborators, there is no row to update: the
- * worker still never lets the failure escape the loop, it just logs and
- * rejects. This is a strict widening of the original behavior — the
- * mandatory two-argument and three-argument constructor shapes keep
- * constructing a plain ack/reject/log worker with no retry bookkeeping.
+ * Handler failures follow symfony/messenger's retry rules
+ * (`SendFailedMessageForRetryListener`): a
+ * {@see RecoverableMessageHandlingException}
+ * always retries, with its own retry delay when it gives one; an
+ * {@see UnrecoverableMessageHandlingException}
+ * never retries; a HandlerFailedException is read through its wrapped
+ * exceptions; anything else asks the retry policy. The policy and the attempt
+ * store receive the handler's own exception, not the HandlerFailedException
+ * the bus wraps it in. Where the retry is recorded depends on the envelope:
+ *
+ * - With an {@see AttemptStamp} (see that class for the transport-side
+ *   contract) and both a {@see RetryPolicyInterface} and an
+ *   {@see AttemptStoreInterface}, the row records the failure
+ *   (`recordFailure()`) or is marked dead (`markDead()`), and the envelope is
+ *   rejected. With the stamp but without both collaborators there is no row
+ *   to update: the failure is logged and the envelope rejected.
+ * - Without the stamp (the Doctrine transport, the in-memory transport), the
+ *   worker applies Symfony's flow: a retryable failure is sent back to the
+ *   same transport with a DelayStamp and a RedeliveryStamp, and the original
+ *   is rejected; a failure that is not retried is logged and rejected. The
+ *   configured {@see RetryPolicyInterface}, or a default
+ *   {@see MultiplierRetryPolicy} (1000 ms, x2, no cap), decides, with a limit
+ *   of 3 retries, Symfony's default `max_retries`.
+ *
+ * The worker never lets a handler failure escape the loop.
  *
  * A {@see MessageDecodingFailedException} — an unreadable payload — is
  * handled wherever it actually surfaces, and is never retried: from the
@@ -87,6 +109,9 @@ final class CommandWorker
      * a fetch-time decode failure.
      */
     private const int FETCH_ATTEMPTS_PER_PASS = 2;
+
+    /** Stamps of one class kept on a retried envelope, Symfony's default. */
+    private const int STAMP_HISTORY_SIZE = 10;
 
     /** @var array<string, TransportInterface> transport name => transport, insertion order */
     private readonly array $transports;
@@ -361,14 +386,35 @@ final class CommandWorker
         return new MessageDecodingFailedException($e->getMessage(), (int) $e->getCode(), $previous);
     }
 
+    /**
+     * Handler failure: the Symfony retry rules first (see
+     * {@see FailureClassifier}), then the retry policy, then either the row
+     * (when the envelope carries an {@see AttemptStamp}) or the envelope
+     * itself records the retry.
+     */
     private function handleFailure(string $transportName, TransportInterface $transport, Envelope $envelope, ?AttemptStamp $stamp, Throwable $e): void
     {
-        $hasRetryBookkeeping = $this->retryPolicy instanceof RetryPolicyInterface && $this->attemptStore instanceof AttemptStoreInterface && $stamp instanceof AttemptStamp;
+        if ($stamp instanceof AttemptStamp) {
+            $this->recordFailureOnRow($transportName, $transport, $envelope, $stamp, $e);
 
-        if (!$hasRetryBookkeeping) {
+            return;
+        }
+
+        $this->redeliver($transportName, $transport, $envelope, $e);
+    }
+
+    /**
+     * Row bookkeeping: the row records the failure or is marked dead, and the
+     * envelope is rejected; the row, not the transport, owns re-delivery.
+     */
+    private function recordFailureOnRow(string $transportName, TransportInterface $transport, Envelope $envelope, AttemptStamp $stamp, Throwable $e): void
+    {
+        $cause = FailureClassifier::cause($e);
+
+        if (!$this->retryPolicy instanceof RetryPolicyInterface || !$this->attemptStore instanceof AttemptStoreInterface) {
             $this->logger->error('Command handler failed; no retry bookkeeping is configured for this message, rejecting.', [
                 'transport' => $transportName,
-                'exception' => $e,
+                'exception' => $cause,
             ]);
 
             $transport->reject($envelope);
@@ -376,30 +422,110 @@ final class CommandWorker
             return;
         }
 
-        /** @var RetryPolicyInterface $retryPolicy */
-        $retryPolicy = $this->retryPolicy;
-
-        /** @var AttemptStoreInterface $attemptStore */
-        $attemptStore = $this->attemptStore;
         $item = $stamp->getItem();
 
-        if ($retryPolicy->isRetryable($item, $e)) {
-            $availableAt = time() + intdiv($retryPolicy->getWaitingTime($item, $e), 1000);
-            $attemptStore->recordFailure($stamp->getId(), $e, $availableAt);
+        if (FailureClassifier::forcedRetry($e) ?? $this->retryPolicy->isRetryable($item, $cause)) {
+            $delay = FailureClassifier::retryDelay($e) ?? $this->retryPolicy->getWaitingTime($item, $cause);
+            $availableAt = time() + intdiv($delay, 1000);
+            $this->attemptStore->recordFailure($stamp->getId(), $cause, $availableAt);
             $this->logger->warning('Command handler failed; scheduled for retry.', [
                 'transport' => $transportName,
-                'exception' => $e,
+                'exception' => $cause,
                 'availableAt' => $availableAt,
             ]);
         } else {
-            $attemptStore->markDead($stamp->getId(), $e);
-            $this->logger->error('Command handler failed; retries exhausted, marking dead.', [
+            $this->attemptStore->markDead($stamp->getId(), $cause);
+            $this->logger->error('Command handler failed; not retrying, marking dead.', [
                 'transport' => $transportName,
-                'exception' => $e,
+                'exception' => $cause,
             ]);
         }
 
         $transport->reject($envelope);
+    }
+
+    /**
+     * Symfony's retry flow for an envelope with no row behind it
+     * (`SendFailedMessageForRetryListener`): when the failure is retryable,
+     * send a copy back to the same transport with a {@see DelayStamp} and a
+     * {@see RedeliveryStamp}, then reject the original. A transport whose
+     * reject() deletes the message (the Doctrine bridge does) therefore keeps
+     * the retry instead of losing the message.
+     *
+     * When the copy cannot be sent, the original is NOT rejected, as in
+     * Symfony: it stays on the transport for its redelivery (a Doctrine row is
+     * redelivered after `redeliver_timeout`).
+     */
+    private function redeliver(string $transportName, TransportInterface $transport, Envelope $envelope, Throwable $e): void
+    {
+        $cause = FailureClassifier::cause($e);
+        $policy = $this->retryPolicy ?? new MultiplierRetryPolicy();
+        $item = RedeliveryAttempt::fromEnvelope($envelope);
+
+        if (!(FailureClassifier::forcedRetry($e) ?? $policy->isRetryable($item, $cause))) {
+            $this->logger->error('Command handler failed; not retrying, rejecting.', [
+                'transport' => $transportName,
+                'exception' => $cause,
+                'retryCount' => $item->getRetries(),
+            ]);
+
+            $transport->reject($envelope);
+
+            return;
+        }
+
+        $delay = FailureClassifier::retryDelay($e) ?? $policy->getWaitingTime($item, $cause);
+        $retryCount = $item->getRetries() + 1;
+        $retryEnvelope = $this->withLimitedHistory($envelope, new DelayStamp($delay), new RedeliveryStamp($retryCount));
+
+        try {
+            $transport->send($retryEnvelope);
+        } catch (Throwable $throwable) {
+            $this->logger->error('Command handler failed and the message could not be sent for retry; leaving it on the transport.', [
+                'transport' => $transportName,
+                'exception' => $throwable,
+                'handlerException' => $cause,
+            ]);
+
+            return;
+        }
+
+        $this->logger->warning('Command handler failed; sent for retry.', [
+            'transport' => $transportName,
+            'exception' => $cause,
+            'retryCount' => $retryCount,
+            'delay' => $delay,
+        ]);
+
+        $transport->reject($envelope);
+    }
+
+    /**
+     * Adds the stamps keeping only the first and the last stamps of each
+     * class, like Symfony, so a message retried many times (a recoverable
+     * exception retries without limit) does not grow without bound.
+     */
+    private function withLimitedHistory(Envelope $envelope, StampInterface ...$stamps): Envelope
+    {
+        foreach ($stamps as $stamp) {
+            $history = $envelope->all($stamp::class);
+
+            if (count($history) < self::STAMP_HISTORY_SIZE) {
+                $envelope = $envelope->with($stamp);
+
+                continue;
+            }
+
+            $history = array_merge(
+                [$history[0]],
+                array_slice($history, -self::STAMP_HISTORY_SIZE + 2),
+                [$stamp],
+            );
+
+            $envelope = $envelope->withoutAll($stamp::class)->with(...$history);
+        }
+
+        return $envelope;
     }
 
     private function shouldStop(int $processed, float $startedAt): bool

@@ -41,6 +41,8 @@ use RuntimeException;
 use stdClass;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Throwable;
 
 /**
@@ -83,7 +85,7 @@ final class CommandWorkerTest extends TestCase
     }
 
     #[Test]
-    public function handlerFailureWithoutRetryCollaboratorsLogsAndRejectsWithoutRethrowing(): void
+    public function handlerFailureWithoutRetryCollaboratorsIsSentBackForRetryWithoutRethrowing(): void
     {
         $transport = new InMemoryTransport();
         $transport->send(new Envelope(new RecordCommand('doomed')));
@@ -99,8 +101,10 @@ final class CommandWorkerTest extends TestCase
         $handled = $worker->drain();
 
         self::assertSame(1, $handled, 'still counted as processed');
-        self::assertSame([], iterator_to_array($transport->get()), 'rejected, not left on the queue');
-        self::assertNotEmpty($logger->messagesAtLevel('error'));
+        $queued = iterator_to_array($transport->get());
+        self::assertCount(1, $queued, 'the original is rejected and a retry copy is queued');
+        self::assertSame(1, $queued[0]->last(RedeliveryStamp::class)?->getRetryCount());
+        self::assertNotEmpty($logger->messagesAtLevel('warning'));
     }
 
     #[Test]
@@ -194,7 +198,7 @@ final class CommandWorkerTest extends TestCase
 
                 $succeeded[] = $message->value;
             }),
-            retryPolicy: new FixedRetryPolicy(retryable: true),
+            retryPolicy: new FixedRetryPolicy(retryable: true, waitingTimeMilliseconds: 1500),
             attemptStore: $store,
             logger: $logger,
         );
@@ -204,8 +208,12 @@ final class CommandWorkerTest extends TestCase
         self::assertSame([], $store->dead, 'no id to record death against');
         self::assertSame([], $store->failures, 'no id to record failure against');
         self::assertSame(['no-stamp-ok'], $succeeded);
-        self::assertNotEmpty($logger->messagesAtLevel('error'));
-        self::assertSame([], iterator_to_array($transport->get()));
+        self::assertNotEmpty($logger->messagesAtLevel('warning'));
+
+        $queued = iterator_to_array($transport->get());
+        self::assertCount(1, $queued, 'the failure is re-sent through the envelope, the success is acked');
+        self::assertSame('no-stamp-fail', $queued[0]->getMessage()->value);
+        self::assertSame(1500, $queued[0]->last(DelayStamp::class)?->getDelay(), 'the configured policy sets the delay');
     }
 
     #[Test]

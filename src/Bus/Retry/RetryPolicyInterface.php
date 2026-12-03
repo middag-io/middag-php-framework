@@ -37,6 +37,11 @@ interface RetryPolicyInterface
      * non-retryable domain exception) in addition to the attempt count; the
      * OSS {@see MultiplierRetryPolicy} in this package ignores it and looks
      * only at the attempt count.
+     *
+     * The worker passes the handler's own exception, never the
+     * HandlerFailedException the bus wraps it in, and does not ask the policy
+     * at all for symfony/messenger's recoverable (always retried) and
+     * unrecoverable (never retried) exceptions.
      */
     public function isRetryable(AttemptableInterface $item, ?Throwable $e = null): bool;
 
