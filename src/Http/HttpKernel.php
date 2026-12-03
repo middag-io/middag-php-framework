@@ -72,7 +72,6 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\Cache;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
-use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
 use Throwable;
@@ -131,8 +130,9 @@ class HttpKernel implements HttpKernelInterface
      *    `Access-Control-Request-Method`) for a route that carries `#[Cors]`,
      *    before authentication. Any other OPTIONS request is matched like any
      *    other method (usually a 405 with `Allow`, or a 404).
-     * 3. Match the URL path to a Route, as Symfony's RouterListener does: the
-     *    routing context is synced from the request, the request attributes get
+     * 3. Match the request to a Route, as Symfony's RouterListener does: the
+     *    routing context is synced from the request, a route condition sees
+     *    `request`, `context` and `params`, the request attributes get
      *    `_route`, `_controller`, `_route_params` and the route parameters, and a
      *    GET or HEAD request that differs only by its trailing slash or its
      *    scheme gets a 301 to the canonical URL.
@@ -328,8 +328,10 @@ class HttpKernel implements HttpKernelInterface
             // GET and HEAD requests that differ from a route only by the trailing
             // slash, or that hit a route requiring another scheme, are redirected
             // (301) to the canonical URL, as Symfony does.
+            // The request itself is matched, so a route condition sees it as
+            // `request`, as in Symfony's RouterListener.
             $matcher = new RedirectingUrlMatcher($this->routes, $this->context);
-            $parameters = $matcher->match($symfonyRequest->getPathInfo());
+            $parameters = $matcher->matchRequest($symfonyRequest);
 
             if (is_string($redirectUrl = $parameters[RedirectingUrlMatcher::REDIRECT_URL] ?? null)) {
                 return new RedirectResponse($redirectUrl, Response::HTTP_MOVED_PERMANENTLY);
@@ -1250,10 +1252,14 @@ class HttpKernel implements HttpKernelInterface
      *
      * A preflight is an OPTIONS request with `Origin` and
      * `Access-Control-Request-Method`. The route is matched by path with the
-     * requested method (the route itself does not accept OPTIONS), and its
+     * requested method (the route itself does not accept OPTIONS); a route
+     * condition sees the preflight's headers with the requested method. Its
      * action's `#[Cors]` (method, then class) shapes a 204 with no body. Returns
      * `null` for anything else (no preflight, no matching route, no `#[Cors]`),
-     * so the request goes through normal matching.
+     * so the request goes through normal matching. A path the actual request
+     * would only reach through a redirect (another scheme, or a trailing slash
+     * that differs from the route) is no match: the route's scheme and path
+     * restrictions hold for the preflight as for the actual request.
      */
     private function buildCorsPreflightResponse(Request $request): ?Response
     {
@@ -1265,15 +1271,29 @@ class HttpKernel implements HttpKernelInterface
             return null;
         }
 
+        // Route conditions see a copy of the preflight with the requested
+        // method: `request` carries the preflight's headers, and both
+        // `request.getMethod()` and `context.getMethod()` give the method the
+        // actual request will use.
+        $probe = $request->duplicate();
+        $probe->setMethod($requested);
+
         $previousMethod = $this->context->getMethod();
         $this->context->setMethod($requested);
 
         try {
-            $parameters = (new UrlMatcher($this->routes, $this->context))->match($request->getPathInfo());
+            $parameters = (new RedirectingUrlMatcher($this->routes, $this->context))->matchRequest($probe);
         } catch (MethodNotAllowedException|ResourceNotFoundException) {
             return null;
         } finally {
             $this->context->setMethod($previousMethod);
+        }
+
+        // For GET and HEAD, Symfony's matcher answers a path that differs only
+        // by its scheme or trailing slash with a redirect. The actual request
+        // would get a 301 there, not the route, so the preflight is no match.
+        if (isset($parameters[RedirectingUrlMatcher::REDIRECT_URL])) {
+            return null;
         }
 
         $target = $this->corsTarget($parameters['_controller'] ?? null);
