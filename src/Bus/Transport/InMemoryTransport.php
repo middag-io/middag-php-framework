@@ -14,6 +14,7 @@ namespace Middag\Framework\Bus\Transport;
 
 use Middag\Framework\Bus\Command\CommandWorker;
 use Middag\Framework\Bus\Contract\TransportInterface;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport as SymfonyInMemoryTransport;
@@ -37,9 +38,26 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport as SymfonyI
  * `getAcknowledged()`, `getRejected()` and `reset()` expose and clear the
  * history; an optional Messenger serializer encodes what is stored.
  *
+ * `get()` returns every message that is due, as symfony/messenger 7.4 does:
+ * from 8.1 Symfony's receiver takes a fetch-size hint that defaults to one
+ * message, and this class asks for all of them, so one worker pass drains
+ * the queue on both lines.
+ *
  * State is per-instance and lost at process end. For durable async, bind a
  * persistent transport (Redis, Doctrine, AMQP, a host queue) on the same seam.
  *
  * @api
  */
-final class InMemoryTransport extends SymfonyInMemoryTransport implements TransportInterface {}
+final class InMemoryTransport extends SymfonyInMemoryTransport implements TransportInterface
+{
+    /**
+     * @return iterable<Envelope>
+     */
+    public function get(): iterable
+    {
+        // symfony/messenger 8.1+ reads an optional fetch size (default 1)
+        // through func_get_arg(); 7.4 declares no parameter and ignores it.
+        // @phpstan-ignore arguments.count
+        return parent::get(PHP_INT_MAX);
+    }
+}
