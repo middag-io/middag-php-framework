@@ -172,7 +172,7 @@ final class ServiceProviderDiscoveryRulesTest extends TestCase
     }
 
     #[Test]
-    public function asAliasReplacesAFrameworkDefaultButNotAHostBinding(): void
+    public function asAliasReplacesAFrameworkDefaultAndAHostBindingAsSymfonyDoes(): void
     {
         $container = $this->discover();
         self::assertSame(FrozenClockService::class, (string) $container->getAlias(ClockInterface::class));
@@ -181,8 +181,9 @@ final class ServiceProviderDiscoveryRulesTest extends TestCase
         $hosted->register(ClockInterface::class, NativeClock::class)->setPublic(true);
         $this->discover($hosted);
 
-        self::assertFalse($hosted->hasAlias(ClockInterface::class));
-        self::assertSame(NativeClock::class, $hosted->getDefinition(ClockInterface::class)->getClass());
+        // Symfony's FileLoader calls setAlias() unconditionally for #[AsAlias].
+        self::assertSame(FrozenClockService::class, (string) $hosted->getAlias(ClockInterface::class));
+        self::assertFalse($hosted->hasDefinition(ClockInterface::class));
     }
 
     #[Test]

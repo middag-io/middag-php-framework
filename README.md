@@ -105,6 +105,10 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 
 Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
 
+### Sessions
+
+`NativeSession` starts the PHP session with strict mode, cookies only, `HttpOnly`, `SameSite=Lax`, and `Secure` when `$_SERVER['HTTPS']` is on; a value the host set in php.ini is kept. It takes no options in `2.0`: behind a TLS-terminating proxy, set `session.cookie_secure=1` in php.ini. Logout clears the session and rotates its id.
+
 ### Where `#[Auth]` is enforced
 
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
@@ -164,14 +168,14 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 
 | Concern | What it does |
 |---|---|
-| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery by Symfony's loader rules (host bindings win, an interface with several implementations gets no alias, `#[Exclude]`, `#[When]`, `#[WhenNot]` and `#[AsAlias]` honoured), `AbstractModule`, `AbstractFacade`, and a per-instance WordPress-style `HookManager`. |
+| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery by Symfony's loader rules (host bindings win over automatic aliases, an interface with several implementations gets no alias, `#[Exclude]`, `#[When]`, `#[WhenNot]` and `#[AsAlias]` honoured; `#[AsAlias]` replaces any earlier binding, as in Symfony), `AbstractModule`, `AbstractFacade`, and a per-instance WordPress-style `HookManager`. |
 | **Http** | A PSR-15 HTTP kernel built by `HttpKernelFactory` and served outside a host by `Http\StandaloneKernel`, attribute routing (Symfony's `#[Route]`, read into a `RouteCollection` by `RouteLoader`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
 | **Inertia** | The Inertia v3 page object with `component`, `props`, `url` and `version`, plus lazy (`optional`), deferred (`defer`, `deferredProps`), rescued (`rescuedProps`) and merge props (`merge` / `deepMerge`, `matchPropsOn`), partial reloads and asset versioning. Not emitted yet: the page-level `flash` (flash messages travel as a shared prop), `encryptHistory`, `clearHistory`, `prependProps`, `scrollProps`, `onceProps` and `sharedProps`, and there is no server-side rendering. |
 | **Form** | `AbstractForm` over the `FormValidatorInterface` contract, a set of field types (text, select, date, file, and more), and an Inertia renderer. |
 | **Runtime** | `Runtime\StandaloneRuntime`: a database connection, the bus and a `CommandWorker` on a plain PHP host, with no compiled DI container (handlers resolve from a plain service map) and no HTTP, for workers and scripts. |
 | **Persistence** | An immutable `QueryBuilder`, an active-record `Model`, `AbstractRepository` / `AbstractMapper`, and `Page` pagination. |
 | **Database** | `ConnectionAdapterInterface` with a default `PdoConnectionAdapter`, a SQL dialect layer, and a schema builder with migrations. |
-| **Bus** | A command bus over Symfony Messenger (sync, plus async by transport routing), an `InMemoryTransport`, a durable Doctrine transport, retry policies with an attempt store, a cron-style `ScheduleRunner`, and a `CommandWorker` that retries a failed message by Symfony Messenger's rules (recoverable and unrecoverable exceptions, a 1000 ms base delay doubled per retry, 3 retries; on a queue row through the attempt store, otherwise by sending it back to its transport with a delay, Doctrine included), dead-letters a message once its retries run out, and discards an undecodable message instead of dying on it. |
+| **Bus** | A command bus over Symfony Messenger (sync, plus async by transport routing), an `InMemoryTransport`, a durable Doctrine transport, retry policies with an attempt store, a cron-style `ScheduleRunner`, and a `CommandWorker` that retries a failed message by Symfony Messenger's rules (recoverable and unrecoverable exceptions, a 1000 ms base delay doubled per retry, 3 retries, a fixed limit in `2.0`; on a queue row through the attempt store, otherwise by sending it back to its transport with a delay, Doctrine included), dead-letters a message once its retries run out, and discards an undecodable message instead of dying on it. |
 | **Logging** | A Monolog-backed `LoggerFactory` per channel, with a `RotatingStreamHandler`. |
 | **Mail** | A `MailerInterface` port with `Mail` / `Address` / `Attachment` value objects (inline `cid:` embeds included). The OSS default `NullMailer` discards; adapters map a `Mail` onto `email_to_user()` / `wp_mail()`. |
 | **Observability** | An `ErrorReporterInterface` port (`NullErrorReporter` default, `SentryErrorReporter` behind a composer `suggest`) plus a `ProfileCollectorInterface` sink that gives bus, hook and query events a single profiling timeline. |

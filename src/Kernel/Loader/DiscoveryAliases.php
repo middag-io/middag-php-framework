@@ -33,8 +33,9 @@ use Symfony\Component\DependencyInjection\Exception\LogicException;
  *   is never replaced by an automatic alias;
  * - `#[AsAlias]` declares an alias explicitly, with Symfony's rules (the id
  *   defaults to the single interface the class implements; the same alias
- *   twice is an error; `when` filters by environment). It replaces a
- *   framework default but never an id the host registered before discovery.
+ *   twice is an error; `when` filters by environment). Like Symfony's
+ *   `setAlias()` at load time, it replaces whatever the id held before,
+ *   a framework default or a host binding alike.
  *
  * Used by {@see ServiceProvider}.
  *
@@ -47,18 +48,6 @@ final class DiscoveryAliases
 
     /** @var array<string, array{class: string, public: bool}> alias id => target */
     private array $declared = [];
-
-    /**
-     * @param array<string, true> $hostIds ids the host registered before discovery
-     */
-    public function __construct(private readonly array $hostIds) {}
-
-    public static function fromContainer(ContainerBuilder $container): self
-    {
-        $ids = array_merge(array_keys($container->getDefinitions()), array_keys($container->getAliases()));
-
-        return new self(array_fill_keys($ids, true));
-    }
 
     /**
      * @param ReflectionClass<object> $class
@@ -100,10 +89,6 @@ final class DiscoveryAliases
     public function apply(ContainerBuilder $container): void
     {
         foreach ($this->declared as $alias => $target) {
-            if (isset($this->hostIds[$alias])) {
-                continue;
-            }
-
             $container->setAlias($alias, new Alias($target['class'], $target['public']));
         }
 

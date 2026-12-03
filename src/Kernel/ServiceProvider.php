@@ -161,9 +161,7 @@ class ServiceProvider
      */
     public static function register(ContainerBuilder $container, string $basePath): void
     {
-        // Taken before the framework defaults: #[AsAlias] may replace a
-        // default, never an id the host registered.
-        $aliases = DiscoveryAliases::fromContainer($container);
+        $aliases = new DiscoveryAliases();
 
         static::registerCoreBindings($container);
 
@@ -588,7 +586,7 @@ class ServiceProvider
             }
         }
 
-        $aliases = self::$pendingAliases ?? DiscoveryAliases::fromContainer($container);
+        $aliases = self::$pendingAliases ?? new DiscoveryAliases();
         $aliases->collect($reflection, $projectInterfaces, Environment::getEnvironment());
 
         if (!self::$pendingAliases instanceof DiscoveryAliases) {
