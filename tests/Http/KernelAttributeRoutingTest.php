@@ -15,6 +15,8 @@ namespace Middag\Framework\Tests\Http;
 use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
 use Middag\Framework\Http\Routing\RouteLoader;
+use Middag\Framework\Tests\Http\Fixture\AttributeRouting\DevToolsController;
+use Middag\Framework\Tests\Http\Fixture\AttributeRouting\EnvironmentRoutesController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\GroupedController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\InvokableController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
@@ -120,6 +122,27 @@ final class KernelAttributeRoutingTest extends TestCase
     public function aRouteBoundToAnEnvironmentIsNotServed(): void
     {
         self::assertSame(404, $this->handle('GET', 'http://example.test/dev-only')->getStatusCode());
+        self::assertSame(404, $this->handle('GET', 'http://example.test/env/dev')->getStatusCode());
+        self::assertSame(404, $this->handle('GET', 'http://example.test/dev-tools/status')->getStatusCode());
+        self::assertSame(['action' => 'env.any'], $this->json($this->handle('GET', 'http://example.test/env/any')));
+    }
+
+    #[Test]
+    public function theDevEnvServesDevRoutesAndNotProdOnes(): void
+    {
+        self::assertSame(['action' => 'dev_only'], $this->json($this->handle('GET', 'http://example.test/dev-only', 'dev')));
+        self::assertSame(['action' => 'env.dev'], $this->json($this->handle('GET', 'http://example.test/env/dev', 'dev')));
+        self::assertSame(['action' => 'env.dev_or_test'], $this->json($this->handle('GET', 'http://example.test/env/dev-or-test', 'dev')));
+        self::assertSame(['action' => 'env.any'], $this->json($this->handle('GET', 'http://example.test/env/any', 'dev')));
+        self::assertSame(404, $this->handle('GET', 'http://example.test/env/prod', 'dev')->getStatusCode());
+    }
+
+    #[Test]
+    public function aClassLevelEnvGatesEveryRouteOfTheClass(): void
+    {
+        self::assertSame(['action' => 'dev_tools.status'], $this->json($this->handle('GET', 'http://example.test/dev-tools/status', 'dev')));
+        self::assertSame(404, $this->handle('GET', 'http://example.test/dev-tools/status', 'prod')->getStatusCode());
+        self::assertSame(['action' => 'env.prod'], $this->json($this->handle('GET', 'http://example.test/env/prod', 'prod')));
     }
 
     #[Test]
@@ -138,13 +161,21 @@ final class KernelAttributeRoutingTest extends TestCase
         self::assertSame(['action' => 'invoke'], $this->json($this->handle('GET', 'http://example.test/invoke')));
     }
 
-    private function handle(string $method, string $uri): ResponseInterface
+    private function handle(string $method, string $uri, ?string $env = null): ResponseInterface
     {
         $routes = new RouteCollection();
         $container = new ContainerBuilder();
-        $loader = new RouteLoader();
+        $loader = new RouteLoader($env);
 
-        foreach ([RouteArgumentsController::class, GroupedController::class, InvokableController::class] as $controller) {
+        $controllers = [
+            RouteArgumentsController::class,
+            GroupedController::class,
+            InvokableController::class,
+            EnvironmentRoutesController::class,
+            DevToolsController::class,
+        ];
+
+        foreach ($controllers as $controller) {
             $loader->loadRoutes($routes, $container, $controller);
         }
 

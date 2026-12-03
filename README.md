@@ -67,7 +67,7 @@ final class CourseController extends AbstractController
 
 `CourseCatalog` is your service and `index()` stays plain PHP, so the domain it calls runs unchanged standalone, inside Moodle, or inside WordPress. On a host, the controller itself extends the adapter's base controller instead of `AbstractController`; the method body does not change.
 
-The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). The Moodle and WordPress adapters do this for you. A standalone app calls it while it configures the container, so the controller is registered as a service before the container is compiled:
+The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). The Moodle and WordPress adapters do this for you and pass their own environment. A standalone app calls it while it configures the container, so the controller is registered as a service before the container is compiled:
 
 ```php
 use Middag\Framework\Http\HttpKernelFactory;
@@ -90,8 +90,9 @@ final class AppBootstrap implements BootstrapInterface
         // Reads #[Route] and registers the controller as an autowired service;
         // an unknown or abstract class throws an InvalidArgumentException.
         // RouteLoader::discoverRoutes() scans whole directories instead.
+        // The env ('dev', 'test' or 'prod') selects the #[Route(env: ...)] routes.
         $this->routes = new RouteCollection();
-        (new RouteLoader())->loadRoutes($this->routes, $builder, CourseController::class);
+        (new RouteLoader(env: 'prod'))->loadRoutes($this->routes, $builder, CourseController::class);
     }
 
     // platform(), getProjectRoot() and getOptions() omitted.

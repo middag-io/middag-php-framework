@@ -15,6 +15,8 @@ namespace Middag\Framework\Tests\Http\Routing;
 use InvalidArgumentException;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
 use Middag\Framework\Http\Routing\RouteLoader;
+use Middag\Framework\Tests\Http\Fixture\AttributeRouting\DevToolsController;
+use Middag\Framework\Tests\Http\Fixture\AttributeRouting\EnvironmentRoutesController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\GroupedController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\HostGroupController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\InvokableController;
@@ -128,6 +130,40 @@ final class RouteLoaderAttributeTest extends TestCase
     }
 
     #[Test]
+    public function withoutAnEnvOnlyRoutesWithoutEnvAreLoaded(): void
+    {
+        $this->assertSame(['env.any'], array_keys($this->load(EnvironmentRoutesController::class)->all()));
+        $this->assertSame([], $this->load(DevToolsController::class)->all());
+    }
+
+    #[Test]
+    public function theDevEnvKeepsDevRoutesAndSkipsTheOthers(): void
+    {
+        $this->assertSame(
+            ['env.dev', 'env.dev_or_test', 'env.any'],
+            array_keys($this->load(EnvironmentRoutesController::class, 'dev')->all()),
+        );
+        $this->assertNotNull($this->load(RouteArgumentsController::class, 'dev')->get('dev_only'));
+    }
+
+    #[Test]
+    public function theProdEnvKeepsProdRoutesAndSkipsTheOthers(): void
+    {
+        $this->assertSame(
+            ['env.prod', 'env.any'],
+            array_keys($this->load(EnvironmentRoutesController::class, 'prod')->all()),
+        );
+    }
+
+    #[Test]
+    public function aClassLevelEnvAppliesToEveryRouteOfTheClass(): void
+    {
+        $this->assertSame(['dev_tools.status'], array_keys($this->load(DevToolsController::class, 'dev')->all()));
+        $this->assertSame([], $this->load(DevToolsController::class, 'test')->all());
+        $this->assertSame([], $this->load(DevToolsController::class, 'prod')->all());
+    }
+
+    #[Test]
     public function classLevelRouteMergesWithTheMethodRoute(): void
     {
         $index = $this->route(GroupedController::class, 'api.index');
@@ -207,10 +243,10 @@ final class RouteLoaderAttributeTest extends TestCase
     /**
      * @param class-string $className
      */
-    private function load(string $className): RouteCollection
+    private function load(string $className, ?string $env = null): RouteCollection
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->loadRoutes($routes, new ContainerBuilder(), $className);
+        (new RouteLoader($env))->loadRoutes($routes, new ContainerBuilder(), $className);
 
         return $routes;
     }

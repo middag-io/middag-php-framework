@@ -580,8 +580,8 @@ route is built exactly as Symfony builds it:
   for `__invoke`, with the class name as alias.
 - `requirements` without a placeholder key are refused with an
   `InvalidArgumentException`.
-- A route that declares `env` is loaded only in one of those environments.
-  `RouteLoader` runs without an environment, so such a route is not loaded.
+- A route or class that declares `env` is loaded only in one of those
+  environments (see [Route env](#route-env)).
 - `condition` is stored on the route; it is evaluated by Symfony's matcher.
 
 The `_controller` default is the array `[class, method]` (`[class,
@@ -591,6 +591,27 @@ registered in a `ContainerBuilder` as autowired, autoconfigured and public,
 unless the container already holds it. `loadRoutes()` with a null class loads
 nothing and throws an `InvalidArgumentException` for a class that does not
 exist or is abstract; `discoverRoutes()` skips abstract classes.
+
+### Route env
+
+`RouteLoader` takes the environment as its constructor argument,
+`new RouteLoader(env: 'dev')`, and applies it as Symfony's
+`AttributeClassLoader` does:
+
+- The accepted values are Symfony's short names: `dev`, `test` and `prod`.
+  `#[Route(env: ...)]` takes one of them or a list.
+- A route, or a class whose `#[Route]` declares `env`, is loaded only when the
+  loader's env is one of the declared values. A route without `env` is loaded
+  in every environment.
+- With the default `env: null`, every route and class that declares `env` is
+  skipped.
+- A route that is not loaded does not exist: its URL answers 404 like any
+  unknown path, never 403 or 405.
+
+The value comes from the host. The Moodle and WordPress adapters pass their
+own environment, mapped to these names. A standalone app passes the value it
+runs in. The framework's environment names map as `development` to `dev`,
+`testing` to `test` and `production` (and any other name) to `prod`.
 
 ## Route arguments
 

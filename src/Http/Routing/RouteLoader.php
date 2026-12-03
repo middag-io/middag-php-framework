@@ -43,16 +43,29 @@ use Symfony\Component\Routing\RouteCollection;
  * The `_controller` default stays the array `[class, method]`; an invokable
  * class with #[Route] only on the class gets `[class, '__invoke']`.
  *
- * Routes that declare `env` are loaded only when the loader runs in one of
- * those environments; this loader has no environment, so they are skipped.
+ * Routes and classes that declare `env` are loaded as in Symfony: only when
+ * the loader's own env is one of the declared values. The env is Symfony's
+ * short name (`dev`, `test`, `prod`); with a null env (the default) every
+ * route or class that declares `env` is skipped. Routes without `env` load in
+ * every environment.
  *
  * Platform-specific route loaders decorate this with adapter-specific base
  * URL resolution and controller registration.
  *
  * @api
  */
-final class RouteLoader implements RouteLoaderInterface
+final readonly class RouteLoader implements RouteLoaderInterface
 {
+    /**
+     * @param null|string $env the route environment (`dev`, `test` or `prod`) matched against
+     *                         `#[Route(env: ...)]`; null loads no route that declares `env`.
+     *                         The host passes its own environment; the framework maps its
+     *                         `development`/`testing`/`production` to `dev`/`test`/`prod`.
+     */
+    public function __construct(
+        private ?string $env = null,
+    ) {}
+
     /**
      * Load the #[Route] attributes of a controller class into the collection.
      *
@@ -332,6 +345,6 @@ final class RouteLoader implements RouteLoaderInterface
             $definition->setPublic(true);
         }
 
-        $routes->addCollection((new AttributeRouteControllerLoader())->load($className));
+        $routes->addCollection((new AttributeRouteControllerLoader($this->env))->load($className));
     }
 }
