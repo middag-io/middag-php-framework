@@ -703,7 +703,9 @@ abstract class Model implements JsonSerializable
             $this->attributes[$this->getUpdatedAtColumn()] ??= $now;
         }
 
-        $id = $this->resolveConnection()->insert($this->getTable(), $this->attributesForInsert());
+        // Through the builder, so the table and every attribute key are checked
+        // before the record reaches the connection.
+        $id = QueryBuilder::on($this->resolveConnection(), $this->getTable())->insert($this->attributesForInsert());
 
         if ($this->incrementing) {
             $this->attributes[$this->primaryKey] = $id;

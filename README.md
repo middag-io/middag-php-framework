@@ -127,7 +127,7 @@ $courses = QueryBuilder::on($conn, 'courses')
     ->get();                     // array<int, array<string, mixed>>
 ```
 
-Values are always bound as parameters. Table names, columns, aliases, the select list and the order direction are checked against an allowlist (`[A-Za-z_][A-Za-z0-9_]*` per dotted segment, `[AS] alias`, `*`, simple aggregates such as `COUNT(*)`, `asc`/`desc`) and anything else throws an `InvalidArgumentException` before SQL is built. Still, never pass user input as an identifier: map it onto a fixed list. The rules are in [`API-STABILITY.md`](API-STABILITY.md#sql-identifiers).
+Values are always bound as parameters. Table names, columns (including the record keys `insert()`, `Model::save()` and `AbstractRepository::save()` write), aliases, the select list and the order direction are checked against an allowlist (`[A-Za-z_][A-Za-z0-9_]*` per dotted segment, `[AS] alias`, `*`, simple aggregates such as `COUNT(*)`, `asc`/`desc`) and anything else throws an `InvalidArgumentException` before SQL is built. Still, never pass user input as an identifier: map it onto a fixed list. The rules are in [`API-STABILITY.md`](API-STABILITY.md#sql-identifiers).
 
 ## What's inside
 

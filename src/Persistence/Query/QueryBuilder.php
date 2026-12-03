@@ -652,11 +652,21 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Insert a single record and return the new primary key.
      *
+     * Every key of $values must be a bare column name; the keys are checked
+     * here, before the record reaches the connection, so an adapter that
+     * writes them into SQL unchecked never sees a rejected key.
+     *
      * @param array<string, mixed> $values
      */
     public function insert(array $values): int
     {
-        return $this->requireConnection()->insert($this->table, $values);
+        $connection = $this->requireConnection();
+
+        foreach (array_keys($values) as $column) {
+            SqlIdentifier::name((string) $column);
+        }
+
+        return $connection->insert($this->table, $values);
     }
 
     /**

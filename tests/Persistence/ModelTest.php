@@ -12,8 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence;
 
+use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
@@ -230,5 +233,19 @@ final class ModelTest extends TestCase
         self::assertCount(2, $models);
         self::assertContainsOnlyInstancesOf(Widget::class, $models);
         self::assertSame('Gear', $models[0]->getAttribute('name'));
+    }
+
+    public function testSaveRejectsAnAttributeKeyThatIsNotAColumnNameBeforeTheConnectionSeesIt(): void
+    {
+        $connection = $this->createMock(ConnectionAdapterInterface::class);
+        $connection->method('dialect')->willReturn(new StandardSqlDialect());
+        $connection->expects(self::never())->method('insert');
+        Model::setConnection($connection);
+
+        $widget = new Widget();
+        $widget->setAttribute('name`) VALUES ((SELECT 1))#', 'x');
+
+        $this->expectException(InvalidArgumentException::class);
+        $widget->save();
     }
 }

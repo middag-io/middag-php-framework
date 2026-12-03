@@ -12,7 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence\Repository;
 
+use InvalidArgumentException;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Persistence\Contract\EntityInterface;
+use Middag\Framework\Persistence\Contract\MapperInterface;
+use Middag\Framework\Persistence\Mapper\AbstractMapper;
 use Middag\Framework\Persistence\Repository\AbstractRepository;
 use Middag\Framework\Tests\Persistence\Fixture\Note;
 use Middag\Framework\Tests\Persistence\Fixture\NoteRepository;
@@ -78,5 +83,36 @@ final class AbstractRepositoryTest extends TestCase
 
         self::assertNull($this->repo->find(2));
         self::assertCount(1, $this->repo->findAll());
+    }
+
+    public function testSaveRejectsARecordKeyThatIsNotAColumnNameBeforeTheConnectionSeesIt(): void
+    {
+        $connection = $this->createMock(ConnectionAdapterInterface::class);
+        $connection->expects(self::never())->method('insert');
+
+        $repo = new class($connection) extends AbstractRepository {
+            protected function table(): string
+            {
+                return 'notes';
+            }
+
+            protected function mapper(): MapperInterface
+            {
+                return new class extends AbstractMapper {
+                    public function dbToDomain(array $record, array $metadata): Note
+                    {
+                        return new Note(null, '');
+                    }
+
+                    public function domainToDb(EntityInterface $entity): array
+                    {
+                        return ['title`) VALUES ((SELECT 1))#' => 'x'];
+                    }
+                };
+            }
+        };
+
+        $this->expectException(InvalidArgumentException::class);
+        $repo->save(new Note(null, 'third'));
     }
 }

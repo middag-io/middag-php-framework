@@ -479,17 +479,25 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   and statement separators are rejected.
 - `QueryBuilder` checks the table it is built for, every column a `where*()`,
   `whereColumn()`, `groupBy()`, `update()`, `upsert()`, `sum()`, `avg()`,
-  `min()`, `max()`, `value()`, `pluck()` and `find()` take, and the join
+  `min()`, `max()`, `value()`, `pluck()` and `find()` take, every record key
+  `insert()`, `insertGetId()` and `updateOrInsert()` write, and the join
   table, alias, operator (`=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`) and columns.
   A select item is `*`, `table.*`, a column or an aggregate (`COUNT(*)`,
   `COUNT|SUM|AVG|MIN|MAX([DISTINCT] column)`), optionally followed by
   `alias` or `AS alias`. `having()` and `orderBy()` take a column or an
   aggregate; the order direction is `asc` or `desc`, in any case. A join
   table may carry its alias (`'posts AS p'`); the dialect's table prefix
-  applies to the name only. `upsert()` column names are bare names.
+  applies to the name only. `upsert()` and `insert()` column names are bare
+  names.
+- `Model::save()` and `AbstractRepository::save()` insert through the query
+  builder, so the table and every attribute or record key are checked before
+  the record reaches `RecordConnectionInterface::insert()`, whatever the
+  adapter. Their updates and deletes already go through the builder.
 - `PdoConnectionAdapter`'s record helpers (`insert()`, `update()`,
   `delete()`, `find()`, `findAll()`) check the table and require every
-  record or condition key to be a bare name. `StandardSqlDialect` and
+  record or condition key to be a bare name. An adapter that implements
+  `RecordConnectionInterface` and writes record or condition keys into SQL
+  must check them the same way: a caller may pass keys it did not choose. `StandardSqlDialect` and
   `MysqlSqlDialect` check the column names given to `upsertClause()`.
 - Identifiers are validated, not quoted, so a column named after a reserved
   word still needs a name the engine accepts unquoted.

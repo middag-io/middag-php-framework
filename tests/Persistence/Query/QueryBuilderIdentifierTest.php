@@ -144,6 +144,41 @@ final class QueryBuilderIdentifierTest extends TestCase
     }
 
     #[Test]
+    public function insertKeysAreCheckedBeforeTheConnectionSeesTheRecord(): void
+    {
+        $connection = $this->createMock(ConnectionAdapterInterface::class);
+        $connection->method('dialect')->willReturn(new StandardSqlDialect());
+        $connection->expects(self::never())->method('insert');
+
+        $query = QueryBuilder::on($connection, 'items');
+
+        foreach ([
+            static fn (): int => $query->insert(['title`) VALUES ((SELECT 1))#' => 'x']),
+            static fn (): int => $query->insertGetId(['title' => 'x', 'items.title' => 'y']),
+            static fn (): bool => $query->updateOrInsert(['id' => 1], [self::PAYLOAD => 'x']),
+        ] as $terminal) {
+            try {
+                $terminal();
+                self::fail('The insert key was accepted.');
+            } catch (InvalidArgumentException) {
+                // Expected: refused before the connection was called.
+            }
+        }
+    }
+
+    #[Test]
+    public function insertPassesBareColumnKeysToTheConnection(): void
+    {
+        $connection = $this->createMock(ConnectionAdapterInterface::class);
+        $connection->expects(self::once())
+            ->method('insert')
+            ->with('items', ['title' => 'x', '_rank2' => 2])
+            ->willReturn(7);
+
+        self::assertSame(7, QueryBuilder::on($connection, 'items')->insert(['title' => 'x', '_rank2' => 2]));
+    }
+
+    #[Test]
     public function legitimateDottedAndAliasedIdentifiersStillCompile(): void
     {
         $sql = QueryBuilder::for('users')
