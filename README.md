@@ -103,6 +103,8 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 (new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
 ```
 
+`ContainerFactory::build()` and `getContainer()` return Symfony's `ContainerInterface`: the container is compiled on every boot and its services stay public, but configure it only through `BootstrapInterface::configure()`, which receives the `ContainerBuilder`; do not call builder methods on the built container.
+
 Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
 
 ### Controller helpers

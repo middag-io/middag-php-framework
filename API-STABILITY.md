@@ -735,6 +735,19 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
   empty.
 
+## Container
+
+`Kernel\ContainerFactory::build()` and `getContainer()` are typed with
+Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
+
+- The container is compiled on every boot and is not dumped to a cache file;
+  services registered public stay public.
+- The object returned today is a compiled `ContainerBuilder`, but that is not
+  part of the promise: do not call builder-only methods (definitions, tags,
+  compiler passes) on it. A later release may return a dumped container.
+- The graph is configured in `BootstrapInterface::configure()`, which receives
+  the `ContainerBuilder` before compilation.
+
 ## Facades
 
 `Kernel\Facade\AbstractFacade` forwards static calls to the service its
