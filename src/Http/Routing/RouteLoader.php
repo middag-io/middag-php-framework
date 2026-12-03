@@ -12,34 +12,55 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Routing;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Contract\RouteLoaderInterface;
 use Psr\Container\ContainerInterface;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionAttribute;
 use ReflectionClass;
-use ReflectionMethod;
 use SplFileInfo;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\Attribute\Route;
-use Symfony\Component\Routing\Route as SymfonyRoute;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * Extracts #[Route] PHP 8 attributes from controller classes and registers
- * them in the Symfony RouteCollection.
+ * Registers the #[Route] attributes of controller classes in a Symfony
+ * RouteCollection.
  *
- * Platform-specific route loaders extend this with adapter-specific
- * base URL resolution and controller registration.
+ * Attribute reading is Symfony's own AttributeClassLoader, so every argument
+ * of #[Route] behaves as in Symfony: methods, requirements, defaults, host,
+ * schemes, condition, options, utf8, priority, alias, localized paths and env,
+ * plus the class-level #[Route] (path and name prefix, methods, requirements,
+ * defaults, host, schemes, condition). A route without a name gets Symfony's
+ * generated name (the lowercased class and method, with `_1`, `_2` for the
+ * further unnamed routes on the same method), a method parameter with a
+ * default value makes its placeholder optional, and the class prefix and the
+ * method path are concatenated as Symfony does (`/api` plus an empty path is
+ * `/api`). The routes are added to the given collection, with their priority
+ * and aliases.
+ *
+ * The `_controller` default stays the array `[class, method]`; an invokable
+ * class with #[Route] only on the class gets `[class, '__invoke']`.
+ *
+ * Routes that declare `env` are loaded only when the loader runs in one of
+ * those environments; this loader has no environment, so they are skipped.
+ *
+ * Platform-specific route loaders decorate this with adapter-specific base
+ * URL resolution and controller registration.
  *
  * @api
  */
 final class RouteLoader implements RouteLoaderInterface
 {
     /**
-     * Load route annotations from a controller class into the route collection.
+     * Load the #[Route] attributes of a controller class into the collection.
      *
-     * Scans public methods for #[Route] attributes and registers each as a
-     * Symfony Route with the controller as a service reference.
+     * A null class name loads nothing. The controller is registered in a
+     * ContainerBuilder (autowired, autoconfigured, public) unless the container
+     * already holds it.
+     *
+     * @throws InvalidArgumentException when the class does not exist or is abstract
      */
     public function loadRoutes(
         RouteCollection $routes,
@@ -51,10 +72,10 @@ final class RouteLoader implements RouteLoaderInterface
         }
 
         if (!class_exists($className)) {
-            return;
+            throw new InvalidArgumentException(sprintf('Class "%s" does not exist.', $className));
         }
 
-        $this->loadRoutesReflected($routes, $container, new ReflectionClass($className));
+        $this->loadClass($routes, $container, new ReflectionClass($className));
     }
 
     /**
@@ -73,8 +94,8 @@ final class RouteLoader implements RouteLoaderInterface
      * identical regardless of directory argument order or filesystem read order.
      * A class discovered through two directories is loaded once (deduplicated by
      * FQCN). Only concrete classes that actually carry a #[Route] (class-level or
-     * on a public method) are registered — a plain class without routes is
-     * skipped entirely and never enters the container.
+     * on a method) are registered: abstract classes are skipped, and a plain
+     * class without routes never enters the container.
      *
      * Compiled-route caching is intentionally out of scope: the matcher is
      * rebuilt per request today (see HttpKernel), so discovery runs per request
@@ -103,49 +124,8 @@ final class RouteLoader implements RouteLoaderInterface
         sort($ordered);
 
         foreach ($ordered as $className) {
-            $this->loadRoutesReflected($routes, $container, new ReflectionClass($className));
+            $this->loadClass($routes, $container, new ReflectionClass($className));
         }
-    }
-
-    /**
-     * Convert a Route attribute to a Symfony Route and add to the collection.
-     *
-     * A class-level #[Route] (when present) contributes a path prefix and a name
-     * prefix — route groups without a separate config. The generated name
-     * fallback uses the fully-qualified class so controllers sharing a short name
-     * across namespaces no longer collide.
-     */
-    private function addRoute(
-        RouteCollection $routes,
-        Route $routeAttr,
-        string $controllerClass,
-        string $method,
-        ?Route $classRoute = null,
-    ): void {
-        $path = is_array($routeAttr->path) ? ($routeAttr->path[array_key_first($routeAttr->path)] ?? '') : (string) $routeAttr->path;
-        $prefix = $classRoute instanceof Route ? (is_array($classRoute->path) ? $classRoute->path[array_key_first($classRoute->path)] ?? '' : (string) $classRoute->path) : ('');
-        $path = $this->joinPath($prefix, $path);
-
-        $name = $routeAttr->name;
-
-        if ($name === '' || $name === null) {
-            $name = strtolower(str_replace('\\', '_', $controllerClass) . '_' . $method);
-        }
-
-        $namePrefix = $classRoute instanceof Route ? (string) $classRoute->name : '';
-        $name = $namePrefix . $name;
-
-        $route = new SymfonyRoute(
-            path: $path,
-            defaults: [
-                '_controller' => [$controllerClass, $method],
-                ...$routeAttr->defaults,
-            ],
-            requirements: $routeAttr->requirements,
-            methods: $routeAttr->methods,
-        );
-
-        $routes->add($name, $route);
     }
 
     /**
@@ -191,18 +171,19 @@ final class RouteLoader implements RouteLoaderInterface
     }
 
     /**
-     * Does the class declare a #[Route] at class level or on any public method?
+     * Does the class declare a #[Route] at class level or on any method, as
+     * Symfony's attribute loader reads them?
      *
      * @param ReflectionClass<object> $reflection
      */
     private function hasAnyRoute(ReflectionClass $reflection): bool
     {
-        if ($reflection->getAttributes(Route::class) !== []) {
+        if ($reflection->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF) !== []) {
             return true;
         }
 
-        foreach ($reflection->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            if ($method->getAttributes(Route::class) !== []) {
+        foreach ($reflection->getMethods() as $method) {
+            if ($method->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF) !== []) {
                 return true;
             }
         }
@@ -324,61 +305,33 @@ final class RouteLoader implements RouteLoaderInterface
     }
 
     /**
-     * Register the routes declared by an already-reflected controller class.
+     * Register the controller and add the routes Symfony's attribute loader
+     * reads from it.
      *
      * @param ReflectionClass<object> $reflection
+     *
+     * @throws InvalidArgumentException when the class is abstract
      */
-    private function loadRoutesReflected(
+    private function loadClass(
         RouteCollection $routes,
         ContainerInterface $container,
         ReflectionClass $reflection,
     ): void {
-        if ($reflection->isAbstract()) {
-            return;
-        }
-
         $className = $reflection->getName();
 
-        // Register controller in container if not already registered.
+        if ($reflection->isAbstract()) {
+            throw new InvalidArgumentException(sprintf('Attributes from class "%s" cannot be read as it is abstract.', $className));
+        }
+
+        // Register the controller as discovered services are registered,
+        // unless the host already defined it.
         if ($container instanceof ContainerBuilder && !$container->has($className)) {
             $definition = $container->register($className);
             $definition->setAutowired(true);
+            $definition->setAutoconfigured(true);
             $definition->setPublic(true);
         }
 
-        // Class-level #[Route] acts as a group: its path is a prefix and its
-        // name a prefix for every method route.
-        $classRouteAttrs = $reflection->getAttributes(Route::class);
-        $classRoute = $classRouteAttrs === [] ? null : $classRouteAttrs[0]->newInstance();
-
-        // Scan public methods for #[Route] attributes.
-        foreach ($reflection->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            if ($method->isConstructor()) {
-                continue;
-            }
-            if ($method->isDestructor()) {
-                continue;
-            }
-            $routeAttributes = $method->getAttributes(Route::class);
-
-            foreach ($routeAttributes as $attribute) {
-                /** @var Route $routeAttr */
-                $routeAttr = $attribute->newInstance();
-
-                $this->addRoute($routes, $routeAttr, $className, $method->getName(), $classRoute);
-            }
-        }
-    }
-
-    /**
-     * Join a class-level path prefix with a method path.
-     */
-    private function joinPath(string $prefix, string $path): string
-    {
-        if (trim($prefix, '/') === '') {
-            return $path;
-        }
-
-        return '/' . trim($prefix, '/') . '/' . ltrim($path, '/');
+        $routes->addCollection((new AttributeRouteControllerLoader())->load($className));
     }
 }

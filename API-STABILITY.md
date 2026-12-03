@@ -557,6 +557,41 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   readable through `getAttribute()` and still persisted. `getHidden()`
   returns the list.
 
+## Route attributes
+
+`RouteLoader` reads `#[Route]` with Symfony's `AttributeClassLoader`, so a
+route is built exactly as Symfony builds it:
+
+- Every argument applies: `methods`, `requirements`, `defaults`, `host`,
+  `schemes`, `condition`, `options`, `utf8`, `priority`, `alias`, a localized
+  path (`['en' => '/about', 'fr' => '/a-propos']` gives `about.en` and
+  `about.fr`, each with its `_locale`) and `env`.
+- A class-level `#[Route]` gives the path prefix and the name prefix, and its
+  `methods`, `requirements`, `defaults`, `host`, `schemes` and `condition`
+  apply to every route of the class: methods and schemes are merged with the
+  method's, the rest is overridden by the method's own value. The prefix and
+  the path are concatenated, so `/api` with an empty path is `/api`.
+- A route without `name` gets the lowercased class and method
+  (`app_controller_course_index`); further unnamed routes on the same method
+  get `_1`, `_2`. A method that declares a single route also gets the alias
+  `Class::method`.
+- A method parameter with a default value makes its placeholder optional.
+- An invokable class with `#[Route]` only on the class registers that route
+  for `__invoke`, with the class name as alias.
+- `requirements` without a placeholder key are refused with an
+  `InvalidArgumentException`.
+- A route that declares `env` is loaded only in one of those environments.
+  `RouteLoader` runs without an environment, so such a route is not loaded.
+- `condition` is stored on the route; it is evaluated by Symfony's matcher.
+
+The `_controller` default is the array `[class, method]` (`[class,
+'__invoke']` for an invokable class), and the routes are added to the given
+`RouteCollection` with their priority and aliases. A loaded controller is
+registered in a `ContainerBuilder` as autowired, autoconfigured and public,
+unless the container already holds it. `loadRoutes()` with a null class loads
+nothing and throws an `InvalidArgumentException` for a class that does not
+exist or is abstract; `discoverRoutes()` skips abstract classes.
+
 ## Route arguments
 
 A route parameter reaches an argument of the same name, for a controller
