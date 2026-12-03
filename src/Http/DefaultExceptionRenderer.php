@@ -26,8 +26,8 @@ use Throwable;
  *
  * Emits a JSON envelope (`{success, error, message}`) for API/XHR clients and a
  * minimal HTML page for browsers; when debug is on it adds a debug payload to
- * the JSON and renders the full {@see DebugExceptionRenderer} page for 5xx
- * errors.
+ * the JSON and renders the full {@see DebugExceptionRenderer} page, both for
+ * 5xx errors only. A 4xx response never carries debug detail.
  *
  * Without debug a 5xx response carries only a generic message (the status text,
  * `Server Error` for a 500), whatever message the caller passed: the exception
@@ -35,9 +35,9 @@ use Throwable;
  * at `error` level instead. A 4xx response keeps the caller's client-facing
  * message.
  *
- * Debug comes from the host: `true` or `false` is final. Only `null` (the
- * default) falls back to `$_ENV['APP_DEBUG'] === '1'` or a truthy
- * `MIDDAG_DEBUG` constant.
+ * Debug comes from the host and is on only when the host passes `true`.
+ * `null` (the default) means off, like `false`: the environment
+ * (`APP_DEBUG`, `MIDDAG_DEBUG`) is never read.
  *
  * Adapters either implement {@see ExceptionRendererInterface} directly or extend
  * this class and override {@see self::renderHtmlPage()} to wrap the host layout.
@@ -47,8 +47,8 @@ use Throwable;
 readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
 {
     /**
-     * @param null|bool       $debug  the host's debug decision; `null` falls back to
-     *                                `APP_DEBUG` and `MIDDAG_DEBUG`
+     * @param null|bool       $debug  the host's debug decision; only `true` turns
+     *                                debug on, `null` means off
      * @param LoggerInterface $logger receives every 5xx exception at `error` level
      */
     public function __construct(
@@ -104,7 +104,8 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
     }
 
     /**
-     * Build the JSON error envelope, enriched with debug detail when enabled.
+     * Build the JSON error envelope, enriched with debug detail for a 5xx
+     * when debug is on.
      */
     private function renderJson(Throwable $throwable, int $statusCode, string $errorCode, string $message): JsonResponse
     {
@@ -114,7 +115,7 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
             'message' => $message,
         ];
 
-        if ($this->debugEnabled()) {
+        if ($this->debugEnabled() && $statusCode >= Response::HTTP_INTERNAL_SERVER_ERROR) {
             $body['debug'] = [
                 'message' => $throwable->getMessage(),
                 'exception' => $throwable::class,
@@ -127,17 +128,11 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
     }
 
     /**
-     * Whether debug output is enabled: the host flag when set, otherwise the
-     * `APP_DEBUG` environment value or the `MIDDAG_DEBUG` constant.
+     * Whether debug output is enabled: only when the host passed `true`.
      */
     private function debugEnabled(): bool
     {
-        if ($this->debug !== null) {
-            return $this->debug;
-        }
-
-        return (isset($_ENV['APP_DEBUG']) && (string) $_ENV['APP_DEBUG'] === '1')
-            || (defined('MIDDAG_DEBUG') && MIDDAG_DEBUG);
+        return $this->debug === true;
     }
 
     /**

@@ -522,10 +522,11 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   throws does not change the response.
 - Debug is the host's decision. The `$debug` argument of `HttpKernel`,
   `HttpKernelFactory::create()` and `DefaultExceptionRenderer` is `?bool`,
-  `null` by default: `true` or `false` is final, and only `null` falls back to
-  `$_ENV['APP_DEBUG'] === '1'` or a truthy `MIDDAG_DEBUG` constant. With
-  debug, the JSON body adds a `debug` object (message, class, file, trace) and
-  a browser gets the developer page for a 5xx.
+  `null` by default: only `true` turns debug on; `null` means off, like
+  `false`. The environment (`$_ENV['APP_DEBUG']`, the `MIDDAG_DEBUG`
+  constant) is never read. With debug, a 5xx JSON body adds a `debug` object
+  (message, class, file, trace) and a browser gets the developer page for a
+  5xx. A 4xx response never carries a `debug` object.
 
 ## Form conditions
 

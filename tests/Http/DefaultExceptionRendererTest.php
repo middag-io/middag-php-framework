@@ -261,17 +261,9 @@ final class DefaultExceptionRendererTest extends TestCase
     }
 
     #[Test]
-    public function hostDebugNullFallsBackToAppDebug(): void
+    public function hostDebugNullIgnoresAppDebug(): void
     {
-        $on = $this->withAppDebug('1', fn (): Response => (new DefaultExceptionRenderer())->render(
-            new RuntimeException('secret detail'),
-            Request::create('/'),
-            500,
-            'server_error',
-            'Server Error',
-            true,
-        ));
-        $off = $this->withAppDebug(null, fn (): Response => (new DefaultExceptionRenderer())->render(
+        $body = $this->withAppDebug('1', fn (): Response => (new DefaultExceptionRenderer())->render(
             new RuntimeException('secret detail'),
             Request::create('/'),
             500,
@@ -280,13 +272,13 @@ final class DefaultExceptionRendererTest extends TestCase
             true,
         ));
 
-        self::assertArrayHasKey('debug', $on);
-        self::assertArrayNotHasKey('debug', $off);
+        self::assertSame('Server Error', $body['message']);
+        self::assertArrayNotHasKey('debug', $body);
     }
 
     #[Test]
     #[RunInSeparateProcess]
-    public function hostDebugFalseOverridesMiddagDebugConstantAndNullFollowsIt(): void
+    public function hostDebugNullIgnoresMiddagDebugConstant(): void
     {
         unset($_ENV['APP_DEBUG']);
         define('MIDDAG_DEBUG', true);
@@ -301,7 +293,25 @@ final class DefaultExceptionRendererTest extends TestCase
         );
 
         self::assertSame('Server Error', $render(false)->getContent());
-        self::assertStringContainsString('secret detail', (string) $render(null)->getContent());
+        self::assertSame('Server Error', $render(null)->getContent());
+    }
+
+    #[Test]
+    public function clientErrorJsonHasNoDebugEvenWithHostDebugTrue(): void
+    {
+        $response = (new DefaultExceptionRenderer(true))->render(
+            new MiddagNotFoundException('Course 42 not found'),
+            Request::create('/'),
+            404,
+            'not_found',
+            'Course 42 not found',
+            true,
+        );
+
+        $body = json_decode((string) $response->getContent(), true);
+        self::assertIsArray($body);
+        self::assertSame('Course 42 not found', $body['message']);
+        self::assertArrayNotHasKey('debug', $body);
     }
 
     /**

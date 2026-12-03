@@ -103,6 +103,8 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 (new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
 ```
 
+Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
+
 ### Where `#[Auth]` is enforced
 
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
