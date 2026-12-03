@@ -42,6 +42,7 @@ use Middag\Framework\Http\Resolver\RouteParameterResolver;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Http\Session\FlashBag;
 use Middag\Framework\Translation\Contract\TranslatorInterface;
@@ -67,7 +68,6 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Messenger\Exception\WrappedExceptionsInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
-use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
 use Throwable;
@@ -123,7 +123,11 @@ class HttpKernel implements HttpKernelInterface
      *
      * 1. Convert PSR-7 ServerRequest to HttpFoundation Request (internal bridge).
      * 2. Detect CORS preflight requests.
-     * 3. Match the URL path to a Route.
+     * 3. Match the URL path to a Route, as Symfony's RouterListener does: the
+     *    routing context is synced from the request, the request attributes get
+     *    `_route`, `_controller`, `_route_params` and the route parameters, and a
+     *    GET or HEAD request that differs only by its trailing slash or its
+     *    scheme gets a 301 to the canonical URL.
      * 4. Resolve the Controller from the Container.
      * 5. Execute the Controller (HttpFoundation Request/Response inside).
      * 6. Bridge the HttpFoundation Response back to PSR-7 and return.
@@ -248,20 +252,29 @@ class HttpKernel implements HttpKernelInterface
         $isJson = $this->isJsonRequest($symfonyRequest);
 
         try {
-            // Sync the routing context with the real request BEFORE matching so
-            // method-restricted routes (POST/PUT/PATCH/DELETE) match out of the box.
-            $this->context->setMethod($symfonyRequest->getMethod());
-            $this->context->setHost($symfonyRequest->getHost());
-            $this->context->setScheme($symfonyRequest->getScheme());
+            // Sync the routing context with the real request BEFORE matching, as
+            // Symfony's RouterListener does: method, host, scheme, ports, base
+            // URL, path info and query string. Method-restricted routes match out
+            // of the box, and absolute URLs (generated or redirects) keep the port.
+            $this->context->fromRequest($symfonyRequest);
 
             // Honour the entry-point base path (white-label multi-plugin): an
-            // explicit base path wins, otherwise derive it from the request's
+            // explicit base path wins over the one derived from the request's
             // script path. A UrlGenerator sharing this context then prefixes
             // named URLs so each plugin's routes resolve under its own entry point.
-            $this->context->setBaseUrl($this->basePath ?? $symfonyRequest->getBaseUrl());
+            if (null !== $this->basePath) {
+                $this->context->setBaseUrl($this->basePath);
+            }
 
-            $matcher = new UrlMatcher($this->routes, $this->context);
+            // GET and HEAD requests that differ from a route only by the trailing
+            // slash, or that hit a route requiring another scheme, are redirected
+            // (301) to the canonical URL, as Symfony does.
+            $matcher = new RedirectingUrlMatcher($this->routes, $this->context);
             $parameters = $matcher->match($symfonyRequest->getPathInfo());
+
+            if (is_string($redirectUrl = $parameters[RedirectingUrlMatcher::REDIRECT_URL] ?? null)) {
+                return new RedirectResponse($redirectUrl, Response::HTTP_MOVED_PERMANENTLY);
+            }
 
             // Extract special Symfony route parameters
             $controller = $parameters['_controller'];
@@ -275,15 +288,17 @@ class HttpKernel implements HttpKernelInterface
             $middlewareStack = RouteMiddlewareStack::fromRouteDefaults($routeName, $parameters);
 
             unset(
-                $parameters['_controller'],
-                $parameters['_route'],
                 $parameters[RouteMiddlewareStack::MIDDLEWARE_DEFAULT],
                 $parameters[RouteMiddlewareStack::WITHOUT_MIDDLEWARE_DEFAULT],
             );
 
-            // Populate request attributes with route params (standard Symfony behaviour).
-            // Enables $request->get('param'), $request->attributes->get('param') in controllers.
+            // Populate request attributes as Symfony's RouterListener does: every
+            // matched parameter (`_route` and `_controller` included), plus
+            // `_route_params` with the parameters other than those two. Enables
+            // $request->attributes->get('_route') and ->get('param') in controllers.
             $symfonyRequest->attributes->add($parameters);
+            unset($parameters['_controller'], $parameters['_route']);
+            $symfonyRequest->attributes->set('_route_params', $parameters);
 
             // Execute Controller
             $resolved = $this->resolveController($controller, $symfonyRequest);
