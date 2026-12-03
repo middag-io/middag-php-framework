@@ -120,7 +120,7 @@ use Symfony\Component\Routing\Attribute\Route;
 public function create(): Response { /* ... */ }
 ```
 
-A preflight from an origin or for a method the policy does not allow gets a 204 without CORS headers, as NelmioCorsBundle answers it.
+A preflight from an origin or for a method the policy does not allow gets a 204 without CORS headers, as NelmioCorsBundle answers it. A preflight is answered only where the actual request would reach the route: over another scheme than the route requires, or on a path that differs from it only by its trailing slash, it goes through normal matching.
 
 ### Sessions
 

@@ -136,6 +136,49 @@ final class KernelRouteConditionTest extends TestCase
         self::assertFalse($response->hasHeader('Access-Control-Allow-Methods'));
     }
 
+    #[Test]
+    public function aPreflightOverHttpForAnHttpsOnlyRouteIsNotAnswered(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('secure', new Route(
+            '/secure',
+            ['_controller' => [CorsController::class, 'open']],
+            schemes: ['https'],
+            methods: ['GET'],
+        ));
+
+        $overHttp = $this->handle($routes, $this->preflight('http://example.test/secure', 'GET'));
+
+        self::assertSame(404, $overHttp->getStatusCode());
+        self::assertFalse($overHttp->hasHeader('Access-Control-Allow-Origin'));
+
+        $overHttps = $this->handle($routes, $this->preflight('https://example.test/secure', 'GET'));
+
+        self::assertSame(204, $overHttps->getStatusCode());
+        self::assertSame('*', $overHttps->getHeaderLine('Access-Control-Allow-Origin'));
+    }
+
+    #[Test]
+    public function aPreflightOnANonCanonicalTrailingSlashIsNotAnswered(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('slash', new Route(
+            '/slash',
+            ['_controller' => [CorsController::class, 'open']],
+            methods: ['GET'],
+        ));
+
+        $variant = $this->handle($routes, $this->preflight('http://example.test/slash/', 'GET'));
+
+        self::assertSame(404, $variant->getStatusCode());
+        self::assertFalse($variant->hasHeader('Access-Control-Allow-Origin'));
+
+        $canonical = $this->handle($routes, $this->preflight('http://example.test/slash', 'GET'));
+
+        self::assertSame(204, $canonical->getStatusCode());
+        self::assertSame('*', $canonical->getHeaderLine('Access-Control-Allow-Origin'));
+    }
+
     private function routes(string $path, string $condition): RouteCollection
     {
         $routes = new RouteCollection();

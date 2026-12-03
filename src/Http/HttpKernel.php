@@ -1197,7 +1197,10 @@ class HttpKernel implements HttpKernelInterface
      * condition sees the preflight's headers with the requested method. Its
      * action's `#[Cors]` (method, then class) shapes a 204 with no body. Returns
      * `null` for anything else (no preflight, no matching route, no `#[Cors]`),
-     * so the request goes through normal matching.
+     * so the request goes through normal matching. A path the actual request
+     * would only reach through a redirect (another scheme, or a trailing slash
+     * that differs from the route) is no match: the route's scheme and path
+     * restrictions hold for the preflight as for the actual request.
      */
     private function buildCorsPreflightResponse(Request $request): ?Response
     {
@@ -1225,6 +1228,13 @@ class HttpKernel implements HttpKernelInterface
             return null;
         } finally {
             $this->context->setMethod($previousMethod);
+        }
+
+        // For GET and HEAD, Symfony's matcher answers a path that differs only
+        // by its scheme or trailing slash with a redirect. The actual request
+        // would get a 301 there, not the route, so the preflight is no match.
+        if (isset($parameters[RedirectingUrlMatcher::REDIRECT_URL])) {
+            return null;
         }
 
         $target = $this->corsTarget($parameters['_controller'] ?? null);

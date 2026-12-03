@@ -770,6 +770,9 @@ A CORS preflight (an `OPTIONS` request with `Origin` and
 `Access-Control-Request-Method`) is answered only for a route whose action
 carries `#[Cors]`: the route is matched by path with the requested method,
 before authentication, and the answer is a 204 with the attribute's policy.
+The route's host and scheme restrictions apply: a preflight over another
+scheme, or on a path that differs from the route only by its trailing slash,
+is not answered, because the actual request would get a 301 there.
 Any other `OPTIONS` request is matched like any other method, so it usually
 gets a 405 with `Allow`, or a 404. A policy with specific origins never
 reflects another origin, and the wildcard origin cannot be combined with
