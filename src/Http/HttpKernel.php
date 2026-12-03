@@ -60,11 +60,15 @@ use ReflectionMethod;
 use RuntimeException;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\Exception\WrappedExceptionsInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
@@ -244,14 +248,15 @@ class HttpKernel implements HttpKernelInterface
      */
     private function dispatch(Request $symfonyRequest): Response
     {
-        // Handle CORS Preflight immediately (OPTIONS method)
-        if (($corsResponse = $this->buildCorsPreflightResponse($symfonyRequest)) instanceof Response) {
-            return $corsResponse;
-        }
-
         $isJson = $this->isJsonRequest($symfonyRequest);
 
         try {
+            // Handle CORS Preflight immediately (OPTIONS method). Inside the try:
+            // reading the method can throw on an invalid method override.
+            if (($corsResponse = $this->buildCorsPreflightResponse($symfonyRequest)) instanceof Response) {
+                return $corsResponse;
+            }
+
             // Sync the routing context with the real request BEFORE matching, as
             // Symfony's RouterListener does: method, host, scheme, ports, base
             // URL, path info and query string. Method-restricted routes match out
@@ -683,8 +688,10 @@ class HttpKernel implements HttpKernelInterface
      * MiddagValidationException is matched first (kept in the kernel for its
      * field-level error map and flash redirect); other typed MiddagExceptions
      * map to their declared status (the message is shown only below 500, as
-     * the renderer contract asks), routing exceptions keep their 404/405,
-     * Symfony HTTP exceptions map to their own status and headers (the message
+     * the renderer contract asks), HttpFoundation request exceptions map to a
+     * 400 Bad Request, routing exceptions become a NotFoundHttpException (404)
+     * or a MethodNotAllowedHttpException (405 with Allow) as in Symfony's
+     * RouterListener, Symfony HTTP exceptions map to their own status and headers (the message
      * is shown only below 500; a server error shows the status text), and
      * anything else falls through to a 500. Body construction is delegated to
      * the resolved {@see ExceptionRendererInterface}.
@@ -710,12 +717,23 @@ class HttpKernel implements HttpKernelInterface
             return $renderer->render($throwable, $request, $status, 'framework_error', $message, $isJson);
         }
 
-        if ($throwable instanceof ResourceNotFoundException) {
-            return $renderer->render($throwable, $request, Response::HTTP_NOT_FOUND, 'not_found', 'Route not found', $isJson);
+        // A malformed request (untrusted or invalid Host, malformed JSON body,
+        // invalid method override) is the client's fault: 400, as Symfony's
+        // HttpKernel converts it to a BadRequestHttpException. The body carries
+        // the status text, never the message, which may echo client input.
+        if ($throwable instanceof RequestExceptionInterface) {
+            $badRequest = new BadRequestHttpException($throwable->getMessage(), $throwable);
+
+            return $renderer->render($badRequest, $request, Response::HTTP_BAD_REQUEST, 'http_error', Response::$statusTexts[Response::HTTP_BAD_REQUEST], $isJson);
         }
 
-        if ($throwable instanceof MethodNotAllowedException) {
-            return $renderer->render($throwable, $request, Response::HTTP_METHOD_NOT_ALLOWED, 'method_not_allowed', 'Method not allowed', $isJson);
+        // Routing failures map as Symfony's RouterListener maps them, so the
+        // HTTP exception branch below renders them and a 405 carries the Allow
+        // header.
+        if ($throwable instanceof ResourceNotFoundException) {
+            $throwable = new NotFoundHttpException('Route not found', $throwable);
+        } elseif ($throwable instanceof MethodNotAllowedException) {
+            $throwable = new MethodNotAllowedHttpException($throwable->getAllowedMethods(), 'Method not allowed', $throwable);
         }
 
         if ($throwable instanceof HttpExceptionInterface) {

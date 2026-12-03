@@ -475,6 +475,18 @@ The framework produces validation errors in the `middag-io/ui` shapes
 - Below 500, the response carries the exception's message: a
   `MiddagException`'s own message, or the message of a Symfony HTTP exception
   (its status text when that message is empty).
+- A request exception from HttpFoundation (an untrusted or invalid `Host`,
+  a malformed JSON body, an invalid method override: any
+  `RequestExceptionInterface`) is a `400 Bad Request`, as in Symfony's
+  `HttpKernel`. The renderer gets a `BadRequestHttpException` that wraps it,
+  with the message `Bad Request`; the original message, which may echo client
+  input, stays on the wrapped exception.
+- A routing failure maps as in Symfony's `RouterListener`: no matching route
+  is a `NotFoundHttpException` (404, message `Route not found`), a route that
+  does not accept the method is a `MethodNotAllowedHttpException` (405,
+  message `Method not allowed`) and the response carries the `Allow` header.
+  The renderer gets the HTTP exception, with the routing exception as its
+  previous exception.
 - From 500, without debug, the response carries only a generic message:
   `Server Error` for a 500 and the status text for any other 5xx
   (`Service Unavailable` for a 503). This holds for a `MiddagException` too,
