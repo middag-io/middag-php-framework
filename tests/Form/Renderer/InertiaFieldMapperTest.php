@@ -194,6 +194,34 @@ final class InertiaFieldMapperTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('matchesPatterns')]
+    public function aMatchesPatternReachesTheWireUnchanged(string $pattern): void
+    {
+        // `matches` takes an ECMAScript-compatible pattern without delimiters or
+        // flags on both sides: the mapper adds no delimiters and escapes nothing.
+        $props = (new InertiaFieldMapper())->map($this->def(FieldType::Text, conditions: [
+            new Condition('code', ConditionOperator::Matches, $pattern, Condition::KIND_REQUIRED_WHEN),
+        ]))['props'];
+
+        self::assertSame(
+            ['field' => 'code', 'operator' => 'matches', 'value' => $pattern],
+            $props['required_when'],
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function matchesPatterns(): iterable
+    {
+        yield 'plain' => ['^AB\d+$'];
+
+        yield 'slash' => ['^\d{2}/\d{2}$'];
+
+        yield 'escaped slash' => ['^\d{2}\/\d{2}$'];
+
+        yield 'unicode' => ['^São Paulo$'];
+    }
+
+    #[Test]
     public function durationUnitsAndDefaultUnitBecomeTypedProps(): void
     {
         $props = (new InertiaFieldMapper())->map($this->def(FieldType::Duration, attributes: [

@@ -467,6 +467,32 @@ The framework produces validation errors in the `middag-io/ui` shapes
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
 
+## Form conditions
+
+`AbstractField::visibleWhen()`, `hiddenWhen()`, `requiredWhen()` and
+`disabledWhen()` take a `ConditionOperator` and a value. Every kind reaches
+the client as a `middag-io/ui` `FormCondition`; the server evaluates only
+`requiredWhen()`, with these semantics:
+
+- `matches`: the value is a regular expression pattern in the subset that
+  ECMAScript without flags and PCRE share, without delimiters or flags
+  (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`). It reaches the wire unchanged. The
+  server adds the delimiters itself and translates the pattern so it matches
+  as the client's `new RegExp(pattern)` does: `\d`, `\w` and `\b` are
+  ASCII-only, `\s` and `.` use the ECMAScript sets, `\uXXXX` is a code point,
+  `[]` never matches and `[^]` matches any character. PCRE-only syntax
+  (inline flags such as `(?i)`, `(*VERB)`, `\Q...\E`, `\A`, `\z`,
+  `\p{..}`, `\x{..}`, possessive quantifiers, atomic groups) and `\S`
+  inside a class are rejected. A rejected pattern, a pattern the server
+  cannot compile, or a field value that is not a string evaluates to false
+  without a warning; the reason goes to `Debug::trace()`. The server matches
+  by code point, so a character outside the Basic Multilingual Plane counts
+  as one character, where ECMAScript without the `u` flag sees two.
+- `truthy` and `falsy`: falsy is null, false, 0, `'0'`, `''` and `[]`;
+  everything else is truthy.
+- `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
+  empty.
+
 ## Depending on the framework safely
 
 - Depend only on `@api` types.

@@ -173,6 +173,12 @@ final class InertiaFieldMapper
      * becomes an empty string. The framework Condition holds a `mixed` value, but
      * the wire contract is string-typed (the client compares stringly).
      *
+     * A `matches` value is a regular expression pattern in the subset that
+     * ECMAScript without flags and PCRE share, without delimiters or flags. The
+     * client compiles it as is, so it passes through unchanged: no delimiters
+     * are added and nothing is escaped (the server translates it to PCRE on its
+     * own side, see ConditionEvaluator).
+     *
      * @return list<string>|string
      */
     private function conditionValue(mixed $value): array|string
