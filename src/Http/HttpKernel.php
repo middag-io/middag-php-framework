@@ -15,9 +15,9 @@ namespace Middag\Framework\Http;
 use Closure;
 use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
-use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
@@ -42,6 +42,8 @@ use Middag\Framework\Http\Resolver\RouteParameterResolver;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\Response\ThrowableResponseMapper;
+use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Http\Session\FlashBag;
 use Middag\Framework\Translation\Contract\TranslatorInterface;
@@ -63,8 +65,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
-use Symfony\Component\Messenger\Exception\WrappedExceptionsInterface;
+use Symfony\Component\HttpKernel\Attribute\Cache;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
@@ -122,17 +123,41 @@ class HttpKernel implements HttpKernelInterface
      * Handle the HTTP Request cycle.
      *
      * 1. Convert PSR-7 ServerRequest to HttpFoundation Request (internal bridge).
-     * 2. Detect CORS preflight requests.
-     * 3. Match the URL path to a Route.
+     * 2. Answer a CORS preflight (OPTIONS with `Origin` and
+     *    `Access-Control-Request-Method`) for a route that carries `#[Cors]`,
+     *    before authentication. Any other OPTIONS request is matched like any
+     *    other method (usually a 405 with `Allow`, or a 404).
+     * 3. Match the URL path to a Route, as Symfony's RouterListener does: the
+     *    routing context is synced from the request, the request attributes get
+     *    `_route`, `_controller`, `_route_params` and the route parameters, and a
+     *    GET or HEAD request that differs only by its trailing slash or its
+     *    scheme gets a 301 to the canonical URL.
      * 4. Resolve the Controller from the Container.
-     * 5. Execute the Controller (HttpFoundation Request/Response inside).
-     * 6. Bridge the HttpFoundation Response back to PSR-7 and return.
+     * 5. Execute the Controller (HttpFoundation Request/Response inside). The
+     *    arguments of a controller action or a route closure are resolved by
+     *    name, as Symfony's ArgumentResolver does: the Request, services and
+     *    route parameters coerced to the declared scalar type (a value that
+     *    cannot be coerced is a 404).
+     * 6. Finalize the response, success or error alike: `Vary: X-Inertia`, the
+     *    action's `#[Cors]` and `#[Cache]` headers, then
+     *    {@see Response::prepare()} (UTF-8 charset by default, no body for HEAD
+     *    and 204/304, Secure cookies on HTTPS), as Symfony's response listeners do.
+     * 7. Bridge the HttpFoundation Response back to PSR-7 and return.
      */
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $symfonyRequest = $this->foundationFactory->createRequest($request);
 
         $symfonyResponse = $this->handleSymfony($symfonyRequest);
+
+        // Last step before the bridge, so headers and cookies an adapter adds
+        // around handleSymfony() are prepared too: host emitters only see the
+        // PSR-7 response. Symfony's ResponseListener sets the charset first.
+        if (null === $symfonyResponse->getCharset()) {
+            $symfonyResponse->setCharset('UTF-8');
+        }
+
+        $symfonyResponse->prepare($symfonyRequest);
 
         return $this->psrFactory->createResponse($symfonyResponse);
     }
@@ -144,6 +169,11 @@ class HttpKernel implements HttpKernelInterface
      * can drive the kernel with HttpFoundation directly without paying the
      * PSR-7 bridge cost twice. Public callers must use {@see self::handle()}.
      *
+     * The returned response is finalized, success or error alike: it varies on
+     * `X-Inertia` and carries the action's `#[Cors]` and `#[Cache]` headers.
+     * {@see self::handle()} then calls {@see Response::prepare()} on it before
+     * the PSR-7 bridge.
+     *
      * Seam for adapters: an override may call the parent and then decorate the
      * returned response (for example add a CSRF cookie or headers). It must
      * return the response of the parent call or an equivalent one, and must not
@@ -151,14 +181,10 @@ class HttpKernel implements HttpKernelInterface
      */
     protected function handleSymfony(Request $symfonyRequest): Response
     {
-        $response = $this->dispatch($symfonyRequest);
+        $action = null;
+        $response = $this->dispatch($symfonyRequest, $action);
 
-        // Every kernel-emitted response varies on X-Inertia, so a
-        // shared cache/CDN never serves a document navigation a JSON page object
-        // (or vice versa) for one URL. Covers the auth-gate 409, validation 303,
-        // error pages and CORS preflight — not only the Inertia response path,
-        // which sets its own Vary in InertiaResponse::toResponse().
-        $this->applyInertiaVary($response);
+        $this->finalizeResponse($symfonyRequest, $response, $action);
 
         return $response;
     }
@@ -237,31 +263,57 @@ class HttpKernel implements HttpKernelInterface
 
     /**
      * Match, resolve and execute the controller; map any failure to a response.
+     *
+     * $action receives the resolved [instance, method] action as soon as it is
+     * known, so the finalization applies its response attributes to an error
+     * response too; `cache` holds its `#[Cache]` attributes only once the
+     * call reaches the action, after preHandle(), argument resolution and the
+     * route middleware (Symfony sets `_cache` after the controller arguments),
+     * so a refusal from any of them gets no cache header.
+     *
+     * @param null|array{controller: object|string, method: string, cache: list<Cache>} $action
      */
-    private function dispatch(Request $symfonyRequest): Response
+    private function dispatch(Request $symfonyRequest, ?array &$action): Response
     {
-        // Handle CORS Preflight immediately (OPTIONS method)
-        if (($corsResponse = $this->buildCorsPreflightResponse($symfonyRequest)) instanceof Response) {
-            return $corsResponse;
-        }
+        $isJson = ThrowableResponseMapper::isJsonRequest($symfonyRequest);
 
-        $isJson = $this->isJsonRequest($symfonyRequest);
+        // StandaloneKernel::handle($request, $type, false) asks for the
+        // throwable instead of an error response, as Symfony's HttpKernel
+        // does with $catch false. The flag is transport, not a route value.
+        $catch = !$symfonyRequest->attributes->getBoolean(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE);
+        $symfonyRequest->attributes->remove(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE);
 
         try {
-            // Sync the routing context with the real request BEFORE matching so
-            // method-restricted routes (POST/PUT/PATCH/DELETE) match out of the box.
-            $this->context->setMethod($symfonyRequest->getMethod());
-            $this->context->setHost($symfonyRequest->getHost());
-            $this->context->setScheme($symfonyRequest->getScheme());
+            // Sync the routing context with the real request BEFORE matching, as
+            // Symfony's RouterListener does: method, host, scheme, ports, base
+            // URL, path info and query string. Method-restricted routes match out
+            // of the box, and absolute URLs (generated or redirects) keep the port.
+            $this->context->fromRequest($symfonyRequest);
 
             // Honour the entry-point base path (white-label multi-plugin): an
-            // explicit base path wins, otherwise derive it from the request's
+            // explicit base path wins over the one derived from the request's
             // script path. A UrlGenerator sharing this context then prefixes
             // named URLs so each plugin's routes resolve under its own entry point.
-            $this->context->setBaseUrl($this->basePath ?? $symfonyRequest->getBaseUrl());
+            if (null !== $this->basePath) {
+                $this->context->setBaseUrl($this->basePath);
+            }
 
-            $matcher = new UrlMatcher($this->routes, $this->context);
+            // A CORS preflight is answered only for a route that carries #[Cors],
+            // before authentication; any other OPTIONS request is matched below
+            // like any other method.
+            if (($preflight = $this->buildCorsPreflightResponse($symfonyRequest)) instanceof Response) {
+                return $preflight;
+            }
+
+            // GET and HEAD requests that differ from a route only by the trailing
+            // slash, or that hit a route requiring another scheme, are redirected
+            // (301) to the canonical URL, as Symfony does.
+            $matcher = new RedirectingUrlMatcher($this->routes, $this->context);
             $parameters = $matcher->match($symfonyRequest->getPathInfo());
+
+            if (is_string($redirectUrl = $parameters[RedirectingUrlMatcher::REDIRECT_URL] ?? null)) {
+                return new RedirectResponse($redirectUrl, Response::HTTP_MOVED_PERMANENTLY);
+            }
 
             // Extract special Symfony route parameters
             $controller = $parameters['_controller'];
@@ -271,19 +323,21 @@ class HttpKernel implements HttpKernelInterface
             // adapter or a fluent facade downstream) travels on the route
             // defaults. Read it before the keys are stripped: they are kernel
             // vocabulary, not handler arguments, so they must not survive into
-            // the closure argument splat or the request attributes below.
+            // the handler arguments or the request attributes below.
             $middlewareStack = RouteMiddlewareStack::fromRouteDefaults($routeName, $parameters);
 
             unset(
-                $parameters['_controller'],
-                $parameters['_route'],
                 $parameters[RouteMiddlewareStack::MIDDLEWARE_DEFAULT],
                 $parameters[RouteMiddlewareStack::WITHOUT_MIDDLEWARE_DEFAULT],
             );
 
-            // Populate request attributes with route params (standard Symfony behaviour).
-            // Enables $request->get('param'), $request->attributes->get('param') in controllers.
+            // Populate request attributes as Symfony's RouterListener does: every
+            // matched parameter (`_route` and `_controller` included), plus
+            // `_route_params` with the parameters other than those two. Enables
+            // $request->attributes->get('_route') and ->get('param') in controllers.
             $symfonyRequest->attributes->add($parameters);
+            unset($parameters['_controller'], $parameters['_route']);
+            $symfonyRequest->attributes->set('_route_params', $parameters);
 
             // Execute Controller
             $resolved = $this->resolveController($controller, $symfonyRequest);
@@ -311,25 +365,30 @@ class HttpKernel implements HttpKernelInterface
                 }
             }
 
-            // Tracked so response-shaping attributes (#[Cache]) can be read off
-            // the resolved action; left null for closure controllers.
-            $actionController = null;
-            $actionMethod = '';
-
             // Handle closures/callables directly. A closure has no class/method to
             // reflect, so its chain is whatever the route declared — but it IS a
             // chain: skipping it here is what left `Route::…->middleware()` on a
-            // closure handler silently unprotected.
+            // closure handler silently unprotected. Its arguments are resolved
+            // by name through the same resolver chain as a controller action,
+            // as Symfony's ArgumentResolver does for any controller callable:
+            // the route defaults that are not placeholders (`_format`,
+            // `_locale`) never shift them.
             if (is_callable($resolved) && !is_array($resolved)) {
+                $handler = Closure::fromCallable($resolved);
+                // The arguments are resolved inside the chain, so a route
+                // middleware refuses before any argument is coerced, built or
+                // validated.
+                $parameterResolver = $this->buildParameterResolver($symfonyRequest);
+                $call = static fn (): mixed => $handler(...$parameterResolver->resolveClosureArguments($handler, $parameters));
                 $middlewares = $this->resolveRouteMiddleware($middlewareStack);
 
                 $response = $middlewares === []
-                    ? $resolved(...array_values($parameters))
+                    ? $call()
                     : $this->runRouteMiddleware(
                         $middlewares,
                         $symfonyRequest,
-                        static function () use ($resolved, $parameters): Response {
-                            $result = $resolved(...array_values($parameters));
+                        static function () use ($call): Response {
+                            $result = $call();
 
                             return $result instanceof Response ? $result : new JsonResponse($result);
                         },
@@ -337,8 +396,7 @@ class HttpKernel implements HttpKernelInterface
             } else {
                 // Handle [instance, method] format
                 [$controllerInstance, $method] = $resolved;
-                $actionController = $controllerInstance;
-                $actionMethod = $method;
+                $action = ['controller' => $controllerInstance, 'method' => $method, 'cache' => []];
 
                 if (!$controllerInstance instanceof ControllerInterface) {
                     $this->refuseUncheckedHandler($controllerInstance, $method);
@@ -353,7 +411,16 @@ class HttpKernel implements HttpKernelInterface
                     if (($denied = $this->guardAuthenticatedAccess($controllerInstance, $method, $symfonyRequest, $isJson)) instanceof Response) {
                         return $denied;
                     }
+                }
 
+                // #[Cache] is read before the action runs, so an argument the
+                // kernel cannot honour fails before any side effect. It applies
+                // only once the call reaches the action, as Symfony sets `_cache`
+                // after the controller arguments: a refusal from preHandle(),
+                // argument resolution or a route middleware gets no cache header.
+                $cache = CacheHeaderApplier::attributes($controllerInstance, $method);
+
+                if ($controllerInstance instanceof ControllerInterface) {
                     // 3. Lifecycle: preHandle() always before the action.
                     //    api controllers: dual auth + handle() run here.
                     //    page controllers: empty hook; handle() stays lazy via render().
@@ -375,12 +442,14 @@ class HttpKernel implements HttpKernelInterface
                 );
 
                 if ($middlewares === []) {
+                    $action['cache'] = $cache;
                     $response = $controllerInstance->{$method}(...$args);
                 } else {
                     $response = $this->runRouteMiddleware(
                         $middlewares,
                         $symfonyRequest,
-                        function () use ($controllerInstance, $method, $args): Response {
+                        static function () use ($controllerInstance, $method, $args, $cache, &$action): Response {
+                            $action['cache'] = $cache;
                             $result = $controllerInstance->{$method}(...$args);
 
                             return $result instanceof Response ? $result : new JsonResponse($result);
@@ -394,19 +463,16 @@ class HttpKernel implements HttpKernelInterface
                 $response = new JsonResponse($response);
             }
 
-            // Apply response-shaping attributes declared on the action (#[Cache]
-            // HTTP caching headers). No-op for closures and unannotated actions.
-            if (is_object($actionController)) {
-                CacheHeaderApplier::apply($actionController, $actionMethod, $response);
-                CorsHeaderApplier::apply($actionController, $actionMethod, $symfonyRequest, $response);
-            }
-
             // A 302 redirect from an unsafe method breaks the stock Inertia
             // client — upgrade it to 303 so the client re-GETs the destination.
             return $this->enforceInertiaRedirect($symfonyRequest, $response);
         } catch (Throwable $throwable) {
+            if (!$catch) {
+                throw ThrowableResponseMapper::escaping($throwable);
+            }
+
             // Peel the bus wrapper first, then map by type (typed status).
-            return $this->mapThrowable($this->unwrapHandlerFailure($throwable), $symfonyRequest, $isJson);
+            return $this->mapThrowable(ThrowableResponseMapper::unwrap($throwable), $symfonyRequest, $isJson);
         }
     }
 
@@ -598,33 +664,6 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
-     * Unwrap a Symfony Messenger {@see HandlerFailedException} down to the
-     * exception the handler actually threw.
-     *
-     * The single dispatch bus wraps any handler exception in
-     * HandlerFailedException, masking typed framework exceptions
-     * (MiddagNotFoundException → 404, MiddagValidationException → 422, …) behind a
-     * generic RuntimeException → 500. Peeling it here lets a command handler throw
-     * the same typed exception a controller would and get the same HTTP status —
-     * no duplicate guard in the controller. Recurses to survive nested buses.
-     */
-    private function unwrapHandlerFailure(Throwable $throwable): Throwable
-    {
-        while ($throwable instanceof WrappedExceptionsInterface) {
-            $wrapped = $throwable->getWrappedExceptions();
-            $inner = $wrapped === [] ? $throwable->getPrevious() : reset($wrapped);
-
-            if (!$inner instanceof Throwable || $inner === $throwable) {
-                break;
-            }
-
-            $throwable = $inner;
-        }
-
-        return $throwable;
-    }
-
-    /**
      * Resolve the exception renderer.
      *
      * Prefers an explicitly injected renderer, then a container-bound
@@ -666,13 +705,14 @@ class HttpKernel implements HttpKernelInterface
      * Map an already-unwrapped throwable to an HTTP response.
      *
      * MiddagValidationException is matched first (kept in the kernel for its
-     * field-level error map and flash redirect); other typed MiddagExceptions
-     * map to their declared status (the message is shown only below 500, as
-     * the renderer contract asks), routing exceptions keep their 404/405,
-     * Symfony HTTP exceptions map to their own status and headers (the message
-     * is shown only below 500; a server error shows the status text), and
-     * anything else falls through to a 500. Body construction is delegated to
-     * the resolved {@see ExceptionRendererInterface}.
+     * field-level error map and flash redirect); everything else goes through
+     * the mapping {@see ThrowableResponseMapper} shares with
+     * {@see StandaloneKernel}: typed MiddagExceptions map to their declared
+     * status, HttpFoundation request exceptions to a 400 Bad Request, routing
+     * exceptions to a 404 or a 405 with Allow as in Symfony's RouterListener,
+     * Symfony HTTP exceptions to their own status and headers, and anything
+     * else to a 500. Body construction is delegated to the resolved
+     * {@see ExceptionRendererInterface}.
      */
     private function mapThrowable(Throwable $throwable, Request $request, bool $isJson): Response
     {
@@ -680,46 +720,7 @@ class HttpKernel implements HttpKernelInterface
             return $this->createValidationResponse($throwable, $request, $isJson);
         }
 
-        $renderer = $this->exceptionRenderer();
-
-        if ($throwable instanceof MiddagException) {
-            $status = $throwable->getStatusCode();
-            $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR
-                ? $throwable->getMessage()
-                : (Response::$statusTexts[$status] ?? 'Server Error');
-
-            if (Response::HTTP_INTERNAL_SERVER_ERROR === $status) {
-                $message = 'Server Error';
-            }
-
-            return $renderer->render($throwable, $request, $status, 'framework_error', $message, $isJson);
-        }
-
-        if ($throwable instanceof ResourceNotFoundException) {
-            return $renderer->render($throwable, $request, Response::HTTP_NOT_FOUND, 'not_found', 'Route not found', $isJson);
-        }
-
-        if ($throwable instanceof MethodNotAllowedException) {
-            return $renderer->render($throwable, $request, Response::HTTP_METHOD_NOT_ALLOWED, 'method_not_allowed', 'Method not allowed', $isJson);
-        }
-
-        if ($throwable instanceof HttpExceptionInterface) {
-            $status = $throwable->getStatusCode();
-            $message = $status < Response::HTTP_INTERNAL_SERVER_ERROR && '' !== $throwable->getMessage()
-                ? $throwable->getMessage()
-                : (Response::$statusTexts[$status] ?? 'Error');
-            $errorCode = match ($status) {
-                Response::HTTP_NOT_FOUND => 'not_found',
-                Response::HTTP_METHOD_NOT_ALLOWED => 'method_not_allowed',
-                default => 'http_error',
-            };
-            $response = $renderer->render($throwable, $request, $status, $errorCode, $message, $isJson);
-            $response->headers->add($throwable->getHeaders());
-
-            return $response;
-        }
-
-        return $renderer->render($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, 'server_error', 'Server Error', $isJson);
+        return ThrowableResponseMapper::map($throwable, $request, $isJson, $this->exceptionRenderer());
     }
 
     /**
@@ -809,6 +810,40 @@ class HttpKernel implements HttpKernelInterface
         }
 
         return $response;
+    }
+
+    /**
+     * The response-finalization stage, run on every response handleSymfony()
+     * returns (success, auth gate, validation, mapped error, preflight), as
+     * Symfony's `kernel.response` listeners run on responses built from
+     * exceptions too: `Vary: X-Inertia`, then the action's `#[Cors]` headers,
+     * then its `#[Cache]` headers.
+     *
+     * @param null|array{controller: object|string, method: string, cache: list<Cache>} $action
+     */
+    private function finalizeResponse(Request $request, Response $response, ?array $action): void
+    {
+        // Whether the controller made the response vary, read before the kernel
+        // adds its own entries: #[Cache] adds its `vary` only when it did not.
+        // The X-Inertia entry is the kernel's (and InertiaResponse's), and a
+        // lone Accept-Language counts only without `_vary_by_language`, as in
+        // Symfony's CacheAttributeListener.
+        $vary = array_values(array_diff($response->getVary(), ['X-Inertia']));
+        $hasVary = ['Accept-Language'] === $vary ? !$request->attributes->get('_vary_by_language') : $vary !== [];
+
+        // Every kernel-emitted response varies on X-Inertia, so a
+        // shared cache/CDN never serves a document navigation a JSON page object
+        // (or vice versa) for one URL. Covers the auth-gate 409, validation 303,
+        // error pages and CORS preflight — not only the Inertia response path,
+        // which sets its own Vary in InertiaResponse::toResponse().
+        $this->applyInertiaVary($response);
+
+        if (null === $action) {
+            return;
+        }
+
+        CorsHeaderApplier::apply($action['controller'], $action['method'], $request, $response);
+        CacheHeaderApplier::apply($action['cache'], $response, $hasVary);
     }
 
     /**
@@ -1152,23 +1187,89 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
-     * Build a CORS preflight response when the incoming request is OPTIONS.
+     * Answer a CORS preflight for a route that carries `#[Cors]`.
      *
-     * Returns `null` for non-preflight requests so the caller continues normal
-     * dispatch; an OPTIONS request yields a 204 preflight response.
+     * A preflight is an OPTIONS request with `Origin` and
+     * `Access-Control-Request-Method`. The route is matched by path with the
+     * requested method (the route itself does not accept OPTIONS), and its
+     * action's `#[Cors]` (method, then class) shapes a 204 with no body. Returns
+     * `null` for anything else (no preflight, no matching route, no `#[Cors]`),
+     * so the request goes through normal matching.
      */
     private function buildCorsPreflightResponse(Request $request): ?Response
     {
-        if ($request->getMethod() !== 'OPTIONS') {
+        $origin = $request->headers->get('Origin');
+        $requested = strtoupper(trim((string) $request->headers->get('Access-Control-Request-Method', '')));
+
+        if ('OPTIONS' !== $request->getRealMethod() || null === $origin || '' === $origin
+            || 1 !== preg_match('/^[!#$%&\'*+.^_`|~0-9A-Z-]+$/', $requested)) {
             return null;
         }
 
-        return new JsonResponse(null, Response::HTTP_NO_CONTENT, [
-            'Access-Control-Allow-Origin' => '*',
-            'Access-Control-Allow-Methods' => 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-            'Access-Control-Allow-Headers' => 'Content-Type, Authorization, X-Requested-With, Accept, Origin',
-            'Access-Control-Max-Age' => '3600',
-        ]);
+        $previousMethod = $this->context->getMethod();
+        $this->context->setMethod($requested);
+
+        try {
+            $parameters = (new UrlMatcher($this->routes, $this->context))->match($request->getPathInfo());
+        } catch (MethodNotAllowedException|ResourceNotFoundException) {
+            return null;
+        } finally {
+            $this->context->setMethod($previousMethod);
+        }
+
+        $target = $this->corsTarget($parameters['_controller'] ?? null);
+        $cors = null === $target ? null : CorsHeaderApplier::resolve($target[0], $target[1]);
+
+        if (!$cors instanceof Cors) {
+            return null;
+        }
+
+        $response = new Response('', Response::HTTP_NO_CONTENT);
+        CorsHeaderApplier::applyPreflight($cors, $requested, $request, $response);
+
+        return $response;
+    }
+
+    /**
+     * The class (or service instance) and method whose `#[Cors]` governs a
+     * matched `_controller`, without running it. A class is reflected by name;
+     * only a service id that is not a class is fetched from the container. A
+     * closure counts only when the dispatch routes it as a controller action.
+     *
+     * @return null|array{0: object|string, 1: string}
+     */
+    private function corsTarget(mixed $controller): ?array
+    {
+        if (is_string($controller)) {
+            $controller = str_contains($controller, '::') ? explode('::', $controller, 2) : [$controller, '__invoke'];
+        } elseif ($controller instanceof Closure) {
+            // Only a closure the dispatch routes as [controller, action] (see
+            // routeClosure()) has an action whose attributes apply.
+            $function = new ReflectionFunction($controller);
+            $bound = $function->getClosureThis();
+            $name = $function->getName();
+            $named = !str_starts_with($name, '{closure') || $this->answersName($bound, $function->getClosureScopeClass(), $name);
+            $controller = $named && $bound instanceof ControllerInterface ? [$bound, $name] : null;
+        } elseif (is_object($controller)) {
+            $controller = [$controller, '__invoke'];
+        }
+
+        if (!is_array($controller) || !isset($controller[0], $controller[1]) || !is_string($controller[1])) {
+            return null;
+        }
+
+        $target = $controller[0];
+
+        if (is_string($target) && !class_exists($target)) {
+            $target = $this->container->has($target) ? $this->container->get($target) : null;
+        }
+
+        if ((!is_object($target) && !is_string($target))
+            || (!method_exists($target, $controller[1]) && !method_exists($target, '__call'))) {
+            return null;
+        }
+
+        return [$target, $controller[1]];
     }
 
     /**
@@ -1349,27 +1450,5 @@ class HttpKernel implements HttpKernelInterface
         $instance->setRequest($request);
 
         return $instance;
-    }
-
-    /**
-     * Determines if the client expects a JSON response.
-     */
-    private function isJsonRequest(Request $request): bool
-    {
-        // Inertia visits are XHR and send Content-Type: application/json, but the
-        // protocol forbids answering them with a bare JSON body — the client
-        // hard-fails with "All Inertia requests must receive a valid Inertia
-        // response" and the page dies. Errors must come back as 303-to-referer
-        // with the messages flashed, which createValidationResponse() already
-        // does on the non-JSON branch. So this check runs BEFORE the XHR one.
-        if ($request->headers->get('X-Inertia')) {
-            return false;
-        }
-
-        if ($request->isXmlHttpRequest()) {
-            return true;
-        }
-
-        return str_contains((string) $request->headers->get('Accept', ''), 'application/json');
     }
 }

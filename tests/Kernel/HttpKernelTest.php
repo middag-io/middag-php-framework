@@ -93,15 +93,17 @@ final class HttpKernelTest extends TestCase
     }
 
     #[Test]
-    public function corsPreflightReturnsNoContent(): void
+    public function optionsIsNotAnsweredGloballyWithAWildcard(): void
     {
         $kernel = $this->kernel(new RouteCollection());
-        $request = new ServerRequest('OPTIONS', '/anything');
+        $request = (new ServerRequest('OPTIONS', '/anything'))
+            ->withHeader('Origin', 'https://app.example')
+            ->withHeader('Access-Control-Request-Method', 'POST');
 
         $response = $kernel->handle($request);
 
-        $this->assertSame(Response::HTTP_NO_CONTENT, $response->getStatusCode());
-        $this->assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $this->assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+        $this->assertFalse($response->hasHeader('Access-Control-Allow-Origin'));
     }
 
     /**

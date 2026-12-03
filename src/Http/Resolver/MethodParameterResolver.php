@@ -12,8 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Resolver;
 
+use Closure;
 use Middag\Framework\Http\Contract\MethodArgumentResolverInterface;
+use ReflectionClass;
 use ReflectionException;
+use ReflectionFunction;
 use ReflectionMethod;
 use ReflectionParameter;
 use RuntimeException;
@@ -21,8 +24,10 @@ use RuntimeException;
 /**
  * Method Parameter Resolver.
  *
- * Resolves controller method arguments using a chain of argument resolvers.
- * Includes reflection caching for performance to avoid overhead on repeated calls.
+ * Resolves controller method and route closure arguments using a chain of
+ * argument resolvers, by parameter name, as Symfony's ArgumentResolver does.
+ * Includes reflection caching for controller methods to avoid overhead on
+ * repeated calls.
  *
  * @internal
  *
@@ -65,7 +70,39 @@ class MethodParameterResolver
 
         self::$cache[$signature] ??= (new ReflectionMethod($controller, $method))->getParameters();
 
-        $params = self::$cache[$signature];
+        return $this->resolveParameters(self::$cache[$signature], $signature, $routeParams);
+    }
+
+    /**
+     * Builds the ordered argument list of a route closure, through the same
+     * resolver chain as a controller method: by parameter name, never by the
+     * position of the matched route parameters.
+     *
+     * @param array<string, mixed> $routeParams
+     *
+     * @return array<int, mixed>
+     *
+     * @throws RuntimeException if a parameter cannot be resolved
+     */
+    public function resolveClosureArguments(Closure $closure, array $routeParams): array
+    {
+        $function = new ReflectionFunction($closure);
+        $scope = $function->getClosureScopeClass();
+        $signature = ($scope instanceof ReflectionClass ? $scope->getName() . '::' : '') . $function->getName();
+
+        return $this->resolveParameters($function->getParameters(), $signature, $routeParams);
+    }
+
+    /**
+     * @param array<int, ReflectionParameter> $params
+     * @param array<string, mixed>            $routeParams
+     *
+     * @return array<int, mixed>
+     *
+     * @throws RuntimeException if a parameter cannot be resolved
+     */
+    private function resolveParameters(array $params, string $signature, array $routeParams): array
+    {
         $arguments = [];
 
         foreach ($params as $param) {

@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http\Middleware;
 
 use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
+use Middag\Framework\Tests\Http\Fixture\BlockMiddleware;
 use Middag\Framework\Tests\Http\Fixture\GroupMiddleware;
 use Middag\Framework\Tests\Http\Fixture\InnerMiddleware;
 use Middag\Framework\Tests\Http\Fixture\MiddlewareController;
@@ -118,6 +119,23 @@ final class RouteMiddlewareTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('{"id":"42"}', (string) $response->getBody());
         self::assertSame('group', $response->getHeaderLine('X-Chain'));
+    }
+
+    #[Test]
+    public function aRefusingMiddlewareAnswersBeforeTheClosureArgumentsAreResolved(): void
+    {
+        // An uncoercible value would be a 404 naming the parameter: the
+        // middleware must answer first, as it guards the closure.
+        $routes = new RouteCollection();
+        $routes->add('item', new Route('/items/{id}', [
+            '_controller' => static fn (int $id): JsonResponse => new JsonResponse(['id' => $id]),
+            RouteMiddlewareStack::MIDDLEWARE_DEFAULT => [BlockMiddleware::class],
+        ]));
+
+        $kernel = $this->kernel($routes);
+
+        self::assertSame(403, $kernel->handle(new ServerRequest('GET', '/items/1'))->getStatusCode());
+        self::assertSame(403, $kernel->handle(new ServerRequest('GET', '/items/abc'))->getStatusCode());
     }
 
     #[Test]

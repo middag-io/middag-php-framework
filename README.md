@@ -105,6 +105,21 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 
 Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
 
+### Cross-origin calls
+
+There is no global CORS preflight. A route called from another origin declares `#[Cors]`, and its `headers` must list every non-simple request header the client sends; without `headers`, a browser refuses a `Content-Type: application/json` request:
+
+```php
+use Middag\Framework\Http\Attribute\Cors;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route('/api/tickets', methods: ['POST'])]
+#[Cors(origins: ['https://app.example.test'], methods: ['POST'], headers: ['Content-Type'])]
+public function create(): Response { /* ... */ }
+```
+
+A preflight from an origin or for a method the policy does not allow gets a 204 without CORS headers, as NelmioCorsBundle answers it.
+
 ### Sessions
 
 `NativeSession` starts the PHP session with strict mode, cookies only, `HttpOnly`, `SameSite=Lax`, and `Secure` when `$_SERVER['HTTPS']` is on; a value the host set in php.ini is kept. It takes no options in `2.0`: behind a TLS-terminating proxy, set `session.cookie_secure=1` in php.ini. Logout clears the session and rotates its id.

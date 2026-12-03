@@ -557,6 +557,23 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   readable through `getAttribute()` and still persisted. `getHidden()`
   returns the list.
 
+## Route arguments
+
+A route parameter reaches an argument of the same name, for a controller
+action and for a route closure (or any other callable route handler) alike,
+as in Symfony's `ArgumentResolver`: a closure is never called with the matched
+parameters spread by position, so a route default that is not a placeholder
+(`_format`, `_locale`) does not shift its arguments, and it can take the
+`Request` and container services as an action does. When the
+argument is typed `int`, `float`, `bool` or `string`, the value is coerced as
+Symfony's `RequestAttributeValueResolver` coerces it, that is as PHP would pass
+it to the typed argument: `06` reaches an `int` as `6`. A value that cannot be
+coerced (`abc` or an overflowing number for an `int`, `maybe` for a `bool`) is
+a `NotFoundHttpException`, so the response is a 404 and the action does not
+run. A `null` value reaches a nullable argument as `null`. The arguments of
+a route closure are resolved inside its route middleware chain, so a
+middleware that refuses the request answers before any argument is coerced.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and
@@ -565,6 +582,18 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
 - Below 500, the response carries the exception's message: a
   `MiddagException`'s own message, or the message of a Symfony HTTP exception
   (its status text when that message is empty).
+- A request exception from HttpFoundation (an untrusted or invalid `Host`,
+  a malformed JSON body, an invalid method override: any
+  `RequestExceptionInterface`) is a `400 Bad Request`, as in Symfony's
+  `HttpKernel`. The renderer gets a `BadRequestHttpException` that wraps it,
+  with the message `Bad Request`; the original message, which may echo client
+  input, stays on the wrapped exception.
+- A routing failure maps as in Symfony's `RouterListener`: no matching route
+  is a `NotFoundHttpException` (404, message `Route not found`), a route that
+  does not accept the method is a `MethodNotAllowedHttpException` (405,
+  message `Method not allowed`) and the response carries the `Allow` header.
+  The renderer gets the HTTP exception, with the routing exception as its
+  previous exception.
 - From 500, without debug, the response carries only a generic message:
   `Server Error` for a 500 and the status text for any other 5xx
   (`Service Unavailable` for a 503). This holds for a `MiddagException` too,
@@ -578,6 +607,15 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   argument (a `NullLogger` by default); the kernel's default renderer gets the
   container's `Psr\Log\LoggerInterface` when one is bound. A logger that
   throws does not change the response.
+- `StandaloneKernel` maps a throwable that escapes its inner handler (one
+  thrown by a PSR-15 middleware in front of the kernel, say) as `HttpKernel`
+  does, through `DefaultExceptionRenderer` with its own debug flag, and logs a
+  5xx to the PHP error log (`ErrorLogFallbackLogger`). `handle()` with
+  `$catch` false catches nothing, as Symfony's `HttpKernel`: the throwable
+  propagates, from an inner `HttpKernel` too (a request exception as a
+  `BadRequestHttpException`, a routing failure as a `NotFoundHttpException`
+  or `MethodNotAllowedHttpException`). Its `$type` argument has no effect: a
+  sub-request runs as a main request.
 - Debug is the host's decision. The `$debug` argument of `HttpKernel`,
   `HttpKernelFactory::create()` and `DefaultExceptionRenderer` is `?bool`,
   `null` by default: only `true` turns debug on; `null` means off, like
@@ -585,6 +623,42 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   constant) is never read. With debug, a 5xx JSON body adds a `debug` object
   (message, class, file, trace) and a browser gets the developer page for a
   5xx. A 4xx response never carries a `debug` object.
+
+## Response finalization
+
+`HttpKernel` finalizes every response it returns, success or error alike (the
+auth gate's refusals, a failed validation and a mapped exception included), as
+Symfony's `kernel.response` listeners do:
+
+1. `Vary: X-Inertia`;
+2. the action's `#[Cors]`: `Access-Control-Allow-Origin`,
+   `Access-Control-Allow-Credentials` and `Access-Control-Expose-Headers`;
+3. the action's `#[Cache]` (Symfony's attribute), as Symfony's
+   `CacheAttributeListener` applies it: only when the call reached the
+   action (a refusal from `preHandle()`, argument resolution or a route
+   middleware gets no cache header), only for a cacheable status, the
+   directives and the `Expires` and `Vary` headers the controller set win,
+   the class's and the method's attributes combine as in Symfony 8 (the
+   method's wins for values and `public`/`private`, the class's for
+   `noStore`), and
+   `noStore`, `maxStale`, `staleWhileRevalidate` and `staleIfError` apply.
+   `etag`, `lastModified` and a condition need Symfony's ExpressionLanguage:
+   the kernel refuses them with a `LogicException` (a 500) before the action
+   runs;
+4. `Response::prepare()`, after a default `UTF-8` charset, just before the
+   PSR-7 bridge: a HEAD request gets no body, a 204 or 304 has no body nor
+   `Content-Type`, a `text/*` type carries its charset and cookies are
+   `Secure` by default on HTTPS. `StandaloneKernel` prepares the responses it
+   returns too, its own error responses included.
+
+A CORS preflight (an `OPTIONS` request with `Origin` and
+`Access-Control-Request-Method`) is answered only for a route whose action
+carries `#[Cors]`: the route is matched by path with the requested method,
+before authentication, and the answer is a 204 with the attribute's policy.
+Any other `OPTIONS` request is matched like any other method, so it usually
+gets a 405 with `Allow`, or a 404. A policy with specific origins never
+reflects another origin, and the wildcard origin cannot be combined with
+credentials.
 
 ## Form conditions
 

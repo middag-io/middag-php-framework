@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use Middag\Framework\Http\Contract\HttpKernelInterface;
+use Middag\Framework\Http\Response\ThrowableResponseMapper;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Psr\Http\Server\RequestHandlerInterface;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
@@ -56,34 +58,63 @@ final readonly class StandaloneKernel implements SfHttpKernelInterface
     /**
      * Handle a Symfony HttpFoundation Request and return an HttpFoundation Response.
      *
-     * Converts: SfRequest → PSR-7 ServerRequest → PSR-7 Response → SfResponse
+     * Converts: SfRequest → PSR-7 ServerRequest → PSR-7 Response → SfResponse.
+     * The returned response is prepared for the request
+     * ({@see SfResponse::prepare()}, UTF-8 charset by default), as Symfony's
+     * ResponseListener does, an error response included: a HEAD request gets
+     * no body.
+     *
+     * A throwable that escapes the inner handler (one thrown by a PSR-15
+     * middleware in front of the kernel, say) is mapped as {@see HttpKernel}
+     * maps it: a typed MiddagException or a Symfony HTTP exception keeps its
+     * status (and headers), a request exception is a 400, anything else a 500,
+     * rendered by {@see DefaultExceptionRenderer} with this kernel's debug flag
+     * (JSON for a client that asks for it). A 5xx is logged to the PHP error
+     * log through {@see ErrorLogFallbackLogger}.
+     *
+     * With `$catch` false nothing is caught, as in Symfony's HttpKernel: the
+     * throwable propagates, from the inner {@see HttpKernel} too (a request
+     * exception as a BadRequestHttpException, a routing failure as a
+     * NotFoundHttpException or MethodNotAllowedHttpException). `$type` has no
+     * effect: the inner handler is a PSR-15 pipeline with no kernel events, so
+     * a sub-request runs exactly as a main request.
      */
     public function handle(SfRequest $request, int $type = self::MAIN_REQUEST, bool $catch = true): SfResponse
     {
+        return $this->prepare($this->respond($request, $catch), $request);
+    }
+
+    private function prepare(SfResponse $response, SfRequest $request): SfResponse
+    {
+        if (null === $response->getCharset()) {
+            $response->setCharset('UTF-8');
+        }
+
+        return $response->prepare($request);
+    }
+
+    private function respond(SfRequest $request, bool $catch): SfResponse
+    {
         try {
             $psrRequest = $this->toPsr->createRequest($request);
+
+            if (!$catch) {
+                $psrRequest = $psrRequest->withAttribute(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE, true);
+            }
+
             $psrResponse = $this->inner->handle($psrRequest);
 
             return $this->toFoundation->createResponse($psrResponse);
         } catch (Throwable $throwable) {
             if (!$catch) {
-                throw $throwable;
+                throw ThrowableResponseMapper::escaping($throwable);
             }
 
-            // Honour the debug flag — render the shared developer exception
-            // page (class/file:line/trace) instead of swallowing the trace behind
-            // a bare 500. Production (debug off) still gets the opaque message.
-            if ($this->debug) {
-                return new SfResponse(
-                    DebugExceptionRenderer::html($throwable),
-                    SfResponse::HTTP_INTERNAL_SERVER_ERROR,
-                    ['Content-Type' => 'text/html; charset=UTF-8'],
-                );
-            }
-
-            return new SfResponse(
-                'Internal Server Error',
-                SfResponse::HTTP_INTERNAL_SERVER_ERROR,
+            return ThrowableResponseMapper::map(
+                ThrowableResponseMapper::unwrap($throwable),
+                $request,
+                ThrowableResponseMapper::isJsonRequest($request),
+                new DefaultExceptionRenderer($this->debug, new ErrorLogFallbackLogger()),
             );
         }
     }
