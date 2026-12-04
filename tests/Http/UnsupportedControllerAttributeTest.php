@@ -17,11 +17,11 @@ use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeIsSignatureValidController;
 use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeRateLimitController;
 use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeSerializeController;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Attribute\IsSignatureValid;
 use Symfony\Component\HttpKernel\Attribute\RateLimit;
 use Symfony\Component\HttpKernel\Attribute\Serialize;
@@ -44,7 +44,7 @@ final class UnsupportedControllerAttributeTest extends TestCase
     public function anAttributeWithNoListenerFailsTheLoad(string $controller, string $attribute): void
     {
         try {
-            (new RouteLoader())->loadRoutes(new RouteCollection(), new ContainerBuilder(), $controller);
+            (new RouteLoader())->loadRoutes(new RouteCollection(), ControllerServices::builder($controller), $controller);
             self::fail('The load should fail.');
         } catch (LogicException $logicException) {
             $message = $logicException->getMessage();

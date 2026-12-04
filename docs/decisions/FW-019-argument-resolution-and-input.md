@@ -6,7 +6,7 @@ last-updated: 2026-12-04
 lang: en
 domains: [framework, http, forms]
 deciders: [leadership]
-decision: 'Controller arguments are resolved by the Symfony ArgumentResolver with the official value resolvers plus four own-named ones (route scalars, Inertia, Form, FormRequest); a DTO is mapped only by #[MapRequestPayload], #[MapQueryString] and #[MapUploadedFile] on a request serializer with snake_case names, and a 422 from them takes the same path as every other validation failure; AbstractFormRequest follows Laravel (query and body, body wins, trim, empty string to null); every controller is a tagged service and services reach actions through the Symfony controller locator, with closures and unregistered controllers as explicit errors.'
+decision: 'Controller arguments are resolved by the Symfony ArgumentResolver with the official value resolvers plus four own-named ones (route scalars, Inertia, Form, FormRequest); a DTO is mapped only by #[MapRequestPayload], #[MapQueryString] and #[MapUploadedFile] on a request serializer with snake_case names, and a 422 from them takes the same path as every other validation failure (one exception: a required `#[MapUploadedFile]` that is absent keeps Symfony's bare 422, with no field error); AbstractFormRequest follows Laravel (query and body, body wins, trim, empty string to null); every controller is a tagged service and services reach actions through the Symfony controller locator, with closures and unregistered controllers as explicit errors.'
 related: [FW-001, FW-003, FW-004, FW-006, FW-010, FW-020, FW-021, FW-022, FW-025]
 enforced_by:
   mdgstan: []
@@ -130,11 +130,13 @@ A DTO is a plain class. It is mapped only by Symfony's attributes, resolved by `
 | `#[MapQueryString]` | the query string only | 404 (Symfony's default) |
 | `#[MapUploadedFile]` | one named upload, or a list | 422 |
 
+A required `#[MapUploadedFile]` argument whose upload is absent is Symfony's bare 422 `HttpException`, with no `ValidationFailedException` behind it, so it has no field map and the client gets the plain HTTP error, not a field error. The framework keeps this as Symfony has it. To get a field error for a missing upload, declare the argument nullable and check it in the action, or use the form engine's `File` field with `required()`.
+
 The resolver is built with:
 
 - **Serializer.** The service `middag.request_serializer`, built by `SerializerFactory::create(new CamelCaseToSnakeCaseNameConverter(), [new JsonEncoder()])`. `create()` takes the encoders as a second argument, `list<EncoderInterface|DecoderInterface> $encoders = []`, and builds a serializer with no encoder when the list is empty. The service has the Symfony normalizers in Symfony's order, a `MetadataAwareNameConverter` over the camel-to-snake converter (a `#[SerializedName]` wins), the attribute metadata (`#[Context]`, `#[SerializedName]`) and the `JsonEncoder`. The encoder is required: `RequestPayloadValueResolver` calls `deserialize()` for a JSON body (`RequestPayloadValueResolver.php` 7.4 `:255`, 8.1 `:280`), which a serializer without encoders cannot do and would answer with 415. XML is not supported, and a request in XML gets 415. A product adds `XmlEncoder` by decorating the service. The serializer that renders Inertia props (FW-006) is a different service: it comes from `SerializerFactory::create()` with no name converter and no encoder, so it keeps the property names.
-- **Validator.** `Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()`, as the service `validator`.
-- **Translator.** Not passed. Violations that come from a type error then keep their template and parameters (`This value should be of type {{ type }}.`), and `Middag\Framework\Http\Validation\ValidationErrorBag` translates them at the HTTP boundary.
+- **Validator.** One container validator, the service `validator` (also `ValidatorInterface`), built by `RequestSerializerDefinitions::createValidator()`: attribute mapping and a `ContainerConstraintValidatorFactory` over the tagged constraint validators. A host that binds its own `validator` keeps it. The DTO mapping, the form engine and `AbstractFormRequest` all take this one validator; a form request has no fallback and throws `LogicException` if it is validated without `useValidator()`.
+- **Translator.** The bound `TranslatorInterface`, domain `validators`, is passed to the validator when the container has one, so a violation reads the same translated message everywhere. Without a bound translator the violations keep their template and parameters (`This value should be of type {{ type }}.`), and `Middag\Framework\Http\Validation\ValidationErrorBag` translates them at the HTTP boundary.
 
 Wire names are snake_case: the property `fullName` reads `full_name`. The same DTO read by `#[Field]` for a form has the same names (FW-003).
 
@@ -198,7 +200,7 @@ The framework's reference page for this ADR lists the three treatments.
 
 - **Input.** `input()` merges the query string and the body, and **the body wins**: `$request->getPayload()->all() + $request->query->all()`. This is Laravel's `$this->getInputSource()->all() + $this->query->all()`. `getPayload()` reads the form body, or decodes JSON when the body is JSON. A malformed or non-array JSON body is Symfony's `JsonException` (a `RequestExceptionInterface`), which the kernel turns into a 400. An empty body falls back to the query string.
 - **Normalization.** Applied inside `input()`, in Laravel's order: trim, then `''` to `null`.
-  - Trim removes whitespace and the invisible characters that `Illuminate\Support\Str::trim()` removes. The keys `password`, `current_password` and `password_confirmation` are never trimmed (Laravel's default `$except`). A subclass extends the list with `protected array $trimExcept`.
+  - Trim is `Illuminate\Support\Str::trim()`: whitespace, the invisible characters and `" \n\r\t\v\0"` are removed, with Laravel's linear expression (`StringTrimmer`). The `$except` keys are matched as `Str::is()` does. The keys `password`, `current_password` and `password_confirmation` are never trimmed (Laravel's default `$except`). A subclass extends the list with `protected array $trimExcept`.
   - Both steps run on nested arrays.
 - **Rules.** `rules()` returns `array<string, Constraint|list<Constraint>>` and runs as an `Assert\Collection` with extra fields allowed. `validated()` returns only the declared fields.
 - **Failure.** `validate()` throws `MiddagValidationException`, so it takes the response path above.
@@ -207,7 +209,7 @@ The framework's reference page for this ADR lists the three treatments.
   2. Authorization is `#[Auth]` on the action (FW-020). There is no `authorize()`.
   3. A failure is the 422 body or the Inertia flash and a 303 back. There are no `$redirect`, `$redirectRoute` or `$errorBag` properties and no redirect-back configuration. The error bag comes from `X-Inertia-Error-Bag`.
   4. Uploaded files are not part of `input()` or of the validated data. Use `#[MapUploadedFile]` or `$request->files`.
-- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` and the form engine are not affected. A DTO relies on the treatment in the previous section.
+- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` is not affected; a DTO relies on the treatment in the previous section. The form engine does not use `input()` either: it has its own normalization, `InputNormalizer` (FW-003), which trims with the same `StringTrimmer`.
 - **URL data.** The URL is part of the input, as in Laravel. The docblock and the reference page say so and tell the author to declare every field the action reads.
 
 ### The form engine
@@ -293,7 +295,7 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 | Clause | Test | State |
 |---|---|---|
 | The kernel uses the Symfony `ArgumentResolver`; the list and priorities are the table above; no resolver reads a service by id from the full container | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` | implemented |
-| A product resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | planned |
+| A product resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | implemented |
 | `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`valueResolverPinsAndDisablesAResolverPerArgument`) | implemented |
 | Route scalars: `06` is `6`, `abc` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | implemented |
 | `InertiaValueResolver` returns the entry point, also for a closure | `tests/Http/ArgumentResolver/InertiaValueResolverTest` | implemented |
@@ -301,25 +303,25 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 | `FormRequestValueResolver`: service with dependencies, `initialize()`, `validate()`, near miss | `tests/Http/ArgumentResolver/FormRequestValueResolverTest` | implemented |
 | A form that is invalid stays in its state and does not throw | `tests/Http/FormSubmissionKernelTest` | coded |
 | `#[MapRequestPayload]` reads the body only; `#[MapQueryString]` reads the query only; snake_case names; `#[SerializedName]` wins; JSON, form and 415 for XML | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` | implemented |
-| `#[MapUploadedFile]` maps a named upload and a list | `tests/Http/ArgumentResolver/MapUploadedFileTest` | planned |
-| `SerializerFactory::create()` takes encoders; the request serializer decodes JSON and refuses XML with 415; the Inertia serializer has none | `tests/Http/Serializer/SerializerFactoryTest` | planned |
+| `#[MapUploadedFile]` maps a named upload and a list | `tests/Http/ArgumentResolver/MapUploadedFileTest` | implemented |
+| `SerializerFactory::create()` takes encoders; the request serializer decodes JSON and refuses XML with 415; the Inertia serializer has none | `tests/Http/Serializer/SerializerFactoryTest` | implemented |
 | `InertiaValueResolver` resolves only classes tagged `middag.inertia_entry` | `tests/Http/ArgumentResolver/InertiaValueResolverTest` (`taggedOnly`) | implemented |
 | The mapping gives the same result on 7.4 and 8.1, apart from the listed differences | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` (the case table of Symfony's `RequestPayloadValueResolverTest` on 7.4 and 8.1) | implemented |
 | A 422 from `#[Map*]` is the JSON 422 body, or the Inertia flash and a 303 back; another status passes through; a 400 is not converted | `tests/Http/EventListener/ValidationFailedListenerTest` | implemented |
-| The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | planned |
+| The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | implemented |
 | A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | planned |
-| `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | planned |
+| `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | implemented |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
-| `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | planned |
+| `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | implemented |
 | `AbstractFormRequest`: malformed JSON is a 400, an empty body falls back to the query | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | Every controller is a tagged service; discovery, `#[AsController]`, `#[Route]` and `ControllerInterface` add the tag | `tests/Kernel/ControllerRegistrationTest` | implemented |
-| A routed controller that is not a service fails at route load, with a `LogicException` that names the class (the load-time check, not the resolver's); a static action fails the same way | `tests/Http/Routing/UnregisteredControllerTest` (`unregisteredClass`, `staticAction`) | planned |
+| A routed controller that is not a service fails at route load, with a `LogicException` that names the class (the load-time check, not the resolver's); a static action fails the same way | `tests/Http/Routing/UnregisteredControllerTest` (`unregisteredClass`, `staticAction`) | implemented |
 | The controller resolver refuses an unregistered class (the clause lives in FW-001); a static action never reaches the resolver because the route loader refuses it | `tests/Http/Controller/LocatorControllerResolverTest` | implemented |
 | A service argument reaches an action through the argument locator; a closure or an unregistered controller with a service argument is an explicit `LogicException` that names the class and the argument; a closure with `#[Map*]`, the request and route values works | `tests/Http/ArgumentResolver/ServiceArgumentRegistrationTest` | implemented |
 | Argument resolution runs after the access gate: a refused request is not parsed | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`aRequestRefusedOnKernelControllerNeverReachesAnyResolverOrParsesTheBody`) | implemented |
 | The form engine: `required` is false by default, `NotBlank` makes a field required | `tests/Form/FormValidatorTest` | coded |
 | Hydrate, validate and read the declared fields of a form | `tests/Form/AbstractFormTest` | coded |
-| `#[Field]` names follow `#[SerializedName]`, then snake_case | `tests/Form/FieldSchemaReaderTest` (`serializedName`) | planned |
+| `#[Field]` names follow `#[SerializedName]`, then snake_case | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | implemented |
 
 ## Consumer impact
 

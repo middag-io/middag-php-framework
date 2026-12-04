@@ -39,7 +39,7 @@ final class ControllerRegistrationTest extends TestCase
 {
     private const string ROOT = __DIR__ . '/../Fixture/ControllerDiscovery';
 
-    private const string NAMESPACE = 'Middag\Framework\Tests\Fixture\ControllerDiscovery\src';
+    private const string FIXTURE_NAMESPACE = 'Middag\Framework\Tests\Fixture\ControllerDiscovery\src';
 
     /**
      * @param class-string $class
@@ -87,7 +87,7 @@ final class ControllerRegistrationTest extends TestCase
     {
         $container = new ContainerBuilder();
         $container->register(RouteCollection::class, RouteCollection::class);
-        ServiceDiscovery::register($container, self::ROOT, self::NAMESPACE);
+        ServiceDiscovery::register($container, self::ROOT, self::FIXTURE_NAMESPACE);
         KernelPasses::register($container);
         $container->compile();
 

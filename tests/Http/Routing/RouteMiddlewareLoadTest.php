@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Routing\RouteLoader;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -39,7 +40,7 @@ final class RouteMiddlewareLoadTest extends TestCase
     #[Test]
     public function anUnknownMiddlewareFailsNamingTheRouteAndTheId(): void
     {
-        $failure = $this->loadFailure(UnknownMiddlewareController::class, new ContainerBuilder());
+        $failure = $this->loadFailure(UnknownMiddlewareController::class, ControllerServices::builder(UnknownMiddlewareController::class));
 
         self::assertStringContainsString('unknown_mw', $failure);
         self::assertStringContainsString('No\Such\Middleware', $failure);
@@ -49,7 +50,7 @@ final class RouteMiddlewareLoadTest extends TestCase
     #[Test]
     public function aClassThatIsNotARouteMiddlewareFailsNamingTheRouteAndTheClass(): void
     {
-        $failure = $this->loadFailure(WrongTypeMiddlewareController::class, new ContainerBuilder());
+        $failure = $this->loadFailure(WrongTypeMiddlewareController::class, ControllerServices::builder(WrongTypeMiddlewareController::class));
 
         self::assertStringContainsString('wrong_type_mw', $failure);
         self::assertStringContainsString(stdClass::class, $failure);
@@ -59,7 +60,7 @@ final class RouteMiddlewareLoadTest extends TestCase
     #[Test]
     public function aMiddlewareThatIsNotAServiceFailsNamingTheRouteAndTheClass(): void
     {
-        $failure = $this->loadFailure(UnregisteredMiddlewareController::class, new ContainerBuilder());
+        $failure = $this->loadFailure(UnregisteredMiddlewareController::class, ControllerServices::builder(UnregisteredMiddlewareController::class));
 
         self::assertStringContainsString('unregistered_mw', $failure);
         self::assertStringContainsString(UnregisteredRouteMiddleware::class, $failure);
@@ -69,7 +70,7 @@ final class RouteMiddlewareLoadTest extends TestCase
     #[Test]
     public function aRegisteredMiddlewareLoads(): void
     {
-        $container = new ContainerBuilder();
+        $container = ControllerServices::builder(UnregisteredMiddlewareController::class);
         $container->register(UnregisteredRouteMiddleware::class, UnregisteredRouteMiddleware::class);
 
         $routes = new RouteCollection();

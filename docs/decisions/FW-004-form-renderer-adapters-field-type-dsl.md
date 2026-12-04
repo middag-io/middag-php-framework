@@ -75,7 +75,7 @@ Difference between 7.4 and 8.1: 7.4 still evaluates an options array in the `Con
 | Name validated at construction (snake_case, reserved names) | tests/Form/Field/AbstractFieldTest | coded |
 | Wire keys and condition vocabulary come from ui | tests/Form/Renderer/InertiaFieldMapperTest, tests/Form/Renderer/InertiaFieldMapperSchemaTest, tests/Form/Renderer/InertiaSchemaWireTest | coded |
 | No host type or host renderer in the framework | tests/Architecture/NoHostAdapterDirectoryTest; deptrac `Host` layer in `composer check:portability` | coded |
-| Every case of ui's `FieldType` has a wire mapping, so the closed vocabulary cannot outgrow the renderer | tests/Form/Renderer/FieldTypeCoverageTest | planned |
+| Every case of ui's `FieldType` has a wire mapping, so the closed vocabulary cannot outgrow the renderer | tests/Form/Renderer/FieldTypeCoverageTest | implemented |
 
 ## Consumer impact
 

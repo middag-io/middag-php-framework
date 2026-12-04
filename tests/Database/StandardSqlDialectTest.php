@@ -97,7 +97,7 @@ final class StandardSqlDialectTest extends TestCase
     public function upsertClauseEmitsOnConflictDoUpdate(): void
     {
         self::assertSame(
-            ' ON CONFLICT (id) DO UPDATE SET name = excluded.name, age = excluded.age',
+            ' ON CONFLICT ("id") DO UPDATE SET "name" = excluded."name", "age" = excluded."age"',
             (new StandardSqlDialect())->upsertClause(['id'], ['name', 'age']),
         );
     }
@@ -106,7 +106,7 @@ final class StandardSqlDialectTest extends TestCase
     public function upsertClauseEmitsDoNothingWithoutUpdateColumns(): void
     {
         self::assertSame(
-            ' ON CONFLICT (email) DO NOTHING',
+            ' ON CONFLICT ("email") DO NOTHING',
             (new StandardSqlDialect())->upsertClause(['email'], []),
         );
     }
@@ -123,5 +123,15 @@ final class StandardSqlDialectTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         (new StandardSqlDialect())->upsertClause(['id'], ['name = 1, role']);
+    }
+
+    #[Test]
+    public function quoteIdentifierUsesDoubleQuotesAndDoublesEmbeddedOnes(): void
+    {
+        $dialect = new StandardSqlDialect();
+
+        self::assertSame('"user"', $dialect->quoteIdentifier('user'));
+        self::assertSame('"createdAt"', $dialect->quoteIdentifier('createdAt'));
+        self::assertSame('"a""b"', $dialect->quoteIdentifier('a"b'));
     }
 }

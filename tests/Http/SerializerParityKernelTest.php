@@ -14,8 +14,8 @@ namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
-use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Serializer\SerializerFactory;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Tests\Http\Fixture\SerializerParityController;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;

@@ -18,6 +18,7 @@ use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Security\RefererTarget;
 use Middag\Framework\Http\Security\TargetPath;
+use Middag\Framework\Http\Serializer\ResponseNormalizer;
 use Middag\Framework\Http\Session\FlashShareListener;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -184,7 +185,7 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
      */
     protected function jsonResponse(mixed $data, int $status = Response::HTTP_OK): JsonResponse
     {
-        return new JsonResponse($data, $status);
+        return new JsonResponse(ResponseNormalizer::normalize($data), $status);
     }
 
     /**

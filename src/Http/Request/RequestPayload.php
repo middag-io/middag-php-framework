@@ -12,98 +12,126 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Request;
 
-use JsonException;
-use Middag\Framework\Exception\MiddagDomainException;
+use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * Extracts the merged input payload from a request (query + body + JSON).
+ * The input of an {@see AbstractFormRequest}: the query string and the body
+ * merged, the body winning, then trimmed and with `''` turned into `null`.
  *
- * What counts as input of an {@see AbstractFormRequest} (array +
- * `Assert\Collection` validation). A typed DTO is read by Symfony's
- * `#[MapRequestPayload]`, which does not use this class.
+ * It follows Laravel's request input, with one scope difference: Laravel runs
+ * `TrimStrings` and `ConvertEmptyStringsToNull` as global middleware, here they
+ * run on this input only, so `#[MapRequestPayload]` and `#[MapQueryString]` are
+ * not affected (FW-019). The form engine does not read this input: it normalizes
+ * its own payload (`InputNormalizer`, trimming with {@see StringTrimmer} too).
  *
- * A body declared as `application/json` is decoded strictly: malformed JSON
- * raises a {@see MiddagDomainException} (HTTP 400) instead of being silently
- * dropped. An empty body falls back to the query string. For other content
- * types the query string and request body are merged.
+ * - **Merge.** The body wins on a key in both, as in Laravel's
+ *   `$this->getInputSource()->all() + $this->query->all()`
+ *   (`Illuminate\Http\Request::all()` and `InteractsWithInput`), so the body's
+ *   keys come first, then the query-only ones. `getPayload()`
+ *   is the form body, or the decoded JSON body when the form body is empty.
+ *   Uploaded files are not part of it (`$request->files`).
+ * - **Trim.** `Illuminate\Foundation\Http\Middleware\TrimStrings`: whitespace and
+ *   the invisible characters of `Illuminate\Support\Str::trim()` are removed from
+ *   both ends of every string, nested arrays included. A key in the except list
+ *   is left alone (Laravel's default `password`, `current_password`,
+ *   `password_confirmation`). As in Laravel, a key is matched by its full dotted
+ *   path (`user.password`), `*` stands for any characters, and a list index is a
+ *   path segment (`tags.0`).
+ * - **Empty to null.** `Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull`,
+ *   after the trim: a value that is `''` (or only whitespace before the trim)
+ *   becomes `null`, nested arrays included. A key left out of the trim is still
+ *   converted when it is exactly `''`.
  *
- * Blank values are normalised to `null` (see {@see self::nullifyBlanks()}).
+ * A body that is not valid JSON, or that decodes to a scalar, is Symfony's
+ * {@see JsonException}, a `RequestExceptionInterface` that the kernel answers
+ * with a 400. A body that is empty falls back to the query string.
  *
  * @internal
  */
 final class RequestPayload
 {
+    /** Laravel's `TrimStrings::$except` default. */
+    public const array DEFAULT_TRIM_EXCEPT = ['current_password', 'password', 'password_confirmation'];
+
     /**
+     * @param list<string> $trimExcept keys (full dotted path, `*` wildcard) that are never trimmed
+     *
      * @return array<string, mixed>
      *
-     * @throws MiddagDomainException when the JSON body is present but malformed
+     * @throws JsonException when the body is not a JSON object or array
      */
-    public static function extract(Request $request): array
+    public static function extract(Request $request, array $trimExcept = self::DEFAULT_TRIM_EXCEPT): array
     {
-        return self::nullifyBlanks(self::read($request));
+        return self::normalize(self::merged($request), $trimExcept, '');
     }
 
     /**
+     * The query string and the body merged, the body winning.
+     *
      * @return array<string, mixed>
      *
-     * @throws MiddagDomainException when the JSON body is present but malformed
+     * @throws JsonException
      */
-    private static function read(Request $request): array
+    public static function merged(Request $request): array
     {
-        $contentType = $request->headers->get('Content-Type', '');
-
-        if (str_contains($contentType, 'application/json')) {
-            $content = $request->getContent();
-
-            // An absent/whitespace-only body is "no JSON input", not malformed:
-            // fall back to the query string so empty posts still reach validation.
-            if (trim($content) === '') {
-                return $request->query->all();
-            }
-
-            try {
-                $json = json_decode($content, true, 512, JSON_THROW_ON_ERROR);
-            } catch (JsonException $jsonException) {
-                throw new MiddagDomainException('Malformed JSON in request body.', $jsonException->getCode(), previous: $jsonException);
-            }
-
-            return is_array($json)
-                ? array_merge($request->query->all(), $json)
-                : $request->query->all();
-        }
-
-        return array_merge(
-            $request->query->all(),
-            $request->request->all(),
-        );
+        return $request->getPayload()->all() + $request->query->all();
     }
 
     /**
-     * Normalise blank string values to `null`, recursively.
-     *
-     * HTML forms submit an untouched optional field as `""` (present-but-empty),
-     * not by omitting it — so `Assert\Optional` (which only skips *absent* keys)
-     * and nullable DTO properties would otherwise reject the blank against a
-     * `Type`/`Choice`/… constraint. Coercing `""` to `null` lets those optional
-     * constraints pass (Symfony treats `null` as valid for them) while required
-     * fields still fail via `NotBlank`/`NotNull` (both reject `null`). Mirrors
-     * Laravel's `ConvertEmptyStringsToNull`.
-     *
-     * @param array<string, mixed> $data
-     *
-     * @return array<string, mixed>
+     * Laravel's `Str::trim()` with no character list ({@see StringTrimmer}).
      */
-    private static function nullifyBlanks(array $data): array
+    public static function trim(string $value): string
+    {
+        return StringTrimmer::trim($value);
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     * @param list<string>            $trimExcept
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function normalize(array $data, array $trimExcept, string $prefix): array
     {
         foreach ($data as $key => $value) {
+            $path = $prefix . $key;
+
             if (is_array($value)) {
-                $data[$key] = self::nullifyBlanks($value);
-            } elseif ($value === '') {
-                $data[$key] = null;
+                $data[$key] = self::normalize($value, $trimExcept, $path . '.');
+
+                continue;
             }
+
+            if (!is_string($value)) {
+                continue;
+            }
+
+            if (!self::isExcept($path, $trimExcept)) {
+                $value = self::trim($value);
+            }
+
+            $data[$key] = $value === '' ? null : $value;
         }
 
         return $data;
+    }
+
+    /**
+     * @param list<string> $patterns
+     */
+    private static function isExcept(string $path, array $patterns): bool
+    {
+        foreach ($patterns as $pattern) {
+            if ($pattern === $path) {
+                return true;
+            }
+
+            if (str_contains($pattern, '*') && preg_match('#^' . str_replace('\*', '.*', preg_quote($pattern, '#')) . '\z#su', $path) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

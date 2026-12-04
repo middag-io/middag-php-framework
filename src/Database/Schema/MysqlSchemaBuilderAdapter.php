@@ -14,6 +14,8 @@ namespace Middag\Framework\Database\Schema;
 
 use Middag\Framework\Database\Contract\ConnectionInterface;
 use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
+use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\MysqlSqlDialect;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Throwable;
 
@@ -32,7 +34,13 @@ use Throwable;
  */
 final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterInterface
 {
-    public function __construct(private ConnectionInterface $connection) {}
+    private SqlDialectInterface $dialect;
+
+    public function __construct(private ConnectionInterface $connection)
+    {
+        // MySQL and MariaDB quote identifiers with backticks.
+        $this->dialect = new MysqlSqlDialect();
+    }
 
     public function createTable(array $descriptor): void
     {
@@ -54,42 +62,42 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         $primaryKey = $sequenceKey !== null ? [$sequenceKey] : $this->primaryKeyColumns($descriptor);
 
         if ($primaryKey !== []) {
-            $cols[] = sprintf('PRIMARY KEY (%s)', implode(', ', $primaryKey));
+            $cols[] = sprintf('PRIMARY KEY (%s)', $this->quoteList($primaryKey));
         }
 
         foreach ($descriptor['indexes'] ?? [] as $idx) {
             $unique = empty($idx['unique']) ? '' : 'UNIQUE ';
-            $fields = implode(', ', $this->indexFields($idx));
+            $fields = $this->quoteList($this->indexFields($idx));
             $idxName = IndexName::fit((string) $idx['name'], IndexName::MYSQL_MAX_BYTES);
-            $cols[] = sprintf('%sINDEX %s (%s)', $unique, $idxName, $fields);
+            $cols[] = sprintf('%sINDEX %s (%s)', $unique, $this->quote($idxName), $fields);
         }
 
         $colsSql = implode(",\n  ", $cols);
-        $this->connection->execute("CREATE TABLE IF NOT EXISTS {$table} (\n  {$colsSql}\n)");
+        $this->connection->execute(sprintf("CREATE TABLE IF NOT EXISTS %s (\n  %s\n)", $this->quote((string) $table), $colsSql));
     }
 
     public function dropTable(string $tableName): void
     {
-        $this->connection->execute('DROP TABLE IF EXISTS ' . $tableName);
+        $this->connection->execute('DROP TABLE IF EXISTS ' . $this->quote($tableName));
     }
 
     public function addColumn(string $tableName, array $column): void
     {
         $ddl = $this->columnDdl($column);
-        $this->connection->execute(sprintf('ALTER TABLE %s ADD COLUMN %s', $tableName, $ddl));
+        $this->connection->execute(sprintf('ALTER TABLE %s ADD COLUMN %s', $this->quote($tableName), $ddl));
     }
 
     public function dropColumn(string $tableName, string $columnName): void
     {
-        $this->connection->execute(sprintf('ALTER TABLE %s DROP COLUMN %s', $tableName, $columnName));
+        $this->connection->execute(sprintf('ALTER TABLE %s DROP COLUMN %s', $this->quote($tableName), $this->quote($columnName)));
     }
 
     public function addIndex(string $tableName, array $index): void
     {
         $unique = empty($index['unique']) ? '' : 'UNIQUE ';
-        $fields = implode(', ', $this->indexFields($index));
+        $fields = $this->quoteList($this->indexFields($index));
         $name = IndexName::fit((string) $index['name'], IndexName::MYSQL_MAX_BYTES);
-        $this->connection->execute(sprintf('CREATE %sINDEX %s ON %s (%s)', $unique, $name, $tableName, $fields));
+        $this->connection->execute(sprintf('CREATE %sINDEX %s ON %s (%s)', $unique, $this->quote($name), $this->quote($tableName), $fields));
     }
 
     public function dropIndex(string $tableName, string $indexName, array $fields = []): void
@@ -105,7 +113,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         $name = IndexName::fit($indexName, IndexName::MYSQL_MAX_BYTES);
 
         try {
-            $this->connection->execute(sprintf('DROP INDEX %s ON %s', $name, $tableName));
+            $this->connection->execute(sprintf('DROP INDEX %s ON %s', $this->quote($name), $this->quote($tableName)));
         } catch (Throwable) {
             // Index already absent — nothing to drop.
         }
@@ -133,7 +141,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         } catch (Throwable) {
             // Fallback for SQLite
             try {
-                $this->connection->execute(sprintf('SELECT 1 FROM %s WHERE 1=0', $tableName));
+                $this->connection->execute(sprintf('SELECT 1 FROM %s WHERE 1=0', $this->quote($tableName)));
 
                 return true;
             } catch (Throwable) {
@@ -179,10 +187,23 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         return in_array($columns, $byIndex, true);
     }
 
+    private function quote(string $name): string
+    {
+        return $this->dialect->quoteIdentifier($name);
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    private function quoteList(array $names): string
+    {
+        return implode(', ', array_map($this->quote(...), $names));
+    }
+
     /** @param array<string, mixed> $col */
     private function columnDdl(array $col): string
     {
-        $name = $col['name'];
+        $name = $this->quote((string) $col['name']);
         $type = $this->mapType($col);
         $null = empty($col['notnull']) ? 'NULL' : 'NOT NULL';
         $auto = empty($col['sequence']) ? '' : 'AUTO_INCREMENT';

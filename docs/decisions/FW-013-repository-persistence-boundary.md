@@ -186,6 +186,7 @@ interface CastsAttributes
 - `$attributes` is the model's attribute array at the time of the call.
 - `set()` runs at assignment (`$model->money = new Money(...)`, `setAttribute()`, `fill()`). A scalar return becomes the value of `$key`. An array return is merged into the model's attributes with `array_replace`, as Laravel's `setClassCastableAttribute()` does with the result of `normalizeCastClassResponse()`. A read before `save()` therefore sees the stored form, and a cast over several columns reads the columns that the assignment wrote. `get()` always receives stored values, never the object that was assigned.
 - The built-in casts keep their fixed path, and null still passes through them: `int`, `float`, `bool`, `string`, `array`, `json`, backed enums and the date casts. `datetime`, `immutable_datetime` and `date` return a `DateTimeImmutable` (`date` at 00:00:00 and stored as `Y-m-d`), and `timestamp` reads and writes Unix seconds as an `int`.
+- In `toArray()` and JSON, `datetime`, `immutable_datetime` and `date` serialize as a UTC ISO-8601 string with microseconds (`Y-m-d\TH:i:s.u\Z`) through an overridable `serializeDate()`, as Laravel's `HasAttributes::serializeDate()` does; `timestamp` stays an int.
 - Instances are built once per class through the bound container (`Model::setCastResolver()`), or with `new`.
 
 ### Collections
@@ -196,7 +197,7 @@ interface CastsAttributes
 - **Parity.** A method with a Laravel name behaves as the Laravel method of that name, one method at a time:
   - `map()` and `filter()` preserve keys; the callback receives `($item, $key)`; `filter()` without a callback drops falsy items; `values()` reindexes;
   - `each()` calls the callback with `($item, $key)`, stops when it returns `false`, and returns the same collection;
-  - `contains()` takes a callable, a value (loose comparison), a key and a value, or a key, an operator and a value;
+  - `contains()` takes a callable, a value, a key and a value, or a key, an operator and a value; on a collection of models a scalar matches an item's primary key and a model matches by class and key (`Eloquent\Collection::contains`); other items compare loosely;
   - `find()` is the model collection's: it takes a primary key or a model, returns the model or the default, and returns a collection for an array of keys;
   - `pluck($value, $key = null)` returns a `Collection`, reads dotted paths, and keys the result by `$key` when it is given;
   - `first()` returns the default when nothing matches, and `reduce()` takes an initial value.
@@ -272,44 +273,55 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 - **Relation keys in `toArray()` are the relation name as written.** Laravel snake-cases them by default.
 - **`paginate()`, `chunk()`, `lazy()` and `cursor()` do not change the builder.** Laravel's `paginate()` applies `forPage()` to the receiver, and its `chunk()` and `lazy()` set offset and limit on it. Here they page on a clone, so a caller can keep using the builder after the terminal.
 - **`union()` stores a clone.** Laravel keeps a reference to the argument.
+- **A scope's conditions are grouped only when they contain an `or`, and the group joins with `and`.** Laravel's `groupWhereSliceForScope()` groups the same way but joins with the slice's first boolean, which would let a scope that starts with `orWhere()` escape. A flat condition such as `tenant = ?` stays flat.
+- **A registered callable receives the model only.** Laravel's listeners do the same. A listener that needs `cancel()` registers on the dispatcher and receives the event object.
+- **`withoutEvents()` silences the slot of the class it is called on**, not every Model of the process: `ProductModel::withoutEvents()` mutes that product and `Model::withoutEvents()` mutes the default slot.
+- **`retrieved` also fires for `fresh()` and `refresh()`**, because both read through `ModelQuery`, as in Laravel.
+- **Mass `update()` and `delete()` fire no event**, and the reference page for the Model says so. The compatibility page lists after-commit dispatch as an absence.
+- **The refusal of an unconditional record delete, `delete([])`,** is checked on `PdoConnectionAdapter::delete()`. `QueryBuilder::delete()` takes no argument: an unconditional call is the bulk path and is refused only by the identifier and operator checks. The operator allowlist belongs to the builder; the adapter's record methods take equality maps only.
 
 ## Tests that prove it
 
 | Clause | Test | State |
 |---|---|---|
-| Persistence code uses only the connection seam: no PDO, DBAL or `illuminate/*` under `src/Persistence/` | `tests/Architecture/PersistenceUsesConnectionSeamTest` | planned |
+| Persistence code uses only the connection seam: no PDO, DBAL or `illuminate/*` under `src/Persistence/` | `tests/Architecture/PersistenceUsesConnectionSeamTest` | coded |
 | Repository and mapper path | `tests/Persistence/Repository/AbstractRepositoryTest` | coded |
-| No entity or domain class extends `Model` | `tests/Architecture/NoEntityExtendsModelTest` | planned |
-| `composer.json` has no `illuminate/database` suggestion | `tests/Tooling/ComposerSuggestTest` | planned |
-| Builder is mutable; `clone()` branches; nested builders and `union()` arguments are independent | `tests/Persistence/Query/QueryBuilderMutabilityTest` | planned |
-| `paginate`, `count`, `exists`, `chunk`, `lazy`, `cursor` and aggregates leave the caller's builder unchanged | `tests/Persistence/Query/QueryBuilderMutabilityTest` (`terminalsLeaveTheBuilderUntouched`) | planned |
-| Group closure: new builder, return ignored, empty group adds nothing | `tests/Persistence/Query/QueryBuilderGroupTest` | planned |
+| No entity or domain class extends `Model` | `tests/Architecture/NoEntityExtendsModelTest` | coded |
+| `composer.json` has no `illuminate/database` suggestion | `tests/Tooling/ComposerSuggestTest` | coded |
+| Builder is mutable; `clone()` branches; nested builders and `union()` arguments are independent | `tests/Persistence/Query/QueryBuilderMutabilityTest` | coded |
+| `paginate`, `count`, `exists`, `chunk`, `lazy`, `cursor` and aggregates leave the caller's builder unchanged | `tests/Persistence/Query/QueryBuilderMutabilityTest` (`terminalsLeaveTheBuilderUntouched`) | coded |
+| Group closure: new builder, return ignored, empty group adds nothing | `tests/Persistence/Query/QueryBuilderGroupTest` | coded |
 | `for()`, `compile()`, `toSql()`, `getBindings()`; execution terminals throw without a connection | `tests/Persistence/Query/QueryBuilderTest` (`testGetBindings`, `testOffModeTerminalsThrow`) | coded |
 | Identifier validation unchanged | `tests/Persistence/Query/QueryBuilderIdentifierTest` | coded |
-| Event order for insert, update and delete; `create()`, `firstOrCreate()` and `updateOrCreate()` fire them | `tests/Persistence/ModelEventsTest` | planned |
-| `retrieved` fires once per hydrated model, cannot cancel, is silent under `withoutEvents()`, and costs no per-row lookup without a listener | `tests/Persistence/ModelEventsTest` (`retrieved`) | planned |
-| `-ing` events cancel through `cancel()` and through a closure returning `false`; the write does not run; later listeners do not run | `tests/Persistence/ModelEventsTest` (`cancellation`) | planned |
-| Per-class helpers fire for the exact class only (a helper on an abstract base never runs); an `#[AsEventListener]` on the event class hears every model, and with `instanceof ProductModel` every model of one product; priorities order them | `tests/Persistence/ModelEventRegistrationTest` | planned |
-| Helpers throw `LogicException` without a dispatcher that can add listeners; with no dispatcher a Model fires nothing | `tests/Persistence/ModelEventRegistrationTest` (`dispatcherRules`) | planned |
-| `saveQuietly()` and `withoutEvents()` silence every model and restore the counter after an exception | `tests/Persistence/ModelWithoutEventsTest` | planned |
-| Mass `update()` and `delete()` fire no event | `tests/Persistence/ModelEventsTest` (`massOperations`) | planned |
-| A throwing listener aborts the save; inside `transaction()` the write rolls back; there is no after-commit dispatch | `tests/Persistence/ModelEventsTransactionTest` | planned |
-| `OwnsModelSlot` holds the dispatcher, scopes, listeners and counter; two product models do not share them; `resetSlot()` clears the new members | `tests/Persistence/ModelSlotTest` (FW-016; methods `scopesAndListenersStayPerSlot`, `counterIsPerSlot`, `resetSlotClearsEveryMember`) | planned |
+| Event order for insert, update and delete; `create()`, `firstOrCreate()` and `updateOrCreate()` fire them | `tests/Persistence/ModelEventsTest` | coded |
+| `retrieved` fires once per hydrated model, cannot cancel, is silent under `withoutEvents()`, and costs no per-row lookup without a listener | `tests/Persistence/ModelEventsTest` (`retrievedFiresOncePerHydratedModelAndCannotCancel`, `retrievedIsSilentUnderWithoutEvents`, `retrievedCostsOneListenerLookupPerQueryAndNothingPerRow`) | coded |
+| `-ing` events cancel through `cancel()` and through a closure returning `false`; the write does not run; later listeners do not run | `tests/Persistence/ModelEventsTest` (`savingReturningFalsePreventsTheInsert`, `creatingWithCancelPreventsTheInsertAndStopsLaterListeners`, `deletingCanBeCancelledAndKeepsTheRow`) | coded |
+| Per-class helpers fire for the exact class only (a helper on an abstract base never runs); a listener on the event class hears every model, and with `instanceof ProductModel` every model of one product (the test adds the listener to the dispatcher, which is what `#[AsEventListener]` compiles to; the attribute wiring is the kernel's); priorities order them | `tests/Persistence/ModelEventRegistrationTest` | coded |
+| Helpers throw `LogicException` without a dispatcher that can add listeners; with no dispatcher a Model fires nothing | `tests/Persistence/ModelEventRegistrationTest` (`dispatcherRules`) | coded |
+| `saveQuietly()` and `withoutEvents()` silence every model and restore the counter after an exception | `tests/Persistence/ModelWithoutEventsTest` | coded |
+| Mass `update()` and `delete()` fire no event | `tests/Persistence/ModelEventsTest` (`massUpdateAndMassDeleteFireNothing`) | coded |
+| A throwing listener aborts the save; inside `transaction()` the write rolls back; there is no after-commit dispatch | `tests/Persistence/ModelEventsTransactionTest` | coded |
+| `OwnsModelSlot` holds the dispatcher, scopes, listeners and counter; two product models do not share them; `resetSlot()` clears the new members | `tests/Persistence/ModelSlotTest` (FW-016; methods `scopesAndListenersStayPerSlot`, `counterIsPerSlot`, `resetSlotClearsEveryMember`, `anOccupiedSlotIsReplacedWithAWarning`) | coded |
 | The new static members are on the closed static list | `tests/Architecture/StaticSurfaceListTest` | planned |
-| Scopes apply to `get`, `first`, `find`, `count`, `exists`, `paginate`, `chunk`, `update`, `delete`; only `withoutGlobalScope(s)` removes them | `tests/Persistence/GlobalScopeTest` | planned |
-| A local scope runs on the receiver, its conditions are grouped, a local `orWhere()` cannot escape, `newQuery()` never applies one | `tests/Persistence/LocalScopeTest` | planned |
-| A caller's `orWhere()` cannot escape a scope | `tests/Persistence/GlobalScopeTest` (`scopeConditionsAreGrouped`) | planned |
-| `newQuery()` has scopes; `newModelQuery()` and `newQueryWithoutScopes()` do not; `$with` applies to the first two only | `tests/Persistence/GlobalScopeTest` (`entryPoints`) | planned |
-| `save()`, `delete()`, `fresh()` and `refresh()` work on a model loaded without scopes and never apply them | `tests/Persistence/GlobalScopeInstanceTest` | planned |
-| `#[ScopedBy]`, subclass inheritance, scopes in relation and eager-load queries | `tests/Persistence/GlobalScopeDeclarationTest` | planned |
-| `CastsAttributes`: signature, call for null and for an absent key, array return over several columns | `tests/Persistence/CastsAttributesTest` | planned |
-| `set()` runs at assignment: a read before `save()` sees the stored form, and a multi-column cast reads the columns the assignment wrote | `tests/Persistence/CastsAttributesTest` (`setRunsAtAssignment`) | planned |
-| `date`, `immutable_datetime` and `timestamp` casts read and write the stated forms | `tests/Persistence/ModelDateCastsTest` | planned |
+| Scopes apply to `get`, `first`, `find`, `count`, `exists`, `paginate`, `chunk`, `update`, `delete`; only `withoutGlobalScope(s)` removes them | `tests/Persistence/GlobalScopeTest` | coded |
+| A local scope runs on the receiver, its conditions are grouped, a local `orWhere()` cannot escape, `newQuery()` never applies one | `tests/Persistence/LocalScopeTest` | coded |
+| A caller's `orWhere()` cannot escape a scope | `tests/Persistence/GlobalScopeTest` (`scopeConditionsAreGrouped`) | coded |
+| `newQuery()` has scopes; `newModelQuery()` and `newQueryWithoutScopes()` do not; `$with` applies to `newQuery()` and `newQueryWithoutScopes()` only, as Laravel's `newQuery()` and `newQueryWithoutScopes()` do (`entryPoints`, `withAppliesToNewQueryAndNewQueryWithoutScopesOnly`) | `tests/Persistence/GlobalScopeTest` | coded |
+| `save()`, `delete()`, `fresh()` and `refresh()` work on a model loaded without scopes and never apply them | `tests/Persistence/GlobalScopeInstanceTest` | coded |
+| `#[ScopedBy]`, subclass inheritance, scopes in relation and eager-load queries (`aScopeAppliesInRelationAndEagerLoadQueries`) | `tests/Persistence/GlobalScopeDeclarationTest` | coded |
+| `CastsAttributes`: signature, call for null and for an absent key, array return over several columns | `tests/Persistence/CastsAttributesTest` | coded |
+| `set()` runs at assignment: a read before `save()` sees the stored form, and a multi-column cast reads the columns the assignment wrote | `tests/Persistence/CastsAttributesTest` (`setRunsAtAssignment`) | coded |
+| `date`, `immutable_datetime` and `timestamp` casts read and write the stated forms | `tests/Persistence/ModelDateCastsTest` | coded |
 | Built-in casts unchanged | `tests/Persistence/ModelCastingTest` | coded |
-| `Collection` from `all()`, `get()`, `chunk()` and the to-many relations; `newCollection()` hook | `tests/Persistence/CollectionTest` | planned |
-| Collection parity with Laravel method by method: key preservation, callback arguments, `each()` stop, `contains()`, `find()` and `pluck()` forms | `tests/Persistence/CollectionContractTest` | planned |
-| Serialization of loaded relations (`toArray()`, `json_encode()`, `jsonResponse()` and an Inertia prop agree), `$hidden`, cycle guard | `tests/Persistence/ModelRelationSerializationTest` | planned |
+| `Collection` from `all()`, `get()`, `chunk()` and the to-many relations; `newCollection()` hook | `tests/Persistence/CollectionTest` | coded |
+| Collection parity with Laravel method by method: key preservation, callback arguments, `each()` stop, `contains()`, `find()` and `pluck()` forms | `tests/Persistence/CollectionContractTest` | coded |
+| Every public method of `Model`, `ModelQuery`, `Relation` (and its four implementations) and `Collection` has a contract test; the list of methods without one is empty | `tests/Tooling/PersistenceContractCoverageTest` (proofs in `ModelContractTest`, `ModelQueryContractTest`, `RelationContractTest`, `CollectionContractTest`) | coded |
+| Serialization of loaded relations (`toArray()` and `json_encode()` agree), `$hidden`, `$visible`, cycle guard | `tests/Persistence/ModelRelationSerializationTest` | coded |
+| `jsonResponse()` and an Inertia prop serialize loaded relations as `toArray()` does (the serializer factory registers `CollectionNormalizer`) | `tests/Http/Response/ModelRelationJsonResponseTest` | coded |
 | Raw builder returns `list<array>` | `tests/Persistence/Query/QueryBuilderTest` | coded |
+| `where(col, null)` is `IS NULL` and `where(col, '<>', null)` is `IS NOT NULL`, as Laravel's query builder; `!=` is an alias of `<>` | `tests/Persistence/Query/QueryBuilderNullComparisonTest` | coded |
+| `find()` eager-loads `with()` and `$with`; `Collection::contains()` matches models by key; a relation resolves the same twice | `tests/Persistence/FindCollectionRelationsTest` | coded |
+| Date casts serialize as strings in `toArray()`, JSON, `jsonResponse()` and Inertia props; `fill()` skips integer keys; `withoutEvents()` never leaves a negative mute counter | `tests/Persistence/ModelSerializationFixesTest`, `tests/Http/Serializer/ModelDateSerializationTest` | coded |
 
 ## Consumer impact
 

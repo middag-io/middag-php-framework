@@ -12,11 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\ArgumentResolver\Fixture;
 
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+use Symfony\Component\HttpKernel\Attribute\MapUploadedFile;
+use Symfony\Component\Validator\Constraints\File;
 
 /**
  * A tagged controller whose actions record the arguments they received.
@@ -124,6 +127,65 @@ final class ProbeController
     public function queryStatus(#[MapQueryString(validationFailedStatusCode: 422)] QueryDto $query): Response
     {
         $this->received = [$query];
+
+        return new Response('ok');
+    }
+
+    public function upload(#[MapUploadedFile] UploadedFile $avatar): Response
+    {
+        $this->received = [$avatar];
+
+        return new Response('ok');
+    }
+
+    public function uploadNamed(#[MapUploadedFile(name: 'photo')] UploadedFile $picture): Response
+    {
+        $this->received = [$picture];
+
+        return new Response('ok');
+    }
+
+    /**
+     * @param list<UploadedFile> $documents
+     */
+    public function uploadList(#[MapUploadedFile] array $documents): Response
+    {
+        $this->received = [$documents];
+
+        return new Response('ok');
+    }
+
+    public function uploadLimited(#[MapUploadedFile(constraints: new File(maxSize: '1k'))] UploadedFile $avatar): Response
+    {
+        $this->received = [$avatar];
+
+        return new Response('ok');
+    }
+
+    public function uploadOptional(#[MapUploadedFile] ?UploadedFile $avatar = null): Response
+    {
+        $this->received = [$avatar];
+
+        return new Response('ok');
+    }
+
+    public function formDate(#[MapRequestPayload] FormDateDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function optionalFields(#[MapRequestPayload] OptionalFieldsDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function formRequest(TitleFormRequest $form): Response
+    {
+        $this->received = [$form];
 
         return new Response('ok');
     }

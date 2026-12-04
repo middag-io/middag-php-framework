@@ -20,13 +20,13 @@ use Middag\Framework\Tests\Http\Fixture\AttributeRouting\EnvironmentRoutesContro
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\GroupedController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\InvokableController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
@@ -161,7 +161,6 @@ final class KernelAttributeRoutingTest extends TestCase
     private function handle(string $method, string $uri, ?string $env = null): ResponseInterface
     {
         $routes = new RouteCollection();
-        $container = new ContainerBuilder();
         $loader = new RouteLoader($env);
 
         $controllers = [
@@ -171,6 +170,7 @@ final class KernelAttributeRoutingTest extends TestCase
             EnvironmentRoutesController::class,
             DevToolsController::class,
         ];
+        $container = ControllerServices::builder(...$controllers);
 
         foreach ($controllers as $controller) {
             $loader->loadRoutes($routes, $container, $controller);

@@ -12,8 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Form;
 
+use DateTimeImmutable;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
-use Middag\Framework\Http\Request\ValidationErrorBag;
+use Middag\Framework\Form\Input\InputNormalizer;
+use Middag\Framework\Form\Schema\SchemaFields;
+use Middag\Framework\Form\Validation\ServerConstraints;
+use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -23,67 +27,49 @@ use Middag\Ui\Shared\Enum\FieldType;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\ConstraintViolationInterface;
-use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
-use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * Validates form values against a schema of fields using the Symfony Validator.
+ * Validates form values against a schema of fields using the Symfony Validator
+ * the container provides (it carries the host translator, when there is one).
  *
- * Walks the schema (flattening layout elements) and, for each field, derives the
- * Symfony constraints from the typed `FieldConstraints` and the untyped attribute
- * bag: required (NotBlank, static or condition-based), max/min/pattern
- * (interpreted by field type — numeric value vs string length), plus any custom
- * Symfony constraint attached via `AbstractField::rule()`. A custom `NotBlank`
- * rule makes the field required and replaces the default one. Before the
- * custom constraints run, a string submitted to an INT, FLOAT or CHECKBOX field is
- * converted to that type when it can be (`'42'` becomes `42`), as
- * `#[MapRequestPayload]` does, so a `Type('integer')` rule accepts a form post.
+ * The values are first normalized against the schema ({@see InputNormalizer}:
+ * trim, `''` to `null`, the field's type, a checkbox or switch as `bool`, a
+ * read-only field discarded). Then, for each field (layout elements
+ * flattened), the Symfony constraints are:
  *
- * A select, native select, radio or multiselect with static options only
- * accepts their values (Symfony's `Choice`, `multiple` for the multiselect;
- * compared as strings). Options from a loader are not checked here. A field
- * that takes one value (text, number, single choice, hidden...) reports an
- * array or object as a type error instead of validating it.
+ * - `NotBlank` when the field is required (static or condition-based); a
+ *   custom `NotBlank` rule makes the field required and replaces it;
+ * - the typed constraint of the field type ({@see ServerConstraints::typeConstraints()}),
+ *   checked first: a value of the wrong type is reported alone;
+ * - the bounds and shape the field declares ({@see ServerConstraints::forField()}):
+ *   number `min`/`max`/`step`, text length, `pattern` (no delimiters, tested
+ *   against the whole value), file `maxSize` and `accept`; and the date
+ *   `min`/`max`/`step`, which exist on the server only;
+ * - the custom Symfony constraints attached with `AbstractField::rule()`;
+ * - a select, native select, radio or multiselect with static options only
+ *   accepts their values (`Choice`, compared as strings). Options from a loader
+ *   are not checked here.
  *
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
  * own treatment of null/empty for length and regex constraints and keeping
- * comparison constraints from firing on an empty string.
+ * comparison constraints from firing on an empty string. A read-only field is
+ * not validated: its posted value is discarded.
  *
  * Returns per-field errors as ui {@see FieldMessage}s: one when there is
  * exactly one error, or a list when several constraints are violated. Each
- * carries the violation message (already translated when a translator is
- * configured) next to the same key, domain and params the request validation
- * path emits ({@see ValidationErrorBag::messageFor()}).
+ * carries the violation message, its key and domain, and the params by name
+ * without Symfony's delimiters ({@see ViolationMessages}).
  *
  * @internal
  */
 final readonly class FormValidator implements FormValidatorInterface
 {
-    /**
-     * Field types whose value is one scalar.
-     *
-     * @var list<FieldType>
-     */
-    private const array SINGLE_VALUE_TYPES = [
-        FieldType::Text,
-        FieldType::Textarea,
-        FieldType::Password,
-        FieldType::Otp,
-        FieldType::Email,
-        FieldType::Url,
-        FieldType::Int,
-        FieldType::Float,
-        FieldType::Select,
-        FieldType::NativeSelect,
-        FieldType::Radio,
-        FieldType::Hidden,
-    ];
-
     public function __construct(
         private ConditionEvaluator $evaluator,
-        private ?TranslatorInterface $translator = null,
-        private ValidationErrorBag $errorBag = new ValidationErrorBag(),
+        private ValidatorInterface $validator,
+        private InputNormalizer $normalizer = new InputNormalizer(),
+        private ViolationMessages $messages = new ViolationMessages(),
     ) {}
 
     /**
@@ -97,22 +83,28 @@ final readonly class FormValidator implements FormValidatorInterface
     public function validate(array $schema, array $values): array
     {
         $errors = [];
-        $validator = $this->buildValidator();
+        $values = $this->normalizer->normalize($schema, $values);
 
-        foreach ($this->flattenFields($schema) as $field) {
+        foreach (SchemaFields::flatten($schema) as $field) {
             $def = $field->toDefinition();
+
+            // A read-only value is discarded, so there is nothing to validate.
+            if (($def->attributes['readonly'] ?? false) === true) {
+                continue;
+            }
+
             $value = $values[$def->name] ?? null;
             $isRequired = $this->isFieldRequired($def, $values);
 
             // Optional + empty: nothing to validate.
-            if (!$isRequired && ($value === null || $value === '')) {
+            if (!$isRequired && in_array($value, [null, '', []], true)) {
                 continue;
             }
 
             $messages = [];
 
-            foreach ($this->violationsFor($validator, $def, $value, $isRequired) as $violation) {
-                $messages[] = $this->fieldMessage($violation);
+            foreach ($this->violationsFor($def, $value, $isRequired) as $violation) {
+                $messages[] = $this->messages->fieldMessage($violation);
             }
 
             if ($messages === []) {
@@ -128,30 +120,43 @@ final readonly class FormValidator implements FormValidatorInterface
     /**
      * The violations of one submitted value.
      *
-     * A field that takes one value refuses an array (or object) with a single
-     * type error, so length, pattern and choice checks never see it. A
-     * select, native select, radio or multiselect with static options also
-     * refuses a value outside them (Symfony's `Choice`).
+     * A value of the wrong type is reported alone (the typed constraint of the
+     * field type), so length, pattern and choice checks never see a value
+     * they cannot read. A select, native select, radio or multiselect with
+     * static options also refuses a value outside them (Symfony's `Choice`).
      *
      * @return list<ConstraintViolationInterface>
      */
-    private function violationsFor(ValidatorInterface $validator, FieldDefinition $def, mixed $value, bool $isRequired): array
+    private function violationsFor(FieldDefinition $def, mixed $value, bool $isRequired): array
     {
-        if ($value !== null && !is_scalar($value) && in_array($def->type, self::SINGLE_VALUE_TYPES, true)) {
-            return [...$validator->validate($value, [new Assert\Type('scalar')])];
+        $blank = $isRequired && !$this->hasCustomNotBlank($def) ? [new Assert\NotBlank()] : [];
+
+        $typed = [...$this->validator->validate($value, ServerConstraints::typeConstraints($def->type))];
+
+        if ($typed !== []) {
+            return [...$this->validator->validate($value, $blank), ...$typed];
         }
 
         $violations = [];
-        $constraints = $this->constraintsFor($def, $isRequired);
+        $constraints = [...$blank, ...ServerConstraints::forField($def)];
 
         if ($constraints !== []) {
-            array_push($violations, ...$validator->validate($value, $constraints));
+            array_push($violations, ...$this->validator->validate($value, $constraints));
         }
 
         $custom = $this->customConstraints($def->attributes);
 
         if ($custom !== []) {
-            array_push($violations, ...$validator->validate($this->typedValue($def, $value), $custom));
+            array_push($violations, ...$this->validator->validate($value, $custom));
+        }
+
+        if ($violations === [] && in_array($def->type, [FieldType::Date, FieldType::DateTime], true)) {
+            $date = ServerConstraints::parseDate($def->type, $value);
+            $bounds = $date instanceof DateTimeImmutable ? ServerConstraints::dateConstraints($def) : [];
+
+            if ($bounds !== []) {
+                array_push($violations, ...$this->validator->validate($date, $bounds));
+            }
         }
 
         $choices = $this->allowedChoices($def);
@@ -160,38 +165,13 @@ final readonly class FormValidator implements FormValidatorInterface
             return $violations;
         }
 
-        if ($def->type === FieldType::Multiselect) {
-            $choice = is_array($value)
-                ? $validator->validate(array_map($this->choiceValue(...), $value), [new Assert\Choice(choices: $choices, multiple: true)])
-                : $validator->validate($value, [new Assert\Type('array')]);
-        } else {
-            $choice = $validator->validate($this->choiceValue($value), [new Assert\Choice(choices: $choices)]);
-        }
+        $choice = $def->type === FieldType::Multiselect
+            ? $this->validator->validate(array_map($this->choiceValue(...), (array) $value), [new Assert\Choice(choices: $choices, multiple: true)])
+            : $this->validator->validate($this->choiceValue($value), [new Assert\Choice(choices: $choices)]);
 
         array_push($violations, ...$choice);
 
         return $violations;
-    }
-
-    /**
-     * A submitted string as the field's type, the way `#[MapRequestPayload]`
-     * converts it before validating: an integer string for an INT field, a
-     * numeric string for a FLOAT field and a boolean string for a CHECKBOX
-     * field. A value that does not convert is left as submitted, so a type
-     * constraint reports it.
-     */
-    private function typedValue(FieldDefinition $def, mixed $value): mixed
-    {
-        if (!is_string($value)) {
-            return $value;
-        }
-
-        return match ($def->type) {
-            FieldType::Int => preg_match('/^-?\d++$/', $value) === 1 ? (int) $value : $value,
-            FieldType::Float => is_numeric($value) ? (float) $value : $value,
-            FieldType::Checkbox => filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $value,
-            default => $value,
-        };
     }
 
     /**
@@ -232,35 +212,6 @@ final readonly class FormValidator implements FormValidatorInterface
     }
 
     /**
-     * The violation as a structured message: the resolved violation message as
-     * the fallback, with the key, domain and params of the request validation
-     * path.
-     */
-    private function fieldMessage(ConstraintViolationInterface $violation): FieldMessage
-    {
-        $translatable = $this->errorBag->messageFor($violation);
-
-        return new FieldMessage((string) $violation->getMessage(), $translatable->key, $translatable->domain, $translatable->params);
-    }
-
-    /**
-     * Build the Symfony validator, routing violation messages through the host
-     * translator (domain `validators`) when one is configured. Without a
-     * translator the default English messages are returned unchanged.
-     */
-    private function buildValidator(): ValidatorInterface
-    {
-        if (!$this->translator instanceof TranslatorInterface) {
-            return Validation::createValidator();
-        }
-
-        return Validation::createValidatorBuilder()
-            ->setTranslator($this->translator)
-            ->setTranslationDomain('validators')
-            ->getValidator();
-    }
-
-    /**
      * Determine whether a field is required given the current form values.
      *
      * A field is required when its `FieldConstraints::$required` is true, or when
@@ -281,46 +232,6 @@ final readonly class FormValidator implements FormValidatorInterface
         }
 
         return false;
-    }
-
-    /**
-     * Build the Symfony constraints for a field.
-     *
-     * `max`/`min` bound the numeric value for INT/FLOAT fields and the string
-     * length for every other type; `pattern` applies to non-numeric fields only.
-     * Custom Symfony constraints carried in `attributes['custom_rules']` are
-     * validated separately, against the typed value ({@see self::typedValue()}).
-     *
-     * @return list<Constraint>
-     */
-    private function constraintsFor(FieldDefinition $def, bool $isRequired): array
-    {
-        $constraints = [];
-
-        if ($isRequired && !$this->hasCustomNotBlank($def)) {
-            $constraints[] = new Assert\NotBlank();
-        }
-
-        $isNumericField = in_array($def->type, [FieldType::Int, FieldType::Float], true);
-        $attributes = $def->attributes;
-
-        if (isset($attributes['max'])) {
-            $constraints[] = $isNumericField
-                ? new Assert\LessThanOrEqual($attributes['max'])
-                : new Assert\Length(max: (int) $attributes['max']);
-        }
-
-        if (isset($attributes['min'])) {
-            $constraints[] = $isNumericField
-                ? new Assert\GreaterThanOrEqual($attributes['min'])
-                : new Assert\Length(min: (int) $attributes['min']);
-        }
-
-        if (!$isNumericField && isset($attributes['pattern'])) {
-            $constraints[] = new Assert\Regex((string) $attributes['pattern']);
-        }
-
-        return $constraints;
     }
 
     /**
@@ -358,27 +269,5 @@ final readonly class FormValidator implements FormValidatorInterface
             $rules,
             static fn (mixed $rule): bool => $rule instanceof Constraint,
         ));
-    }
-
-    /**
-     * Recursively flatten schema items into a list of fields only.
-     *
-     * @param array<int, FieldInterface|LayoutElementInterface> $items
-     *
-     * @return array<int, FieldInterface>
-     */
-    private function flattenFields(array $items): array
-    {
-        $out = [];
-
-        foreach ($items as $item) {
-            if ($item instanceof FieldInterface) {
-                $out[] = $item;
-            } elseif ($item instanceof LayoutElementInterface) {
-                array_push($out, ...$this->flattenFields($item->children()));
-            }
-        }
-
-        return $out;
     }
 }

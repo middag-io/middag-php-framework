@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Persistence\Relation;
 
+use Middag\Framework\Persistence\Collection;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
 
@@ -40,17 +41,20 @@ final class BelongsToMany extends Relation
     }
 
     /**
-     * @return array<int, Model>
+     * @return Collection<int, Model>
      */
-    public function getResults(): array
+    public function getResults(): Collection
     {
         $key = $this->parent->getAttribute($this->parentKey);
 
         if ($key === null) {
-            return [];
+            return $this->query->getModel()->newCollection();
         }
 
-        return $this->baseQuery()->where($this->qualifiedForeignPivotKey(), $key)->get();
+        // A fresh clone each call: the relation's query stays unconstrained, so
+        // getResults() can run any number of times (Eloquent builds a new Relation
+        // per access).
+        return $this->baseQuery(clone $this->query)->where($this->qualifiedForeignPivotKey(), $key)->get();
     }
 
     public function addEagerConstraints(array $models): void
@@ -66,7 +70,7 @@ final class BelongsToMany extends Relation
         }
 
         foreach ($models as $model) {
-            $model->setRelation($relation, $grouped[(string) $model->getAttribute($this->parentKey)] ?? []);
+            $model->setRelation($relation, $this->query->getModel()->newCollection($grouped[(string) $model->getAttribute($this->parentKey)] ?? []));
         }
 
         return $models;
@@ -76,13 +80,16 @@ final class BelongsToMany extends Relation
      * Join the pivot to the related table and select the related columns plus
      * the parent-side pivot key (used to group eager results).
      *
+     * @param null|ModelQuery<Model> $query
+     *
      * @return ModelQuery<Model>
      */
-    private function baseQuery(): ModelQuery
+    private function baseQuery(?ModelQuery $query = null): ModelQuery
     {
-        $relatedTable = $this->query->getModel()->getTable();
+        $query ??= $this->query;
+        $relatedTable = $query->getModel()->getTable();
 
-        return $this->query
+        return $query
             ->join(
                 $this->table,
                 $this->table . '.' . $this->relatedPivotKey,

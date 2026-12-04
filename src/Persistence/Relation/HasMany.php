@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Persistence\Relation;
 
+use Middag\Framework\Persistence\Collection;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
 
@@ -36,17 +37,17 @@ final class HasMany extends Relation
     }
 
     /**
-     * @return array<int, Model>
+     * @return Collection<int, Model>
      */
-    public function getResults(): array
+    public function getResults(): Collection
     {
         $key = $this->parent->getAttribute($this->localKey);
 
         if ($key === null) {
-            return [];
+            return $this->query->getModel()->newCollection();
         }
 
-        return $this->query->where($this->foreignKey, $key)->get();
+        return (clone $this->query)->where($this->foreignKey, $key)->get();
     }
 
     public function addEagerConstraints(array $models): void
@@ -62,7 +63,7 @@ final class HasMany extends Relation
         }
 
         foreach ($models as $model) {
-            $model->setRelation($relation, $grouped[(string) $model->getAttribute($this->localKey)] ?? []);
+            $model->setRelation($relation, $this->query->getModel()->newCollection($grouped[(string) $model->getAttribute($this->localKey)] ?? []));
         }
 
         return $models;

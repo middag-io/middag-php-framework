@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
+use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -199,7 +200,7 @@ final class FormValidatorTest extends TestCase
             }
         };
 
-        $validator = new FormValidator(new ConditionEvaluator(), $translator);
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidatorBuilder()->setTranslator($translator)->setTranslationDomain('validators')->getValidator());
 
         // A required-but-empty field still errors; the translator-backed builder
         // resolves the (passthrough) message, which becomes the fallback.
@@ -334,6 +335,6 @@ final class FormValidatorTest extends TestCase
 
     private function validator(): FormValidator
     {
-        return new FormValidator(new ConditionEvaluator());
+        return new FormValidator(new ConditionEvaluator(), Validation::createValidator());
     }
 }

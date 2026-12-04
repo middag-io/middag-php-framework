@@ -10,9 +10,11 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Http\Request;
+namespace Middag\Framework\Http\Validation;
 
 use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Form\Validation\ViolationPrivacy;
+use Middag\Framework\Http\Request\AbstractFormRequest;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use ReflectionNamedType;
@@ -21,6 +23,7 @@ use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Component\Validator\ConstraintViolationListInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Builds the field-keyed validation-error map carried by
@@ -38,8 +41,15 @@ final readonly class ValidationErrorBag
     /** Templates Symfony gives the violation of a value that could not be denormalized. */
     private const array DENORMALIZATION_TEMPLATES = ['This value should be of type {{ type }}.', 'This value was of an unexpected type.'];
 
+    /**
+     * @param null|TranslatorInterface $translator the translator the validator
+     *                                             uses (domain `validators`), so
+     *                                             a masked message keeps the
+     *                                             locale
+     */
     public function __construct(
         private ViolationKeyMap $keyMap = new ViolationKeyMap(),
+        private ?TranslatorInterface $translator = null,
     ) {}
 
     /**
@@ -70,11 +80,19 @@ final readonly class ValidationErrorBag
             return $this->denormalizationMessage();
         }
 
+        $params = ViolationPrivacy::parameters($violation);
+        $masks = ViolationPrivacy::masks($params, ViolationPrivacy::limitSide($violation->getCode()));
+
+        // A private value (the input, a temp path, another field's input, a
+        // limit read from another field) never reaches the text: the template
+        // renders with the masked params, naming the other field instead.
+        $default = ViolationPrivacy::message($violation, $params, $masks, $this->translator);
+
         return new MessageWithDefault(
             $this->keyMap->keyFor($violation),
             'validators',
-            $this->cleanParams($violation->getParameters()),
-            (string) $violation->getMessage(),
+            $this->cleanParams(ViolationPrivacy::masked($params, $masks)),
+            $default,
         );
     }
 

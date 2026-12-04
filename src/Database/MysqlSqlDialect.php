@@ -22,7 +22,8 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
  *  - `limitOffset()` uses the documented max-rows sentinel for "offset without
  *    limit" (`LIMIT 18446744073709551615 OFFSET n`) instead of SQLite's `-1`;
  *  - `upsertClause()` emits `ON DUPLICATE KEY UPDATE` instead of `ON CONFLICT`;
- *  - `lockClause()` defaults to `FOR UPDATE` for any non-share mode.
+ *  - `lockClause()` defaults to `FOR UPDATE` for any non-share mode and writes
+ *    the shared lock as `LOCK IN SHARE MODE`, which MariaDB accepts too.
  *
  * `table()`, `compareText()` and `inClause()` are the ANSI-compatible defaults
  * (verbatim names, named placeholders). A host adapter that also runs on the
@@ -39,6 +40,11 @@ readonly class MysqlSqlDialect implements SqlDialectInterface
     public function table(string $logicalName): string
     {
         return $logicalName;
+    }
+
+    public function quoteIdentifier(string $segment): string
+    {
+        return '`' . str_replace('`', '``', $segment) . '`';
     }
 
     public function inClause(array $values, string $prefix = 'p'): array
@@ -90,7 +96,8 @@ readonly class MysqlSqlDialect implements SqlDialectInterface
     public function lockClause(string $mode): string
     {
         return match ($mode) {
-            'share' => ' FOR SHARE',
+            // MariaDB rejects FOR SHARE; LOCK IN SHARE MODE is accepted by MySQL and MariaDB.
+            'share' => ' LOCK IN SHARE MODE',
             default => ' FOR UPDATE',
         };
     }
@@ -99,8 +106,8 @@ readonly class MysqlSqlDialect implements SqlDialectInterface
     {
         // Column names are written into the SQL text; refuse anything that is
         // not a bare identifier (throws InvalidArgumentException).
-        $uniqueBy = array_map(SqlIdentifier::name(...), $uniqueBy);
-        $update = array_map(SqlIdentifier::name(...), $update);
+        $uniqueBy = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $uniqueBy);
+        $update = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $update);
 
         if ($update === []) {
             // "do nothing" on conflict — MySQL has no NOTHING, so no-op the PK column.

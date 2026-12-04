@@ -64,9 +64,9 @@ final class ExpressionTest extends TestCase
             ->compile();
 
         self::assertSame(
-            'SELECT customer_id, SUM(amount) AS spent, COUNT(DISTINCT product_id) AS products FROM orders '
+            'SELECT "customer_id", SUM(amount) AS spent, COUNT(DISTINCT product_id) AS products FROM "orders" '
             . 'WHERE LOWER(status) = ? OR LOWER(status) = ? '
-            . 'GROUP BY customer_id, LOWER(status) HAVING SUM(amount) > ? OR COUNT(*) = ? '
+            . 'GROUP BY "customer_id", LOWER(status) HAVING SUM(amount) > ? OR COUNT(*) = ? '
             . 'ORDER BY SUM(amount) desc, COUNT(*) desc',
             $sql,
         );
@@ -115,7 +115,7 @@ final class ExpressionTest extends TestCase
         $query = QueryBuilder::on(new PdoConnectionAdapter($pdo), 'orders');
 
         self::assertSame(3, $query->count());
-        self::assertSame(2, $query->distinct()->select('customer_id')->count());
+        self::assertSame(2, $query->clone()->distinct()->select('customer_id')->count());
         self::assertSame(60, $query->sum('amount'));
         self::assertEquals(20, $query->avg('amount'));
         self::assertSame(10, $query->min('amount'));

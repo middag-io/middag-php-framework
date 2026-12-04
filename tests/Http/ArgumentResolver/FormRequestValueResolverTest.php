@@ -15,8 +15,10 @@ namespace Middag\Framework\Tests\Http\ArgumentResolver;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\Greeter;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PrivateMessageFormRequest;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\RecordingFormRequest;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
+use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -25,6 +27,8 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Exception\NearMissValueResolverException;
+use Symfony\Component\Translation\Translator;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * @internal
@@ -87,6 +91,30 @@ final class FormRequestValueResolverTest extends TestCase
         self::assertInstanceOf(RecordingFormRequest::class, $first);
         self::assertInstanceOf(Greeter::class, $first->greeter);
         self::assertNotSame($first, $second);
+    }
+
+    #[Test]
+    public function aFormRequestFailureIsTranslatedByTheBoundTranslator(): void
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
+            $container->register(TranslatorInterface::class, Translator::class)
+                ->setFactory([PrivateMessageFormRequest::class, 'translator']);
+            $container->register(PrivateMessageFormRequest::class, PrivateMessageFormRequest::class)
+                ->setAutoconfigured(true);
+            $container->getDefinition('argument_resolver.form_request')->setPublic(true);
+        });
+        $resolver = $harness->container->get('argument_resolver.form_request');
+        self::assertInstanceOf(FormRequestValueResolver::class, $resolver);
+
+        try {
+            $resolver->resolve(Request::create('/x', 'POST', ['pin' => '123']), new ArgumentMetadata('request', PrivateMessageFormRequest::class, false, false, null));
+            self::fail('The form request should not validate.');
+        } catch (MiddagValidationException $middagValidationException) {
+            $error = $middagValidationException->errors()['pin'];
+            self::assertInstanceOf(MessageWithDefault::class, $error);
+            self::assertSame('Curto demais: ….', $error->defaultMessage);
+            self::assertStringNotContainsString('123', (string) json_encode($error));
+        }
     }
 
     private function resolver(): FormRequestValueResolver

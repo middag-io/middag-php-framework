@@ -23,10 +23,10 @@ use Middag\Framework\Tests\Http\Fixture\AttributeRouting\HostGroupController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\InvokableController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\ListRequirementsController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -224,7 +224,7 @@ final class RouteLoaderAttributeTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('manual', new Route('/manual'));
 
-        (new RouteLoader())->loadRoutes($routes, new ContainerBuilder(), InvokableController::class);
+        (new RouteLoader())->loadRoutes($routes, ControllerServices::builder(InvokableController::class), InvokableController::class);
 
         $this->assertNotNull($routes->get('manual'), 'a route added by hand stays');
         $this->assertNotNull($routes->get('invoke'));
@@ -272,7 +272,7 @@ final class RouteLoaderAttributeTest extends TestCase
     private function load(string $className, ?string $env = null): RouteCollection
     {
         $routes = new RouteCollection();
-        (new RouteLoader($env))->loadRoutes($routes, new ContainerBuilder(), $className);
+        (new RouteLoader($env))->loadRoutes($routes, ControllerServices::builder($className), $className);
 
         return $routes;
     }

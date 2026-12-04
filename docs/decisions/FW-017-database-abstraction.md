@@ -40,6 +40,7 @@ Why DBAL is not the required layer:
 - Each host adapter implements the seam over the host's existing connection, so inside a host the process holds one database connection. The OSS default is `PdoConnectionAdapter`, for standalone use.
 - Differences between SQL engines sit behind `SqlDialectInterface`: `StandardSqlDialect`, `MysqlSqlDialect`, `PostgresSqlDialect`, and `PrefixingSqlDialect`, a decorator that prepends a table prefix and delegates the rest. The prefix is a dialect concern, never a caller concern.
 - `PostgresSqlDialect` implements every method of the interface in PostgreSQL syntax, with the upsert as `ON CONFLICT (...) DO UPDATE`.
+- **Identifiers are quoted in every dialect.** `SqlIdentifier` validates each name (table, column, alias, join, order, group, having, insert, update and upsert columns) and the query builder and the `PdoConnectionAdapter` record helpers then write each dotted segment through `SqlDialectInterface::quoteIdentifier()`: double quotes in the standard and PostgreSQL dialects, backticks in the MySQL dialect, the quote character doubled inside the name. `*` stays bare and an `Expression` is written verbatim. A reserved word (`user`, `order`) and a mixed-case name (`createdAt`) mean the same column on every engine. Host adapters (Moodle, WordPress) own their own quoting and may return the name unchanged. `quoteIdentifier()` is a required method of the interface from 2.0.0.
 - **Dialect selection.** `PdoConnectionAdapter` takes an explicit `SqlDialectInterface` when it is given one. Without one, it reads `PDO::ATTR_DRIVER_NAME` of its connection: `mysql` (MySQL and MariaDB) selects `MysqlSqlDialect`, `pgsql` selects `PostgresSqlDialect`, and any other driver, `sqlite` included, selects `StandardSqlDialect`. Host adapters do not select by driver name: each returns the dialect of its host.
 - Tables are described with attributes on PHP classes (`#[Table]`, `#[Column]`, `#[Key]`, `#[Index]`). `SchemaAttributeReader` reads them and `SchemaBuilder` holds the descriptors.
 - A `SchemaBuilderAdapterInterface` turns descriptors into DDL. Inside a host, the host's tooling does it, so the host sees the tables. Standalone, `MysqlSchemaBuilderAdapter`, `SqliteSchemaBuilderAdapter` or `DbalSchemaBuilderAdapter` does it, and a standalone PostgreSQL database uses the DBAL one. The last one needs `doctrine/dbal`, which is a `suggest`, not a requirement.
@@ -75,12 +76,12 @@ Difference between 7.4 and 8.1: none in behaviour. `createTable()` moves five li
 |---|---|---|
 | PDO default for the connection seam, failures wrapped in `MiddagPersistenceException` | tests/Database/PdoConnectionAdapterTest | coded |
 | Pluggable dialects, including the prefixing decorator | tests/Database/StandardSqlDialectTest, tests/Database/MysqlSqlDialectTest, tests/Database/PrefixingSqlDialectTest | coded |
-| The PostgreSQL dialect quotes, limits, locks and upserts in PostgreSQL syntax | tests/Database/PostgresSqlDialectTest | planned |
-| `PdoConnectionAdapter` selects the dialect from `PDO::ATTR_DRIVER_NAME` and an explicit dialect wins | tests/Database/PdoConnectionAdapterDialectSelectionTest | planned |
+| The PostgreSQL dialect limits, locks and upserts in PostgreSQL syntax; identifiers are validated by `SqlIdentifier` and quoted by `quoteIdentifier()` in every dialect | tests/Database/PostgresSqlDialectTest, tests/Database/Matrix/QueryBuilderMatrixTest | coded |
+| `PdoConnectionAdapter` selects the dialect from `PDO::ATTR_DRIVER_NAME` and an explicit dialect wins | tests/Database/PdoConnectionAdapterDialectSelectionTest | coded |
 | Attribute-described schema | tests/Database/Schema/SchemaAttributeReaderTest, tests/Database/Schema/SchemaBuilderTest | coded |
 | Schema builders turn descriptors into DDL | tests/Database/Schema/MysqlSchemaBuilderAdapterTest, tests/Database/Schema/SqliteSchemaBuilderAdapterTest, tests/Database/Schema/DbalSchemaBuilderAdapterTest | coded |
 | Install is idempotent; upgrade is additive and tracks the version | tests/Database/Schema/MigrationRunnerTest, tests/Database/Schema/MysqlMigrationRunnerTest | coded |
-| Forward-only: `MigrationRunner` has no down, rollback or downgrade method, and `upgrade()` never calls `dropTable()`, `dropColumn()` or `dropIndex()` | tests/Database/Schema/MigrationRunnerForwardOnlyTest | planned |
+| Forward-only: `MigrationRunner` has no down, rollback or downgrade method, and `upgrade()` never calls `dropTable()`, `dropColumn()` or `dropIndex()` | tests/Database/Schema/MigrationRunnerForwardOnlyTest | coded |
 
 ## Consumer impact
 

@@ -17,12 +17,14 @@ use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
+use Middag\Ui\Block\Section;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\Contract\FormInterface;
 use Middag\Ui\Form\FormState;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Validator\Validation;
 
 /**
  * Drives the AbstractForm lifecycle (hydrate → validate → submit) through a
@@ -127,9 +129,66 @@ final class AbstractFormTest extends TestCase
         self::assertFalse($form->isSubmittedAndValid());
     }
 
+    #[Test]
+    public function aPostedReadonlyValueIsDiscarded(): void
+    {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator())) extends AbstractForm {
+            public function schema(): array
+            {
+                return [
+                    FieldFactory::text('owner_id')->readonly()->default('42'),
+                    FieldFactory::text('title')->required(),
+                ];
+            }
+        };
+
+        $form->hydrate(['owner_id' => '1', 'title' => 'A valid title']);
+        $form->validate();
+
+        self::assertTrue($form->isSubmittedAndValid());
+        self::assertSame(['title' => 'A valid title'], $form->validated());
+        self::assertArrayNotHasKey('owner_id', $form->state()->values());
+    }
+
+    #[Test]
+    public function undeclaredFieldsNeverComeBackInValidated(): void
+    {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator())) extends AbstractForm {
+            public function schema(): array
+            {
+                return [
+                    Section::of('s')->fields(FieldFactory::text('title'), FieldFactory::checkbox('active')),
+                    FieldFactory::display('note'),
+                ];
+            }
+        };
+
+        $form->hydrate(['title' => 'T', 'is_admin' => '1', 'role' => 'admin', 'note' => 'x', 'tags' => ['a']]);
+        $form->validate();
+
+        self::assertSame(['title' => 'T', 'active' => false], $form->validated());
+    }
+
+    #[Test]
+    public function hydrateNormalizesTheInputAgainstTheSchema(): void
+    {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator())) extends AbstractForm {
+            public function schema(): array
+            {
+                return [FieldFactory::text('title'), FieldFactory::integer('qty'), FieldFactory::checkbox('active'), FieldFactory::text('bio')];
+            }
+        };
+
+        $form->hydrate(['title' => '  Hi  ', 'qty' => '7', 'bio' => '   ']);
+        $form->validate();
+
+        self::assertEquals(['title' => 'Hi', 'qty' => 7, 'bio' => null, 'active' => false], $form->validated());
+        self::assertTrue($form->isSubmittedAndValid());
+    }
+
     private function form(): FormInterface
     {
-        $validator = new FormValidator(new ConditionEvaluator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
 
         return new class($validator) extends AbstractForm {
             public function schema(): array

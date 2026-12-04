@@ -59,8 +59,12 @@ use Symfony\Component\Routing\RouteCollection;
  * symfony/expression-language: without it, loading a route with a condition
  * throws a LogicException.
  *
+ * A routed controller that is not a service of the container fails at load
+ * with a `LogicException` naming the class (FW-019); a static action fails
+ * too. Controllers are registered by discovery or configuration, never here.
+ *
  * Platform-specific route loaders decorate this with adapter-specific base
- * URL resolution and controller registration.
+ * URL resolution.
  *
  * @api
  */
@@ -89,11 +93,13 @@ final readonly class RouteLoader implements RouteLoaderInterface
     /**
      * Load the #[Route] attributes of a controller class into the collection.
      *
-     * A null class name loads nothing. The controller is registered in a
-     * ContainerBuilder (autowired, autoconfigured, public) unless the container
-     * already holds it.
+     * A null class name loads nothing. The controller must already be a service
+     * of the given container (in practice `middag.controller_locator`): the loader
+     * registers nothing and never calls `setPublic(true)`.
      *
      * @throws InvalidArgumentException when the class does not exist or is abstract
+     * @throws LogicException           when the class is not a service of the container (the message names the class),
+     *                                  or a routed action is static,
      * @throws LogicException           when a route has a condition or a `#[Cache]` expression and symfony/expression-language is not installed,
      *                                  or declares a middleware that cannot run
      */
@@ -129,8 +135,8 @@ final readonly class RouteLoader implements RouteLoaderInterface
      * identical regardless of directory argument order or filesystem read order.
      * A class discovered through two directories is loaded once (deduplicated by
      * FQCN). Only concrete classes that actually carry a #[Route] (class-level or
-     * on a method) are registered: abstract classes are skipped, and a plain
-     * class without routes never enters the container.
+     * on a method) are loaded: abstract classes and plain classes without routes
+     * are skipped. A discovered controller must be a service of the container.
      *
      * Compiled-route caching is intentionally out of scope: the matcher is
      * rebuilt per request today, so discovery runs per request
@@ -358,13 +364,12 @@ final readonly class RouteLoader implements RouteLoaderInterface
             throw new InvalidArgumentException(sprintf('Attributes from class "%s" cannot be read as it is abstract.', $className));
         }
 
-        // Register the controller as discovered services are registered,
-        // unless the host already defined it.
-        if ($container instanceof ContainerBuilder && !$container->has($className)) {
-            $definition = $container->register($className);
-            $definition->setAutowired(true);
-            $definition->setAutoconfigured(true);
-            $definition->setPublic(true);
+        // The loader adds no definition: a compiled container cannot take one, and a
+        // controller outside the container would be built by `new` without injection.
+        // Every routed controller is a service tagged `controller.service_arguments`, so
+        // it is in `middag.controller_locator` (or in the container the host passes).
+        if (!$container->has($className)) {
+            throw new LogicException(sprintf('Routed controller "%s" is not registered as a service. Register it as a service tagged "controller.service_arguments": implement ControllerInterface, add #[AsController] or #[Route] (discovery registers it), or define it in the service configuration. The route loader never registers a controller.', $className));
         }
 
         $loaded = (new AttributeRouteControllerLoader($this->env))->load($className);

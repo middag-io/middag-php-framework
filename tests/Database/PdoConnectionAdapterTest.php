@@ -16,6 +16,7 @@ use Closure;
 use InvalidArgumentException;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\PrefixingSqlDialect;
 use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
@@ -104,7 +105,7 @@ final class PdoConnectionAdapterTest extends TestCase
     #[Test]
     public function fetchAllReturnsAllRows(): void
     {
-        self::assertCount(2, $this->seeded()->fetchAll('SELECT * FROM t'));
+        self::assertCount(2, $this->seeded()->fetchAll('SELECT * FROM "t"'));
     }
 
     #[Test]
@@ -395,6 +396,25 @@ final class PdoConnectionAdapterTest extends TestCase
         self::assertSame(['id' => 1, 'name' => 'a'], $adapter->find('main.t', ['id' => 1]));
         $adapter->update('main.t', ['id' => 1, 'name' => 'z']);
         self::assertSame('z', $adapter->find('t', ['id' => 1])['name'] ?? null);
+    }
+
+    #[Test]
+    public function theRecordHelpersWriteTheDialectsPhysicalTableName(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->exec('CREATE TABLE wp_items (id INTEGER PRIMARY KEY, name TEXT)');
+
+        $connection = new PdoConnectionAdapter($pdo, new PrefixingSqlDialect(new StandardSqlDialect(), 'wp_'));
+
+        $id = $connection->insert('items', ['name' => 'a']);
+        $connection->update('items', ['id' => $id, 'name' => 'b']);
+
+        self::assertSame(1, $id);
+        self::assertSame('b', $connection->find('items', ['id' => $id])['name'] ?? null);
+        self::assertCount(1, $connection->findAll('items'));
+
+        $connection->delete('items', ['id' => $id]);
+        self::assertSame([], $connection->findAll('items'));
     }
 
     private function seeded(): PdoConnectionAdapter

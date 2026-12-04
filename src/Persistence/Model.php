@@ -16,13 +16,26 @@ use BackedEnum;
 use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use InvalidArgumentException;
 use JsonSerializable;
 use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Exception\MiddagNotFoundException;
-use Middag\Framework\Persistence\Contract\CastInterface;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Persistence\Contract\CastsAttributes;
 use Middag\Framework\Persistence\Contract\ConnectionResolverInterface;
+use Middag\Framework\Persistence\Event\CancellableModelEvent;
+use Middag\Framework\Persistence\Event\Created;
+use Middag\Framework\Persistence\Event\Creating;
+use Middag\Framework\Persistence\Event\Deleted;
+use Middag\Framework\Persistence\Event\Deleting;
+use Middag\Framework\Persistence\Event\ModelEvent;
+use Middag\Framework\Persistence\Event\Retrieved;
+use Middag\Framework\Persistence\Event\Saved;
+use Middag\Framework\Persistence\Event\Saving;
+use Middag\Framework\Persistence\Event\Updated;
+use Middag\Framework\Persistence\Event\Updating;
 use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\BelongsTo;
@@ -30,8 +43,14 @@ use Middag\Framework\Persistence\Relation\BelongsToMany;
 use Middag\Framework\Persistence\Relation\HasMany;
 use Middag\Framework\Persistence\Relation\HasOne;
 use Middag\Framework\Persistence\Relation\Relation;
+use Middag\Framework\Persistence\Scope\Scope;
+use Middag\Framework\Persistence\Scope\ScopedBy;
 use Psr\Container\ContainerInterface;
+use Psr\EventDispatcher\EventDispatcherInterface;
+use ReflectionClass;
 use ReflectionMethod;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface as ListenerDispatcher;
+use Throwable;
 
 /**
  * Vanilla Eloquent-like Active Record base (OSS).
@@ -46,27 +65,44 @@ use ReflectionMethod;
  * attributes out of toArray()/jsonSerialize() and so out of JSON and Inertia
  * props.
  *
- * Deliberately minimal: there are NO domain events here. save() is NOT final
- * and persistence lives in the protected performInsert()/performUpdate() seams
- * so a downstream package may subclass the model and wrap them with audit,
- * revision or event behavior without this layer knowing. The base API is the
- * same either way.
+ * Events follow Laravel's `Eloquent\Concerns\HasEvents` (FW-013): save() and
+ * delete() own the event sequence and the protected
+ * performInsert()/performUpdate() seams stay free for a subclass. Global scopes
+ * follow `HasGlobalScopes`: newQuery() applies them, instance persistence never
+ * does.
  *
  * @api
  */
 abstract class Model implements JsonSerializable
 {
-    protected static ?ConnectionResolverInterface $resolver = null;
+    // The seven static members (connection, cast container, cast cache,
+    // dispatcher, global scopes, listeners, mute counter): see the trait.
+    use OwnsModelSlot;
 
-    /**
-     * Optional PSR container used to instantiate custom {@see CastInterface}
-     * classes. When null (the standalone default), casts are built with `new`.
-     */
-    protected static ?ContainerInterface $castResolver = null;
+    /** The event class of each event name, in Laravel's order. */
+    private const array EVENT_CLASSES = [
+        'retrieved' => Retrieved::class,
+        'saving' => Saving::class,
+        'saved' => Saved::class,
+        'creating' => Creating::class,
+        'created' => Created::class,
+        'updating' => Updating::class,
+        'updated' => Updated::class,
+        'deleting' => Deleting::class,
+        'deleted' => Deleted::class,
+    ];
 
     protected string $table = '';
 
     protected string $primaryKey = 'id';
+
+    /**
+     * Relations eager-loaded by newQuery() and newQueryWithoutScopes(), as
+     * Laravel's `$with`.
+     *
+     * @var list<string>
+     */
+    protected array $with = [];
 
     protected bool $incrementing = true;
 
@@ -110,6 +146,14 @@ abstract class Model implements JsonSerializable
      */
     protected array $hidden = [];
 
+    /**
+     * When not empty, the only attributes and loaded relations toArray() and
+     * jsonSerialize() keep (an allowlist; $hidden is applied to what is left).
+     *
+     * @var list<string>
+     */
+    protected array $visible = [];
+
     /** @var array<string, string> */
     protected array $casts = [];
 
@@ -121,13 +165,8 @@ abstract class Model implements JsonSerializable
 
     protected bool $exists = false;
 
-    /**
-     * Per-FQCN cache of resolved custom cast instances. Casts are stateless and
-     * reused across every model, so each class is instantiated at most once.
-     *
-     * @var array<class-string<CastInterface>, CastInterface>
-     */
-    private static array $castInstances = [];
+    /** True while toArray() walks the loaded relations of this instance (cycle guard). */
+    private bool $serializing = false;
 
     /**
      * @param array<string, mixed> $attributes
@@ -165,7 +204,12 @@ abstract class Model implements JsonSerializable
 
     public function __isset(string $name): bool
     {
-        return array_key_exists($name, $this->attributes);
+        if (array_key_exists($name, $this->attributes)) {
+            return true;
+        }
+
+        // A cast over several columns has no column of its own.
+        return $this->customCast($name) instanceof CastsAttributes && $this->getAttribute($name) !== null;
     }
 
     /**
@@ -183,44 +227,299 @@ abstract class Model implements JsonSerializable
     // CONNECTION RESOLUTION
     // ========================================================================
 
+    /**
+     * Set (or clear, with null) the connection resolver of this slot.
+     *
+     * A slot that already holds another resolver gets the new one and a
+     * warning, never an exception (FW-016): two products sharing a slot is
+     * usually one that did not declare its own `ProductModel`.
+     */
     public static function setConnectionResolver(?ConnectionResolverInterface $resolver): void
     {
-        self::$resolver = $resolver;
+        if ($resolver instanceof ConnectionResolverInterface && static::$resolver instanceof ConnectionResolverInterface && static::$resolver !== $resolver) {
+            self::warnSlotReplaced('connection resolver');
+        }
+
+        static::$resolver = $resolver;
     }
 
     public static function setConnection(ConnectionAdapterInterface $connection): void
     {
-        self::$resolver = new SingleConnectionResolver($connection);
+        $current = static::$resolver;
+
+        // The same connection again keeps the slot as it is, with no warning.
+        if ($current instanceof SingleConnectionResolver && $current->connection() === $connection) {
+            return;
+        }
+
+        static::setConnectionResolver(new SingleConnectionResolver($connection));
     }
 
     public static function getConnectionResolver(): ?ConnectionResolverInterface
     {
-        return self::$resolver;
+        return static::$resolver;
     }
 
     /**
      * Bind (or clear) the PSR container used to instantiate custom cast classes.
      *
-     * With a container set, a {@see CastInterface} may declare constructor
+     * With a container set, a {@see CastsAttributes} may declare constructor
      * dependencies and they are autowired; without one, casts are built with
      * `new` and must be zero-arg constructible. Changing the resolver clears
-     * the instance cache so already-built casts are not reused across it.
+     * the instance cache so already-built casts are not reused across it. A
+     * slot that already holds another container is replaced with a warning.
      */
     public static function setCastResolver(?ContainerInterface $container): void
     {
-        self::$castResolver = $container;
-        self::$castInstances = [];
+        if ($container instanceof ContainerInterface && static::$castResolver instanceof ContainerInterface && static::$castResolver !== $container) {
+            self::warnSlotReplaced('cast container');
+        }
+
+        static::$castResolver = $container;
+        static::$castInstances = [];
+    }
+
+    /**
+     * The Model event dispatcher of this slot, as Laravel's
+     * `HasEvents::getEventDispatcher()`.
+     */
+    public static function getEventDispatcher(): ?EventDispatcherInterface
+    {
+        return static::$dispatcher;
+    }
+
+    /**
+     * Set the Model event dispatcher of this slot, as Laravel's
+     * `HasEvents::setEventDispatcher()`. A slot that already holds another
+     * dispatcher is replaced with a warning, never an exception (FW-016).
+     */
+    public static function setEventDispatcher(EventDispatcherInterface $dispatcher): void
+    {
+        if (static::$dispatcher instanceof EventDispatcherInterface && static::$dispatcher !== $dispatcher) {
+            self::warnSlotReplaced('event dispatcher');
+        }
+
+        static::$dispatcher = $dispatcher;
+    }
+
+    /**
+     * Remove the dispatcher of this slot: a Model then fires no event.
+     */
+    public static function unsetEventDispatcher(): void
+    {
+        static::$dispatcher = null;
+    }
+
+    /**
+     * Clear every member of this slot: connection, cast container, cast cache,
+     * dispatcher, global scopes, listeners and the mute counter.
+     */
+    public static function resetSlot(): void
+    {
+        static::$resolver = null;
+        static::$castResolver = null;
+        static::$castInstances = [];
+        static::$dispatcher = null;
+        static::$globalScopes = [];
+        static::$listeners = [];
+        static::$mutedEvents = 0;
     }
 
     public function resolveConnection(): ConnectionAdapterInterface
     {
-        if (!self::$resolver instanceof ConnectionResolverInterface) {
+        if (!static::$resolver instanceof ConnectionResolverInterface) {
             throw new LogicException(
                 'No connection resolver set. Call Model::setConnection() or Model::setConnectionResolver() first.'
             );
         }
 
-        return self::$resolver->connection($this->connectionName);
+        return static::$resolver->connection($this->connectionName);
+    }
+
+    // ========================================================================
+    // EVENTS (Illuminate\Database\Eloquent\Concerns\HasEvents)
+    // ========================================================================
+
+    /**
+     * Register a `retrieved` listener for this exact class, as Laravel's
+     * `HasEvents::retrieved()`.
+     */
+    public static function retrieved(callable $callback): void
+    {
+        static::registerModelEvent(Retrieved::class, $callback);
+    }
+
+    /**
+     * Register a `saving` listener for this exact class; a closure returning
+     * `false` cancels the save, as Laravel's `HasEvents::saving()`.
+     */
+    public static function saving(callable $callback): void
+    {
+        static::registerModelEvent(Saving::class, $callback);
+    }
+
+    public static function saved(callable $callback): void
+    {
+        static::registerModelEvent(Saved::class, $callback);
+    }
+
+    public static function creating(callable $callback): void
+    {
+        static::registerModelEvent(Creating::class, $callback);
+    }
+
+    public static function created(callable $callback): void
+    {
+        static::registerModelEvent(Created::class, $callback);
+    }
+
+    public static function updating(callable $callback): void
+    {
+        static::registerModelEvent(Updating::class, $callback);
+    }
+
+    public static function updated(callable $callback): void
+    {
+        static::registerModelEvent(Updated::class, $callback);
+    }
+
+    public static function deleting(callable $callback): void
+    {
+        static::registerModelEvent(Deleting::class, $callback);
+    }
+
+    public static function deleted(callable $callback): void
+    {
+        static::registerModelEvent(Deleted::class, $callback);
+    }
+
+    /**
+     * Register an observer: one method per event name (`creating`, `saved`...).
+     * A method that returns `false` on an `-ing` event cancels it, as
+     * Laravel's `HasEvents::observe()`.
+     */
+    public static function observe(object $observer): void
+    {
+        foreach (self::EVENT_CLASSES as $name => $eventClass) {
+            if (method_exists($observer, $name)) {
+                static::registerModelEvent($eventClass, [$observer, $name]);
+            }
+        }
+    }
+
+    /**
+     * Remove exactly the wrappers the registration helpers added for this
+     * class, as Laravel's `HasEvents::flushEventListeners()`.
+     */
+    public static function flushEventListeners(): void
+    {
+        $dispatcher = static::$dispatcher;
+
+        foreach (static::$listeners[static::class] ?? [] as [$eventClass, $wrapper]) {
+            if ($dispatcher instanceof ListenerDispatcher) {
+                $dispatcher->removeListener($eventClass, $wrapper);
+            }
+        }
+
+        unset(static::$listeners[static::class]);
+    }
+
+    /**
+     * Run a callback with every Model event of this slot silent, as Laravel's
+     * `HasEvents::withoutEvents()`. The counter drops in a `finally`.
+     *
+     * @template TReturn
+     *
+     * @param callable(): TReturn $callback
+     *
+     * @return TReturn
+     */
+    public static function withoutEvents(callable $callback): mixed
+    {
+        ++static::$mutedEvents;
+
+        try {
+            return $callback();
+        } finally {
+            // resetSlot() inside the callback zeroes the counter; never go below it.
+            static::$mutedEvents = max(0, static::$mutedEvents - 1);
+        }
+    }
+
+    /**
+     * Whether a `retrieved` listener may exist; asked once per query by
+     * ModelQuery so a model without one costs nothing per row.
+     *
+     * @internal
+     */
+    public function isListeningForRetrieved(): bool
+    {
+        $dispatcher = static::$dispatcher;
+
+        if (static::$mutedEvents > 0 || !$dispatcher instanceof EventDispatcherInterface) {
+            return false;
+        }
+
+        // A PSR-14 dispatcher cannot say; fire and let it route.
+        return !$dispatcher instanceof ListenerDispatcher || $dispatcher->hasListeners(Retrieved::class);
+    }
+
+    /**
+     * @internal
+     */
+    public function fireRetrieved(): void
+    {
+        $this->fireModelEvent(new Retrieved($this));
+    }
+
+    // ========================================================================
+    // GLOBAL SCOPES (Illuminate\Database\Eloquent\Concerns\HasGlobalScopes)
+    // ========================================================================
+
+    /**
+     * Register a global scope on this class, as Laravel's `addGlobalScope()`: a
+     * Scope is keyed by its class, a closure needs a string identifier. It
+     * applies to subclasses too. Returns the registered scope.
+     */
+    public static function addGlobalScope(Closure|Scope|string $scopeOrIdentifier, Closure|Scope|null $implementation = null): Closure|Scope
+    {
+        if (is_string($scopeOrIdentifier) && $implementation !== null) {
+            return static::$globalScopes[static::class][$scopeOrIdentifier] = $implementation;
+        }
+
+        if ($scopeOrIdentifier instanceof Scope) {
+            return static::$globalScopes[static::class][$scopeOrIdentifier::class] = $scopeOrIdentifier;
+        }
+
+        throw new InvalidArgumentException('Global scope must be an instance of Scope, or an identifier with a Closure or Scope implementation.');
+    }
+
+    /**
+     * The global scopes of this class, by identifier: the `#[ScopedBy]`
+     * declarations and the registered ones, parents first.
+     *
+     * @return array<string, Closure|Scope>
+     */
+    public static function getGlobalScopes(): array
+    {
+        $classes = array_reverse(array_values(class_parents(static::class) ?: []));
+        $classes[] = static::class;
+
+        $scopes = [];
+
+        foreach ($classes as $class) {
+            foreach ((new ReflectionClass($class))->getAttributes(ScopedBy::class) as $attribute) {
+                foreach ($attribute->newInstance()->classes as $scopeClass) {
+                    $scopes[$scopeClass] = new $scopeClass();
+                }
+            }
+
+            foreach (static::$globalScopes[$class] ?? [] as $identifier => $scope) {
+                $scopes[$identifier] = $scope;
+            }
+        }
+
+        return $scopes;
     }
 
     // ========================================================================
@@ -228,11 +527,48 @@ abstract class Model implements JsonSerializable
     // ========================================================================
 
     /**
+     * A query with the global scopes applied and `$with` eager-loaded (the
+     * entry point of `query()`, `find()`, `all()`, `where()` and the relation
+     * queries), as Laravel's `newQuery()`.
+     *
      * @return ModelQuery<static>
      */
     public function newQuery(): ModelQuery
     {
+        $query = $this->newQueryWithoutScopes();
+
+        foreach (static::getGlobalScopes() as $identifier => $scope) {
+            $query->withGlobalScope($identifier, $scope);
+        }
+
+        return $query;
+    }
+
+    /**
+     * A bare query: no global scope and no `$with`.
+     *
+     * @return ModelQuery<static>
+     */
+    public function newModelQuery(): ModelQuery
+    {
         return new ModelQuery(QueryBuilder::on($this->resolveConnection(), $this->getTable()), $this); // @phpstan-ignore-line — $this IS static at runtime; phpstan invariance limitation
+    }
+
+    /**
+     * A query with `$with` eager-loaded and no global scope; what instance
+     * persistence reads through.
+     *
+     * @return ModelQuery<static>
+     */
+    public function newQueryWithoutScopes(): ModelQuery
+    {
+        $query = $this->newModelQuery();
+
+        if ($this->with !== []) {
+            $query->with(...$this->with);
+        }
+
+        return $query;
     }
 
     /**
@@ -249,8 +585,17 @@ abstract class Model implements JsonSerializable
     public static function onConnection(ConnectionAdapterInterface $connection): ModelQuery
     {
         $model = new static(); // @phpstan-ignore-line — called on a concrete subclass
+        $query = new ModelQuery(QueryBuilder::on($connection, $model->getTable()), $model);
 
-        return new ModelQuery(QueryBuilder::on($connection, $model->getTable()), $model);
+        if ($model->with !== []) {
+            $query->with(...$model->with);
+        }
+
+        foreach (static::getGlobalScopes() as $identifier => $scope) {
+            $query->withGlobalScope($identifier, $scope);
+        }
+
+        return $query;
     }
 
     public static function find(mixed $id): ?static
@@ -270,11 +615,24 @@ abstract class Model implements JsonSerializable
     }
 
     /**
-     * @return array<int, static>
+     * @return Collection<int, static>
      */
-    public static function all(): array
+    public static function all(): Collection
     {
         return static::query()->get();
+    }
+
+    /**
+     * The collection hook (Laravel `HasCollection::newCollection()`): override
+     * it to return a {@see Collection} subclass for this model.
+     *
+     * @param array<int, static> $models
+     *
+     * @return Collection<int, static>
+     */
+    public function newCollection(array $models = []): Collection
+    {
+        return new Collection($models);
     }
 
     public static function first(): ?static
@@ -400,13 +758,19 @@ abstract class Model implements JsonSerializable
     // ========================================================================
 
     /**
-     * @param array<string, mixed> $attributes
+     * @param array<array-key, mixed> $attributes
      */
     public function fill(array $attributes): static
     {
         $totallyGuarded = $this->fillable === [] && $this->guarded === ['*'];
 
         foreach ($attributes as $key => $value) {
+            // An integer key (a list payload) can never be a fillable attribute
+            // name; Eloquent's fill() only ever asks about string keys.
+            if (!is_string($key)) {
+                continue;
+            }
+
             if ($this->isFillable($key)) {
                 $this->setAttribute($key, $value);
             } elseif ($totallyGuarded) {
@@ -475,22 +839,56 @@ abstract class Model implements JsonSerializable
         return $this->hidden;
     }
 
+    /**
+     * The allowlist of toArray() and jsonSerialize(); empty means no allowlist.
+     *
+     * @return list<string>
+     */
+    public function getVisible(): array
+    {
+        return $this->visible;
+    }
+
+    /**
+     * Assign an attribute. A custom cast ({@see CastsAttributes}) runs here: a
+     * scalar it returns becomes the value of $key, an array is merged into the
+     * attributes (Laravel `setClassCastableAttribute()`), so a read before
+     * save() sees the stored form. Built-in casts apply on read and on save.
+     */
     public function setAttribute(string $key, mixed $value): static
     {
+        $custom = $this->customCast($key);
+
+        if ($custom instanceof CastsAttributes) {
+            $result = $custom->set($this, $key, $value, $this->attributes);
+            $this->attributes = array_replace($this->attributes, is_array($result) ? $result : [$key => $result]);
+
+            return $this;
+        }
+
         $this->attributes[$key] = $value;
 
         return $this;
     }
 
     /**
-     * Read an attribute, applying any cast from $casts lazily (never on write).
+     * Read an attribute, applying any cast from $casts lazily.
      *
-     * Missing keys return null. Recognised cast tokens: int|integer, float|double|real,
-     * bool|boolean, string, datetime|timestamp (DateTimeImmutable); unknown tokens
-     * pass the value through unchanged.
+     * Missing keys return null, except under a custom cast, which is called
+     * with null (it may build its value from other columns). Recognised cast
+     * tokens: int|integer, float|double|real, bool|boolean, string, array|json,
+     * datetime|immutable_datetime|date (DateTimeImmutable; date at 00:00:00),
+     * timestamp (int Unix seconds) and a backed enum class; unknown tokens pass
+     * the value through unchanged.
      */
     public function getAttribute(string $key): mixed
     {
+        $custom = $this->customCast($key);
+
+        if ($custom instanceof CastsAttributes) {
+            return $custom->get($this, $key, $this->attributes[$key] ?? null, $this->attributes);
+        }
+
         if (!array_key_exists($key, $this->attributes)) {
             return null;
         }
@@ -549,23 +947,78 @@ abstract class Model implements JsonSerializable
     }
 
     // ========================================================================
-    // PERSISTENCE: save() is intentionally overridable so a downstream subclass may add audit or event behavior; this base stays event-free
+    // PERSISTENCE: save() and delete() own the event sequence (FW-013); the
+    // performInsert()/performUpdate() seams stay overridable
     // ========================================================================
 
+    /**
+     * Insert or update. Order, as Laravel's `save()`/`finishSave()` but owned
+     * here so an override of the seams keeps its events: `saving`, then
+     * `creating` or `updating`, the write, `created` or `updated`, `saved`. A
+     * cancelled `-ing` event stops before any SQL and returns false.
+     */
     public function save(): bool
     {
-        return $this->exists ? $this->performUpdate() : $this->performInsert();
+        if (!$this->fireModelEvent(new Saving($this))) {
+            return false;
+        }
+
+        if ($this->exists) {
+            if (!$this->fireModelEvent(new Updating($this))) {
+                return false;
+            }
+
+            $saved = $this->performUpdate();
+
+            if ($saved) {
+                $this->fireModelEvent(new Updated($this));
+            }
+        } else {
+            if (!$this->fireModelEvent(new Creating($this))) {
+                return false;
+            }
+
+            $saved = $this->performInsert();
+
+            if ($saved) {
+                $this->fireModelEvent(new Created($this));
+            }
+        }
+
+        if ($saved) {
+            $this->fireModelEvent(new Saved($this));
+        }
+
+        return $saved;
     }
 
+    /**
+     * Save with every Model event silent, as Laravel's `saveQuietly()`.
+     */
+    public function saveQuietly(): bool
+    {
+        return static::withoutEvents(fn (): bool => $this->save());
+    }
+
+    /**
+     * Delete by primary key: `deleting`, the write, `deleted`. There is no
+     * quiet form, as in Laravel. Global scopes never apply.
+     */
     public function delete(): bool
     {
         if (!$this->exists) {
             return false;
         }
 
+        if (!$this->fireModelEvent(new Deleting($this))) {
+            return false;
+        }
+
         $key = $this->requireKey();
-        $this->newQuery()->where($this->primaryKey, $key)->delete();
+        $this->newModelQuery()->where($this->primaryKey, $key)->delete();
         $this->exists = false;
+
+        $this->fireModelEvent(new Deleted($this));
 
         return true;
     }
@@ -582,7 +1035,7 @@ abstract class Model implements JsonSerializable
             return null;
         }
 
-        return static::query()->find($key);
+        return $this->newQueryWithoutScopes()->find($key);
     }
 
     /**
@@ -594,7 +1047,7 @@ abstract class Model implements JsonSerializable
             return $this;
         }
 
-        $fresh = static::query()->find($this->requireKey());
+        $fresh = $this->newQueryWithoutScopes()->find($this->requireKey());
 
         if ($fresh instanceof Model) {
             $this->attributes = $fresh->getAttributes();
@@ -630,7 +1083,13 @@ abstract class Model implements JsonSerializable
     }
 
     /**
-     * The attributes with their casts applied, minus the keys in $hidden.
+     * The attributes with their casts applied, then the loaded relations: a
+     * model through its own toArray(), a collection through Collection::toArray(),
+     * an unloaded relation not at all. $visible (when set) and $hidden filter
+     * attributes and relation names alike.
+     *
+     * A model already being serialized in this call (a child holding its parent
+     * as a loaded relation) serializes as its attributes only, so a cycle ends.
      *
      * @return array<string, mixed>
      */
@@ -638,11 +1097,28 @@ abstract class Model implements JsonSerializable
     {
         $result = [];
         foreach (array_keys($this->attributes) as $key) {
-            if (in_array($key, $this->hidden, true)) {
-                continue;
+            if ($this->isSerializable($key)) {
+                $value = $this->getAttribute($key);
+                $result[$key] = $value instanceof DateTimeInterface && $this->isDateCast($key)
+                    ? $this->serializeDate($value)
+                    : $value;
             }
+        }
 
-            $result[$key] = $this->getAttribute($key);
+        if ($this->serializing) {
+            return $result;
+        }
+
+        $this->serializing = true;
+
+        try {
+            foreach ($this->relations as $name => $related) {
+                if ($this->isSerializable($name)) {
+                    $result[$name] = self::relationToArray($related);
+                }
+            }
+        } finally {
+            $this->serializing = false;
         }
 
         return $result;
@@ -665,6 +1141,69 @@ abstract class Model implements JsonSerializable
     public function getUpdatedAtColumn(): string
     {
         return 'updated_at';
+    }
+
+    /**
+     * The string a date cast takes in toArray() and JSON: ISO-8601 in UTC with
+     * microseconds, `2026-03-04T05:06:07.000000Z` (`HasAttributes::serializeDate()`,
+     * which is `Carbon::toJSON()` since Laravel 7). Override it to change the format.
+     */
+    protected function serializeDate(DateTimeInterface $date): string
+    {
+        return DateTimeImmutable::createFromInterface($date)
+            ->setTimezone(new DateTimeZone('UTC'))
+            ->format('Y-m-d\TH:i:s.u\Z');
+    }
+
+    /**
+     * Dispatch a Model event on the slot's dispatcher. With none set, or while
+     * silent, nothing fires and the operation goes on. Returns false when an
+     * `-ing` event was cancelled. A listener that throws is not swallowed.
+     */
+    protected function fireModelEvent(ModelEvent $event): bool
+    {
+        $dispatcher = static::$dispatcher;
+
+        if (static::$mutedEvents > 0 || !$dispatcher instanceof EventDispatcherInterface) {
+            return true;
+        }
+
+        $dispatcher->dispatch($event);
+
+        return !$event instanceof CancellableModelEvent || !$event->isCancelled();
+    }
+
+    /**
+     * Add a wrapper listener for one event class at priority 0. The wrapper
+     * runs the callable only for this exact class, and translates a `false`
+     * return of an `-ing` event into cancel(): `false` is never mapped onto
+     * PSR-14 directly. Needs a dispatcher that can add listeners.
+     */
+    protected static function registerModelEvent(string $eventClass, callable $callback): void
+    {
+        $dispatcher = static::$dispatcher;
+
+        if (!$dispatcher instanceof ListenerDispatcher) {
+            throw new LogicException(sprintf(
+                'Cannot register a %s listener on %s: the Model slot needs a Symfony event dispatcher. Call Model::setEventDispatcher() first.',
+                $eventClass,
+                static::class,
+            ));
+        }
+
+        $class = static::class;
+        $wrapper = static function (ModelEvent $event) use ($callback, $class): void {
+            if ($event->model::class !== $class) {
+                return;
+            }
+
+            if ($callback($event->model) === false && $event instanceof CancellableModelEvent) {
+                $event->cancel();
+            }
+        };
+
+        $dispatcher->addListener($eventClass, $wrapper, 0);
+        static::$listeners[$class][] = [$eventClass, $wrapper];
     }
 
     /**
@@ -802,7 +1341,7 @@ abstract class Model implements JsonSerializable
         }
 
         $key = $this->requireKey();
-        $this->newQuery()->where($this->primaryKey, $key)->update($this->attributesForUpdate());
+        $this->newModelQuery()->where($this->primaryKey, $key)->update($this->attributesForUpdate());
 
         return true;
     }
@@ -835,6 +1374,48 @@ abstract class Model implements JsonSerializable
     protected function freshTimestamp(): string
     {
         return (new DateTimeImmutable())->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * The cast declared for $key. With $timestamps on, the created and updated
+     * columns are `datetime` unless $casts says otherwise (`HasAttributes::getDates()`).
+     */
+    private function castType(string $key): ?string
+    {
+        if (isset($this->casts[$key])) {
+            return $this->casts[$key];
+        }
+
+        if ($this->timestamps && ($key === $this->getCreatedAtColumn() || $key === $this->getUpdatedAtColumn())) {
+            return 'datetime';
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether $key carries a date cast that yields a date object (`timestamp`
+     * stays an int, as in `HasAttributes::isDateCastable()`).
+     */
+    private function isDateCast(string $key): bool
+    {
+        return in_array($this->castType($key), ['datetime', 'immutable_datetime', 'date'], true);
+    }
+
+    /**
+     * Warn, through the error-log PSR-3 fallback (FW-015), that an occupied
+     * slot was replaced. Advisory: it never throws, the replacement goes on.
+     */
+    private static function warnSlotReplaced(string $member): void
+    {
+        try {
+            (new ErrorLogFallbackLogger())->warning(
+                'The Model slot {slot} already held another {member}; it was replaced. A product with its own kernel declares its own ProductModel that uses OwnsModelSlot.',
+                ['slot' => static::class, 'member' => $member],
+            );
+        } catch (Throwable) {
+            // The warning is advisory: the replacement goes on.
+        }
     }
 
     /**
@@ -871,16 +1452,10 @@ abstract class Model implements JsonSerializable
 
     private function castAttribute(string $key, mixed $value): mixed
     {
-        if ($value === null || !isset($this->casts[$key])) {
+        $cast = $this->castType($key);
+
+        if ($value === null || $cast === null) {
             return $value;
-        }
-
-        $cast = $this->casts[$key];
-
-        // Consumer-defined cast wins over the built-in list: DB scalar -> PHP.
-        $custom = $this->resolveCast($cast);
-        if ($custom instanceof CastInterface) {
-            return $custom->get($value);
         }
 
         if (enum_exists($cast)) {
@@ -892,39 +1467,62 @@ abstract class Model implements JsonSerializable
             'float', 'double', 'real' => (float) $value,
             'bool', 'boolean' => (bool) $value,
             'string' => $this->asString($value),
-            'datetime', 'timestamp' => $this->asDateTime($value),
+            'datetime', 'immutable_datetime' => $this->asDateTime($value),
+            'date' => $this->asDateTime($value)->setTime(0, 0),
+            'timestamp' => $this->asDateTime($value)->getTimestamp(),
             'array', 'json' => $this->asArray($value),
             default => $value,
         };
     }
 
     /**
-     * Resolve a `$casts` entry to a custom cast instance, or null when the entry
-     * is a built-in name or a backed enum (both handled by the fixed fast-path).
+     * The custom cast declared for $key, or null when the entry is a built-in
+     * name, a backed enum or absent (those take the fixed path).
      *
-     * A cast is a class implementing {@see CastInterface}. Instances are cached
-     * per FQCN and built via the bound container when it can supply them,
-     * falling back to `new`.
+     * A cast is a class implementing {@see CastsAttributes}. Instances are
+     * cached per class in this model's slot and built through the bound
+     * container when it can supply them, falling back to `new`.
      */
-    private function resolveCast(string $cast): ?CastInterface
+    private function customCast(string $key): ?CastsAttributes
     {
-        if (!is_a($cast, CastInterface::class, true)) {
+        $cast = $this->casts[$key] ?? null;
+
+        if ($cast === null || !is_a($cast, CastsAttributes::class, true)) {
             return null;
         }
 
-        /** @var class-string<CastInterface> $cast */
-        if (isset(self::$castInstances[$cast])) {
-            return self::$castInstances[$cast];
+        /** @var class-string<CastsAttributes> $cast */
+        if (isset(static::$castInstances[$cast])) {
+            return static::$castInstances[$cast];
         }
 
-        if (self::$castResolver instanceof ContainerInterface && self::$castResolver->has($cast)) {
-            /** @var CastInterface $instance */
-            $instance = self::$castResolver->get($cast);
+        if (static::$castResolver instanceof ContainerInterface && static::$castResolver->has($cast)) {
+            /** @var CastsAttributes $instance */
+            $instance = static::$castResolver->get($cast);
         } else {
             $instance = new $cast();
         }
 
-        return self::$castInstances[$cast] = $instance;
+        return static::$castInstances[$cast] = $instance;
+    }
+
+    private function isSerializable(string $name): bool
+    {
+        return ($this->visible === [] || in_array($name, $this->visible, true))
+            && !in_array($name, $this->hidden, true);
+    }
+
+    private static function relationToArray(mixed $related): mixed
+    {
+        if ($related instanceof self || $related instanceof Collection) {
+            return $related->toArray();
+        }
+
+        if (is_array($related)) {
+            return array_map(static fn (mixed $item): mixed => self::relationToArray($item), $related);
+        }
+
+        return $related;
     }
 
     private function asString(mixed $value): string
@@ -1001,24 +1599,28 @@ abstract class Model implements JsonSerializable
 
     private function castAttributeForStorage(string $key, mixed $value): mixed
     {
-        if ($value === null || !isset($this->casts[$key])) {
-            return $value;
-        }
+        $cast = $this->castType($key);
 
-        // Consumer-defined cast wins over the built-in list: PHP -> DB scalar.
-        $custom = $this->resolveCast($this->casts[$key]);
-        if ($custom instanceof CastInterface) {
-            return $custom->set($value);
+        if ($value === null || $cast === null || $this->customCast($key) instanceof CastsAttributes) {
+            // A custom cast already ran at assignment: the attribute is stored form.
+            return $value;
         }
 
         if ($value instanceof BackedEnum) {
             return $value->value;
         }
 
-        if (is_array($value)) {
-            return json_encode($value, JSON_THROW_ON_ERROR);
+        $stored = match ($cast) {
+            'datetime', 'immutable_datetime' => $this->asDateTime($value)->format('Y-m-d H:i:s'),
+            'date' => $this->asDateTime($value)->format('Y-m-d'),
+            'timestamp' => $this->asDateTime($value)->getTimestamp(),
+            default => $value,
+        };
+
+        if (is_array($stored)) {
+            return json_encode($stored, JSON_THROW_ON_ERROR);
         }
 
-        return $value;
+        return $stored;
     }
 }

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Database\Schema;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\Index\IndexedColumn;
@@ -52,7 +53,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         }
 
         $tableName = (string) $descriptor['name'];
-        $editor = Table::editor()->setUnquotedName($tableName);
+        $editor = Table::editor()->setQuotedName($tableName);
         $sequenceKey = null;
 
         foreach ($descriptor['columns'] ?? [] as $col) {
@@ -69,7 +70,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
         if ($primaryKey !== []) {
             $editor->setPrimaryKeyConstraint(
-                PrimaryKeyConstraint::editor()->setUnquotedColumnNames(...$primaryKey)->create(),
+                PrimaryKeyConstraint::editor()->setQuotedColumnNames(...$primaryKey)->create(),
             );
         }
 
@@ -83,14 +84,14 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     public function dropTable(string $tableName): void
     {
         if ($this->tableExists($tableName)) {
-            $this->connection->createSchemaManager()->dropTable($tableName);
+            $this->connection->createSchemaManager()->dropTable($this->connection->quoteSingleIdentifier($tableName));
         }
     }
 
     public function addColumn(string $tableName, array $column): void
     {
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByUnquotedName($tableName);
+        $current = $schemaManager->introspectTableByQuotedName($tableName);
 
         $schemaManager->alterTable(new TableDiff($current, addedColumns: [$this->buildColumn($column)]));
     }
@@ -98,19 +99,21 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     public function dropColumn(string $tableName, string $columnName): void
     {
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByUnquotedName($tableName);
+        $current = $schemaManager->introspectTableByQuotedName($tableName);
 
-        if (!$current->hasColumn($columnName)) {
+        $column = $this->findColumn($current, $columnName);
+
+        if (!$column instanceof Column) {
             return;
         }
 
-        $schemaManager->alterTable(new TableDiff($current, droppedColumns: [$current->getColumn($columnName)]));
+        $schemaManager->alterTable(new TableDiff($current, droppedColumns: [$column]));
     }
 
     public function addIndex(string $tableName, array $index): void
     {
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByUnquotedName($tableName);
+        $current = $schemaManager->introspectTableByQuotedName($tableName);
 
         $schemaManager->alterTable(new TableDiff($current, addedIndexes: [$this->buildIndex($tableName, $index)]));
     }
@@ -123,7 +126,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         // addIndex() emit); the other candidates match names stored before
         // names were fitted or qualified (see IndexName::dropCandidates()).
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByUnquotedName($tableName);
+        $current = $schemaManager->introspectTableByQuotedName($tableName);
 
         foreach (IndexName::dropCandidates($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES) as $candidate) {
             if ($current->hasIndex($candidate)) {
@@ -136,20 +139,32 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
     public function tableExists(string $tableName): bool
     {
-        return $this->connection->createSchemaManager()->tableExists($tableName);
+        // Not SchemaManager::tableExists(): it compares the names it lists
+        // lower-cased, and lists a mixed-case PostgreSQL table with its quotes.
+        $caseSensitive = $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+
+        foreach ($this->connection->createSchemaManager()->introspectTableNames() as $name) {
+            $existing = $name->getUnqualifiedName()->getValue();
+
+            if ($caseSensitive ? $existing === $tableName : strcasecmp($existing, $tableName) === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function indexExistsOnColumns(string $tableName, array $columns): bool
     {
         $schemaManager = $this->connection->createSchemaManager();
 
-        if (!$schemaManager->tableExists($tableName)) {
+        if (!$this->tableExists($tableName)) {
             return false;
         }
 
         $wanted = array_map('strtolower', $columns);
 
-        foreach ($schemaManager->introspectTableByUnquotedName($tableName)->getIndexes() as $index) {
+        foreach ($schemaManager->introspectTableByQuotedName($tableName)->getIndexes() as $index) {
             $indexed = array_map(
                 static fn (IndexedColumn $column): string => strtolower($column->getColumnName()->getIdentifier()->getValue()),
                 $index->getIndexedColumns(),
@@ -167,8 +182,29 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     {
         $schemaManager = $this->connection->createSchemaManager();
 
-        return $schemaManager->tableExists($tableName)
-            && $schemaManager->introspectTableByUnquotedName($tableName)->hasColumn($columnName);
+        return $this->tableExists($tableName)
+            && $this->findColumn($schemaManager->introspectTableByQuotedName($tableName), $columnName) instanceof Column;
+    }
+
+    /**
+     * The column named $columnName by the same rule as {@see self::tableExists()}:
+     * exact on PostgreSQL (a quoted name keeps its case), case-insensitive on
+     * the engines that fold names. Not Table::hasColumn(), which ignores case
+     * everywhere.
+     */
+    private function findColumn(Table $table, string $columnName): ?Column
+    {
+        $caseSensitive = $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+
+        foreach ($table->getColumns() as $column) {
+            $existing = $column->getObjectName()->getIdentifier()->getValue();
+
+            if ($caseSensitive ? $existing === $columnName : strcasecmp($existing, $columnName) === 0) {
+                return $column;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -205,7 +241,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     {
         $type = strtolower((string) ($col['type'] ?? 'text'));
         $editor = Column::editor()
-            ->setUnquotedName((string) $col['name'])
+            ->setQuotedName((string) $col['name'])
             ->setTypeName($this->mapType($col))
             ->setNotNull(!empty($col['notnull']));
 
@@ -267,7 +303,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
         return Index::editor()
             ->setUnquotedName($name)
-            ->setUnquotedColumnNames(...$fields)
+            ->setQuotedColumnNames(...$fields)
             ->setType($unique ? IndexType::UNIQUE : IndexType::REGULAR)
             ->create();
     }

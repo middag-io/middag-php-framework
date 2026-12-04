@@ -14,6 +14,8 @@ namespace Middag\Framework\Database\Schema;
 
 use Middag\Framework\Database\Contract\ConnectionInterface;
 use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
+use Middag\Framework\Database\Contract\SqlDialectInterface;
+use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Throwable;
 
@@ -28,7 +30,13 @@ use Throwable;
  */
 final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterInterface
 {
-    public function __construct(private ConnectionInterface $connection) {}
+    private SqlDialectInterface $dialect;
+
+    public function __construct(private ConnectionInterface $connection)
+    {
+        // SQLite quotes identifiers with double quotes, like the standard dialect.
+        $this->dialect = new StandardSqlDialect();
+    }
 
     public function createTable(array $descriptor): void
     {
@@ -38,7 +46,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
 
         foreach ($descriptor['columns'] ?? [] as $col) {
             if (!empty($col['sequence'])) {
-                $cols[] = sprintf('%s INTEGER PRIMARY KEY AUTOINCREMENT', $col['name']);
+                $cols[] = sprintf('%s INTEGER PRIMARY KEY AUTOINCREMENT', $this->quote((string) $col['name']));
                 $hasSequence = true;
 
                 continue;
@@ -53,11 +61,11 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
             $primaryKey = $this->primaryKeyColumns($descriptor);
 
             if ($primaryKey !== []) {
-                $cols[] = sprintf('PRIMARY KEY (%s)', implode(', ', $primaryKey));
+                $cols[] = sprintf('PRIMARY KEY (%s)', $this->quoteList($primaryKey));
             }
         }
 
-        $sql = sprintf('CREATE TABLE IF NOT EXISTS %s (%s)', $table, implode(', ', $cols));
+        $sql = sprintf('CREATE TABLE IF NOT EXISTS %s (%s)', $this->quote($table), implode(', ', $cols));
         $this->connection->execute($sql);
 
         // SQLite has no inline INDEX clause: emit declared indexes after the
@@ -69,23 +77,24 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
 
     public function dropTable(string $tableName): void
     {
-        $this->connection->execute(sprintf('DROP TABLE IF EXISTS %s', $tableName));
+        $this->connection->execute(sprintf('DROP TABLE IF EXISTS %s', $this->quote($tableName)));
     }
 
     public function addColumn(string $tableName, array $column): void
     {
-        $this->connection->execute(sprintf('ALTER TABLE %s ADD COLUMN %s', $tableName, $this->columnDdl($column)));
+        $this->connection->execute(sprintf('ALTER TABLE %s ADD COLUMN %s', $this->quote($tableName), $this->columnDdl($column)));
     }
 
     public function dropColumn(string $tableName, string $columnName): void
     {
-        $this->connection->execute(sprintf('ALTER TABLE %s DROP COLUMN %s', $tableName, $columnName));
+        $this->connection->execute(sprintf('ALTER TABLE %s DROP COLUMN %s', $this->quote($tableName), $this->quote($columnName)));
     }
 
     public function addIndex(string $tableName, array $index): void
     {
         $unique = empty($index['unique']) ? '' : 'UNIQUE';
-        $cols = implode(', ', $this->indexFields($index));
+        $fields = $this->indexFields($index);
+        $cols = $this->quoteList($fields);
         // Qualify the descriptor's (table-local) index name with the table.
         // MIDDAG descriptors name indexes per table (idiomatic for MySQL/Moodle,
         // whose index namespace is per-table), but SQLite namespaces indexes per
@@ -98,7 +107,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         $explicit = (string) ($index['name'] ?? '');
         $name = $explicit !== ''
             ? IndexName::qualified($tableName, $explicit, IndexName::POSTGRESQL_MAX_BYTES)
-            : sprintf('idx_%s_%s', $tableName, str_replace(', ', '_', $cols));
+            : sprintf('idx_%s_%s', $tableName, implode('_', $fields));
 
         // An index stored under the full name before names were fitted is the
         // same index: IF NOT EXISTS only checks the fitted name, so skip it
@@ -107,7 +116,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
             return;
         }
 
-        $this->connection->execute(sprintf('CREATE %s INDEX IF NOT EXISTS %s ON %s (%s)', $unique, $name, $tableName, $cols));
+        $this->connection->execute(sprintf('CREATE %s INDEX IF NOT EXISTS %s ON %s (%s)', $unique, $this->quote($name), $this->quote($tableName), $cols));
     }
 
     public function dropIndex(string $tableName, string $indexName, array $fields = []): void
@@ -120,7 +129,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         // belongs to $tableName is dropped.
         foreach (IndexName::dropCandidates($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES) as $candidate) {
             if ($this->indexBelongsTo($tableName, $candidate)) {
-                $this->connection->execute(sprintf('DROP INDEX IF EXISTS %s', $candidate));
+                $this->connection->execute(sprintf('DROP INDEX IF EXISTS %s', $this->quote($candidate)));
 
                 return;
             }
@@ -144,8 +153,8 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
     public function indexExistsOnColumns(string $tableName, array $columns): bool
     {
         try {
-            foreach ($this->connection->fetchAll(sprintf('PRAGMA index_list(%s)', $tableName)) as $index) {
-                $info = $this->connection->fetchAll(sprintf('PRAGMA index_info(%s)', $index['name']));
+            foreach ($this->connection->fetchAll(sprintf('PRAGMA index_list(%s)', $this->quote($tableName))) as $index) {
+                $info = $this->connection->fetchAll(sprintf('PRAGMA index_info(%s)', $this->quote((string) $index['name'])));
                 usort($info, static fn (array $a, array $b): int => $a['seqno'] <=> $b['seqno']);
 
                 if (array_column($info, 'name') === $columns) {
@@ -162,7 +171,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
     public function columnExists(string $tableName, string $columnName): bool
     {
         try {
-            $rows = $this->connection->fetchAll(sprintf('PRAGMA table_info(%s)', $tableName));
+            $rows = $this->connection->fetchAll(sprintf('PRAGMA table_info(%s)', $this->quote($tableName)));
             foreach ($rows as $row) {
                 if (($row['name'] ?? null) === $columnName) {
                     return true;
@@ -198,10 +207,23 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         ) !== null;
     }
 
+    private function quote(string $name): string
+    {
+        return $this->dialect->quoteIdentifier($name);
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    private function quoteList(array $names): string
+    {
+        return implode(', ', array_map($this->quote(...), $names));
+    }
+
     /** @param array<string, mixed> $col */
     private function columnDdl(array $col): string
     {
-        $name = $col['name'];
+        $name = $this->quote((string) $col['name']);
         $type = $this->mapType($col);
         $null = empty($col['notnull']) ? 'NULL' : 'NOT NULL';
         $default = '';

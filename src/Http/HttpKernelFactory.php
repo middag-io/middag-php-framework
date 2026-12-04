@@ -35,7 +35,6 @@ use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
 use Middag\Framework\Http\Inertia\InertiaFactory;
-use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Routing\ActionAttributeReader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RequestContextHolder;
@@ -52,6 +51,7 @@ use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionCacheControlListener;
 use Middag\Framework\Http\Session\SessionStorageFactory;
 use Middag\Framework\Http\Session\SessionTarget;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
@@ -574,11 +574,18 @@ final readonly class HttpKernelFactory
             ->setArguments([
                 new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(TranslationProbeInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            ]);
+            ])
+            ->setPublic(true);
+
+        // The bag renders a masked message through the bound translator, as the
+        // form engine does, so the 422 and the flash keep the locale.
+        $container->register(ValidationErrorBag::class, ValidationErrorBag::class)
+            ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
+            ->setPublic(true);
 
         // A subscriber: it declares its own event and priority.
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)
-            ->setArguments([new Definition(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->setArguments([new Reference(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
             ->addTag('kernel.event_subscriber');
     }
 

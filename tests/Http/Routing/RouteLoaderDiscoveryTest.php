@@ -12,16 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Routing;
 
+use LogicException;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\Discovery\AlphaController;
 use Middag\Framework\Tests\Http\Fixture\Discovery\BetaController;
 use Middag\Framework\Tests\Http\Fixture\Discovery\PlainService;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
@@ -40,7 +39,7 @@ final class RouteLoaderDiscoveryTest extends TestCase
     public function discoversRoutesFromControllersWithoutAManualList(): void
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->discoverRoutes($routes, $this->container(), [self::DISCOVERY_DIR]);
+        (new RouteLoader())->discoverRoutes($routes, ControllerServices::everything(), [self::DISCOVERY_DIR]);
 
         $this->assertNotNull($routes->get('alpha.index'), 'method-level route discovered');
         $this->assertSame('/alpha', $routes->get('alpha.index')?->getPath());
@@ -54,7 +53,7 @@ final class RouteLoaderDiscoveryTest extends TestCase
     public function registrationOrderIsDeterministicBySortedFqcn(): void
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->discoverRoutes($routes, $this->container(), [self::DISCOVERY_DIR]);
+        (new RouteLoader())->discoverRoutes($routes, ControllerServices::everything(), [self::DISCOVERY_DIR]);
 
         // Alpha < Beta < Collision\One < Collision\Two by FQCN; the collided
         // `dup` name lands last after its final (re)insertion.
@@ -69,7 +68,7 @@ final class RouteLoaderDiscoveryTest extends TestCase
     public function nameCollisionResolvesDeterministicallyToTheLaterClass(): void
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->discoverRoutes($routes, $this->container(), [self::DISCOVERY_DIR]);
+        (new RouteLoader())->discoverRoutes($routes, ControllerServices::everything(), [self::DISCOVERY_DIR]);
 
         // OneController and TwoController both declare name `dup`; TwoController
         // sorts later, so it is registered last and wins.
@@ -81,10 +80,10 @@ final class RouteLoaderDiscoveryTest extends TestCase
     public function scanningTheSameDirectoryTwiceDeduplicatesByFqcn(): void
     {
         $once = new RouteCollection();
-        (new RouteLoader())->discoverRoutes($once, $this->container(), [self::DISCOVERY_DIR]);
+        (new RouteLoader())->discoverRoutes($once, ControllerServices::everything(), [self::DISCOVERY_DIR]);
 
         $twice = new RouteCollection();
-        (new RouteLoader())->discoverRoutes($twice, $this->container(), [self::DISCOVERY_DIR, self::DISCOVERY_DIR]);
+        (new RouteLoader())->discoverRoutes($twice, ControllerServices::everything(), [self::DISCOVERY_DIR, self::DISCOVERY_DIR]);
 
         $this->assertSame(
             array_keys($once->all()),
@@ -97,7 +96,7 @@ final class RouteLoaderDiscoveryTest extends TestCase
     public function classesWithoutRoutesAndAbstractControllersAreSkipped(): void
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->discoverRoutes($routes, $this->container(), [self::DISCOVERY_DIR]);
+        (new RouteLoader())->discoverRoutes($routes, ControllerServices::everything(), [self::DISCOVERY_DIR]);
 
         $this->assertNull($routes->get('abstract.index'), 'abstract controllers are skipped even when routed');
         foreach ($routes->all() as $route) {
@@ -109,36 +108,24 @@ final class RouteLoaderDiscoveryTest extends TestCase
     public function missingDirectoriesAreIgnored(): void
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->discoverRoutes($routes, $this->container(), [self::DISCOVERY_DIR . '/does-not-exist']);
+        (new RouteLoader())->discoverRoutes($routes, ControllerServices::everything(), [self::DISCOVERY_DIR . '/does-not-exist']);
 
         $this->assertCount(0, $routes, 'a non-existent directory contributes no routes and does not error');
     }
 
     #[Test]
-    public function discoveredControllersAreRegisteredAsServicesAndPlainClassesAreNot(): void
+    public function discoveryRegistersNothingAndRefusesAControllerThatIsNotAService(): void
     {
-        $container = new ContainerBuilder();
-        $routes = new RouteCollection();
+        $container = ControllerServices::builder(AlphaController::class);
 
-        (new RouteLoader())->discoverRoutes($routes, $container, [self::DISCOVERY_DIR]);
+        try {
+            (new RouteLoader())->discoverRoutes(new RouteCollection(), $container, [self::DISCOVERY_DIR]);
+            $this->fail('BetaController is not a service, so discovery must fail');
+        } catch (LogicException $logicException) {
+            $this->assertStringContainsString(BetaController::class, $logicException->getMessage());
+        }
 
-        $this->assertTrue($container->has(AlphaController::class), 'a discovered controller is registered');
-        $this->assertTrue($container->has(BetaController::class), 'a discovered controller is registered');
-        $this->assertFalse($container->has(PlainService::class), 'a route-less class never enters the container');
-    }
-
-    private function container(): ContainerInterface
-    {
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                throw new RuntimeException('not used');
-            }
-
-            public function has(string $id): bool
-            {
-                return false;
-            }
-        };
+        $this->assertFalse($container->has(BetaController::class), 'the loader never registers a controller');
+        $this->assertFalse($container->has(PlainService::class));
     }
 }

@@ -14,13 +14,13 @@ namespace Middag\Framework\Tests\Http;
 
 use LogicException;
 use Middag\Framework\Http\Routing\RouteLoader;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\ExpressionLanguage\ExpressionLanguage;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -48,7 +48,7 @@ final class CacheAttributeExpressionTest extends TestCase
         self::assertFalse(class_exists(ExpressionLanguage::class), 'the package is hidden from the autoloader');
 
         try {
-            (new RouteLoader())->loadRoutes(new RouteCollection(), new ContainerBuilder(), ExpressionCacheController::class);
+            (new RouteLoader())->loadRoutes(new RouteCollection(), ControllerServices::builder(ExpressionCacheController::class), ExpressionCacheController::class);
             self::fail('The load should fail.');
         } catch (LogicException $logicException) {
             self::assertStringContainsString('symfony/expression-language', $logicException->getMessage());
@@ -65,7 +65,7 @@ final class CacheAttributeExpressionTest extends TestCase
         $this->hideTheExpressionLanguage();
 
         $routes = new RouteCollection();
-        (new RouteLoader())->loadRoutes($routes, new ContainerBuilder(), PlainCacheController::class);
+        (new RouteLoader())->loadRoutes($routes, ControllerServices::builder(PlainCacheController::class), PlainCacheController::class);
 
         self::assertCount(1, $routes);
     }

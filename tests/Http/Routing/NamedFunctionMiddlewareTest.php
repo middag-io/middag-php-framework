@@ -34,7 +34,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ActionAttributeReader::class)]
 final class NamedFunctionMiddlewareTest extends TestCase
 {
-    private const string NAMESPACE = 'Middag\Framework\Tests\Http\Fixture\AccessReview\\';
+    private const string FIXTURE_NAMESPACE = 'Middag\Framework\Tests\Http\Fixture\AccessReview\\';
 
     public static function setUpBeforeClass(): void
     {
@@ -47,7 +47,7 @@ final class NamedFunctionMiddlewareTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('middlewareDeclaringFunction() declares #[Middleware]');
 
-        (new ActionAttributeReader())->actionOf(self::NAMESPACE . 'middlewareDeclaringFunction');
+        (new ActionAttributeReader())->actionOf(self::FIXTURE_NAMESPACE . 'middlewareDeclaringFunction');
     }
 
     #[Test]
@@ -55,7 +55,7 @@ final class NamedFunctionMiddlewareTest extends TestCase
     {
         $this->expectException(LogicException::class);
 
-        (new ActionAttributeReader())->actionOf((self::NAMESPACE . 'middlewareDeclaringFunction')(...));
+        (new ActionAttributeReader())->actionOf((self::FIXTURE_NAMESPACE . 'middlewareDeclaringFunction')(...));
     }
 
     #[Test]
@@ -63,7 +63,7 @@ final class NamedFunctionMiddlewareTest extends TestCase
     {
         $harness = KernelHarness::create()
             ->debug()
-            ->route('target', '/target', self::NAMESPACE . 'middlewareDeclaringFunction');
+            ->route('target', '/target', self::FIXTURE_NAMESPACE . 'middlewareDeclaringFunction');
         $harness->service(AuthenticatorInterface::class, new StubAuthenticator(true));
         $harness->service(CapabilityCheckerInterface::class, new StubCapabilityChecker([]));
 
@@ -78,6 +78,6 @@ final class NamedFunctionMiddlewareTest extends TestCase
     #[Test]
     public function aNamedFunctionWithoutMiddlewareHasNoAction(): void
     {
-        self::assertNull((new ActionAttributeReader())->actionOf(self::NAMESPACE . 'plainFunction'));
+        self::assertNull((new ActionAttributeReader())->actionOf(self::FIXTURE_NAMESPACE . 'plainFunction'));
     }
 }

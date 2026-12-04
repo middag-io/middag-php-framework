@@ -43,7 +43,7 @@ final class BelongsTo extends Relation
             return null;
         }
 
-        return $this->query->where($this->ownerKey, $foreign)->first();
+        return (clone $this->query)->where($this->ownerKey, $foreign)->first();
     }
 
     public function addEagerConstraints(array $models): void

@@ -12,13 +12,20 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Request;
 
-use Middag\Framework\Exception\MiddagDomainException;
+use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Request\AbstractFormRequest;
+use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\TitleFormRequest;
+use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -132,17 +139,313 @@ final class AbstractFormRequestTest extends TestCase
         self::assertArrayHasKey('email', $errors);
     }
 
+    /**
+     * FW-019, security: malformed JSON is never read as "no input". It is
+     * Symfony's `JsonException` (a `RequestExceptionInterface`), which the
+     * kernel answers with a 400.
+     */
     #[Test]
-    public function rejectsAMalformedJsonBodyAsBadRequest(): void
+    public function malformedJsonBodyIsAJsonException(): void
     {
         $form = new FixtureFormRequest($this->jsonRequest('{"title": '), ['title' => new Assert\NotBlank()]);
 
-        try {
-            $form->validate();
-            self::fail('Expected MiddagDomainException');
-        } catch (MiddagDomainException $middagDomainException) {
-            self::assertSame(400, $middagDomainException->getStatusCode());
-        }
+        $this->expectException(JsonException::class);
+
+        $form->validate();
+    }
+
+    #[Test]
+    public function aMalformedJsonBodyIsA400ThroughTheKernel(): void
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
+            $container->register(TitleFormRequest::class, TitleFormRequest::class)->setAutoconfigured(true);
+            $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
+        });
+
+        $this->expectException(BadRequestHttpException::class);
+
+        $harness->handle($this->jsonRequest('{"title": '), ProbeController::class . '::formRequest');
+    }
+
+    #[Test]
+    public function aFormRequestWithoutARequestIsALogicException(): void
+    {
+        $form = new class extends AbstractFormRequest {
+            public function rules(): array
+            {
+                return [];
+            }
+        };
+
+        $this->expectException(LogicException::class);
+
+        $form->input();
+    }
+
+    #[Test]
+    public function validatingWithoutAValidatorIsALogicException(): void
+    {
+        $form = new class extends AbstractFormRequest {
+            public function rules(): array
+            {
+                return ['title' => new Assert\NotBlank()];
+            }
+        };
+        $form->initialize($this->request(['title' => 'x']));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('validated by the container validator');
+
+        $form->validate();
+    }
+
+    #[Test]
+    public function theDocblockExampleRulesAcceptAFormBodyAndAJsonBody(): void
+    {
+        $rules = [
+            'title' => [new Assert\NotBlank(), new Assert\Length(max: 255)],
+            'email' => new Assert\Email(),
+            'age' => new Assert\Optional([new Assert\Type('numeric'), new Assert\Positive()]),
+        ];
+
+        $formBody = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.io', 'age' => '30']), $rules);
+        $formBody->validate();
+        self::assertSame('30', $formBody->validated()['age'], 'a form string is not coerced');
+
+        $jsonBody = new FixtureFormRequest($this->jsonRequest('{"title":"Hi","email":"a@b.io","age":30}'), $rules);
+        $jsonBody->validate();
+        self::assertSame(30, $jsonBody->validated()['age'], 'JSON keeps its types');
+
+        $negative = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.io', 'age' => '-1']), $rules);
+        $this->expectException(MiddagValidationException::class);
+        $negative->validate();
+    }
+
+    #[Test]
+    public function aStrictIntegerRuleFailsOnAFormString(): void
+    {
+        $form = new FixtureFormRequest($this->request(['age' => '30']), ['age' => new Assert\Type('integer')]);
+
+        self::assertArrayHasKey('age', $this->validationErrors($form));
+    }
+
+    /**
+     * FW-019, security: no field that `rules()` leaves out comes back in
+     * `validated()`, whatever the client sends, at the top level or inside a
+     * declared nested collection.
+     */
+    #[Test]
+    public function undeclaredFieldsNeverComeBackInValidated(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request([
+                'title' => 'Hello',
+                'is_admin' => '1',
+                'role' => 'root',
+                'address' => ['city' => 'Rio', 'owner_id' => '7'],
+                'tags' => ['a', 'b'],
+            ]),
+            [
+                'title' => new Assert\NotBlank(),
+                'address' => new Assert\Collection(['city' => new Assert\NotBlank()], allowExtraFields: true),
+                'tags' => new Assert\Optional(new Assert\Count(min: 1)),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame(['title' => 'Hello', 'address' => ['city' => 'Rio'], 'tags' => ['a', 'b']], $form->validated());
+        self::assertArrayNotHasKey('is_admin', $form->validated());
+        self::assertArrayNotHasKey('role', $form->validated());
+    }
+
+    /**
+     * Like Laravel's `items.*`: a constraint that wraps a collection (`All`,
+     * `Sequentially`, a compound, `AtLeastOneOf`) still declares its fields.
+     */
+    #[Test]
+    public function undeclaredFieldsInsideWrappedCollectionsNeverComeBackInValidated(): void
+    {
+        $item = static fn (): Assert\Collection => new Assert\Collection(['sku' => new Assert\NotBlank()], allowExtraFields: true);
+        $compound = new class extends Assert\Compound {
+            /** @param array<string, mixed> $options */
+            protected function getConstraints(array $options): array
+            {
+                return [new Assert\Collection(['sku' => new Assert\NotBlank()], allowExtraFields: true)];
+            }
+        };
+        $form = new FixtureFormRequest(
+            $this->request([
+                'items' => [['sku' => 'a', 'price' => '0'], ['sku' => 'b', 'is_admin' => '1']],
+                'steps' => ['sku' => 'c', 'role' => 'root'],
+                'bundle' => ['sku' => 'd', 'owner_id' => '7'],
+                'either' => ['sku' => 'e', 'owner_id' => '7'],
+                'wrapped' => [['sku' => 'f', 'price' => '9']],
+            ]),
+            [
+                'items' => new Assert\All([$item()]),
+                'steps' => [new Assert\Type('array'), new Assert\Sequentially([$item()])],
+                'bundle' => $compound,
+                'either' => new Assert\AtLeastOneOf([$item()]),
+                'wrapped' => new Assert\Optional([new Assert\All([$item()])]),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame([
+            'items' => [['sku' => 'a'], ['sku' => 'b']],
+            'steps' => ['sku' => 'c'],
+            'bundle' => ['sku' => 'd'],
+            'either' => ['sku' => 'e'],
+            'wrapped' => [['sku' => 'f']],
+        ], $form->validated());
+    }
+
+    /**
+     * `When` applies one of two branches (`constraints` or `otherwise`); the keys
+     * of a collection in either branch are declared, nothing else comes back.
+     */
+    #[Test]
+    public function undeclaredFieldsUnderAConditionalConstraintNeverComeBackInValidated(): void
+    {
+        $item = static fn (): Assert\Collection => new Assert\Collection(['sku' => new Assert\NotBlank()], allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request([
+                'then' => ['sku' => 'a', 'is_admin' => '1'],
+                'else' => ['sku' => 'b', 'is_admin' => '1'],
+            ]),
+            [
+                'then' => new Assert\When(expression: 'true', constraints: [$item()]),
+                'else' => new Assert\When(expression: 'false', constraints: [new Assert\Type('array')], otherwise: [$item()]),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame(['then' => ['sku' => 'a'], 'else' => ['sku' => 'b']], $form->validated());
+    }
+
+    /**
+     * Branches that declare different nested keys under the same parent each
+     * contribute theirs: the union is deep, not a shallow key union.
+     */
+    #[Test]
+    public function aWhenBranchDeclaringOtherNestedKeysDoesNotShadowTheActiveOne(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['x' => ['q' => 2, 'evil' => 1], 'junk' => 1]]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [new Assert\Collection(['x' => new Assert\Collection(['p' => new Assert\Optional()], allowExtraFields: true)], allowExtraFields: true)],
+                otherwise: [new Assert\Collection(['x' => new Assert\Collection(['q' => new Assert\NotBlank()], allowExtraFields: true)], allowExtraFields: true)],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['x' => ['q' => 2]]], $form->validated());
+    }
+
+    #[Test]
+    public function aDeepUnionKeepsKeysDeclaredByDifferentBranchesAtEveryLevel(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['a' => ['b' => ['q' => 2, 'bad' => 1], 'bad' => 1]]]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [$collection(['a' => $collection(['b' => $collection(['p' => new Assert\Optional()])])])],
+                otherwise: [$collection(['a' => $collection(['b' => $collection(['q' => new Assert\NotBlank()])])])],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['a' => ['b' => ['q' => 2]]]], $form->validated());
+    }
+
+    #[Test]
+    public function aDeepUnionAcrossAtLeastOneOfAlternativesMergesNestedKeys(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['x' => ['q' => 2, 'bad' => 1], 'bad' => 1]]),
+            ['f' => new Assert\AtLeastOneOf([
+                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
+                $collection(['x' => $collection(['q' => new Assert\NotBlank()])]),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['x' => ['q' => 2]]], $form->validated());
+    }
+
+    #[Test]
+    public function aKeyDeclaredAsAScalarInAnyBranchComesBackAsIs(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['x' => ['p' => 1, 'q' => 2], 'bad' => 1]]),
+            ['f' => new Assert\AtLeastOneOf([
+                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
+                $collection(['x' => new Assert\Type('array')]),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['x' => ['p' => 1, 'q' => 2]]], $form->validated());
+    }
+
+    /**
+     * An alternative that is not a collection declares no keys, so it must not
+     * hand the whole array back.
+     */
+    #[Test]
+    public function aNonCollectionAlternativeDoesNotReopenUndeclaredKeys(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['either' => ['a' => 'x', 'is_admin' => '1']]),
+            ['either' => new Assert\AtLeastOneOf([
+                new Assert\Collection(['a' => new Assert\NotBlank()], allowExtraFields: true),
+                new Assert\Type('array'),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['either' => ['a' => 'x']], $form->validated());
+    }
+
+    #[Test]
+    public function aFieldSentInTheQueryStringButNotDeclaredIsNotValidated(): void
+    {
+        $form = new FixtureFormRequest(
+            Request::create('/x?is_admin=1&title=Hi', 'POST', ['note' => 'n']),
+            ['title' => new Assert\NotBlank()],
+        );
+
+        $form->validate();
+
+        self::assertSame(['title' => 'Hi'], $form->validated());
+    }
+
+    #[Test]
+    public function aSubclassExtendsTheTrimExceptList(): void
+    {
+        $form = new class extends AbstractFormRequest {
+            protected array $trimExcept = ['pin', 'card.*'];
+
+            public function rules(): array
+            {
+                return [];
+            }
+        };
+        $form->initialize($this->request(['pin' => ' 12 ', 'card' => ['number' => ' 4 '], 'name' => ' Ada ', 'password' => ' p ']));
+
+        self::assertSame(['pin' => ' 12 ', 'card' => ['number' => ' 4 '], 'name' => 'Ada', 'password' => ' p '], $form->input());
     }
 
     #[Test]
@@ -204,6 +507,7 @@ final class FixtureFormRequest extends AbstractFormRequest
     public function __construct(Request $request, private readonly array $ruleset)
     {
         $this->initialize($request);
+        $this->useValidator(RequestSerializerDefinitions::createValidator());
     }
 
     public function rules(): array

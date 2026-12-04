@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Form\Field;
 
+use InvalidArgumentException;
 use Middag\Ui\Shared\Enum\FieldType;
 
 /**
@@ -44,6 +45,24 @@ final class DateField extends AbstractField
     /**
      * Whether the field value is optional (allows clearing the selection).
      */
+    /**
+     * Accept only dates a whole number of `$value` steps from `minDate()` (or
+     * from 1970-01-01): days for a date field, seconds for a datetime field.
+     *
+     * Enforced on the server only: the ui wire has no `step` for a date, so
+     * it is never sent to the client.
+     */
+    public function step(int $value): static
+    {
+        if ($value < 1) {
+            throw new InvalidArgumentException('A date step must be at least 1.');
+        }
+
+        $this->attributes['step'] = $value;
+
+        return $this;
+    }
+
     public function optional(bool $value = true): static
     {
         $this->attributes['optional'] = $value;

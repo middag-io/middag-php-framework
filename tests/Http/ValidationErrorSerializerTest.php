@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use InvalidArgumentException;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -21,6 +22,13 @@ use Middag\Ui\Form\FormErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Validator\Constraints\EqualTo;
+use Symfony\Component\Validator\Constraints\GreaterThan;
+use Symfony\Component\Validator\Constraints\Length;
+use Symfony\Component\Validator\Constraints\Range;
+use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -46,6 +54,146 @@ final class ValidationErrorSerializerTest extends TestCase
                 'params' => ['type' => 'numeric'],
             ],
         ], $out);
+    }
+
+    #[Test]
+    public function thePostedValueIsNeverOnTheWire(): void
+    {
+        $violation = new ConstraintViolation('This value is too long.', 'This value is too long.', ['{{ value }}' => '"hunter2-posted"', '{{ limit }}' => '3'], null, 'secret', 'hunter2-posted', null, null, new Length(max: 3));
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        $out = $serializer->serialize($errors);
+        $flashed = json_encode($serializer->formErrors($errors));
+
+        self::assertArrayNotHasKey('value', $out['secret']['params']);
+        self::assertSame('3', $out['secret']['params']['limit']);
+        self::assertStringNotContainsString('hunter2-posted', (string) json_encode($out));
+        self::assertStringNotContainsString('hunter2-posted', (string) $flashed);
+    }
+
+    #[Test]
+    public function aComparisonWithAConstantKeepsItsComparedValueAsTheFormEngineDoes(): void
+    {
+        $violation = new ConstraintViolation(
+            'This value should be greater than 18.',
+            'This value should be greater than {{ compared_value }}.',
+            ['{{ value }}' => '12', '{{ compared_value }}' => '18', '{{ compared_value_type }}' => 'int'],
+            null,
+            'age',
+            12,
+            null,
+            null,
+            new GreaterThan(18),
+        );
+        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation])));
+
+        self::assertSame('18', $out['age']['params']['compared_value']);
+        self::assertArrayNotHasKey('value', $out['age']['params']);
+    }
+
+    #[Test]
+    public function theComparedFieldValueIsNeverOnTheWire(): void
+    {
+        $constraint = new EqualTo(propertyPath: 'password');
+        $violation = new ConstraintViolation(
+            'This value should be equal to "hunter2-posted".',
+            'This value should be equal to {{ compared_value }}.',
+            ['{{ value }}' => '"typo-confirmation"', '{{ compared_value }}' => '"hunter2-posted"', '{{ compared_value_type }}' => 'string', '{{ compared_value_path }}' => 'password'],
+            null,
+            'passwordConfirmation',
+            'typo-confirmation',
+            null,
+            null,
+            $constraint,
+        );
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        $out = $serializer->serialize($errors);
+        $flashed = (string) json_encode($serializer->formErrors($errors));
+        $body = (string) json_encode($out);
+
+        self::assertArrayNotHasKey('compared_value', $out['password_confirmation']['params']);
+        self::assertSame('password', $out['password_confirmation']['params']['compared_value_path']);
+        self::assertSame('This value should be equal to password.', $out['password_confirmation']['message']);
+        self::assertStringNotContainsString('hunter2-posted', $body);
+        self::assertStringNotContainsString('hunter2-posted', $flashed);
+        self::assertStringNotContainsString('typo-confirmation', $body);
+        self::assertStringNotContainsString('typo-confirmation', $flashed);
+    }
+
+    #[Test]
+    public function aRangeLimitReadFromAnotherFieldIsNeverOnTheWireNorInTheText(): void
+    {
+        foreach ([1, 99999] as $qty) {
+            $form = new class($qty) {
+                public string $start = '4242';
+
+                public string $end = '9191';
+
+                public function __construct(
+                    #[Range(minPropertyPath: 'start', maxPropertyPath: 'end')]
+                    public int $qty,
+                ) {}
+            };
+            $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($form);
+            self::assertCount(1, $violations);
+            $errors = (new ValidationErrorBag())->fromViolations($violations);
+            $serializer = ValidationErrorSerializer::standalone();
+            $out = $serializer->serialize($errors);
+
+            foreach ([(string) json_encode($out), (string) json_encode($serializer->formErrors($errors))] as $json) {
+                self::assertStringNotContainsString('4242', $json);
+                self::assertStringNotContainsString('9191', $json);
+            }
+
+            self::assertStringContainsString('start', $out['qty']['message']);
+            self::assertStringContainsString('end', $out['qty']['message']);
+            foreach (['min', 'max', 'limit'] as $name) {
+                self::assertArrayNotHasKey($name, $out['qty']['params']);
+            }
+        }
+    }
+
+    #[Test]
+    public function aConstantRangeKeepsItsNumbersOnTheWire(): void
+    {
+        $violations = Validation::createValidator()->validate(9, new Range(min: 1, max: 5));
+        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag())->fromViolations($violations));
+
+        self::assertSame('This value should be between 1 and 5.', $out['_']['message']);
+        self::assertSame('1', $out['_']['params']['min']);
+        self::assertSame('5', $out['_']['params']['max']);
+    }
+
+    #[Test]
+    public function aCustomMessageNeverRendersAPrivatePlaceholder(): void
+    {
+        $file = new ConstraintViolation('Bad /tmp/phpAbC123', 'Bad {{ file }}', ['{{ file }}' => '/tmp/phpAbC123'], null, 'doc', null);
+        $value = new ConstraintViolation('Bad hunter2-posted', 'Bad {{ value }}', ['{{ value }}' => 'hunter2-posted'], null, 'name', 'hunter2-posted');
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$file, $value]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        foreach ([(string) json_encode($serializer->serialize($errors)), (string) json_encode($serializer->formErrors($errors))] as $json) {
+            self::assertStringNotContainsString('phpAbC123', $json);
+            self::assertStringNotContainsString('hunter2-posted', $json);
+        }
+    }
+
+    #[Test]
+    public function theUploadTempPathIsNeverOnTheWire(): void
+    {
+        $violation = new ConstraintViolation('The file is too large.', 'The file is too large.', ['{{ file }}' => '"/tmp/phpAb12Cd"', '{{ name }}' => '"a.pdf"', '{{ limit }}' => '1'], null, 'avatar', null, null, null, new Length(max: 1));
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        $out = $serializer->serialize($errors);
+
+        self::assertArrayNotHasKey('file', $out['avatar']['params']);
+        self::assertSame('1', $out['avatar']['params']['limit']);
+        self::assertStringNotContainsString('phpAb12Cd', (string) json_encode($out));
+        self::assertStringNotContainsString('phpAb12Cd', (string) json_encode($serializer->formErrors($errors)));
     }
 
     #[Test]

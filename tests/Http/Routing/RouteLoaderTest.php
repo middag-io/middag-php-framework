@@ -16,12 +16,10 @@ use InvalidArgumentException;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\Discovery\AbstractRoutedController;
 use Middag\Framework\Tests\Http\Fixture\PrefixedController;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -61,7 +59,7 @@ final class RouteLoaderTest extends TestCase
     public function aNullClassNameLoadsNothing(): void
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->loadRoutes($routes, $this->container());
+        (new RouteLoader())->loadRoutes($routes, ControllerServices::everything());
 
         $this->assertCount(0, $routes);
     }
@@ -72,13 +70,13 @@ final class RouteLoaderTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Class "Totally\Missing\Controller" does not exist.');
 
-        (new RouteLoader())->loadRoutes(new RouteCollection(), $this->container(), 'Totally\Missing\Controller');
+        (new RouteLoader())->loadRoutes(new RouteCollection(), ControllerServices::everything(), 'Totally\Missing\Controller');
     }
 
     #[Test]
     public function anAbstractClassIsRefusedAndNeverRegistered(): void
     {
-        $container = new ContainerBuilder();
+        $container = ControllerServices::builder();
 
         try {
             (new RouteLoader())->loadRoutes(new RouteCollection(), $container, AbstractRoutedController::class);
@@ -91,18 +89,14 @@ final class RouteLoaderTest extends TestCase
     }
 
     #[Test]
-    public function controllerIsRegisteredInAContainerBuilder(): void
+    public function theLoaderAddsNoDefinitionToAContainerBuilder(): void
     {
-        $container = new ContainerBuilder();
-        $routes = new RouteCollection();
+        $container = ControllerServices::builder(PrefixedController::class);
+        $before = array_keys($container->getDefinitions());
 
-        (new RouteLoader())->loadRoutes($routes, $container, PrefixedController::class);
+        (new RouteLoader())->loadRoutes(new RouteCollection(), $container, PrefixedController::class);
 
-        $this->assertTrue($container->has(PrefixedController::class));
-        $definition = $container->getDefinition(PrefixedController::class);
-        $this->assertTrue($definition->isAutowired());
-        $this->assertTrue($definition->isAutoconfigured());
-        $this->assertTrue($definition->isPublic());
+        $this->assertSame($before, array_keys($container->getDefinitions()));
     }
 
     #[Test]
@@ -117,10 +111,8 @@ final class RouteLoaderTest extends TestCase
             public function index(): void {}
         };
 
-        // A plain (non-ContainerBuilder) container skips the service registration
-        // branch — the anonymous class name is not a valid service id anyway.
         $routes = new RouteCollection();
-        (new RouteLoader())->loadRoutes($routes, $this->container(), $controller::class);
+        (new RouteLoader())->loadRoutes($routes, ControllerServices::everything(), $controller::class);
 
         $route = $routes->get('thing');
         $this->assertNotNull($route, 'the #[Route] method is registered while __construct/__destruct are skipped');
@@ -131,23 +123,8 @@ final class RouteLoaderTest extends TestCase
     private function load(): RouteCollection
     {
         $routes = new RouteCollection();
-        (new RouteLoader())->loadRoutes($routes, $this->container(), PrefixedController::class);
+        (new RouteLoader())->loadRoutes($routes, ControllerServices::everything(), PrefixedController::class);
 
         return $routes;
-    }
-
-    private function container(): ContainerInterface
-    {
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                throw new RuntimeException('not used');
-            }
-
-            public function has(string $id): bool
-            {
-                return false;
-            }
-        };
     }
 }

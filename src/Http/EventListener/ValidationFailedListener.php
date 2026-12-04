@@ -13,8 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\EventListener;
 
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Serializer\SerializerFactory;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Translation\MessageWithDefault;
 use ReflectionClass;
 use ReflectionProperty;
