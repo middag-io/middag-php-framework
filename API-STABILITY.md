@@ -304,6 +304,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Session\SaveSessionListener`
 - `Middag\Framework\Http\Session\SessionCacheControlListener`
 - `Middag\Framework\Http\Session\SessionOptionsResolver`
+- `Middag\Framework\Http\Session\SessionRegenerationFailedException`
 - `Middag\Framework\Http\Session\SessionStorageFactory`
 - `Middag\Framework\Http\Session\SessionTarget`
 - `Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver`

@@ -15,11 +15,13 @@ namespace Middag\Framework\Tests\Http\Auth;
 use InvalidArgumentException;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Security\SessionCsrfTokenStorage;
+use Middag\Framework\Http\Session\SessionRegenerationFailedException;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
 
 /**
@@ -162,6 +164,42 @@ final class SessionAuthenticatorTest extends TestCase
         $this->assertNotSame($before, $session->getId());
         $this->assertSame([$session->getId()], $storage->clearedUnderId);
         $this->assertNull($auth->id());
+    }
+
+    #[Test]
+    public function aFailedMigrationAbortsTheLoginAndWritesNoIdentity(): void
+    {
+        $storage = new class extends MockArraySessionStorage {
+            public function regenerate(bool $destroy = false, ?int $lifetime = null): bool
+            {
+                return false;
+            }
+        };
+        $session = new Session($storage);
+        $auth = StandaloneSession::authenticator($session);
+
+        try {
+            $auth->login(7);
+            self::fail('a login on a session whose id cannot change must abort');
+        } catch (SessionRegenerationFailedException) {
+            self::assertFalse($auth->check());
+            self::assertNull($session->get('_middag_auth'));
+        }
+    }
+
+    #[Test]
+    public function aFailedInvalidationDoesNotReportALogout(): void
+    {
+        $storage = new class extends MockArraySessionStorage {
+            public function regenerate(bool $destroy = false, ?int $lifetime = null): bool
+            {
+                return false;
+            }
+        };
+        $auth = StandaloneSession::authenticator(new Session($storage));
+
+        $this->expectException(SessionRegenerationFailedException::class);
+        $auth->logout();
     }
 
     /**
