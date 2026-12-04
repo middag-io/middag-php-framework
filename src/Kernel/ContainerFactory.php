@@ -99,6 +99,10 @@ final class ContainerFactory
     ): SymfonyContainerInterface {
         $container = new ContainerBuilder();
 
+        // The container is not dumped to a cache file, so the file resources
+        // that discovery would track are never read: skip collecting them.
+        $container->setResourceTracking(false);
+
         // Enable lazy services: definitions marked lazy (via #[Lazy] or setLazy)
         // are handed out as ghost proxies and built only on first use. No-op for
         // non-lazy definitions, so this is free unless a service opts in.

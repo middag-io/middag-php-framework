@@ -120,6 +120,16 @@ final class ContainerFactoryLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function buildTracksNoResourcesBecauseTheContainerIsNotDumped(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap());
+
+        self::assertInstanceOf(ContainerBuilder::class, $container);
+        self::assertFalse($container->isTrackingResources());
+        self::assertSame([], $container->getResources());
+    }
+
+    #[Test]
     public function syntheticDefinitionWithADistinctClassSetsThatClass(): void
     {
         $factory = new ContainerFactory();
