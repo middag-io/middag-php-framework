@@ -102,6 +102,42 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
+    public function aRecordInsertReturnsTheGeneratedKeyWhateverTheKeyColumnIsCalled(): void
+    {
+        if (MatrixConnection::driver() !== 'pgsql') {
+            self::markTestSkipped('Serial and identity key lookup is PostgreSQL specific.');
+        }
+
+        $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_books');
+        $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_ident');
+        $this->connection->execute('CREATE TABLE middag_matrix_books (book_id SERIAL PRIMARY KEY, title VARCHAR(20) NOT NULL)');
+        $this->connection->execute('CREATE TABLE middag_matrix_ident (ident_key BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title VARCHAR(20) NOT NULL)');
+
+        try {
+            $first = $this->connection->insert('middag_matrix_books', ['title' => 'a']);
+            $second = $this->connection->insert('middag_matrix_books', ['title' => 'b']);
+            self::assertGreaterThan(0, $first);
+            self::assertGreaterThan($first, $second);
+
+            $identity = $this->connection->insert('middag_matrix_ident', ['title' => 'a']);
+            self::assertGreaterThan(0, $identity);
+            self::assertGreaterThan($identity, $this->connection->insert('middag_matrix_ident', ['title' => 'b']));
+
+            // Inside a transaction, a table with no generated key must not abort it.
+            $this->connection->transaction(function (): void {
+                $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_plain');
+                $this->connection->execute('CREATE TABLE middag_matrix_plain (code VARCHAR(10) PRIMARY KEY)');
+                self::assertSame(0, $this->connection->insert('middag_matrix_plain', ['code' => 'x']));
+                self::assertSame(0, $this->people()->count());
+            });
+        } finally {
+            $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_books');
+            $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_ident');
+            $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_plain');
+        }
+    }
+
+    #[Test]
     public function whereOrderLimitAndOffsetOnlyRun(): void
     {
         $this->seed(5);

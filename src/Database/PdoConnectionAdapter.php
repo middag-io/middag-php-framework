@@ -257,10 +257,15 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             return (int) $this->pdo->lastInsertId();
         }
 
-        // No row when the table has no `id` column; a NULL when `id` is not serial.
+        // The sequence behind the table's generated key (serial or identity),
+        // whatever the column is called; the primary-key column wins when
+        // several columns own a sequence. No row when the table has none.
         $stmt = $this->pdo->prepare(
-            'SELECT pg_get_serial_sequence(CAST(:table AS text), a.attname) FROM pg_attribute a'
-            . " WHERE a.attrelid = CAST(CAST(:table AS text) AS regclass) AND a.attname = 'id' AND NOT a.attisdropped",
+            'SELECT pg_get_serial_sequence(CAST(:table AS text), a.attname) AS sequence FROM pg_attribute a'
+            . ' LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)'
+            . ' WHERE a.attrelid = CAST(CAST(:table AS text) AS regclass) AND a.attnum > 0 AND NOT a.attisdropped'
+            . ' AND pg_get_serial_sequence(CAST(:table AS text), a.attname) IS NOT NULL'
+            . ' ORDER BY (i.indrelid IS NOT NULL) DESC, a.attnum LIMIT 1',
         );
         $this->bindAndExecute($stmt, ['table' => $table]);
         $sequence = $stmt->fetchColumn();
