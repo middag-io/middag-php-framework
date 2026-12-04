@@ -20,6 +20,7 @@ use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Exception\NearMissValueResolverException;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Resolves an argument whose type is a form request class.
@@ -41,6 +42,7 @@ final readonly class FormRequestValueResolver implements ValueResolverInterface
     public function __construct(
         private ContainerInterface $locator,
         private ?ValidatorInterface $validator = null,
+        private ?TranslatorInterface $translator = null,
     ) {}
 
     /**
@@ -62,7 +64,7 @@ final readonly class FormRequestValueResolver implements ValueResolverInterface
         assert($formRequest instanceof FormRequestInterface);
 
         if ($this->validator instanceof ValidatorInterface && $formRequest instanceof AbstractFormRequest) {
-            $formRequest->useValidator($this->validator);
+            $formRequest->useValidator($this->validator, $this->translator);
         }
 
         $formRequest->initialize($request);

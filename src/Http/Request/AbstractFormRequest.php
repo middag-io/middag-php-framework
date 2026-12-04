@@ -22,6 +22,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Base form request validated with the Symfony Validator, shaped after
@@ -89,6 +90,8 @@ abstract class AbstractFormRequest implements FormRequestInterface
 
     private ?ValidatorInterface $validator = null;
 
+    private ?TranslatorInterface $translator = null;
+
     /** @var array<string, mixed> */
     private array $validatedData = [];
 
@@ -122,7 +125,7 @@ abstract class AbstractFormRequest implements FormRequestInterface
         ));
 
         if (count($violations) > 0) {
-            throw new MiddagValidationException('Validation failed', (new ValidationErrorBag())->fromViolations($violations));
+            throw new MiddagValidationException('Validation failed', (new ValidationErrorBag(translator: $this->translator))->fromViolations($violations));
         }
 
         $this->validatedData = $this->declared($data, $rules);
@@ -167,11 +170,14 @@ abstract class AbstractFormRequest implements FormRequestInterface
     /**
      * Use the container's validator (attribute mapping, service constraint
      * validators, the bound translator). `FormRequestValueResolver` calls it
-     * before `validate()`; `validate()` refuses to run without it.
+     * before `validate()`; `validate()` refuses to run without it. The
+     * translator, when given, renders an error message whose private values
+     * were taken out in the request's locale.
      */
-    public function useValidator(ValidatorInterface $validator): void
+    public function useValidator(ValidatorInterface $validator, ?TranslatorInterface $translator = null): void
     {
         $this->validator = $validator;
+        $this->translator = $translator;
     }
 
     /**
