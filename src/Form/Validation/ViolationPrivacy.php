@@ -15,6 +15,7 @@ namespace Middag\Framework\Form\Validation;
 use Stringable;
 use Symfony\Component\Translation\IdentityTranslator;
 use Symfony\Component\Validator\Constraints\Range;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * The one rule for which violation placeholders never leave the server, shared
@@ -144,15 +145,16 @@ final class ViolationPrivacy
     }
 
     /**
-     * The message rendered from its untranslated template with the masked
-     * params, as Symfony renders it (plural forms included); null when the
+     * The message rendered from its template with the masked params, as
+     * Symfony renders it (plural forms included), through the given translator
+     * in `$domain` (the identity translator when there is none); null when the
      * template names no masked placeholder, so the message the validator
      * resolved can stay as it is.
      *
      * @param array<int|string, mixed> $params
      * @param array<string, string>    $masks
      */
-    public static function render(string $template, array $params, array $masks, ?int $plural = null): ?string
+    public static function render(string $template, array $params, array $masks, ?int $plural = null, ?TranslatorInterface $translator = null, string $domain = 'validators'): ?string
     {
         if (!self::mentionsMasked($template, $masks)) {
             return null;
@@ -172,7 +174,9 @@ final class ViolationPrivacy
             $replace['%count%'] = (string) $plural;
         }
 
-        return (new IdentityTranslator())->trans($template, $replace);
+        return $translator instanceof TranslatorInterface
+            ? $translator->trans($template, $replace, $domain)
+            : (new IdentityTranslator())->trans($template, $replace);
     }
 
     /**

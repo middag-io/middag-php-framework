@@ -22,6 +22,8 @@ use Middag\Ui\Form\FieldMessage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Translation\Loader\ArrayLoader;
+use Symfony\Component\Translation\Translator;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Constraints\File;
 use Symfony\Component\Validator\ConstraintViolation;
@@ -121,6 +123,29 @@ final class ViolationParamsTest extends TestCase
 
         self::assertArrayNotHasKey('compared_value', $message->params);
         self::assertArrayNotHasKey('compared_value_type', $message->params);
+        self::assertStringNotContainsString('hunter2-posted', (string) json_encode($message));
+    }
+
+    #[Test]
+    public function aMaskedMessageIsStillTranslatedByTheBoundTranslator(): void
+    {
+        $translator = new Translator('pt_BR');
+        $translator->addLoader('array', new ArrayLoader());
+        $translator->addResource('array', ['This value should be equal to {{ compared_value }}.' => 'Este valor deve ser igual a {{ compared_value }}.'], 'pt_BR', 'validators');
+
+        $form = new class {
+            #[Assert\NotBlank]
+            public string $password = 'hunter2-posted';
+
+            #[Assert\EqualTo(propertyPath: 'password')]
+            public string $confirm = 'other';
+        };
+
+        $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->setTranslator($translator)->setTranslationDomain('validators')->getValidator()->validate($form);
+        self::assertCount(1, $violations);
+        $message = (new ViolationMessages(translator: $translator))->fieldMessage($violations[0]);
+
+        self::assertSame('Este valor deve ser igual a password.', $message->message);
         self::assertStringNotContainsString('hunter2-posted', (string) json_encode($message));
     }
 

@@ -16,6 +16,7 @@ use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
 use Symfony\Component\Validator\Constraints\File;
 use Symfony\Component\Validator\ConstraintViolationInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Turns a Symfony constraint violation into the ui {@see FieldMessage}.
@@ -51,8 +52,16 @@ final readonly class ViolationMessages
      */
     private const array NUMERIC = ['limit', 'min', 'max', 'step', 'count', 'value_length'];
 
+    /**
+     * @param null|TranslatorInterface $translator the translator the validator
+     *                                             uses (domain `validators`), so
+     *                                             a message re-rendered without
+     *                                             its private values keeps the
+     *                                             locale
+     */
     public function __construct(
         private ViolationKeyMap $keyMap = new ViolationKeyMap(),
+        private ?TranslatorInterface $translator = null,
     ) {}
 
     public function fieldMessage(ConstraintViolationInterface $violation): FieldMessage
@@ -117,7 +126,7 @@ final readonly class ViolationMessages
             $masks['pattern'] = $constraint->source;
         }
 
-        return ViolationPrivacy::render($violation->getMessageTemplate(), $violation->getParameters(), $masks, $violation->getPlural())
+        return ViolationPrivacy::render($violation->getMessageTemplate(), $violation->getParameters(), $masks, $violation->getPlural(), $this->translator)
             ?? (string) $violation->getMessage();
     }
 
