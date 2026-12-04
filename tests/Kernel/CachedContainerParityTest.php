@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel;
 
+use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
@@ -29,6 +31,7 @@ use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 /**
  * The dumped container behaves as the in-memory one.
@@ -36,6 +39,7 @@ use Symfony\Component\DependencyInjection\Reference;
  * @internal
  */
 #[CoversClass(FacadeSwapPass::class)]
+#[CoversClass(EventDispatcherRegistrar::class)]
 final class CachedContainerParityTest extends TestCase
 {
     protected function tearDown(): void
@@ -94,6 +98,23 @@ final class CachedContainerParityTest extends TestCase
         self::assertSame($original, HookFacade::getFacadeRoot());
     }
 
+    #[Test]
+    public function theEventDispatcherAndItsListenersHoldOnTheDumpedContainer(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->register(ParityListener::class, ParityListener::class)->setAutoconfigured(true);
+        KernelPasses::register($builder);
+        $builder->compile();
+
+        $container = $this->dump($builder);
+        $event = new ParityEvent();
+
+        $dispatcher = EventDispatcherRegistrar::resolve($container);
+        self::assertSame($event, $dispatcher->dispatch($event));
+        self::assertTrue($event->seen);
+        self::assertSame($dispatcher, $container->get(EventDispatcherRegistrar::SERVICE_ID));
+    }
+
     private function dump(ContainerBuilder $builder): Container
     {
         $class = 'MiddagSwapParity' . bin2hex(random_bytes(6));
@@ -105,5 +126,25 @@ final class CachedContainerParityTest extends TestCase
         self::assertInstanceOf(Container::class, $container);
 
         return $container;
+    }
+}
+
+/**
+ * @internal
+ */
+final class ParityEvent
+{
+    public bool $seen = false;
+}
+
+/**
+ * @internal
+ */
+final class ParityListener
+{
+    #[AsEventListener]
+    public function onParity(ParityEvent $event): void
+    {
+        $event->seen = true;
     }
 }

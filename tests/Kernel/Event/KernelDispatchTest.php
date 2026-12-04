@@ -21,11 +21,13 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Contracts\EventDispatcher\Event;
 
 /**
  * `KernelInterface::dispatch()` as a host kernel implements it, with
  * `EventDispatcherRegistrar::resolve()`: the same event object comes back, a
- * listener exception is not wrapped, and a container without the dispatcher
+ * listener exception is not wrapped, an explicit event name is honoured, a
+ * stopped event skips the later listeners, and a container without the dispatcher
  * fails loudly naming the registrar.
  *
  * @internal
@@ -63,6 +65,30 @@ final class KernelDispatchTest extends TestCase
         EventDispatcherRegistrar::resolve($container)->dispatch(new Exploding());
     }
 
+    #[Test]
+    public function anExplicitEventNameIsHonoured(): void
+    {
+        $container = $this->container();
+        $event = new Dispatched();
+
+        EventDispatcherRegistrar::resolve($container)->dispatch($event, 'app.named');
+
+        self::assertFalse($event->seen, 'the class-named listener does not run');
+        self::assertTrue($event->named);
+    }
+
+    #[Test]
+    public function aStoppedEventSkipsTheLowerPriorityListeners(): void
+    {
+        $container = $this->container();
+        $event = new Stoppable();
+
+        EventDispatcherRegistrar::resolve($container)->dispatch($event);
+
+        self::assertSame(['stopper'], $event->calls);
+        self::assertTrue($event->isPropagationStopped());
+    }
+
     private function container(): ContainerBuilder
     {
         $container = new ContainerBuilder();
@@ -80,6 +106,17 @@ final class KernelDispatchTest extends TestCase
 final class Dispatched
 {
     public bool $seen = false;
+
+    public bool $named = false;
+}
+
+/**
+ * @internal
+ */
+final class Stoppable extends Event
+{
+    /** @var list<string> */
+    public array $calls = [];
 }
 
 /**
@@ -101,6 +138,25 @@ final class DispatchListener
     public function onDispatched(Dispatched $event): void
     {
         $event->seen = true;
+    }
+
+    #[AsEventListener(event: 'app.named')]
+    public function onNamed(Dispatched $event): void
+    {
+        $event->named = true;
+    }
+
+    #[AsEventListener(priority: 10)]
+    public function stop(Stoppable $event): void
+    {
+        $event->calls[] = 'stopper';
+        $event->stopPropagation();
+    }
+
+    #[AsEventListener(priority: -10)]
+    public function afterStop(Stoppable $event): void
+    {
+        $event->calls[] = 'after';
     }
 
     #[AsEventListener]

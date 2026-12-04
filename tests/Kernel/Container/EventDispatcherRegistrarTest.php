@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel\Container;
 
 use LogicException;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -25,6 +26,8 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as ComponentEventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -91,6 +94,42 @@ final class EventDispatcherRegistrarTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('second event dispatcher');
         EventDispatcherRegistrar::register($container);
+    }
+
+    #[Test]
+    public function aListenerTypedOnAKernelEventClassIsRegisteredOnItsAlias(): void
+    {
+        $container = $this->container(static function (ContainerBuilder $container): void {
+            $container->register(ControllerListener::class, ControllerListener::class)->setAutoconfigured(true);
+        });
+
+        $dispatcher = EventDispatcherRegistrar::resolve($container);
+
+        self::assertCount(1, $dispatcher->getListeners(KernelEvents::CONTROLLER), 'ControllerEvent maps to kernel.controller');
+        self::assertSame([], $dispatcher->getListeners(ControllerEvent::class));
+    }
+
+    #[Test]
+    public function theDispatcherIsPublicThroughTheHostEntryTagAndNothingElse(): void
+    {
+        $container = $this->container();
+
+        self::assertTrue($container->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->isPublic());
+
+        foreach ([ComponentEventDispatcherInterface::class, EventDispatcherInterface::class, PsrEventDispatcherInterface::class] as $alias) {
+            self::assertFalse($container->hasAlias($alias) && $container->getAlias($alias)->isPublic(), $alias . ' stays private');
+        }
+
+        $untagged = new ContainerBuilder();
+        KernelPasses::register($untagged);
+        $untagged->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->clearTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        $untagged->register('keeper', AliasProbe::class)->setPublic(true)->setArguments([new Reference(EventDispatcherInterface::class)]);
+        $untagged->compile();
+
+        self::assertFalse(
+            $untagged->hasDefinition(EventDispatcherRegistrar::SERVICE_ID) && $untagged->getDefinition(EventDispatcherRegistrar::SERVICE_ID)->isPublic(),
+            'without the tag, nothing publishes it',
+        );
     }
 
     /**
@@ -189,4 +228,13 @@ final class Subscriber implements EventSubscriberInterface
     {
         Recorder::$calls[] = 'subscriber';
     }
+}
+
+/**
+ * @internal
+ */
+final class ControllerListener
+{
+    #[AsEventListener]
+    public function onController(ControllerEvent $event): void {}
 }
