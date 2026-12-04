@@ -12,11 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\EventListener;
 
-use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
+use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
@@ -89,7 +90,7 @@ final class RouteAccessOrderTest extends TestCase
     }
 
     #[Test]
-    public function aLoggedInUserWithoutTheCapabilityIsRefusedByPreHandleBeforeAnyMiddleware(): void
+    public function aLoggedInUserWithoutTheCapabilityIsRefusedByTheGateBeforeAnyMiddleware(): void
     {
         $session = new ArraySession();
         $authenticator = new SessionAuthenticator($session);
@@ -98,11 +99,11 @@ final class RouteAccessOrderTest extends TestCase
         $response = $this->dispatch($authenticator, CapabilityOrderController::class);
 
         self::assertSame(403, $response->getStatusCode());
-        self::assertSame(['preHandle:admin:everything'], self::$log, 'preHandle ran with the declared capability; no middleware, no service, no action');
+        self::assertSame(['capability:admin:everything'], self::$log, 'the gate asked the checker; no middleware, no service, no action');
     }
 
     #[Test]
-    public function aLoggedInUserWithTheCapabilityGetsPreHandleThenMiddlewareThenArgumentThenAction(): void
+    public function aLoggedInUserWithTheCapabilityGetsGateThenMiddlewareThenArgumentThenAction(): void
     {
         $session = new ArraySession();
         $authenticator = new SessionAuthenticator($session);
@@ -117,7 +118,16 @@ final class RouteAccessOrderTest extends TestCase
         }
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame(['preHandle:admin:everything', 'middleware:before', 'service:construct', 'action'], self::$log);
+        self::assertSame(['capability:admin:everything', 'middleware:before', 'service:construct', 'action'], self::$log);
+    }
+
+    #[Test]
+    public function theControllerIsBuiltBeforeTheGate(): void
+    {
+        $response = $this->dispatch(new SessionAuthenticator(new ArraySession()), ConstructedFirstController::class);
+
+        self::assertSame(401, $response->getStatusCode());
+        self::assertSame(['controller:construct'], self::$log, 'a refused request still builds the controller, and nothing after it runs');
     }
 
     /**
@@ -128,11 +138,20 @@ final class RouteAccessOrderTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('gated', new Route('/gated', ['_controller' => [$controller, 'show']]));
 
+        $instances = $authenticator instanceof AuthenticatorInterface ? [AuthenticatorInterface::class => $authenticator] : [];
+
+        if (CapabilityOrderController::class === $controller) {
+            $instances[CapabilityCheckerInterface::class] = new OrderCapabilityChecker();
+        }
+
         $kernel = ContainerKernel::build(
             $routes,
             [$controller],
             services: [AccessOrderMiddleware::class, AccessOrderService::class],
-            instances: $authenticator instanceof AuthenticatorInterface ? [AuthenticatorInterface::class => $authenticator] : [],
+            instances: $instances,
+            // The test that binds no authenticator has the runtime refusal of
+            // the missing port as its subject, which the boot check refuses first.
+            accessBootCheck: $authenticator instanceof AuthenticatorInterface,
         );
 
         return $kernel->handle(new ServerRequest('GET', '/gated', ['Accept' => 'application/json']));
@@ -179,10 +198,22 @@ final class AccessOrderController extends AbstractController
 }
 
 /**
- * A host controller base as it stands until the access lot: the gate forwards
- * the capabilities of `#[Auth]` through `setRequireCapabilities()` and
- * `preHandle()` checks them.
+ * A capability checker that records what the gate asks and grants what the test
+ * lists in {@see CapabilityOrderController::$granted}.
  *
+ * @internal
+ */
+final class OrderCapabilityChecker implements CapabilityCheckerInterface
+{
+    public function isGranted(CapabilityRequirement $requirement): bool
+    {
+        RouteAccessOrderTest::$log[] = 'capability:' . $requirement->key();
+
+        return in_array($requirement->key(), CapabilityOrderController::$granted, true);
+    }
+}
+
+/**
  * @internal
  */
 #[Auth(capabilities: ['admin:everything'])]
@@ -192,24 +223,28 @@ final class CapabilityOrderController extends AbstractController
     /** @var list<string> */
     public static array $granted = [];
 
-    /** @var array<int, string> */
-    private array $required = [];
-
-    public function setRequireCapabilities(array $capabilities, string $context = 'system', int $instanceId = 0): void
-    {
-        $this->required = $capabilities;
-    }
-
-    public function preHandle(): void
-    {
-        RouteAccessOrderTest::$log[] = 'preHandle:' . implode(',', $this->required);
-
-        if (array_diff($this->required, self::$granted) !== []) {
-            throw new MiddagAuthorizationException('Missing capability.');
-        }
-    }
-
     public function show(AccessOrderService $service): JsonResponse
+    {
+        RouteAccessOrderTest::$log[] = 'action';
+
+        return new JsonResponse(['ok' => true]);
+    }
+}
+
+/**
+ * Logs its construction, which the kernel does before the gate decides.
+ *
+ * @internal
+ */
+#[Auth]
+final class ConstructedFirstController extends AbstractController
+{
+    public function __construct()
+    {
+        RouteAccessOrderTest::$log[] = 'controller:construct';
+    }
+
+    public function show(): JsonResponse
     {
         RouteAccessOrderTest::$log[] = 'action';
 

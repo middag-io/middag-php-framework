@@ -308,4 +308,32 @@ final class CommandSerializerTest extends TestCase
         self::assertInstanceOf(UserContextStamp::class, $stamp);
         self::assertSame(42, $stamp->getUserId());
     }
+
+    public function testUserContextIdKeepsItsTypeForIntAndUuid(): void
+    {
+        $uuid = '0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44';
+
+        foreach ([42, $uuid, '42'] as $id) {
+            $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [new UserContextStamp($id)]));
+
+            self::assertSame(json_encode([['userId' => $id]]), $encoded['headers']['X-Message-Stamp-user-context']);
+            self::assertSame($id, $this->serializer->decode($encoded)->last(UserContextStamp::class)?->getUserId());
+        }
+    }
+
+    public function testUserContextIdOfAnotherTypeIsRejected(): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [new UserContextStamp(1)]));
+
+        foreach (['""', '[1]', '1.5', 'true'] as $json) {
+            $encoded['headers']['X-Message-Stamp-user-context'] = '[{"userId":' . $json . '}]';
+
+            try {
+                $this->serializer->decode($encoded);
+                self::fail('The user id ' . $json . ' must be rejected.');
+            } catch (MessageDecodingFailedException $e) {
+                self::assertInstanceOf(MiddagInfrastructureException::class, $e->getPrevious());
+            }
+        }
+    }
 }

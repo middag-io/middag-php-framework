@@ -18,12 +18,12 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\Routing\ActionAttributeReader;
-use Middag\Framework\Http\Session\ArraySession;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithContext;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithoutCaps;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\ClassOptOutOverProtectedMethod;
@@ -62,6 +62,7 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnregisteredGuardedContro
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnscopedDeclarationController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\WeakerChildController;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
+use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -88,9 +89,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new MethodOverridingChild(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['parent:act'], $auth->capabilities);
+        self::assertSame(['parent:act'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -98,8 +99,8 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new TraitGuardedController(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
-        self::assertSame(['trait:cap'], $auth->capabilities);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
+        self::assertSame(['trait:cap'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -128,9 +129,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new LeafController(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['grand:cap'], $auth->capabilities);
+        self::assertSame(['grand:cap'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -140,9 +141,9 @@ final class AuthResolutionTest extends TestCase
         // own class or on the executed method.
         $auth = $this->resolveAuth(new WeakerChildController(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertFalse($auth->login);
-        self::assertSame([], $auth->capabilities);
+        self::assertSame([], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -152,9 +153,9 @@ final class AuthResolutionTest extends TestCase
         // skipped and the grandparent's protection applies.
         $auth = $this->resolveAuth(new LeafUnderOptOut(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['grand:cap'], $auth->capabilities);
+        self::assertSame(['grand:cap'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -162,9 +163,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new MethodOptOutOverridingChild(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['parent:class'], $auth->capabilities);
+        self::assertSame(['parent:class'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -174,9 +175,9 @@ final class AuthResolutionTest extends TestCase
         // the concrete class, so the parent class protection applies.
         $auth = $this->resolveAuth(new MethodOptOutInheritingChild(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['parent:class'], $auth->capabilities);
+        self::assertSame(['parent:class'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -184,11 +185,10 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new CapChildWithoutCaps(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['parent:cap'], $auth->capabilities);
-        self::assertSame('course', $auth->context);
-        self::assertSame(5, $auth->instanceId);
+        self::assertSame(['parent:cap'], $auth->capabilityKeys());
+        self::assertEquals(new DeclarationScope('course', 5), $auth->requirements[0]->declarationScope());
     }
 
     #[Test]
@@ -196,10 +196,10 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new CapChildWithContext(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
-        self::assertEqualsCanonicalizing(['child:cap', 'parent:cap'], $auth->capabilities);
-        self::assertSame('module', $auth->context);
-        self::assertSame(5, $auth->instanceId);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
+        self::assertEqualsCanonicalizing(['child:cap', 'parent:cap'], $auth->capabilityKeys());
+        self::assertEquals(new DeclarationScope('module'), $this->requirementsByKey(new CapChildWithContext(), 'act')['child:cap']->declarationScope());
+        self::assertEquals(new DeclarationScope('course', 5), $this->requirementsByKey(new CapChildWithContext(), 'act')['parent:cap']->declarationScope());
     }
 
     #[Test]
@@ -207,8 +207,8 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new NestedTraitController(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
-        self::assertEqualsCanonicalizing(['inner:cap', 'outer:cap'], $auth->capabilities);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
+        self::assertEqualsCanonicalizing(['inner:cap', 'outer:cap'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -216,9 +216,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new TraitMethodOverridingController(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['trait:method'], $auth->capabilities);
+        self::assertSame(['trait:method'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -226,8 +226,8 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new TraitAliasController(), 'aliased');
 
-        self::assertInstanceOf(Auth::class, $auth);
-        self::assertSame(['trait:aliased'], $auth->capabilities);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
+        self::assertSame(['trait:aliased'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -235,9 +235,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new ProtectedSubclassOfMethodOptOut(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertEqualsCanonicalizing(['parent:class', 'sub:cap'], $auth->capabilities);
+        self::assertEqualsCanonicalizing(['parent:class', 'sub:cap'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -245,7 +245,7 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new ConcreteMethodOptOut(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertFalse($auth->login);
     }
 
@@ -254,9 +254,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new TraitOptOutUnderGuard(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['grand:cap'], $auth->capabilities);
+        self::assertSame(['grand:cap'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -281,11 +281,10 @@ final class AuthResolutionTest extends TestCase
     {
         InvokableGuardedHandler::$calls = 0;
 
-        $body = $this->dispatchDebug(new InvokableGuardedHandler());
+        $response = $this->dispatch(new InvokableGuardedHandler());
 
         self::assertSame(0, InvokableGuardedHandler::$calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('declares #[Auth]', (string) ($body['debug']['message'] ?? ''));
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
@@ -324,9 +323,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new ClassOptOutOverProtectedMethod(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['parent:act'], $auth->capabilities);
+        self::assertSame(['parent:act'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -334,9 +333,9 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new ClassOptOutOverridingProtectedMethod(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['parent:act'], $auth->capabilities);
+        self::assertSame(['parent:act'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -344,7 +343,7 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new MethodOptOutOverProtectedMethod(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertFalse($auth->login);
     }
 
@@ -353,8 +352,8 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new TraitAliasController(), 'ALIASED');
 
-        self::assertInstanceOf(Auth::class, $auth);
-        self::assertSame(['trait:aliased'], $auth->capabilities);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
+        self::assertSame(['trait:aliased'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -395,7 +394,7 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new TwoDefinitionsOneKeyController(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
 
         $options = [];
 
@@ -412,7 +411,7 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new TwoHostsOneKeyController(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
 
         $hosts = [];
 
@@ -428,7 +427,7 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth(new SameCapOtherScopeChild(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
 
         $scopes = [];
 
@@ -448,7 +447,7 @@ final class AuthResolutionTest extends TestCase
         // action itself protects it.
         $auth = $this->resolveAuth(new ConcreteOptOutOverInheritedClassProtection(), 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertFalse($auth->login);
     }
 
@@ -463,9 +462,9 @@ final class AuthResolutionTest extends TestCase
         $controller = new ('Middag\Framework\Tests\Http\Fixture\AuthResolution\SameLineController')();
         $auth = $this->resolveAuth($controller, 'act');
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
         self::assertTrue($auth->login);
-        self::assertSame(['same:line'], $auth->capabilities);
+        self::assertSame(['same:line'], $auth->capabilityKeys());
     }
 
     #[Test]
@@ -508,10 +507,10 @@ final class AuthResolutionTest extends TestCase
     {
         MagicGuardedController::$calls = 0;
 
-        $body = $this->dispatchDebug(MagicGuardedController::smagic(...));
+        $response = $this->dispatch(MagicGuardedController::smagic(...));
 
         self::assertSame(0, MagicGuardedController::$calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
@@ -519,10 +518,10 @@ final class AuthResolutionTest extends TestCase
     {
         UnregisteredGuardedController::$calls = 0;
 
-        $body = $this->dispatchDebug(UnregisteredGuardedController::staticAct(...));
+        $response = $this->dispatch(UnregisteredGuardedController::staticAct(...));
 
         self::assertSame(0, UnregisteredGuardedController::$calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
@@ -531,10 +530,10 @@ final class AuthResolutionTest extends TestCase
         MagicGuardedHandler::$calls = 0;
 
         $handler = new MagicGuardedHandler();
-        $body = $this->dispatchDebug($handler->magic(...));
+        $response = $this->dispatch($handler->magic(...));
 
         self::assertSame(0, MagicGuardedHandler::$calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
@@ -547,21 +546,20 @@ final class AuthResolutionTest extends TestCase
             return ['area' => 'closure'];
         };
 
-        $body = $this->dispatchDebug($handler);
+        $response = $this->dispatch($handler);
 
         self::assertSame(0, $calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('closures are not gated', (string) ($body['debug']['message'] ?? ''));
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
     public function aClosureThatDeclaresItsOwnMiddlewareIsRefused(): void
     {
-        $handler = #[Middleware('closure.middleware')] static fn (): array => ['area' => 'closure'];
+        $handler = #[Auth(login: false)] #[Middleware('closure.middleware')] static fn (): array => ['area' => 'closure'];
         $body = $this->dispatchDebug($handler);
 
         self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('closures are not gated', (string) ($body['debug']['message'] ?? ''));
+        self::assertStringContainsString('read only on a controller action', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
@@ -618,10 +616,10 @@ final class AuthResolutionTest extends TestCase
     {
         MagicGuardedController::$calls = 0;
 
-        $body = $this->dispatchDebug([MagicGuardedController::class, '{closure}'](...));
+        $response = $this->dispatch([MagicGuardedController::class, '{closure}'](...));
 
         self::assertSame(0, MagicGuardedController::$calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
@@ -629,11 +627,10 @@ final class AuthResolutionTest extends TestCase
     {
         StaticAuthHandler::$calls = 0;
 
-        $body = $this->dispatchDebug([StaticAuthHandler::class, 'run']);
+        $response = $this->dispatch([StaticAuthHandler::class, 'run']);
 
         self::assertSame(0, StaticAuthHandler::$calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('declares #[Auth]', (string) ($body['debug']['message'] ?? ''));
+        self::assertSame(401, $response->getStatusCode());
     }
 
     #[Test]
@@ -653,10 +650,10 @@ final class AuthResolutionTest extends TestCase
     {
         UnregisteredGuardedController::$calls = 0;
 
-        $body = $this->dispatchDebug([UnregisteredGuardedController::class, 'staticAct']);
+        $response = $this->dispatch([UnregisteredGuardedController::class, 'staticAct']);
 
         self::assertSame(0, UnregisteredGuardedController::$calls);
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertSame(401, $response->getStatusCode());
     }
 
     /**
@@ -666,7 +663,7 @@ final class AuthResolutionTest extends TestCase
     {
         $auth = $this->resolveAuth($controller, $method);
 
-        self::assertInstanceOf(Auth::class, $auth);
+        self::assertInstanceOf(AccessRequirements::class, $auth);
 
         $requirements = [];
 
@@ -678,9 +675,9 @@ final class AuthResolutionTest extends TestCase
         return $requirements;
     }
 
-    private function resolveAuth(ControllerInterface $controller, string $method): ?Auth
+    private function resolveAuth(ControllerInterface $controller, string $method): AccessRequirements
     {
-        return (new ActionAttributeReader())->auth($controller, $method);
+        return (new AccessRequirementReader())->forAction($controller, $method);
     }
 
     /**
@@ -713,11 +710,8 @@ final class AuthResolutionTest extends TestCase
         $kernel = HostKernel::build(
             $routes,
             configure: static function (ContainerBuilder $container): void {
-                $authenticator = new SessionAuthenticator(new ArraySession());
-                $container->register(AuthenticatorInterface::class, SessionAuthenticator::class)
-                    ->setSynthetic(true)
+                $container->register(AuthenticatorInterface::class, StubAuthenticator::class)
                     ->setPublic(true);
-                $container->set(AuthenticatorInterface::class, $authenticator);
             },
             debug: $debug,
         );

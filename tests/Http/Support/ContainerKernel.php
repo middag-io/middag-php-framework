@@ -65,6 +65,7 @@ final readonly class ContainerKernel
         array $services = [],
         array $instances = [],
         ?ContainerBuilder $container = null,
+        bool $accessBootCheck = true,
     ): self {
         $routes ??= new RouteCollection();
         $context = new RequestContext();
@@ -101,6 +102,10 @@ final readonly class ContainerKernel
         }
 
         KernelPasses::register($container);
+
+        if (!$accessBootCheck) {
+            AccessBootCheck::remove($container);
+        }
 
         foreach ($passes as $pass) {
             $container->addCompilerPass($pass, PassConfig::TYPE_BEFORE_REMOVING);

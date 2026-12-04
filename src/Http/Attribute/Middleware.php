@@ -26,7 +26,9 @@ use Attribute;
  * declaration of the action down to the executed one (trait methods and
  * aliases included). The same id runs once, at its outermost position. A
  * middleware declared on a base controller therefore runs for its subclasses.
- * Declaring it on an interface is refused with a LogicException.
+ * Declaring it on an interface is refused with a LogicException, and so is
+ * declaring it on a closure handler (PHP accepts the target so the kernel can
+ * refuse it with a message, instead of PHP's own target error).
  *
  * Each entry is a class-string of a service tagged `middag.route_middleware` (a
  * class that implements the contract is tagged automatically), found through a
@@ -44,7 +46,7 @@ use Attribute;
  *
  * @api
  */
-#[Attribute(Attribute::TARGET_METHOD | Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
+#[Attribute(Attribute::TARGET_METHOD | Attribute::TARGET_CLASS | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE)]
 final readonly class Middleware
 {
     /** @var list<class-string> */

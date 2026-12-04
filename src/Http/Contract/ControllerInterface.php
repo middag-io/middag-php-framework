@@ -16,24 +16,21 @@ namespace Middag\Framework\Http\Contract;
  * Public contract for a full page controller executed by the MIDDAG Kernel.
  *
  * Lifecycle, in guaranteed order: the container injects collaborators
- * (setContainer()); the access gate checks login and forwards the route's
- * `#[Auth]` (setRequireLogin()/setRequireCapabilities()); the kernel hands the
- * request (setRequest()) and runs preHandle(), where the host's controller base
- * checks the forwarded capabilities until the access lot moves that check into
- * the gate; then the route middleware, the arguments and the route-matched
- * action method. handle() is a host
- * page-controller entry point that the kernel does not call directly — an
- * adapter's page controller invokes it from its own flow. Platform-specific
- * capabilities (context levels, sesskeys) are defined in host-specific
- * controller interfaces.
+ * (setContainer()); the access gate decides login and capability from the
+ * action's `#[Auth]` (no flag reaches the controller); the route middleware
+ * runs; the kernel hands the request (setRequest()); then the arguments and the
+ * route-matched action method. handle() is a host page-controller entry point
+ * that the kernel does not call directly: an adapter's page controller invokes
+ * it from its own flow. Platform-specific capabilities (context levels,
+ * sesskeys) are defined in host-specific controller interfaces.
  *
- * This is the composition of three segregated role interfaces
- * ({@see ContainerAwareInterface}, {@see RequestHandlingInterface},
- * {@see AuthorizationAwareInterface}); its total surface is unchanged, so
- * existing implementations remain valid. An adapter whose dispatch model does
- * not match the kernel's request → handle() cycle (e.g. a host REST stack) can
- * implement only the roles it supports instead of this full contract.
+ * This is the composition of two segregated role interfaces
+ * ({@see ContainerAwareInterface}, {@see RequestHandlingInterface}). It carries
+ * no access flag and no access role: access is declared with `#[Auth]` and
+ * decided by the gate. An adapter whose dispatch model does not match the
+ * kernel's request lifecycle (e.g. a host REST stack) can implement only the
+ * roles it supports instead of this full contract.
  *
  * @api
  */
-interface ControllerInterface extends ContainerAwareInterface, RequestHandlingInterface, AuthorizationAwareInterface {}
+interface ControllerInterface extends ContainerAwareInterface, RequestHandlingInterface {}

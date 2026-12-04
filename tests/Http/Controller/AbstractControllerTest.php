@@ -136,9 +136,6 @@ final class AbstractControllerTest extends TestCase
         $controller = new AbstractControllerTestController();
 
         $controller->handle();
-        $controller->preHandle();
-        $controller->setRequireLogin();
-        $controller->setRequireCapabilities(['moodle/site:config'], 'course', 5);
     }
 
     #[Test]
@@ -249,7 +246,7 @@ final class AbstractControllerTest extends TestCase
     public function redirectBackPrefersTheRefererThenFallsBackToRoot(): void
     {
         $withReferer = new AbstractControllerTestController();
-        $withReferer->setRequest(Request::create('/tasks', 'POST', server: ['HTTP_REFERER' => '/tasks/create']));
+        $withReferer->setRequest(Request::create('/tasks', 'POST', server: ['HTTP_REFERER' => 'http://localhost/tasks/create']));
         $this->assertSame('/tasks/create', $withReferer->exposeRedirectBack()->getTargetUrl());
 
         // No request at all → the referer branch is skipped and "/" is used.

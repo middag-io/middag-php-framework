@@ -24,7 +24,7 @@ use Middag\Framework\Bus\Contract\UserContextResolverInterface;
  */
 final class NullUserContextResolver implements UserContextResolverInterface
 {
-    public function getCurrentUserId(): ?int
+    public function getCurrentUserId(): int|string|null
     {
         return null;
     }

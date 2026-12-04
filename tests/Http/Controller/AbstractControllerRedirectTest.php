@@ -62,7 +62,7 @@ final class AbstractControllerRedirectTest extends TestCase
     public function redirectBackUsesRefererThenFallsBackToRoot(): void
     {
         $withReferer = $this->controller($this->container());
-        $withReferer->setRequest(Request::create('/tasks', 'POST', server: ['HTTP_REFERER' => '/tasks/create']));
+        $withReferer->setRequest(Request::create('/tasks', 'POST', server: ['HTTP_REFERER' => 'http://localhost/tasks/create']));
         $this->assertSame('/tasks/create', $withReferer->callRedirectBack()->getTargetUrl());
 
         $noReferer = $this->controller($this->container());

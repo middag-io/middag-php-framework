@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Attribute;
 
 use Attribute;
+use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
@@ -43,18 +44,44 @@ final class AuthTest extends TestCase
     public function acceptsCustomLegacyValues(): void
     {
         $auth = new Auth(
-            login: false,
+            login: true,
             capabilities: ['mod/helico:manage', 'mod/helico:view'],
             context: 'module',
             instanceId: 42,
         );
 
-        $this->assertFalse($auth->login);
+        $this->assertTrue($auth->login);
         $this->assertSame(['mod/helico:manage', 'mod/helico:view'], $auth->capabilities);
         $this->assertSame('module', $auth->context);
         $this->assertSame(42, $auth->instanceId);
         $this->assertCount(2, $auth->requirements);
         $this->assertSame('mod/helico:manage', $auth->requirements[0]->key());
+    }
+
+    #[Test]
+    public function anOptOutWithCapabilitiesOrRequirementsIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('cannot also declare capabilities or requirements');
+
+        new Auth(login: false, capabilities: ['mod/example:manage']);
+    }
+
+    #[Test]
+    public function anOptOutWithRequirementsIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+
+        new Auth(login: false, requirements: ['mod/example:manage']);
+    }
+
+    #[Test]
+    public function aBareOptOutIsAccepted(): void
+    {
+        $auth = new Auth(login: false);
+
+        $this->assertFalse($auth->login);
+        $this->assertSame([], $auth->requirements);
     }
 
     #[Test]
@@ -110,7 +137,7 @@ final class AuthTest extends TestCase
     }
 
     #[Test]
-    public function isARepeatableFreeReadonlyAttributeTargetingMethodsAndClasses(): void
+    public function isRepeatableAndTargetsFunctions(): void
     {
         $reflection = new ReflectionClass(Auth::class);
         $attributes = $reflection->getAttributes(Attribute::class);
@@ -118,7 +145,7 @@ final class AuthTest extends TestCase
         $this->assertCount(1, $attributes);
         $this->assertTrue($reflection->isReadOnly());
         $this->assertSame(
-            Attribute::TARGET_METHOD | Attribute::TARGET_CLASS,
+            Attribute::TARGET_METHOD | Attribute::TARGET_CLASS | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE,
             $attributes[0]->newInstance()->flags,
         );
     }

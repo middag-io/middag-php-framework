@@ -16,8 +16,23 @@ deptrac:
   layers:
     - name: Framework
       collectors:
+        - type: bool
+          must:
+            - type: classLike
+              value: ^Middag\\Framework\\.*
+          must_not:
+            - type: classLike
+              value: ^Middag\\Framework\\Http\\Security\\Conformance\\.*
+    # The access conformance kit ships in src/ and extends PHPUnit's TestCase; it
+    # is the one place the package may name PHPUnit, and nothing else may name the kit.
+    - name: ConformanceKit
+      collectors:
         - type: classLike
-          value: ^Middag\\Framework\\.*
+          value: ^Middag\\Framework\\Http\\Security\\Conformance\\.*
+    - name: PhpUnit
+      collectors:
+        - type: classLike
+          value: ^PHPUnit\\.*
     - name: Ui
       collectors:
         - type: classLike
@@ -66,6 +81,12 @@ deptrac:
       - Doctrine
       - League
       - Sentry
+    ConformanceKit:
+      - Framework
+      - Symfony
+      - Psr
+      - PhpUnit
+    PhpUnit: ~
     # Host intentionally absent from every ruleset: any Framework -> Host edge
     # is a violation. No layer may depend on Host.
     Ui: ~

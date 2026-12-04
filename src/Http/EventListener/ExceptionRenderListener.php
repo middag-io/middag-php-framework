@@ -18,6 +18,7 @@ use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\DefaultExceptionRenderer;
 use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Response\ErrorEnvelope;
+use Middag\Framework\Http\Security\RefererTarget;
 use Middag\Framework\Http\Session\FlashBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\FallbackTranslator;
@@ -212,7 +213,8 @@ final readonly class ExceptionRenderListener
 
     /**
      * The validation answer: a browser with a flash store gets the errors
-     * flashed and a 303 back to the referer (the post-redirect-get loop an
+     * flashed and a 303 back to the referer, under the same-origin rule of
+     * `redirectBack()` (the post-redirect-get loop an
      * Inertia form reads as `useForm().errors`); every other client gets the
      * 422 envelope with the field-level `errors` map.
      */
@@ -225,7 +227,7 @@ final readonly class ExceptionRenderListener
             $this->flash->setErrors($this->serializer->formErrors($exception->errors()), $errorBag);
             $this->flash->add('error', $exception->getMessage());
 
-            return new RedirectResponse($request->headers->get('referer') ?: '/', Response::HTTP_SEE_OTHER);
+            return new RedirectResponse(RefererTarget::resolve($request), Response::HTTP_SEE_OTHER);
         }
 
         $errors = $this->serializer->serialize($exception->errors());

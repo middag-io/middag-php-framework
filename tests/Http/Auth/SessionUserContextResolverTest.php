@@ -50,4 +50,13 @@ final class SessionUserContextResolverTest extends TestCase
 
         $this->assertSame(1234, (new SessionUserContextResolver($auth))->getCurrentUserId());
     }
+
+    #[Test]
+    public function keepsAStringIdAsAString(): void
+    {
+        $auth = new SessionAuthenticator(new ArraySession());
+        $auth->login('0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44');
+
+        $this->assertSame('0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44', (new SessionUserContextResolver($auth))->getCurrentUserId());
+    }
 }

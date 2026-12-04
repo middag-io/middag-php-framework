@@ -13,37 +13,20 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Fixture;
 
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Auth\CapabilityRequirement;
-use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 /**
- * Controller fixture that opts in to rich #[Auth] requirements.
- *
- * Records the CapabilityRequirement list the kernel forwards and echoes it in
- * the response body so the propagation can be asserted end-to-end.
+ * Controller fixture that declares two capability requirements with `#[Auth]`
+ * and carries no access code of its own.
  *
  * @internal
  */
-final class CapabilityAwareController extends AbstractController implements CapabilityRequirementAwareInterface
+final class CapabilityAwareController extends AbstractController
 {
-    /** @var list<CapabilityRequirement> */
-    public array $captured = [];
-
-    public function setRequireCapabilityRequirements(array $requirements): void
-    {
-        $this->captured = $requirements;
-    }
-
     #[Auth(requirements: ['moodle/course:view', 'mod/quiz:attempt'])]
     public function guarded(): JsonResponse
     {
-        return new JsonResponse([
-            'keys' => array_map(
-                static fn (CapabilityRequirement $requirement): ?string => $requirement->key(),
-                $this->captured,
-            ),
-        ]);
+        return new JsonResponse(['ran' => true]);
     }
 }

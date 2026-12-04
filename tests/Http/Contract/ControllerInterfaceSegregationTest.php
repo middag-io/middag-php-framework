@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Contract;
 
-use Middag\Framework\Http\Contract\AuthorizationAwareInterface;
 use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Contract\RequestHandlingInterface;
@@ -25,9 +24,10 @@ use ReflectionClass;
 use ReflectionMethod;
 
 /**
- * FW-014: ControllerInterface is the union of three segregated role interfaces.
- * The split is non-breaking (full surface preserved) and lets an adapter adopt
- * a single role without the request lifecycle.
+ * ControllerInterface is the union of two segregated role interfaces
+ * (container wiring and the request lifecycle) and carries no access flag and
+ * no access role: access is declared with `#[Auth]` and decided by the gate. An
+ * adapter may adopt a single role without the request lifecycle.
  *
  * @internal
  */
@@ -35,17 +35,20 @@ use ReflectionMethod;
 final class ControllerInterfaceSegregationTest extends TestCase
 {
     #[Test]
-    public function controllerInterfaceComposesTheThreeRoles(): void
+    public function controllerInterfaceComposesTheTwoRoles(): void
     {
         $reflection = new ReflectionClass(ControllerInterface::class);
 
         self::assertTrue($reflection->implementsInterface(ContainerAwareInterface::class));
         self::assertTrue($reflection->implementsInterface(RequestHandlingInterface::class));
-        self::assertTrue($reflection->implementsInterface(AuthorizationAwareInterface::class));
+        self::assertSame(
+            [ContainerAwareInterface::class, RequestHandlingInterface::class],
+            array_keys($reflection->getInterfaces()),
+        );
     }
 
     #[Test]
-    public function fullSurfaceIsPreservedForExistingImplementations(): void
+    public function controllerInterfaceHasNoAccessFlags(): void
     {
         $reflection = new ReflectionClass(ControllerInterface::class);
         $methods = array_map(
@@ -55,12 +58,16 @@ final class ControllerInterfaceSegregationTest extends TestCase
         sort($methods);
 
         self::assertSame(
-            ['handle', 'preHandle', 'setContainer', 'setRequest', 'setRequireCapabilities', 'setRequireLogin'],
+            ['handle', 'setContainer', 'setRequest'],
             $methods,
-            'the segregation keeps every method the monolithic contract had',
+            'no setRequireLogin(), setRequireCapabilities() or preHandle(): the gate decides access',
         );
 
-        // The concrete base still satisfies the full contract unchanged.
+        foreach (['AuthorizationAwareInterface', 'CapabilityRequirementAwareInterface', 'PublicRouteAwareInterface'] as $role) {
+            self::assertFalse(interface_exists('Middag\Framework\Http\Contract\\' . $role), $role . ' is gone');
+        }
+
+        // The concrete base still satisfies the full contract.
         self::assertInstanceOf(ControllerInterface::class, $this->fullController());
     }
 

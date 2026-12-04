@@ -226,11 +226,11 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Auth\DeclarationScope`
 - `Middag\Framework\Http\Auth\RequirementScope`
 - `Middag\Framework\Http\Auth\SessionAuthenticator`
+- `Middag\Framework\Http\Auth\SessionCapabilityChecker`
 - `Middag\Framework\Http\Auth\SessionUserContextResolver`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
-- `Middag\Framework\Http\Contract\AuthorizationAwareInterface`
+- `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`
-- `Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface`
 - `Middag\Framework\Http\Contract\ContainerAwareInterface`
 - `Middag\Framework\Http\Contract\ControllerInterface`
 - `Middag\Framework\Http\Contract\DeferrableInterface`
@@ -238,7 +238,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\FormRequestInterface`
 - `Middag\Framework\Http\Contract\IgnoreFirstLoadInterface`
 - `Middag\Framework\Http\Contract\MergeableInterface`
-- `Middag\Framework\Http\Contract\PublicRouteAwareInterface`
 - `Middag\Framework\Http\Contract\RequestHandlingInterface`
 - `Middag\Framework\Http\Contract\ResponseEmitterInterface`
 - `Middag\Framework\Http\Contract\RouteLoaderInterface`
@@ -273,7 +272,20 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
 - `Middag\Framework\Http\SapiResponseEmitter`
+- `Middag\Framework\Http\Security\AccessDefault`
+- `Middag\Framework\Http\Security\AccessGate`
+- `Middag\Framework\Http\Security\AccessOutcome`
+- `Middag\Framework\Http\Security\AccessRequirementReader`
+- `Middag\Framework\Http\Security\AccessRequirements`
+- `Middag\Framework\Http\Security\AccessSource`
+- `Middag\Framework\Http\Security\Conformance\AccessConformanceFixture`
+- `Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase`
+- `Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase`
+- `Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase`
 - `Middag\Framework\Http\Security\CsrfTokenManager`
+- `Middag\Framework\Http\Security\RouteAccessReport`
+- `Middag\Framework\Http\Security\RouteAccessRow`
+- `Middag\Framework\Http\Security\TargetPath`
 - `Middag\Framework\Http\Session\ArraySession`
 - `Middag\Framework\Http\Session\FlashBag`
 - `Middag\Framework\Http\Session\NativeSession`
@@ -656,6 +668,80 @@ lists the events in order and where each piece of the framework runs.
   request is the one the kernel dispatched, taken from the request stack; the
   composition entry point is the one place that reads the globals.
 
+## Security defaults
+
+Access is decided by one function, `AccessGate::decide()`, which the listener
+`RouteAccessListener` calls on `kernel.controller` at priority 128, before the
+route middleware, the controller lifecycle and the resolution of the action's
+arguments. It checks login, then capability, and the first check that fails ends
+the decision: an anonymous caller gets "login required", never a capability
+error. `AccessRequirementReader` is the only code that reads `#[Auth]`. CSRF
+stays where it is (`VerifyCsrfMiddleware` of the standalone kernel) until it
+joins the gate.
+
+**#1. With an authenticator bound, a route without `#[Auth]` requires login.**
+`#[Auth(login: false)]` in the body of the concrete controller declares a route
+public; without an authenticator a route without `#[Auth]` is public. The
+`AccessDefault` (`RequireLogin` or `Public`) is derived from the authenticator
+unless the composition sets the parameter `middag.access_default`, and a pair
+that disagrees fails the boot. Test:
+`tests/Http/Security/AccessDefaultMatrixTest::everyRowOfTheMatrixAnswersItsStatus`
+(authenticator yes or no, four kinds of declaration, three callers, the status
+of each row). `middag:routes:access --changed` lists the routes whose access
+changes because an authenticator is bound, and `--strict` makes the exit status 1
+when there is one; `--format=json` is stable for a diff in CI.
+
+**#2. A declaration whose port is missing fails the boot, and fails closed at
+runtime.** `AccessConfigurationPass` throws a `LogicException` that names the
+route (when its `#[Route]` can be read), the class and the action, and the
+missing port, for `#[Auth]` with no `AuthenticatorInterface` and for a
+capability with no `CapabilityCheckerInterface`. What the boot cannot see (a
+closure, a gate assembled by hand) is refused at runtime: a missing
+authenticator is a 401 for every client and never a redirect, a missing or
+throwing checker is a 403, a throwing authenticator refuses. Tests:
+`tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest::theBootThrowsAndNamesTheRouteAndTheClass`,
+`tests/Http/DependencyInjection/AccessConfigurationPassTest` and
+`tests/Http/EventListener/RouteAccessListenerTest::aMissingAuthenticatorAnswers401AndNeverGrants`.
+
+**#15. The resolver, the middleware and the action do not run before login and
+capability are decided.** A refused request never reaches the route middleware,
+the controller lifecycle, argument coercion or DTO validation: an anonymous
+caller gets a 401, not a 422. Tests:
+`tests/Http/KernelListenerOrderTest::gateThenMiddlewareThenArguments`,
+`tests/Http/KernelListenerOrderTest::anAnonymousCallerGets401NotAValidationError`
+and the conformance test `tests/Conformance/AccessInvariantTest`.
+
+How a refusal is answered: an Inertia visit gets a 409 with `X-Inertia-Location`
+set to the login URL; a client that expects JSON gets a 401 with
+`WWW-Authenticate` (`Session` by default; the parameter `middag.auth_challenge`
+sets another scheme, and it is read when the container compiles, so a value set
+after `HttpKernelFactory::register()` still applies); a browser gets a 303 to the
+login URL, and when the request carries a Symfony session the requested page is
+saved in it under `TargetPath::KEY` (a request built from PSR-7 carries none
+until the session listeners arrive (FW-021), so nothing is saved there); a refused capability is a
+403 with the code `forbidden`. Each of these is raised through
+`RefuseController`, so the answer is the same on Symfony 7.4 and 8.x. The
+controller and the services it injects are built before the gate decides, as in
+Symfony, so a constructor must do no work with effects. A login path that starts with `/` is relative to
+the application entry point and gets the request's base URL; a value with a
+scheme and a host is used as given.
+
+`#[Auth]` is repeatable and may target a function (a closure). Declarations are
+joined and every one must be granted: login is required if any declaration
+requires it, and the capability requirements are the union of all of them. The
+declarations come from the whole path of the action (the executed method and its
+prototypes, the concrete class, its ancestors, and the traits of all of them);
+an opt-out counts only in the body of the concrete class; `#[Auth]` on an
+interface is refused with a `LogicException`.
+
+The arguments of Symfony's `#[IsGranted]` that `#[Auth]` does not have: `subject`
+(there is no object-level check; a capability is checked in the scope its
+declaration gives), `message` (the refusal message is fixed), `statusCode` and
+`exceptionCode` (a refusal is 401 or 403, with the codes above), `methods` (a
+declaration applies to every HTTP method of the action) and
+`validationFailedStatusCode`. Its attribute is a capability key or definition
+that the host's checker resolves, not a voter attribute.
+
 ## Route attributes
 
 `RouteLoader` reads `#[Route]` with Symfony's `AttributeClassLoader`, so a
@@ -725,6 +811,22 @@ list, `HEAD` is served by a `GET` route without a body, a `GET` or `HEAD`
 request that differs only by a trailing slash, or that reaches an `https`
 route over `http`, is redirected (301) keeping the host, a non-default port
 and the query string, and a route with a higher `priority` is tried first.
+
+### Auth: the user id is `int|string`
+
+`AuthenticatorInterface::login()` takes `int|string`, and `id()`,
+`UserContextResolverInterface::getCurrentUserId()` and `UserContextStamp`
+carry `int|string|null`, so a host whose users are identified by a UUID works
+without a cast. The host converts: an adapter whose ids are integers narrows
+the return types to `?int` (a return type may narrow; `login()` cannot, because
+a parameter type is contravariant), and a consumer of the stamp that needs an
+integer converts it. `UserContextStamp` refuses an empty string with an
+`InvalidArgumentException`. `CommandSerializer` writes the id as it is and reads
+it back with the type it was written with (a numeric string stays a string);
+`null`, an integer and a non-empty string are accepted, and anything else makes
+the decode fail with `MiddagInfrastructureException` as its cause. The standalone
+`SessionCapabilityChecker` grants only the system scope, from the capability
+keys that `login()` stored under `attributes['capabilities']`.
 
 ### Route changes from `2.0.0-rc.9`
 
@@ -883,7 +985,15 @@ for a route closure.
   any response to a request that is not an Inertia visit. A write that must be
   followed by a `GET` passes `Response::HTTP_SEE_OTHER` to `redirectToRoute()`
   or `redirect()`.
-- `jsonResponse()`, `flash()` and `redirectBack()` keep their own names.
+- `jsonResponse()`, `flash()` and `redirectBack(int $status = 303, string $fallback = '/')`
+  keep their own names. `redirectBack()` follows the `Referer` only when it is
+  absolute and has the scheme, host and port of the request, and then only its
+  path and query, which must be a local path (one leading `/`, no `//`, no `\`,
+  no control character); anything else goes to `$fallback`. The 303 after a
+  failed validation applies the same rule, and its fallback is `/` with no base
+  path. Behind a proxy that ends TLS without trusted proxies the request has the
+  `http` scheme while the `Referer` has `https`, so every `Referer` goes to the
+  fallback: safe, and fixed by configuring the trusted proxies.
   `render()` is not part of the base: each host adapter renders its own way.
 - `setContainer()` (`#[Required]`) only stores the container and returns the
   previous one, as Symfony's; `ContainerAwareInterface::setContainer()` has
@@ -891,8 +1001,10 @@ for a route closure.
   request the kernel dispatches and runs the `initializeRequest()` hook, which
   fills `$params` and `$payload` from it; the controller never builds a
   request from the PHP globals.
-- Host extension points: `preHandle()` (run by the host adapter's listener below the gate, never by the generic kernel), `handle()` (the adapter's page flow, never called by the kernel),
-  and `initializeRequest()` (a subclass calls the parent).
+- Host extension points: `handle()` (the adapter's page flow, never called by
+  the kernel) and `initializeRequest()` (a subclass calls the parent). The base
+  carries no access code and no `setRequireLogin()` or `setRequireCapabilities()`:
+  a controller declares `#[Auth]` and the gate decides before it runs.
 - `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate
   to `InertiaAdapter`.
 - `Http\Controller\ApiResponses` is the trait with the API helpers:

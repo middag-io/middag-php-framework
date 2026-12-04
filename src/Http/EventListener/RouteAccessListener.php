@@ -14,13 +14,14 @@ namespace Middag\Framework\Http\EventListener;
 
 use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
-use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
-use Middag\Framework\Http\Contract\CapabilityRequirementAwareInterface;
-use Middag\Framework\Http\Contract\ControllerInterface;
-use Middag\Framework\Http\Contract\PublicRouteAwareInterface;
 use Middag\Framework\Http\Request\ExpectsJson;
-use Middag\Framework\Http\Routing\ActionAttributeReader;
+use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Http\Security\AccessOutcome;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\TargetPath;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -29,140 +30,110 @@ use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * The access gate, on `kernel.controller` (priority 128): before the route
+ * The access gate on `kernel.controller` (priority 128): before the route
  * middleware (64), the controller lifecycle (40) and the resolution of the
- * action's arguments.
+ * action's arguments. It reads the requirements of whatever handler the route
+ * resolved ({@see AccessRequirementReader::forCallable()}: a controller action,
+ * an invokable, a closure) and asks {@see AccessGate::decide()}. It decides
+ * nothing itself; it only turns the outcome into an answer.
  *
- * It reads the `#[Auth]` of the action along its whole path
- * ({@see ActionAttributeReader::auth()}), forwards it to the controller as the
- * controller bases read it (`setRequireLogin()`, `setRequireCapabilities()`,
- * the rich requirements for a controller that opts in, and
- * `disableAuthentication()` for `#[Auth(login: false)]`), and decides:
+ * | Outcome | Answer |
+ * |---|---|
+ * | `LoginRequired`, Inertia visit | 409 with `X-Inertia-Location` set to the login URL |
+ * | `LoginRequired`, client that expects JSON | {@see MiddagAuthenticationException} (401 with `WWW-Authenticate`) |
+ * | `LoginRequired`, browser | 303 to the login URL, the requested page saved in {@see TargetPath} |
+ * | `LoginRequired`, no authenticator bound | 401 for every client, never a redirect |
+ * | `CapabilityDenied` | {@see MiddagAuthorizationException} (403) |
  *
- * - an action that requires login, with no {@see AuthenticatorInterface} bound,
- *   is refused with a 401: the gate fails closed, it never lets the action
- *   run unchecked;
- * - with an authenticator whose `check()` is false: an Inertia visit gets a 409
- *   with `X-Inertia-Location`, a JSON client a 401
- *   ({@see MiddagAuthenticationException}), any other request a 303 to the
- *   login path;
- * - a handler that is not a controller instance but declares `#[Auth]` (a
- *   closure, an invokable, a static action) is refused with a `LogicException`,
- *   because the gate can apply `#[Auth]` only to a controller.
- *
- * A refusal answers through {@see RefuseController}, so the arguments of the
- * refused action are never resolved. An action with no `#[Auth]` anywhere is
- * open; the default of undeclared actions belongs to the access invariant.
+ * Every refusal, a redirect or a 401/403 exception, answers through
+ * {@see RefuseController}, so the arguments of the refused action are never
+ * resolved and the exception is raised when the replacement controller runs,
+ * not from this listener. A path-style login path (`/login`) is
+ * relative to the application entry point and gets the request's base URL; a
+ * value with a scheme and host is used as given. The gate applies to
+ * sub-requests too.
  *
  * Extension point for a host adapter: the gate has no overridable step. A
  * platform check (a CSRF opt-out, a sesskey, a nonce) is a `kernel.controller`
  * listener registered below priority 64, which runs after the gate has
- * accepted and may read the platform attributes of the controller.
+ * accepted.
  *
  * @api
  */
 final readonly class RouteAccessListener
 {
     public function __construct(
-        private ?AuthenticatorInterface $authenticator = null,
-        private ActionAttributeReader $reader = new ActionAttributeReader(),
+        private AccessGate $gate,
+        private AccessRequirementReader $reader,
+        private ?AuthenticatorInterface $authenticator,
+        private string $challenge = 'Session',
+        private ?LoggerInterface $logger = null,
     ) {}
 
     #[AsEventListener(event: KernelEvents::CONTROLLER, priority: 128)]
     public function __invoke(ControllerEvent $event): void
     {
         try {
-            $target = $this->reader->actionOf($event->getController());
-
-            if (null === $target) {
-                return;
-            }
-
-            [$handler, $method] = $target;
-
-            if (!$handler instanceof ControllerInterface) {
-                $this->reader->refuseUncheckedHandler($handler, $method);
-
-                return;
-            }
+            $requirements = $this->reader->forCallable($event->getController());
         } catch (LogicException $logicException) {
+            $this->logger?->error('The access of a route cannot be read; the request is refused.', ['exception' => $logicException]);
             RefuseController::fail($event, $logicException);
 
             return;
         }
 
-        $auth = $this->reader->auth($handler, $method);
-
-        $this->forward($handler, $auth);
-
-        if (!$auth instanceof Auth || !$auth->login) {
-            return;
-        }
-
         $request = $event->getRequest();
 
+        switch ($this->gate->decide($requirements, $request)) {
+            case AccessOutcome::Granted:
+                return;
+
+            case AccessOutcome::CapabilityDenied:
+                RefuseController::fail($event, new MiddagAuthorizationException('Access denied.'));
+
+                return;
+
+            case AccessOutcome::LoginRequired:
+                $this->refuseLogin($event, $request);
+        }
+    }
+
+    private function refuseLogin(ControllerEvent $event, Request $request): void
+    {
         if (!$this->authenticator instanceof AuthenticatorInterface) {
-            throw new MiddagAuthenticationException('Authentication required.');
-        }
+            RefuseController::fail($event, new MiddagAuthenticationException('Authentication required.', $this->challenge));
 
-        if ($this->authenticator->check()) {
             return;
         }
 
-        RefuseController::apply($event, $this->refusal($request, $this->authenticator));
+        $inertia = $request->headers->has('X-Inertia');
+
+        if (!$inertia && ExpectsJson::check($request)) {
+            RefuseController::fail($event, new MiddagAuthenticationException('Authentication required.', $this->challenge));
+
+            return;
+        }
+
+        if ($request->hasSession()) {
+            TargetPath::save($request->getSession(), $request);
+        }
+
+        $url = $this->loginUrl($request, $this->authenticator);
+
+        RefuseController::apply($event, $inertia
+            ? new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $url])
+            : new RedirectResponse($url, Response::HTTP_SEE_OTHER));
     }
 
     /**
-     * The answer to an unauthenticated visit: an Inertia visit gets the 409 the
-     * client turns into a full visit to the login page, a browser a 303 to the
-     * login path. A JSON client gets the 401, thrown.
-     *
-     * @throws MiddagAuthenticationException
+     * A login path that starts with a single `/` is relative to the application
+     * entry point, so the request's base URL is prefixed; any other value (a
+     * full URL with scheme and host) is used as given.
      */
-    private function refusal(Request $request, AuthenticatorInterface $authenticator): Response
+    private function loginUrl(Request $request, AuthenticatorInterface $authenticator): string
     {
-        if ($request->headers->get('X-Inertia')) {
-            return new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $authenticator->loginPath()]);
-        }
+        $path = $authenticator->loginPath();
 
-        if (ExpectsJson::check($request)) {
-            throw new MiddagAuthenticationException('Authentication required.');
-        }
-
-        return new RedirectResponse($authenticator->loginPath(), Response::HTTP_SEE_OTHER);
-    }
-
-    /**
-     * Forwards the declared `#[Auth]` to the controller: the login flag, the
-     * string capability surface and, for a controller that opts in, the rich
-     * requirement list; a public route is signalled to a controller that runs
-     * an authentication pass of its own.
-     */
-    private function forward(ControllerInterface $controller, ?Auth $auth): void
-    {
-        if (!$auth instanceof Auth) {
-            return;
-        }
-
-        if (!$auth->login) {
-            if ($controller instanceof PublicRouteAwareInterface) {
-                $controller->disableAuthentication();
-            }
-
-            return;
-        }
-
-        $controller->setRequireLogin();
-
-        // String surface: the union of capabilities with the nearest declared
-        // context and instance id. Exact only when every declaration on the path
-        // shares one scope; the requirements below keep each capability's own.
-        if ([] !== $auth->capabilities) {
-            $controller->setRequireCapabilities($auth->capabilities, $auth->context, $auth->instanceId);
-        }
-
-        if ([] !== $auth->requirements && $controller instanceof CapabilityRequirementAwareInterface) {
-            $controller->setRequireCapabilityRequirements($auth->requirements);
-        }
+        return str_starts_with($path, '/') && !str_starts_with($path, '//') ? $request->getBaseUrl() . $path : $path;
     }
 }

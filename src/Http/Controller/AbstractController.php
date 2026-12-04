@@ -17,6 +17,8 @@ use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
 use Middag\Framework\Http\Request\ExpectsJson;
+use Middag\Framework\Http\Security\RefererTarget;
+use Middag\Framework\Http\Security\TargetPath;
 use Middag\Framework\Http\Session\FlashBag;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -134,40 +136,12 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
      * Host extension point: the adapter's entry point for its page flow.
      *
      * Empty by default. The kernel invokes the route-matched action, not this
-     * method; a host adapter overrides it to apply its login, context and page
-     * setup, and calls it from its own flow (from {@see self::preHandle()} or
-     * before rendering).
+     * method; a host adapter overrides it to apply its page setup, and calls it
+     * from its own flow or before rendering. Access is decided by the gate
+     * before the controller runs: a controller declares `#[Auth]` and carries
+     * no access code.
      */
     public function handle(): void {}
-
-    /**
-     * Host extension point: runs before every route-matched action.
-     *
-     * The kernel calls it on `kernel.controller` at priority 96, after the
-     * access gate has checked login and forwarded the route's `#[Auth]`
-     * (`setRequireLogin()`, `setRequireCapabilities()`), and before the route
-     * middleware and the action's arguments. Empty by default; a host adapter
-     * overrides it to check the forwarded capabilities and its own platform
-     * rules, or to call {@see self::handle()}. A throw refuses the request.
-     * Until the access lot moves the capability check into the gate, a host
-     * that declares `#[Auth(capabilities: ...)]` relies on this check.
-     */
-    public function preHandle(): void {}
-
-    /**
-     * Mark the controller as requiring an authenticated session.
-     *
-     * Platform adapters override to apply platform-specific login checks.
-     */
-    public function setRequireLogin(): void {}
-
-    /**
-     * Declare capabilities the current user must hold.
-     *
-     * @param array<int, string> $capabilities
-     * @param string             $context      Platform-specific context type the adapter interprets
-     */
-    public function setRequireCapabilities(array $capabilities, string $context = 'system', int $instanceId = 0): void {}
 
     /**
      * The container the base helpers read: the subscribed services.
@@ -283,19 +257,22 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
     }
 
     /**
-     * Redirect back to the referring page, defaulting to "/".
+     * Redirect back to the referring page.
      *
      * The "G" of post-redirect-get. Defaults to 303 so the Inertia client
      * re-GETs the previous page, where {@see ShareFlashMiddleware}
      * surfaces any flashed messages/errors.
+     *
+     * The `Referer` is followed only when it is absolute and has the scheme,
+     * host and port of the current request, and only its path and query are
+     * used, after the local-path rule of {@see TargetPath::pull()}: a single
+     * leading `/`, no `//`, no `\`, no control character. A foreign host, a
+     * relative or missing `Referer` and a path that fails the rule all go to
+     * `$fallback`.
      */
-    protected function redirectBack(int $status = Response::HTTP_SEE_OTHER): RedirectResponse
+    protected function redirectBack(int $status = Response::HTTP_SEE_OTHER, string $fallback = '/'): RedirectResponse
     {
-        $target = '/';
-
-        if ($this->request instanceof Request) {
-            $target = $this->request->headers->get('referer') ?: '/';
-        }
+        $target = $this->request instanceof Request ? RefererTarget::resolve($this->request, $fallback) : $fallback;
 
         return new RedirectResponse($target, $status);
     }

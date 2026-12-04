@@ -16,6 +16,7 @@ use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Psr15\Psr15RequestHandler;
@@ -28,6 +29,7 @@ use Middag\Framework\Tests\Http\Fixture\MiddlewareController;
 use Middag\Framework\Tests\Http\Fixture\OuterMiddleware;
 use Middag\Framework\Tests\Http\Fixture\PlainActionController;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
+use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -329,25 +331,26 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('guarded', new Route('/guarded', ['_controller' => [AuthPolicyController::class, 'guarded']]));
 
-        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => $this->loggedIn()])->handle(new ServerRequest('GET', '/guarded'));
+        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => $this->loggedIn(), CapabilityCheckerInterface::class => new StubCapabilityChecker()])->handle(new ServerRequest('GET', '/guarded'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('guarded', (string) $response->getBody());
     }
 
     #[Test]
-    public function publicRouteDisablesControllerAuthentication(): void
+    public function aPublicRouteIsNotCheckedForLoginOrCapability(): void
     {
         $routes = new RouteCollection();
         $routes->add('open', new Route('/open', ['_controller' => [AuthPolicyController::class, 'open']]));
 
-        $kernel = $this->kernel($routes, [AuthPolicyController::class]);
-        $response = $kernel->handle(new ServerRequest('GET', '/open'));
-        $controller = $kernel->container->get(AuthPolicyController::class);
-        self::assertInstanceOf(AuthPolicyController::class, $controller);
+        // A logged-out caller, no capability checker: the class-level #[Auth]
+        // would refuse both, the opt-out on the action wins. The missing checker
+        // is the point of the test, so the boot check, which refuses it, is off.
+        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => new SessionAuthenticator(new ArraySession())], accessBootCheck: false)
+            ->handle(new ServerRequest('GET', '/open'));
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertTrue($controller->authDisabled, 'a public route signals the controller to skip its own auth');
+        self::assertStringContainsString('open', (string) $response->getBody());
     }
 
     #[Test]
@@ -356,7 +359,9 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('plain-auth', new Route('/plain-auth', ['_controller' => [GatedController::class, 'plain']]));
 
-        $response = $this->kernel($routes, [GatedController::class])->handle(new ServerRequest('GET', '/plain-auth'));
+        // No authenticator is bound while the fixture declares #[Auth] on another
+        // action: the runtime answer is the subject, so the boot check is off.
+        $response = $this->kernel($routes, [GatedController::class], accessBootCheck: false)->handle(new ServerRequest('GET', '/plain-auth'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('plain', (string) $response->getBody());
@@ -428,9 +433,9 @@ final class HttpKernelTest extends TestCase
      * @param list<class-string>    $services    route middleware services
      * @param array<string, object> $instances   prebuilt services (authenticator, renderer)
      */
-    private function kernel(RouteCollection $routes, array $controllers = [], array $services = [], array $instances = []): ContainerKernel
+    private function kernel(RouteCollection $routes, array $controllers = [], array $services = [], array $instances = [], bool $accessBootCheck = true): ContainerKernel
     {
-        return ContainerKernel::build($routes, $controllers, services: $services, instances: $instances);
+        return ContainerKernel::build($routes, $controllers, services: $services, instances: $instances, accessBootCheck: $accessBootCheck);
     }
 
     private function loggedIn(): SessionAuthenticator

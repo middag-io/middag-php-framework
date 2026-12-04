@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Attribute;
 
 use Attribute;
+use LogicException;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
@@ -44,19 +45,23 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  *   inherited method is ignored.
  * - Declaring #[Auth] on an interface is refused with a LogicException.
  *
- * Only controllers (ControllerInterface, invokable ones included) pass the
- * #[Auth] gate. A controller class the container does not hold is built only
- * when its constructor has no parameters; otherwise it must be registered. A
- * handler that is not a controller and declares #[Auth] is refused. A
- * first-class callable of a controller action (`$controller->act(...)`,
- * `Closure::fromCallable()`, actions answered by `__call` included) is routed as
- * that controller action. A named closure of a static controller action
- * (`__callStatic` included) or of a handler under #[Auth] is refused, and so is a
- * closure that declares #[Auth] or #[Middleware] itself: closures are not
- * gated. Anonymous closures are not read, so only route middleware protects them.
- * The exception fails closed: an anonymous closure defined inside a controller
- * whose `__call` (or `__callStatic`) answers the name `{closure}` counts as
- * named, so it goes through that controller's gate.
+ * - A target that opts out (`login: false`) declares nothing else: an opt-out
+ *   with capabilities or requirements, in one attribute or in two on one target,
+ *   is refused with a LogicException, because the capability would otherwise be
+ *   dropped without a word.
+ *
+ * Any callable the route resolves is read, so a handler needs no interface to be
+ * gated. A first-class callable of a controller action (`$controller->act(...)`,
+ * `Closure::fromCallable()`, actions answered by `__call` included, and a static
+ * action read through the class it is called on) is read as that controller
+ * action. An invokable object is read as its `__invoke` action. An anonymous
+ * closure, or a function, is read from its own attributes only: it inherits
+ * nothing from the class around it, and when it declares nothing the access
+ * default decides (login is required when an authenticator is bound).
+ *
+ * The gate decides after the kernel has resolved the controller, so the
+ * constructor of a controller and of the services it takes runs even for a
+ * caller who is then refused: keep them free of work with effects.
  *
  * Platform adapters should prefer `requirements` for rich authorization data.
  * The `capabilities`, `context`, and `instanceId` fields are the string
@@ -64,7 +69,7 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  *
  * @api
  */
-#[Attribute(Attribute::TARGET_METHOD | Attribute::TARGET_CLASS)]
+#[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE)]
 final readonly class Auth
 {
     /**
@@ -83,6 +88,8 @@ final readonly class Auth
      * @param string                                                                                                                           $context      Context type applied to string capability checks
      * @param int                                                                                                                              $instanceId   Instance ID for non-global context scopes
      * @param list<CapabilityDefinitionInterface|CapabilityReference|CapabilityRequirement|class-string<CapabilityDefinitionInterface>|string> $requirements Rich requirements adapters can resolve without string-only loss
+     *
+     * @throws LogicException when `login` is false and a capability or requirement is declared
      */
     public function __construct(
         public bool $login = true,
@@ -92,6 +99,11 @@ final readonly class Auth
         array $requirements = [],
     ) {
         $this->requirements = CapabilityRequirement::listFrom([...$capabilities, ...$requirements]);
+
+        if (!$login && [] !== $this->requirements) {
+            throw new LogicException('#[Auth(login: false)] opens the route to everyone, so it cannot also declare capabilities or requirements: drop one of them.');
+        }
+
         $this->capabilities = array_values(array_filter(
             array_map(
                 static fn (CapabilityRequirement $requirement): ?string => $requirement->key(),

@@ -33,7 +33,7 @@ The controller contract is the union of two host-neutral role interfaces:
 - A host whose dispatch model is not the kernel's request cycle implements only the roles it can serve. The framework gains no host-shaped surface. A role fixes method signatures, not how a failure is reported.
 - **Access is not a role.** `AuthorizationAwareInterface`, `CapabilityRequirementAwareInterface` and `PublicRouteAwareInterface` do not exist in the framework, and neither do their methods `setRequireLogin()`, `setRequireCapabilities()`, `setRequireCapabilityRequirements()` and `disableAuthentication()`. The kernel does not forward access to a controller. Login, capability and CSRF are decided by the listener of FW-020, before the controller is called.
 - **`preHandle()` is not on the generic controller base.** It belongs to Moodle's `MoodleControllerInterface`, next to `handle()`. The generic base has `setRequest()`, which stores the request and calls the protected per-request hook `initializeRequest()` (FW-022). `ControllerLifecycleListener` (FW-001) calls `setRequest()` on `kernel.controller` at priority 40: after the access gate (128) and the route middleware refusal phase (64), before argument resolution. It never runs for a refused request.
-- **Moodle's `preHandle()` runs the host's page and course checks.** The Moodle adapter's listener, at the same priority 40, calls `preHandle()` on a controller that implements `MoodleControllerInterface`. The Moodle page controller sets up the page and course context there (`configureRoute()`, `completeRoute()`) and applies the enrolment check of `require_login($course, $cm)`. Both need the course and the activity module, which no generic port can express, and both must run before the arguments and the action. This is the one host-level access check outside the gate, a deliberate exception that FW-020 names. Login, capability and CSRF stay in the gate.
+- **Moodle's `preHandle()` runs the host's page and course checks.** The Moodle adapter's listener, at priority 40 and registered after the framework's lifecycle listener (so the request is already set), calls `preHandle()` on a controller that implements `MoodleControllerInterface`. The Moodle page controller sets up the page and course context there (`configureRoute()`, `completeRoute()`) and applies the enrolment check of `require_login($course, $cm)`. Both need the course and the activity module, which no generic port can express, and both must run before the arguments and the action. This is the one host-level access check outside the gate, a deliberate exception that FW-020 names. Login, capability and CSRF stay in the gate.
 - **`handle()` is not part of the framework.** The framework kernel never calls it. The host entries that need it are all in Moodle, and each calls it from its own flow:
   - the page `render()` path calls `handle()` to resolve the context and set up `$PAGE` for the course or activity module. The enrolment check is not here: it runs in `preHandle()`, before the action;
   - `setForm()` builds a form outside a kernel route and calls the page lifecycle itself;
@@ -65,13 +65,13 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/framework-bundle` 7.
 
 | Clause | Test | State |
 |---|---|---|
-| The controller contract is the union of the two roles | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceComposesTheTwoRoles) | planned |
-| The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | planned |
+| The controller contract is the union of the two roles | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceComposesTheTwoRoles) | implemented |
+| The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | implemented |
 | An adapter may adopt a single role | tests/Http/Contract/ControllerInterfaceSegregationTest (anAdapterMayAdoptASingleRoleWithoutTheLifecycle) | coded |
-| The kernel injects the container and the request after the gate and the middleware refusal phase | tests/Http/EventListener/ControllerLifecycleListenerTest (setRequestRunsAfterTheGateAtPriority40) | planned |
-| A refused request never reaches the lifecycle listener | tests/Http/EventListener/ControllerLifecycleListenerTest (aRefusedRequestSkipsTheLifecycle) | planned |
-| The framework kernel never calls `handle()` or `preHandle()` | tests/Http/EventListener/ControllerLifecycleListenerTest (theKernelNeverCallsHandleOrPreHandle) | planned |
-| The request-handling role has `setRequest()` and no `preHandle()` | tests/Http/Contract/ControllerInterfaceSegregationTest (requestHandlingHasOnlySetRequest) | planned |
+| The kernel injects the container and the request after the gate and the middleware refusal phase | tests/Http/EventListener/ControllerLifecycleListenerTest (setRequestRunsAfterTheGateAtPriority40) | implemented |
+| A refused request never reaches the lifecycle listener | tests/Http/EventListener/ControllerLifecycleListenerTest (aRefusedRequestSkipsTheLifecycle) | implemented |
+| The framework kernel never calls `handle()` or `preHandle()` | tests/Http/EventListener/ControllerLifecycleListenerTest (theKernelNeverCallsHandleOrPreHandle) | implemented |
+| The request-handling role has `setRequest()` and no `preHandle()` | tests/Http/Contract/RequestHandlingRoleTest (requestHandlingHasSetRequestAndNoPreHandle) | implemented |
 
 ## Consumer impact
 

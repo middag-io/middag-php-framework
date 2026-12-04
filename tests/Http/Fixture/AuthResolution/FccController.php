@@ -45,6 +45,7 @@ final class FccController extends AbstractController
         return new JsonResponse(['area' => 'pub-mw']);
     }
 
+    #[Auth(login: false)]
     public function open(): JsonResponse
     {
         ++self::$calls;

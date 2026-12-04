@@ -14,11 +14,14 @@ namespace Middag\Framework\Http;
 
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
+use Middag\Framework\Http\Console\RoutesAccessCommand;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Controller\LocatorControllerResolver;
+use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\ControllerResultListener;
 use Middag\Framework\Http\EventListener\CorsListener;
@@ -34,6 +37,9 @@ use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Routing\ActionAttributeReader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RequestContextHolder;
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Http\Session\FlashBag;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
@@ -48,6 +54,7 @@ use Middag\Framework\Translation\Contract\TranslatorInterface;
 use Middag\Framework\Translation\FallbackTranslator;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -94,7 +101,7 @@ use Symfony\Component\Routing\RouteCollection;
  * it before the call, `kernel.default_locale` and `middag.exceptions_mapping`.
  * The services it does not own and the host may bind first: `RouteCollection`,
  * `RequestContext`, an `ExceptionRendererInterface`, an
- * `AuthenticatorInterface`, a PSR-3 `LoggerInterface`, a
+ * `AuthenticatorInterface`, a `CapabilityCheckerInterface`, a PSR-3 `LoggerInterface`, a
  * `ResponseEmitterInterface`. Each is guarded, so the host's binding wins.
  *
  * ```php
@@ -125,6 +132,15 @@ final readonly class HttpKernelFactory
 
     /** The id of the shared reader of `#[Auth]` and `#[Middleware]`. */
     public const string ATTRIBUTE_READER_ID = 'middag.action_attribute_reader';
+
+    /** The id of the access gate, the one function that decides login and capability. */
+    public const string ACCESS_GATE_ID = 'middag.access_gate';
+
+    /** The id of the `middag:routes:access` command, when `symfony/console` is installed. */
+    public const string ROUTES_ACCESS_COMMAND_ID = 'middag.command.routes_access';
+
+    /** The id of the reader of `#[Auth]`, the only code that reads it. */
+    public const string ACCESS_READER_ID = 'middag.access_requirement_reader';
 
     /**
      * Log levels the framework fixes for Symfony's own HTTP exceptions; a host
@@ -167,6 +183,7 @@ final readonly class HttpKernelFactory
         self::registerSymfonyListeners($container);
         self::registerFrameworkListeners($container);
         self::registerInertiaEntry($container);
+        self::registerConsole($container);
 
         // A route middleware is found through the locator of this tag.
         $container->registerForAutoconfiguration(RouteMiddlewareInterface::class)
@@ -326,9 +343,18 @@ final readonly class HttpKernelFactory
             new Reference(ControllerLocatorPass::LOCATOR_ID),
             '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
         ]);
+        if (!$container->hasParameter('middag.auth_challenge')) {
+            $container->setParameter('middag.auth_challenge', 'Session');
+        }
+
+        self::registerAccess($container);
+
         self::listener($container, 'middag.listener.route_access', RouteAccessListener::class, [
+            new Reference(self::ACCESS_GATE_ID),
+            new Reference(self::ACCESS_READER_ID),
             new Reference(AuthenticatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            $reader,
+            '%middag.auth_challenge%',
+            new Reference(self::ERROR_LOGGER_ID),
         ]);
         self::listener($container, 'middag.listener.route_middleware', RouteMiddlewareListener::class, [
             new Reference(RouteMiddlewareLocatorPass::LOCATOR_ID),
@@ -354,6 +380,54 @@ final readonly class HttpKernelFactory
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)
             ->setArguments([new Definition(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
             ->addTag('kernel.event_subscriber');
+    }
+
+    /**
+     * The access gate and the reader of `#[Auth]`. The ports reach the gate by
+     * constructor, as optional references: a reference keeps a private service
+     * alive through the compile, so an authenticator that nothing else injects
+     * is not dropped and the gate is never missing it by accident. The default
+     * is derived from the authenticator (bound: login required, else public)
+     * unless the composition sets `middag.access_default`; the value given here
+     * is the one at registration time, and the access configuration pass
+     * derives it again from the container it compiles, so an authenticator
+     * bound after this call is still seen. The pass also fails the boot for a
+     * pair that disagrees.
+     */
+    private static function registerAccess(ContainerBuilder $container): void
+    {
+        $optional = static fn (string $id): Reference => new Reference($id, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+
+        $container->register(self::ACCESS_READER_ID, AccessRequirementReader::class);
+        $container->register(self::ACCESS_GATE_ID, AccessGate::class)
+            ->setArguments([
+                '$authenticator' => $optional(AuthenticatorInterface::class),
+                '$capabilities' => $optional(CapabilityCheckerInterface::class),
+                '$default' => AccessDefault::forAuthenticator($container->has(AuthenticatorInterface::class)),
+                '$logger' => new Reference(self::ERROR_LOGGER_ID),
+            ])
+            ->addTag(AccessConfigurationPass::DERIVED_DEFAULT_TAG);
+    }
+
+    /**
+     * The `middag:routes:access` command, only when `symfony/console` is
+     * installed. A host's console application finds it by the `console.command`
+     * tag, and the host-entry tag keeps the service from being dropped.
+     */
+    private static function registerConsole(ContainerBuilder $container): void
+    {
+        if (!class_exists(Command::class)) {
+            return;
+        }
+
+        $container->register(self::ROUTES_ACCESS_COMMAND_ID, RoutesAccessCommand::class)
+            ->setArguments([
+                new Reference(RouteCollection::class),
+                new Reference(self::ACCESS_READER_ID),
+                '$authenticatorBound' => $container->has(AuthenticatorInterface::class),
+            ])
+            ->addTag('console.command', ['command' => 'middag:routes:access'])
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
     }
 
     /**

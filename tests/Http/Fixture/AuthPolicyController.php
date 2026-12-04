@@ -13,22 +13,19 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Fixture;
 
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Contract\PublicRouteAwareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 /**
  * Controller fixture exercising the kernel's #[Auth] resolution:
  * a class-level #[Auth] with capabilities (inherited by actions that declare
- * none) and a public route that opts into {@see PublicRouteAwareInterface}.
+ * none) and a public route that opts out of it.
  *
  * @internal
  */
 #[Auth(login: true, capabilities: ['mod/foo:edit'])]
-final class AuthPolicyController extends AbstractController implements PublicRouteAwareInterface
+final class AuthPolicyController extends AbstractController
 {
-    public bool $authDisabled = false;
-
     /** No method-level #[Auth]: the class-level attribute (login + caps) applies. */
     public function guarded(): JsonResponse
     {
@@ -40,10 +37,5 @@ final class AuthPolicyController extends AbstractController implements PublicRou
     public function open(): JsonResponse
     {
         return new JsonResponse(['area' => 'open']);
-    }
-
-    public function disableAuthentication(): void
-    {
-        $this->authDisabled = true;
     }
 }

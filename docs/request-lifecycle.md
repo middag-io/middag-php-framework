@@ -17,8 +17,8 @@ host entry          Request built once (the only place that reads the globals)
 kernel.request      debug mark -> CORS preflight -> default locale -> router -> locale
                     (a response set here skips everything up to kernel.response)
 controller          Symfony's controller resolver, over the controller locator
-kernel.controller   access gate -> setRequest + preHandle() -> route middleware
-                    before() -> adapter listeners -> setRequest (other handlers)
+kernel.controller   access gate (login, then capability) -> route middleware
+                    before() -> adapter listeners -> setRequest
 arguments           Symfony's ArgumentResolver, with the framework's value resolvers
 kernel.controller_arguments   #[Cache] 304 -> #[Map*] payload resolver
 action              the controller runs
@@ -64,11 +64,10 @@ resolver and stays a 500.
 
 | Priority | Piece | What it does |
 |---|---|---|
-| 128 | `RouteAccessListener` | the gate checks login. It fails closed: `#[Auth(login)]` without an authenticator is a 401. It forwards the `#[Auth]` of the action to the controller (`setRequireLogin()`, `setRequireCapabilities()`). It refuses through `RefuseController`, so the action's arguments are never resolved and later listeners do not run. Until the access lot, the capability check comes through `preHandle()` (next row); the access lot moves capability and CSRF into the gate |
-| 96 | `ControllerLifecycleListener::preHandle` | a `ControllerInterface` gets the request (`setRequest()`) and then `preHandle()`, before the route middleware, as the earlier kernel did. A host controller base checks the forwarded capabilities there; a `preHandle()` that throws refuses the request before any middleware, argument or action. The access lot removes `preHandle()` from the generic contract and this call together |
+| 128 | `RouteAccessListener` | the access gate. It reads the requirements of whatever handler the route resolved (a controller action, an invokable, a closure) with `AccessRequirementReader` and asks `AccessGate::decide()`, which checks login and then capability; the first check that fails ends the decision. A route without `#[Auth]` requires login when an authenticator is bound and is public otherwise; `#[Auth(login: false)]` makes a route public. An Inertia visit that needs login gets a 409 with `X-Inertia-Location`, a client that expects JSON gets a 401 with `WWW-Authenticate`, a browser gets a 303 to the login URL (under the request's base path) and the requested page is saved in the session when the request carries one (a request built from PSR-7 has none yet); `#[Auth]` with no authenticator bound is a 401 for every client, never a redirect. A refused capability is a 403 (`forbidden`); a missing or throwing checker is a 403 too. Every refusal goes through `RefuseController`, so the action's arguments are never resolved and later listeners do not run. The controller and the services it injects are built before the gate decides, so a constructor must do no work with effects; the gate applies to sub-requests too. The listener receives its ports by constructor and never reads the container |
 | 64 | `RouteMiddlewareListener::before` | route middleware, first phase: `before()` outermost first, the first `Response` refuses the request |
 | 63 and below | adapter listeners | the extension point of a host adapter: a platform check (a CSRF opt-out, a nonce) registered with the tag of the event dispatcher. Priority 64 and above is reserved and refused when the container compiles. An adapter listener that needs the request set on the controller runs below priority 40 |
-| 40 | `ControllerLifecycleListener` | hands the request (`setRequest()`) to a `RequestHandlingInterface` that did not get it at 96 |
+| 40 | `ControllerLifecycleListener` | hands the dispatched request (`setRequest()`) to a `RequestHandlingInterface`, after the gate and the route middleware |
 | -10000 | `ControllerAttributesListener` (8.x) | dispatches per-attribute events |
 
 ### Arguments

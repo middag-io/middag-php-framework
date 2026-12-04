@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel\Container;
 
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
+use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
@@ -76,6 +77,10 @@ final class KernelPasses
         ArgumentResolverDefinitions::registerPasses($container);
 
         $container->addCompilerPass(new RouteMiddlewareLocatorPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+
+        // Fails the boot for an action that declares access no bound port can
+        // decide; priority 0, after the passes that tag the controllers.
+        $container->addCompilerPass(new AccessConfigurationPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $container->addCompilerPass(new RemoveEmptyControllerArgumentLocatorsPass(), PassConfig::TYPE_BEFORE_REMOVING);
 
         // The attribute listener pass reads the `addListener` calls that

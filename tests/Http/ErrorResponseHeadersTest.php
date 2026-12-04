@@ -108,12 +108,14 @@ final class ErrorHeadersProbe extends AbstractController
         return new Response('secret');
     }
 
+    #[Auth(login: false)]
     #[Cache(maxage: 600, vary: ['Accept-Encoding'])]
     public function invalid(): Response
     {
         throw new MiddagValidationException('Invalid.', ['title' => ['Required.']]);
     }
 
+    #[Auth(login: false)]
     #[Cache(maxage: 600, vary: ['Accept-Encoding'])]
     public function broken(): Response
     {

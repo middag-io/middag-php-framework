@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Auth;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\SessionInterface;
 
@@ -30,7 +31,7 @@ use Middag\Framework\Http\Contract\SessionInterface;
 final readonly class SessionAuthenticator implements AuthenticatorInterface
 {
     /**
-     * Reserved session key holding the `['id' => int, 'attributes' => array]` record.
+     * Reserved session key holding the `['id' => int|string, 'attributes' => array]` record.
      */
     private const string SESSION_KEY = '_middag_auth';
 
@@ -39,8 +40,15 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
         private string $loginPath = '/login',
     ) {}
 
-    public function login(int $userId, array $attributes = []): void
+    /**
+     * @throws InvalidArgumentException when the id is an empty string
+     */
+    public function login(int|string $userId, array $attributes = []): void
     {
+        if ('' === $userId) {
+            throw new InvalidArgumentException('The user id of a login cannot be an empty string.');
+        }
+
         // Rotate the session id before persisting the identity to defeat
         // session fixation: any id fixed by an attacker pre-login must not
         // carry over into the authenticated session.
@@ -72,12 +80,12 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
         return $this->id() !== null;
     }
 
-    public function id(): ?int
+    public function id(): int|string|null
     {
         $record = $this->session->get(self::SESSION_KEY);
 
-        if (is_array($record) && isset($record['id'])) {
-            return (int) $record['id'];
+        if (is_array($record) && (is_int($record['id'] ?? null) || (is_string($record['id'] ?? null) && '' !== $record['id']))) {
+            return $record['id'];
         }
 
         return null;

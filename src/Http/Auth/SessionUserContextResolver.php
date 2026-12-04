@@ -34,7 +34,7 @@ final readonly class SessionUserContextResolver implements UserContextResolverIn
         private AuthenticatorInterface $authenticator,
     ) {}
 
-    public function getCurrentUserId(): ?int
+    public function getCurrentUserId(): int|string|null
     {
         return $this->authenticator->id();
     }

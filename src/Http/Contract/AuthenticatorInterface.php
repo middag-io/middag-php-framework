@@ -19,9 +19,9 @@ namespace Middag\Framework\Http\Contract;
  * The application verifies credentials against its own user store, then calls
  * {@see self::login()} with the resolved user id; this contract persists and
  * exposes that identity for the rest of the request (and the HttpKernel's
- * `#[Auth]` gate). Bind an implementation to this id in the container to make
- * `#[Auth(login: true)]` enforce; leave it unbound and the gate stays inert
- * (host-delegated auth, e.g. Moodle/WordPress, is unaffected).
+ * access gate). With an implementation bound, a route without `#[Auth]`
+ * requires login; without one, such a route is public and a declared login
+ * fails the boot, or answers 401 where the boot cannot see it (FW-020).
  *
  * @api
  */
@@ -32,7 +32,7 @@ interface AuthenticatorInterface
      *
      * @param array<string, mixed> $attributes optional profile data to keep alongside the id (name, email, capabilities, …)
      */
-    public function login(int $userId, array $attributes = []): void;
+    public function login(int|string $userId, array $attributes = []): void;
 
     /**
      * Clear the authenticated session.
@@ -46,8 +46,10 @@ interface AuthenticatorInterface
 
     /**
      * The authenticated user id, or null when no session is established.
+     * An adapter whose ids are integers may narrow the return type to `?int`;
+     * a parameter type cannot narrow, so `login()` takes `int|string` everywhere.
      */
-    public function id(): ?int;
+    public function id(): int|string|null;
 
     /**
      * The stored session record (`id` + `attributes`), or null when unauthenticated.

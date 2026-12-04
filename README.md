@@ -144,7 +144,7 @@ final class TaskController extends AbstractController
 }
 ```
 
-The controller reads the request the kernel dispatches (`setRequest()`), never the PHP globals. A host adapter extends the base through `preHandle()`, `handle()` and the `initializeRequest()` hook, which runs each time a request is bound. `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate to `InertiaAdapter`. `jsonResponse()` and `flash()` keep their own names; `render()` belongs to each host adapter.
+The controller reads the request the kernel dispatches (`setRequest()`), never the PHP globals. A host adapter extends the base through `handle()` and the `initializeRequest()` hook, which runs each time a request is bound. `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate to `InertiaAdapter`. `jsonResponse()` and `flash()` keep their own names; `render()` belongs to each host adapter.
 
 `AbstractApiController` answers JSON only and takes its error helpers (`errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`, `unauthorized()`) from the `ApiResponses` trait, which a host API base can use on its own. `errorResponse()` writes the same envelope as the kernel's exception renderer, `{success: false, error, message}`, with `error` taken from the status by the table in [Error responses](API-STABILITY.md#error-responses). The `$debug` argument of `errorResponse()` reaches the body only for a 5xx while the kernel runs with `debug: true`.
 
@@ -171,7 +171,7 @@ A preflight from an origin or for a method the policy does not allow gets a 204 
 
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
 
-- **Standalone:** the framework's HTTP kernel requires a login when an `AuthenticatorInterface` is registered in the container. Capabilities are handed to the controller (`setRequireCapabilities()` and `setRequireCapabilityRequirements()`), which the standalone app implements; the framework's `AbstractController` checks none.
+- **Standalone:** the framework's HTTP kernel decides access in one place, `AccessGate`, before the controller runs: with an `AuthenticatorInterface` registered in the container a route requires login unless it declares `#[Auth(login: false)]`, and the capabilities of `#[Auth]` are checked through a `CapabilityCheckerInterface`. A declaration whose port is missing fails the boot. The controller carries no access code. See [Security defaults](API-STABILITY.md#security-defaults) and `middag:routes:access`.
 - **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. From `middag-io/moodle` `2.0.0-rc.5` and `middag-io/wordpress` `2.0.0-rc.2`, the adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
 - **Platform attributes:** the adapter registers a `kernel.controller` listener below priority 64, which runs after the framework's gate for every dispatched route, a public route (`#[Auth(login: false)]`) included, so a platform attribute on a public action (a CSRF opt-out, say) still reaches the controller.
 
