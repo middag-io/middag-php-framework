@@ -6,7 +6,7 @@ last-updated: 2026-12-04
 lang: en
 domains: [framework, http, security]
 deciders: [leadership]
-decision: 'One function decides login, then capability, then CSRF, for every route on every target, with CSRF part of the gate and active when an authenticator is bound; a listener on kernel.controller runs it before route middleware and argument resolution; with an authenticator bound an undeclared route requires login, a declaration whose port is missing fails the boot and fails closed at runtime, and the user id is int|string through Http and Bus.'
+decision: 'One function decides login, then capability, then CSRF, for every route on every target, with CSRF part of the gate and active whenever an authenticator or a session is bound; a listener on kernel.controller runs it before route middleware and argument resolution; with an authenticator bound an undeclared route requires login, a declaration whose port is missing fails the boot and fails closed at runtime, and the user id is int|string through Http and Bus.'
 related: [FW-001, FW-002, FW-010, FW-014, FW-018, FW-019, FW-021, FW-022, FW-024, FW-025]
 enforced_by:
   mdgstan: []
@@ -127,13 +127,14 @@ final readonly class AccessGate
         private ?CapabilityCheckerInterface $capabilities,
         private ?CsrfTokenVerifierInterface $csrf,   // the verification port of FW-021
         private AccessDefault $default,
+        private bool $sessionBound = false,   // true when the composition owns a session
         private ?LoggerInterface $logger = null,
     ) {}
 
     public function decide(AccessRequirements $requirements, Request $request): AccessOutcome;
 
-    /** The one condition under which the CSRF step exists: an authenticator is bound. */
-    public static function csrfApplies(bool $authenticatorBound): bool;
+    /** The one condition under which the CSRF step exists: an authenticator or a session is bound. */
+    public static function csrfApplies(bool $authenticatorBound, bool $sessionBound): bool;
 }
 
 enum AccessOutcome { case Granted; case LoginRequired; case CapabilityDenied; case CsrfRejected; }
@@ -143,9 +144,10 @@ The order inside `decide()`:
 
 1. **Login.** Login is needed when `$requirements->login` is true, or when `source` is `Undeclared` and the default is `RequireLogin`. If login is needed and the authenticator is missing or `check()` is false, the outcome is `LoginRequired`. A missing authenticator never grants.
 2. **Capability.** Every requirement is passed to `isGranted()`. The first refusal gives `CapabilityDenied`. A missing checker, with requirements declared, gives `CapabilityDenied`.
-3. **CSRF.** CSRF is part of the access gate, and it is active when an authenticator is bound: the step runs when `AccessGate::csrfApplies($this->authenticator !== null)` is true and the route is not `csrfExempt`. The gate calls `$csrf->isRequestValid($request, $requirements->csrfTokenId)`, which answers `true` for safe methods (FW-021). A `false` gives `CsrfRejected`.
-   - **A missing verifier never opens the gate.** With an authenticator and `$csrf` null, a method that FW-021 does not count as safe gives `CsrfRejected`, and the gate logs at `critical` that the route needs a CSRF check and no verifier is bound. A safe method passes. The boot check below refuses this pair, and this rule covers a gate that was assembled by hand (the WordPress REST callback, a Moodle entry outside the kernel).
-   - **No authenticator, no step.** A composition with no authenticator has no session identity for a forged request to ride on, so `csrfApplies()` is false, no verifier is bound, and the step is skipped.
+3. **CSRF.** CSRF is part of the access gate, and it is active whenever an authenticator or a session is bound: the step runs when `AccessGate::csrfApplies($this->authenticator !== null, $this->sessionBound)` is true and the route is not `csrfExempt`. The gate calls `$csrf->isRequestValid($request, $requirements->csrfTokenId)`, which answers `true` for safe methods (FW-021). A `false` gives `CsrfRejected`.
+   - **A missing verifier never opens the gate.** With an authenticator or a session bound and `$csrf` null, a method that FW-021 does not count as safe gives `CsrfRejected`, and the gate logs at `critical` that the route needs a CSRF check and no verifier is bound. A safe method passes. The boot check below refuses this pair, and this rule covers a gate that was assembled by hand (the WordPress REST callback, a Moodle entry outside the kernel).
+   - **A session is enough.** In the standalone composition CSRF protection is on whenever there is a session, with or without a login or an authenticator. The composition always owns a session and `RouteAccessListener` runs after the session listener (FW-021), so `csrfApplies()` is true with `NoAuthenticator::None` too. An unsafe method (POST, PUT, PATCH, DELETE) on a request that has a session must carry a valid token, or the request gets 403 with the code `csrf_token_mismatch`. A request that arrives with no session cookie has an empty session, holds no token that could validate, and is refused the same way. The step is skipped only for a gate that has neither an authenticator nor a session, which no framework composition builds.
+   - **Hosts keep their rule.** Moodle and WordPress bind an authenticator and their own verifier (the sesskey, the nonce), so their CSRF behaviour is the one FW-021 describes for them.
 4. Otherwise `Granted`.
 
 The check order is a property of this function only. The kit below tests it.
@@ -232,11 +234,11 @@ The 303 that follows a failed validation (FW-019) calls `redirectBack()`, so it 
 - **Boot.** `Middag\Framework\Http\DependencyInjection\AccessConfigurationPass`, registered by `KernelPasses::register()` (FW-022), reads every service tagged `controller.service_arguments` with `AccessRequirementReader::forAction()` for each public method. It throws a `LogicException` that names the controller, the action and the missing port when:
   - a declaration needs login and no `AuthenticatorInterface` definition or alias exists;
   - a declaration carries a capability or requirement and no `CapabilityCheckerInterface` exists;
-  - `AccessGate::csrfApplies()` is true for the bound authenticator and no `CsrfTokenVerifierInterface` exists;
+  - `AccessGate::csrfApplies()` is true for the bound authenticator and session and no `CsrfTokenVerifierInterface` exists;
   - the `AccessDefault` and the authenticator disagree (`Public` with an authenticator, or `RequireLogin` without one).
 
   The verifier condition is the `AccessGate::csrfApplies()` of the gate, so the pass and the gate never disagree. The pass is added with `PassConfig::TYPE_BEFORE_OPTIMIZATION` at the default priority 0, after the autoconfiguration passes (priority 100) that tag the controllers, and before `RemoveUnusedDefinitionsPass` (a removing pass), so it sees definitions that nothing has injected yet.
-- **Runtime.** The pass cannot see closures, routes added after the compile or a gate assembled by hand. The gate and the listener cover them: a missing authenticator gives `LoginRequired` and a 401 with a `critical` log; a missing checker gives `CapabilityDenied`; a missing verifier next to an authenticator gives `CsrfRejected` for an unsafe method, with a `critical` log. No path ends in `Granted` because a port is absent.
+- **Runtime.** The pass cannot see closures, routes added after the compile or a gate assembled by hand. The gate and the listener cover them: a missing authenticator gives `LoginRequired` and a 401 with a `critical` log; a missing checker gives `CapabilityDenied`; a missing verifier next to an authenticator or a session gives `CsrfRejected` for an unsafe method, with a `critical` log. No path ends in `Granted` because a port is absent.
 
 ### The user id is `int|string`
 
@@ -254,7 +256,7 @@ The 303 that follows a failed validation (FW-019) calls `redirectBack()`, so it 
 
 ### Route access report
 
-`Middag\Framework\Http\Security\RouteAccessReport::fromRoutes(RouteCollection $routes, AccessRequirementReader $reader, bool $authenticatorBound): list<RouteAccessRow>` returns, for each route: name, path, methods, action, effective access (`public`, `login`, `login+capability`), source (`declared`, `opt-out`, `default`), capability keys and the `csrf` state (`checked`, `exempt`, or `none` when `AccessGate::csrfApplies()` is false).
+`Middag\Framework\Http\Security\RouteAccessReport::fromRoutes(RouteCollection $routes, AccessRequirementReader $reader, bool $authenticatorBound, bool $sessionBound): list<RouteAccessRow>` returns, for each route: name, path, methods, action, effective access (`public`, `login`, `login+capability`), source (`declared`, `opt-out`, `default`), capability keys and the `csrf` state (`checked`, `exempt`, or `none` when `AccessGate::csrfApplies()` is false).
 
 The command `middag:routes:access` (`#[AsCommand]`, registered when `symfony/console` is present) prints the report:
 
@@ -323,7 +325,7 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 
 - **No `symfony/security-http` firewall, voters or `#[IsGranted]`.** Users and capabilities belong to the host, and the Symfony firewall does not run inside Moodle or WordPress. Two authorization models in one family would drift. The framework keeps its own attribute and two ports. FW-002 lists each `#[IsGranted]` argument that `#[Auth]` does not have, and why.
 - **Moodle's course and enrolment check runs in `preHandle()`, not in the gate.** The check depends on `$course` and `$cm`, which the host resolves from the route, and no generic port can express it. It still runs before argument resolution and the action, at priority 40 on `kernel.controller`, so an enrolment refusal never reaches argument coercion or the action. Putting it in `handle()` would apply it after the action on the `render()` path. The test is in middag-io/moodle (see Consumer impact).
-- **CSRF is part of the access gate and is active when an authenticator is bound.** Symfony applies `#[IsCsrfTokenValid]` per route, and Laravel's middleware applies it to the web group. The framework checks it for every route behind an authenticator, because the request a forged form rides on is one that carries the user's session cookie. With no authenticator the gate has no such identity and skips the step. `AccessGate::csrfApplies()` holds that condition in one place.
+- **CSRF is part of the access gate and is active whenever an authenticator or a session is bound.** Symfony applies `#[IsCsrfTokenValid]` per route, and Laravel's middleware applies it to the web group, which starts a session on every request. The framework checks it for every route of a composition that has a session, with or without a login, because the request a forged form rides on is one that carries a session cookie, and a session can hold state (flash, a cart, a form draft) that a forged request changes. `AccessGate::csrfApplies()` holds that condition in one place.
 - **The gate runs before argument resolution, on `kernel.controller`.** `#[IsGranted]` runs on `kernel.controller_arguments` at priority 20, so that an argument can be its `subject`. `#[Auth]` has no subject. Running first means an anonymous caller never triggers argument coercion or DTO validation, and gets 401, not 422.
 - **An undeclared route requires login when an authenticator is bound.** Symfony and Laravel leave a route open unless an `access_control` rule or middleware covers it. The framework closes it by default, because the failure it prevents (a forgotten attribute that exposes an endpoint) cannot be seen in review of the route. `middag:routes:access --changed` lists what the default changes.
 - **Declarations are read by the framework, not by `ControllerEvent::getAttributes()`.** Symfony reads the class and the method only. The framework reads ancestors, traits, prototypes and aliases, because PHP does not inherit attributes and a nearer `#[Auth]` must not erase an ancestor's requirement.
@@ -375,7 +377,8 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | CSRF is checked in the gate with the route's token id | tests/Http/Security/AccessGateTest (csrfUsesTheTokenIdOfTheRoute) | planned |
 | CSRF still applies to a route that is public by `#[Auth(login: false)]` | tests/Http/Security/AccessGateTest (csrfStillAppliesToARouteThatIsPublicByOptOut) | planned |
 | An authenticator with no verifier refuses an unsafe method and logs at `critical` | tests/Http/Security/AccessGateTest (aMissingVerifierWithAnAuthenticatorRejectsUnsafeMethods) | planned |
-| With no authenticator the CSRF step is skipped, and `csrfApplies()` is the one condition | tests/Http/Security/AccessGateTest (csrfAppliesOnlyWithAnAuthenticator) | planned |
+| `csrfApplies()` is true for an authenticator or a session and is the one condition | tests/Http/Security/AccessGateTest (csrfAppliesWithAnAuthenticatorOrASession) | planned |
+| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | tests/Integration/CsrfWithoutAuthenticatorTest | planned |
 | 401 carries `WWW-Authenticate` | tests/Http/EventListener/RouteAccessListenerTest (the401CarriesTheChallenge) | planned |
 | Unauthenticated JSON request gets 401 | tests/Http/AuthGateTest (unauthenticatedJsonRequestGets401) | coded |
 | Browser login redirect is 303 and uses the base path | tests/Http/EventListener/RouteAccessListenerTest (theLoginRedirectIs303UnderTheBasePath) | planned |

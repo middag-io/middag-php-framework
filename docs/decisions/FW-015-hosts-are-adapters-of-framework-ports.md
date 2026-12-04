@@ -86,7 +86,7 @@ Packages and versions (7.4 / 8.1): `symfony/mailer` v7.4.24 / v8.1.12, `symfony/
 | The translation port is the Contracts interface | translation-contracts `TranslatorInterface.php:19`, `:64`, `:69` | none |
 | The cache port is the pool; a host writes the adapter | cache `Adapter/AdapterInterface.php:25`; `Adapter/AbstractAdapter.php:27`, `:39` | none |
 | The HTTP client port is the contract; a host writes a decorator | http-client `NoPrivateNetworkHttpClient.php` 7.4 `:34`, 8.1 `:30` (the Symfony decorator as the model) | line shift only |
-| The session port is the storage; a host with its own session implements `HostSessionStorage` (FW-021), on the PHP bridge where its session is a PHP session | http-foundation `Session/Storage/SessionStorageInterface.php:22`; `PhpBridgeSessionStorage.php:21`, `:33` | none |
+| The session port is the storage; a host with its own session implements `HostSessionStorage` (FW-021): Moodle extends `PhpBridgeSessionStorage`, where its session is a PHP session, and WordPress writes its own storage | http-foundation `Session/Storage/SessionStorageInterface.php:22`; `PhpBridgeSessionStorage.php:21`, `:33` | none |
 
 No Laravel name is used in this record. The per-port reasoning and the rest of the references are in FW-023 and FW-024.
 

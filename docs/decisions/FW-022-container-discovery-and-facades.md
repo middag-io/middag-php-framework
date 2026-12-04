@@ -7,7 +7,7 @@ lang: en
 domains: [framework, kernel, container]
 deciders: [leadership]
 decision: 'Services are discovered by registerClasses() and private by default; core lookups go through Symfony locators; facades swap through an outermost decorator on each facade accessor, so the swap holds on the compiled and on the dumped container; controller bases read a subscribed locator; products compose through module extensions and compiler passes on the one container.'
-related: [FW-001, FW-012, FW-015, FW-016, FW-019, FW-020, FW-024, FW-025]
+related: [FW-001, FW-007, FW-008, FW-010, FW-012, FW-013, FW-014, FW-015, FW-016, FW-019, FW-020, FW-021, FW-023, FW-024, FW-025]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/kernel-boot-lifecycle.md]
@@ -73,7 +73,7 @@ The swap is the hard part. Laravel's `Facade::swap()` stores the instance in the
   | Form, form request and Inertia entries | `middag.form`, `middag.form_request`, `middag.inertia_entry` | `TaggedLocatorPass`, one instance per tag | one locator per tag | their value resolvers (FW-019) |
   | Kernel services (authenticator, capability checker, exception renderer, logger, translator, session layer) | none | none | constructor arguments | the kernel listeners (FW-001, FW-010, FW-020, FW-021) |
 
-  `KernelPasses::register()` adds every framework pass of this table. Symfony's `MessengerPass` is added where Messenger is wired (FW-008).
+  `KernelPasses::register()` adds every framework pass of this table. It also adds Symfony's `AddScheduleMessengerPass` and `MessengerPass`, as FW-008 describes.
 
 - The authenticator reaches the access listener by injection, so using it keeps it alive. A route that requires login with no authenticator fails closed (FW-020).
 - `Middag\Framework\Kernel\Container\HostVisibilityPass` is the only framework code that calls `setPublic(true)`. Controllers become public through Symfony's own `RegisterControllerArgumentLocatorsPass`. The pass publishes:
