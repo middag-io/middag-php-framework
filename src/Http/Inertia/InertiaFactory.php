@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Inertia;
 
 use Closure;
+use InvalidArgumentException;
 use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use Middag\Ui\Page\Contract\PageContractInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -114,9 +115,22 @@ final class InertiaFactory
      *
      * Called by the product composition root during bootstrap, alongside the
      * other host configuration seams.
+     *
+     * The id is written into the HTML bootstrap (the mount element's `id` and
+     * the page script's `data-page`), so it must look like a DOM id token:
+     * `^[A-Za-z][\w-]*$`. Anything else is refused.
+     *
+     * @throws InvalidArgumentException when the id is not a letter followed by letters, digits, `_` or `-`
      */
     public static function setAppId(string $appId): void
     {
+        if (1 !== preg_match('/^[A-Za-z][\w-]*$/D', $appId)) {
+            throw new InvalidArgumentException(sprintf(
+                'The Inertia app id must start with a letter and contain only letters, digits, "_" or "-"; got "%s".',
+                addcslashes(mb_strimwidth($appId, 0, 40, '...'), "\0..\37\177"),
+            ));
+        }
+
         self::$appId = $appId;
     }
 

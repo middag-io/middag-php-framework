@@ -205,7 +205,9 @@ final class InertiaResponse
         // comes from InertiaFactory (default "app"; a product overrides it via
         // setAppId), keeping this generic shell product-agnostic. $json is
         // JSON_HEX_TAG/APOS/QUOT/AMP-encoded, so no </script> breakout is possible.
-        $appId = InertiaFactory::getAppId();
+        // The id is validated by setAppId(); it is escaped again here so no path
+        // can put markup into an attribute.
+        $appId = htmlspecialchars(InertiaFactory::getAppId(), ENT_QUOTES, 'UTF-8');
         $html = <<<HTML
             <div id="{$appId}"></div>
             <script type="application/json" data-page="{$appId}">{$json}</script>

@@ -15,6 +15,8 @@ namespace Middag\Framework\Http\Serializer;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Request\DtoHydrator;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
+use Symfony\Component\Serializer\Encoder\DecoderInterface;
+use Symfony\Component\Serializer\Encoder\EncoderInterface;
 use Symfony\Component\Serializer\Mapping\ClassDiscriminatorFromClassMetadata;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactoryInterface;
@@ -53,13 +55,19 @@ final class SerializerFactory
     private static ?ClassMetadataFactoryInterface $metadataFactory = null;
 
     /**
-     * @param null|NameConverterInterface $fallbackNameConverter the converter for
-     *                                                           names without a
-     *                                                           `#[SerializedName]`;
-     *                                                           null keeps the
-     *                                                           property names
+     * @param null|NameConverterInterface             $fallbackNameConverter the converter for
+     *                                                                       names without a
+     *                                                                       `#[SerializedName]`;
+     *                                                                       null keeps the
+     *                                                                       property names
+     * @param list<DecoderInterface|EncoderInterface> $encoders              the encoders and
+     *                                                                       decoders of the
+     *                                                                       serializer; none by
+     *                                                                       default, which
+     *                                                                       suits the objects
+     *                                                                       to arrays path
      */
-    public static function create(?NameConverterInterface $fallbackNameConverter = null): Serializer
+    public static function create(?NameConverterInterface $fallbackNameConverter = null, array $encoders = []): Serializer
     {
         $metadataFactory = self::metadataFactory();
 
@@ -77,7 +85,7 @@ final class SerializerFactory
                 propertyTypeExtractor: new ReflectionExtractor(),
                 classDiscriminatorResolver: new ClassDiscriminatorFromClassMetadata($metadataFactory),
             ),
-        ]);
+        ], $encoders);
     }
 
     /**

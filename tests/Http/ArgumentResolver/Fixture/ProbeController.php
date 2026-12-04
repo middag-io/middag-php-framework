@@ -1,0 +1,130 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Http\ArgumentResolver\Fixture;
+
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Attribute\MapQueryString;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+
+/**
+ * A tagged controller whose actions record the arguments they received.
+ */
+#[AsController]
+final class ProbeController
+{
+    /** @var list<mixed> */
+    public array $received = [];
+
+    public function service(Greeter $greeter, int $id): Response
+    {
+        $this->received = [$greeter, $id];
+
+        return new Response($greeter->greet());
+    }
+
+    public function route(int $id): Response
+    {
+        $this->received = [$id];
+
+        return new Response('ok');
+    }
+
+    public function flag(bool $on): Response
+    {
+        $this->received = [$on];
+
+        return new Response('ok');
+    }
+
+    public function slug(string $slug): Response
+    {
+        $this->received = [$slug];
+
+        return new Response('ok');
+    }
+
+    public function optional(?int $id): Response
+    {
+        $this->received = [$id];
+
+        return new Response('ok');
+    }
+
+    public function request(Request $request): Response
+    {
+        $this->received = [$request];
+
+        return new Response('ok');
+    }
+
+    public function payload(#[MapRequestPayload] PayloadDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function payloadJsonOnly(#[MapRequestPayload(acceptFormat: 'json')] PayloadDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function payloadStatus(#[MapRequestPayload(validationFailedStatusCode: 400)] PayloadDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function serializedName(#[MapRequestPayload] SerializedNameDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function date(#[MapRequestPayload] DateDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    /**
+     * @param list<PayloadDto> $items
+     */
+    public function payloadList(#[MapRequestPayload(type: PayloadDto::class)] array $items): Response
+    {
+        $this->received = [$items];
+
+        return new Response('ok');
+    }
+
+    public function query(#[MapQueryString] QueryDto $query): Response
+    {
+        $this->received = [$query];
+
+        return new Response('ok');
+    }
+
+    public function queryStatus(#[MapQueryString(validationFailedStatusCode: 422)] QueryDto $query): Response
+    {
+        $this->received = [$query];
+
+        return new Response('ok');
+    }
+}
