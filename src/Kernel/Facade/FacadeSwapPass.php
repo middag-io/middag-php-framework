@@ -124,8 +124,17 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
                 $container->setAlias($id, $inner)->setPublic($public);
             }
 
-            // HostVisibilityPass publishes the accessor from this tag.
-            $definition->clearTag(self::TAG)->addTag(self::TAG, ['accessor' => $id]);
+            // HostVisibilityPass publishes the accessor from this tag: one tag
+            // per accessor, so two accessors of one service are both kept.
+            $tags = array_values(array_filter(
+                $definition->getTag(self::TAG),
+                static fn (array $attributes): bool => isset($attributes['accessor']) && $attributes['accessor'] !== $id,
+            ));
+            $definition->clearTag(self::TAG);
+
+            foreach ([...$tags, ['accessor' => $id]] as $attributes) {
+                $definition->addTag(self::TAG, $attributes);
+            }
 
             $class = $definition->getClass() ?? $id;
 

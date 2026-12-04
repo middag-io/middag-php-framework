@@ -20,6 +20,7 @@ use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\FakeGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\LoudGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -135,21 +136,6 @@ final class FacadeSwapPassTest extends TestCase
         self::assertInstanceOf(Container::class, $container);
 
         return $container;
-    }
-}
-
-/**
- * @internal
- */
-final readonly class LoudGreeter implements GreeterInterface
-{
-    public function __construct(
-        private GreeterInterface $inner,
-    ) {}
-
-    public function greet(): string
-    {
-        return strtoupper($this->inner->greet());
     }
 }
 

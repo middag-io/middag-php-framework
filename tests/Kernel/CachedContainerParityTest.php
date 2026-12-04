@@ -17,12 +17,18 @@ use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\FakeGreeter;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\LoudGreeter;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * The dumped container behaves as the in-memory one.
@@ -39,6 +45,31 @@ final class CachedContainerParityTest extends TestCase
     }
 
     #[Test]
+    public function aSwapOfAnAliasAccessorAndAUserDecoratorHoldOnTheDumpedContainer(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->register(RealGreeter::class, RealGreeter::class);
+        $builder->setAlias(GreeterInterface::class, RealGreeter::class);
+        $builder->register(LoudGreeter::class, LoudGreeter::class)
+            ->setDecoratedService(GreeterInterface::class)
+            ->setArguments([new Reference('.inner')]);
+        FacadeSwapPass::register($builder, [GreeterFacade::class]);
+        $builder->compile();
+
+        $container = $this->dump($builder);
+        AbstractFacade::setFacadeContainer($container);
+
+        self::assertInstanceOf(LoudGreeter::class, $container->get(GreeterInterface::class));
+
+        $fake = new FakeGreeter();
+        GreeterFacade::swap($fake);
+        self::assertSame($fake, $container->get(GreeterInterface::class));
+
+        GreeterFacade::clearResolvedInstance();
+        self::assertInstanceOf(LoudGreeter::class, $container->get(GreeterInterface::class));
+    }
+
+    #[Test]
     public function aSwapHoldsOnTheDumpedContainer(): void
     {
         $builder = new ContainerBuilder();
@@ -46,13 +77,7 @@ final class CachedContainerParityTest extends TestCase
         FacadeSwapPass::register($builder, [HookFacade::class]);
         $builder->compile();
 
-        $class = 'MiddagSwapParity' . bin2hex(random_bytes(6));
-        $code = (new PhpDumper($builder))->dump(['class' => $class]);
-        self::assertIsString($code);
-        eval('?>' . $code);
-
-        $container = new $class();
-        self::assertInstanceOf(Container::class, $container);
+        $container = $this->dump($builder);
         AbstractFacade::setFacadeContainer($container);
 
         $original = $container->get(HookManagerInterface::class);
@@ -67,5 +92,18 @@ final class CachedContainerParityTest extends TestCase
         HookFacade::clearResolvedInstance();
         self::assertSame($original, $container->get(HookManagerInterface::class));
         self::assertSame($original, HookFacade::getFacadeRoot());
+    }
+
+    private function dump(ContainerBuilder $builder): Container
+    {
+        $class = 'MiddagSwapParity' . bin2hex(random_bytes(6));
+        $code = (new PhpDumper($builder))->dump(['class' => $class]);
+        self::assertIsString($code);
+        eval('?>' . $code);
+
+        $container = new $class();
+        self::assertInstanceOf(Container::class, $container);
+
+        return $container;
     }
 }

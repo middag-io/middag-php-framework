@@ -1012,7 +1012,7 @@ slot.
   its own class, calls `ProductFacade::setFacadeContainer($container)` at
   boot, and moves `HookFacade` into its slot with
   `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
-  `setFacadeContainer(null)` followed by `clearResolvedInstances()` resets a
+  `clearResolvedInstances()` followed by `setFacadeContainer(null)` resets a
   slot.
 
 ## In-memory transport

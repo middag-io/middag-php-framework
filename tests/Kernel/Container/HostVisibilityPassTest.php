@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel\Container;
 
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
@@ -52,6 +53,28 @@ final class HostVisibilityPassTest extends TestCase
     }
 
     #[Test]
+    public function twoAccessorsOfOneServiceAreBothPublishedAndSwappable(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(HookManager::class, HookManager::class);
+        $container->setAlias(HookManagerInterface::class, HookManager::class);
+        FacadeSwapPass::register($container, [HookFacade::class, ConcreteHookFacade::class]);
+        $container->compile();
+
+        self::assertTrue($container->has(HookManagerInterface::class));
+        self::assertTrue($container->has(HookManager::class));
+
+        AbstractFacade::setFacadeContainer($container);
+        $fake = new HookManager();
+        ConcreteHookFacade::swap($fake);
+        self::assertSame($fake, $container->get(HookManager::class));
+        HookFacade::swap($fake);
+        self::assertSame($fake, $container->get(HookManagerInterface::class));
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
+    }
+
+    #[Test]
     public function theSwapPassAloneMakesNothingPublic(): void
     {
         $container = new ContainerBuilder();
@@ -79,5 +102,16 @@ final class HostVisibilityPassTest extends TestCase
         $container->compile();
 
         self::assertInstanceOf(HookManager::class, $container->get(HookManagerInterface::class));
+    }
+}
+
+/**
+ * @internal
+ */
+final class ConcreteHookFacade extends AbstractFacade
+{
+    public static function getFacadeAccessor(): string
+    {
+        return HookManager::class;
     }
 }
