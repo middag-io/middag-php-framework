@@ -23,6 +23,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Validator\Constraints\EqualTo;
+use Symfony\Component\Validator\Constraints\GreaterThan;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
@@ -67,6 +68,26 @@ final class ValidationErrorSerializerTest extends TestCase
         self::assertSame('3', $out['secret']['params']['limit']);
         self::assertStringNotContainsString('hunter2-posted', (string) json_encode($out));
         self::assertStringNotContainsString('hunter2-posted', (string) $flashed);
+    }
+
+    #[Test]
+    public function aComparisonWithAConstantKeepsItsComparedValueAsTheFormEngineDoes(): void
+    {
+        $violation = new ConstraintViolation(
+            'This value should be greater than 18.',
+            'This value should be greater than {{ compared_value }}.',
+            ['{{ value }}' => '12', '{{ compared_value }}' => '18', '{{ compared_value_type }}' => 'int'],
+            null,
+            'age',
+            12,
+            null,
+            null,
+            new GreaterThan(18),
+        );
+        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation])));
+
+        self::assertSame('18', $out['age']['params']['compared_value']);
+        self::assertArrayNotHasKey('value', $out['age']['params']);
     }
 
     #[Test]
