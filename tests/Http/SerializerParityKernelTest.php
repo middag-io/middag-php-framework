@@ -49,7 +49,7 @@ final class SerializerParityKernelTest extends TestCase
     }
 
     #[Test]
-    public function validatedDtoHonoursSerializerAttributesAndDenormalizesDatesAndUids(): void
+    public function mapRequestPayloadHonoursSerializerAttributesAndDenormalizesDatesAndUids(): void
     {
         $response = $this->post([
             'title' => 'Printer down',

@@ -25,12 +25,16 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\HttpKernel\Attribute\ValueResolver;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Uid\Ulid;
@@ -190,6 +194,51 @@ final class KernelArgumentResolutionTest extends TestCase
 
         self::assertSame('{"id":"' . $uuid . '"}', $this->body($this->get('/uuid/' . $uuid, ['uuid', '/uuid/{id}'])));
         self::assertSame('{"id":"' . $ulid . '"}', $this->body($this->get('/ulid/' . $ulid, ['ulid', '/ulid/{id}'])));
+    }
+
+    #[Test]
+    public function aUidRouteDefaultThatIsAlreadyAnObjectReachesTheActionAsTheSameInstance(): void
+    {
+        $uuid = Uuid::v7();
+        $received = null;
+        $routes = new RouteCollection();
+        $routes->add('object', new Route('/object', [
+            'id' => $uuid,
+            '_controller' => static function (Uuid $id) use (&$received): Response {
+                $received = $id;
+
+                return new Response('ok');
+            },
+        ]));
+
+        self::assertSame(200, $this->kernel($routes)->handle($this->request('/object'))->getStatusCode());
+        self::assertSame($uuid, $received);
+    }
+
+    #[Test]
+    public function aUidRequestAttributeSetByARequestListenerReachesTheActionAsTheSameInstance(): void
+    {
+        $uuid = Uuid::v7();
+        $received = null;
+        $routes = new RouteCollection();
+        $routes->add('listener', new Route('/listener', [
+            '_controller' => static function (Uuid $id) use (&$received): Response {
+                $received = $id;
+
+                return new Response('ok');
+            },
+        ]));
+
+        $harness = $this->kernel($routes)->build();
+        $dispatcher = $harness->container()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        // Below the router listener (priority 32): the attribute is set after routing.
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($uuid): void {
+            $event->getRequest()->attributes->set('id', $uuid);
+        }, 0);
+
+        self::assertSame(200, $harness->handle($this->request('/listener'))->getStatusCode());
+        self::assertSame($uuid, $received);
     }
 
     #[Test]
