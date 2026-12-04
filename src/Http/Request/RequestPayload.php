@@ -54,9 +54,6 @@ final class RequestPayload
     /** Laravel's `TrimStrings::$except` default. */
     public const array DEFAULT_TRIM_EXCEPT = ['current_password', 'password', 'password_confirmation'];
 
-    /** `Illuminate\Support\Str::INVISIBLE_CHARACTERS`, as a character class body. */
-    private const string INVISIBLE_CHARACTERS = '\x{0009}\x{0020}\x{00A0}\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180E}\x{2000}-\x{200F}\x{202F}\x{205F}\x{2060}-\x{2064}\x{206A}-\x{206F}\x{3000}\x{2800}\x{3164}\x{FEFF}\x{FFA0}\x{1D159}\x{1D173}-\x{1D17A}';
-
     /**
      * @param list<string> $trimExcept keys (full dotted path, `*` wildcard) that are never trimmed
      *
@@ -82,15 +79,11 @@ final class RequestPayload
     }
 
     /**
-     * Laravel's `Str::trim()` with no character list: whitespace and invisible
-     * characters from both ends. A value that is not valid UTF-8 falls back to
-     * PHP's `trim()`, as Laravel does.
+     * Laravel's `Str::trim()` with no character list ({@see StringTrimmer}).
      */
     public static function trim(string $value): string
     {
-        $class = '\s' . self::INVISIBLE_CHARACTERS;
-
-        return preg_replace('~^[' . $class . ']+|[' . $class . ']+$~u', '', $value) ?? trim($value);
+        return StringTrimmer::trim($value);
     }
 
     /**
@@ -134,7 +127,7 @@ final class RequestPayload
                 return true;
             }
 
-            if (str_contains($pattern, '*') && preg_match('/^' . str_replace('\*', '.*', preg_quote($pattern, '/')) . '$/u', $path) === 1) {
+            if (str_contains($pattern, '*') && preg_match('#^' . str_replace('\*', '.*', preg_quote($pattern, '#')) . '\z#su', $path) === 1) {
                 return true;
             }
         }

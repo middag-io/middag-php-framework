@@ -110,6 +110,45 @@ final class RequestPayloadTest extends TestCase
         $this->assertSame('keep', $result['nested']['y']);
     }
 
+    #[Test]
+    public function nulAndTheLateInvisibleCharactersAreTrimmed(): void
+    {
+        $this->assertSame("a\0b", RequestPayload::trim("\0a\0b\0"));
+        $this->assertSame('y', RequestPayload::trim("\u{2065}y\u{2065}"));
+        $this->assertSame('z', RequestPayload::trim("\v z \v"));
+    }
+
+    #[Test]
+    public function aLongRunOfWhitespaceIsTrimmedInLinearTime(): void
+    {
+        $previous = [ini_get('pcre.jit'), ini_get('pcre.backtrack_limit')];
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '5000');
+
+        try {
+            $trimmed = RequestPayload::trim('a' . str_repeat(' ', 20000) . "b\u{00A0}");
+        } finally {
+            ini_set('pcre.jit', (string) $previous[0]);
+            ini_set('pcre.backtrack_limit', (string) $previous[1]);
+        }
+
+        // The trailing no-break space is gone: the trim did not fall back to trim().
+        $this->assertSame(20002, strlen($trimmed));
+    }
+
+    #[Test]
+    public function anExceptPatternIsAnchoredAndAStarMatchesAcrossDots(): void
+    {
+        $request = Request::create('/x', 'POST', ['user' => ['password' => ' a '], 'xpassword' => ' b ', 'passwordx' => ' c ', 'a.b' => ' d ']);
+
+        $this->assertSame(
+            ['user' => ['password' => ' a '], 'xpassword' => 'b', 'passwordx' => 'c', 'a.b' => 'd'],
+            RequestPayload::extract($request, ['user.*', 'password']),
+        );
+        $this->assertSame(['user' => ["a\nb" => ' keep ']], RequestPayload::extract(Request::create('/x', 'POST', ['user' => ["a\nb" => ' keep ']]), ['user.*']));
+        $this->assertSame(['a_b' => ' d ', 'axb' => 'e'], RequestPayload::extract(Request::create('/x', 'POST', ['a_b' => ' d ', 'axb' => ' e ']), ['a_b']));
+    }
+
     private function jsonRequest(string $uri, string $body): Request
     {
         return Request::create($uri, 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], $body);

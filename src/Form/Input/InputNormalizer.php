@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Form\Input;
 
 use Middag\Framework\Form\Schema\SchemaFields;
+use Middag\Framework\Http\Request\StringTrimmer;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Shared\Enum\FieldType;
@@ -41,9 +42,6 @@ use Middag\Ui\Shared\Enum\FieldType;
  */
 final class InputNormalizer
 {
-    /** Characters `Illuminate\Support\Str::trim()` removes besides `\s`. */
-    private const string INVISIBLE = '\x{0009}\x{0020}\x{00A0}\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180E}\x{2000}-\x{200F}\x{202F}\x{205F}\x{2060}-\x{2064}\x{206A}-\x{206F}\x{3000}\x{2800}\x{3164}\x{FEFF}\x{FFA0}\x{1D159}\x{1D173}-\x{1D17A}\x{E0020}';
-
     /**
      * @param array<int, FieldInterface|LayoutElementInterface> $schema
      * @param array<string, mixed>                              $input
@@ -104,7 +102,7 @@ final class InputNormalizer
         }
 
         if ($trim) {
-            $value = preg_replace('~^[\s' . self::INVISIBLE . ']+|[\s' . self::INVISIBLE . ']+$~u', '', $value) ?? trim($value);
+            $value = StringTrimmer::trim($value);
         }
 
         return $value === '' ? null : $value;
