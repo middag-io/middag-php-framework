@@ -12,29 +12,35 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http;
 
-use Middag\Framework\Exception\MiddagException;
+use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Response\ErrorEnvelope;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
+use Middag\Framework\Translation\FallbackTranslator;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Validator\Exception\ValidationFailedException;
 use Throwable;
 
 /**
  * Default OSS exception renderer.
  *
- * Emits a JSON envelope (`{success, error, message}`) for API/XHR clients and a
- * minimal HTML page for browsers; when debug is on it adds a debug payload to
- * the JSON and renders the full {@see DebugExceptionRenderer} page, both for
- * 5xx errors only. A 4xx response never carries debug detail.
+ * Emits `application/problem+json` (RFC 9457) when the request's `Accept`
+ * lists it, a JSON envelope (`{success, error, message}`) for API/XHR clients
+ * and a minimal HTML page for browsers; when debug is on it adds a debug
+ * payload to the JSON envelope and renders the full {@see DebugExceptionRenderer}
+ * page, both for 5xx errors only. A 4xx response never carries debug detail.
+ * An Inertia visit never gets JSON.
+ *
+ * The problem body is `type` (`urn:middag:error:<code>`), `title` (the status
+ * text), `status`, `detail` (the message the caller passed), `code` (an
+ * extension member) and, on a 422, `violations`: `{propertyPath, title}`
+ * entries in the shape of Symfony's `ConstraintViolationListNormalizer`.
  *
  * Without debug a 5xx response carries only a generic message (the status text,
- * `Server Error` for a 500), whatever message the caller passed: the exception
- * message, even a {@see MiddagException} written for users, goes to the logger
- * at `error` level instead. A 4xx response keeps the caller's client-facing
- * message.
+ * `Server Error` for a 500), whatever message the caller passed. The renderer
+ * never logs: `ErrorListener` writes the one log line of a failure. A 4xx
+ * response keeps the caller's client-facing message.
  *
  * Debug comes from the host and is on only when the host passes `true`.
  * `null` (the default) means off, like `false`: the environment
@@ -47,15 +53,34 @@ use Throwable;
  */
 readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
 {
+    /** The media type of an RFC 9457 problem body. */
+    public const string PROBLEM_JSON = 'application/problem+json';
+
+    /** The prefix of a problem `type`: the error code follows. */
+    public const string PROBLEM_TYPE_PREFIX = 'urn:middag:error:';
+
+    private ValidationErrorSerializer $serializer;
+
     /**
-     * @param null|bool       $debug  the host's debug decision; only `true` turns
-     *                                debug on, `null` means off
-     * @param LoggerInterface $logger receives every 5xx exception at `error` level
+     * @param null|bool $debug the host's debug decision; only `true` turns
+     *                         debug on, `null` means off
      */
     public function __construct(
         private ?bool $debug = null,
-        private LoggerInterface $logger = new NullLogger(),
-    ) {}
+        ?ValidationErrorSerializer $serializer = null,
+    ) {
+        $this->serializer = $serializer ?? new ValidationErrorSerializer(new FallbackTranslator());
+    }
+
+    /**
+     * Whether the client asks for `application/problem+json`: an Inertia visit
+     * never does, any other request does when its `Accept` lists the type.
+     */
+    public static function wantsProblem(Request $request): bool
+    {
+        return !$request->headers->has('X-Inertia')
+            && in_array(self::PROBLEM_JSON, $request->getAcceptableContentTypes(), true);
+    }
 
     public function render(
         Throwable $throwable,
@@ -65,12 +90,12 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
         string $message,
         bool $isJson,
     ): Response {
-        if ($statusCode >= Response::HTTP_INTERNAL_SERVER_ERROR) {
-            $this->logServerError($throwable, $statusCode);
+        if ($statusCode >= Response::HTTP_INTERNAL_SERVER_ERROR && !$this->debugEnabled()) {
+            $message = $this->genericServerMessage($statusCode);
+        }
 
-            if (!$this->debugEnabled()) {
-                $message = $this->genericServerMessage($statusCode);
-            }
+        if (self::wantsProblem($request)) {
+            return $this->renderProblem($throwable, $statusCode, $errorCode, $message);
         }
 
         if ($isJson) {
@@ -146,20 +171,86 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
     }
 
     /**
-     * Log a server error. A failing logger never replaces the error response.
+     * The RFC 9457 body. A 5xx carries no class, file or trace (`detail` is the
+     * generic message) unless the host passed debug `true`, and then only the
+     * envelope's `debug` member would; the problem body never adds one.
      */
-    private function logServerError(Throwable $throwable, int $statusCode): void
+    private function renderProblem(Throwable $throwable, int $statusCode, string $errorCode, string $message): JsonResponse
     {
-        try {
-            // A fixed template: the exception message goes to the context, so a
-            // "{placeholder}" inside it is never interpolated by the logger.
-            $this->logger->error('Unhandled exception rendered as {status}: {message}', [
-                'exception' => $throwable,
-                'status' => $statusCode,
-                'message' => $throwable->getMessage(),
-            ]);
-        } catch (Throwable) {
-            // The response matters more than the log line.
+        $body = [
+            'type' => self::PROBLEM_TYPE_PREFIX . $errorCode,
+            'title' => Response::$statusTexts[$statusCode] ?? 'Error',
+            'status' => $statusCode,
+            'detail' => $message,
+            'code' => $errorCode,
+        ];
+
+        if (Response::HTTP_UNPROCESSABLE_ENTITY === $statusCode) {
+            $body['violations'] = $this->violations($throwable);
         }
+
+        $response = new JsonResponse($body, $statusCode);
+        $response->headers->set('Content-Type', self::PROBLEM_JSON);
+
+        return $response;
+    }
+
+    /**
+     * @return list<array{propertyPath: string, title: string}>
+     */
+    private function violations(Throwable $throwable): array
+    {
+        $violations = [];
+
+        if ($throwable instanceof MiddagValidationException) {
+            foreach ($this->serializer->serialize($throwable->errors()) as $field => $entry) {
+                foreach ($this->titles($entry) as $title) {
+                    $violations[] = ['propertyPath' => (string) $field, 'title' => $title];
+                }
+            }
+
+            return $violations;
+        }
+
+        for ($current = $throwable; $current instanceof Throwable; $current = $current->getPrevious()) {
+            if ($current instanceof ValidationFailedException) {
+                foreach ($current->getViolations() as $violation) {
+                    $violations[] = ['propertyPath' => $violation->getPropertyPath(), 'title' => (string) $violation->getMessage()];
+                }
+
+                break;
+            }
+        }
+
+        return $violations;
+    }
+
+    /**
+     * Flatten one serialized field entry (a string, a `{message, ...}` map or a
+     * list of either) to its message strings.
+     *
+     * @return list<string>
+     */
+    private function titles(mixed $entry): array
+    {
+        if (is_string($entry)) {
+            return [$entry];
+        }
+
+        if (!is_array($entry)) {
+            return [];
+        }
+
+        if (isset($entry['message']) && is_string($entry['message'])) {
+            return [$entry['message']];
+        }
+
+        $titles = [];
+
+        foreach ($entry as $item) {
+            array_push($titles, ...$this->titles($item));
+        }
+
+        return $titles;
     }
 }

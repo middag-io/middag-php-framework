@@ -15,6 +15,8 @@ namespace Middag\Framework\Http\EventListener;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
+use Middag\Framework\Http\DefaultExceptionRenderer;
+use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Session\FlashBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
@@ -31,7 +33,6 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
-use Symfony\Component\Validator\Exception\ValidationFailedException;
 use Throwable;
 
 /**
@@ -54,8 +55,11 @@ use Throwable;
  * 4. Answers with, in this order: the validation answer for a
  *    {@see MiddagValidationException} (a 303 to the referer with the errors
  *    flashed for a browser with a flash store, else a 422 envelope with
- *    `errors`), `application/problem+json` (RFC 9457) when the request's
- *    `Accept` lists it, or the host's {@see ExceptionRendererInterface}.
+ *    `errors`; a client that asks for problem details gets the renderer's
+ *    answer instead), or the {@see ExceptionRendererInterface}. The default
+ *    renderer emits the JSON envelope, `application/problem+json` (RFC 9457)
+ *    when the request's `Accept` lists it, or a minimal page, so a host
+ *    renderer that extends it, or replaces it, sees every failure.
  * 5. Adds the headers that belong to the failure (`Allow`, `WWW-Authenticate`).
  *
  * The body of a 5xx carries the status text only, never the message, the class
@@ -68,10 +72,6 @@ use Throwable;
  */
 final readonly class ExceptionRenderListener
 {
-    private const string PROBLEM_JSON = 'application/problem+json';
-
-    private const string PROBLEM_TYPE_PREFIX = 'urn:middag:error:';
-
     private ValidationErrorSerializer $serializer;
 
     /**
@@ -102,7 +102,7 @@ final readonly class ExceptionRenderListener
         $message = $this->message($status, $origin);
 
         try {
-            $response = $this->respond($request, $throwable, $origin, $status, $code, $message);
+            $response = $this->respond($request, $origin, $status, $code, $message);
         } catch (Throwable) {
             $response = new Response('Server Error', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
@@ -111,19 +111,13 @@ final readonly class ExceptionRenderListener
         $event->setResponse($response);
     }
 
-    private function respond(Request $request, Throwable $throwable, Throwable $origin, int $status, string $code, string $message): Response
+    private function respond(Request $request, Throwable $origin, int $status, string $code, string $message): Response
     {
-        $inertia = $request->headers->has('X-Inertia');
-
-        if ($origin instanceof MiddagValidationException && !$this->wantsProblem($request)) {
+        if ($origin instanceof MiddagValidationException && !DefaultExceptionRenderer::wantsProblem($request)) {
             return $this->validationResponse($origin, $request, $status);
         }
 
-        if ($this->wantsProblem($request)) {
-            return $this->problemResponse($throwable, $origin, $status, $code, $message);
-        }
-
-        return $this->renderer->render($origin, $request, $status, $code, $message, !$inertia && $this->expectsJson($request));
+        return $this->renderer->render($origin, $request, $status, $code, $message, ExpectsJson::check($request));
     }
 
     /**
@@ -202,113 +196,6 @@ final readonly class ExceptionRenderListener
     }
 
     /**
-     * Whether the client expects JSON: an Inertia visit never does; any other
-     * request does when it is XHR, prefers the json format, or the route's
-     * `_format` default is json.
-     */
-    private function expectsJson(Request $request): bool
-    {
-        if ($request->headers->has('X-Inertia')) {
-            return false;
-        }
-
-        return $request->isXmlHttpRequest()
-            || 'json' === $request->getPreferredFormat(null)
-            || 'json' === $request->attributes->get('_format');
-    }
-
-    private function wantsProblem(Request $request): bool
-    {
-        return !$request->headers->has('X-Inertia')
-            && in_array(self::PROBLEM_JSON, $request->getAcceptableContentTypes(), true);
-    }
-
-    /**
-     * RFC 9457 body: `type` (`urn:middag:error:<code>`), `title` (the status
-     * text), `status`, `detail` (the message rule), `code` (an extension member)
-     * and, on a 422, `violations` in the shape of Symfony's violation list
-     * normalizer.
-     */
-    private function problemResponse(Throwable $throwable, Throwable $origin, int $status, string $code, string $message): JsonResponse
-    {
-        $body = [
-            'type' => self::PROBLEM_TYPE_PREFIX . $code,
-            'title' => Response::$statusTexts[$status] ?? 'Error',
-            'status' => $status,
-            'detail' => $message,
-            'code' => $code,
-        ];
-
-        if (Response::HTTP_UNPROCESSABLE_ENTITY === $status) {
-            $body['violations'] = $this->violations($throwable, $origin);
-        }
-
-        $response = new JsonResponse($body, $status);
-        $response->headers->set('Content-Type', self::PROBLEM_JSON);
-
-        return $response;
-    }
-
-    /**
-     * @return list<array{propertyPath: string, title: string}>
-     */
-    private function violations(Throwable $throwable, Throwable $origin): array
-    {
-        $violations = [];
-
-        if ($origin instanceof MiddagValidationException) {
-            foreach ($this->serializer->serialize($origin->errors()) as $field => $entry) {
-                foreach ($this->titles($entry) as $title) {
-                    $violations[] = ['propertyPath' => (string) $field, 'title' => $title];
-                }
-            }
-
-            return $violations;
-        }
-
-        for ($current = $throwable; $current instanceof Throwable; $current = $current->getPrevious()) {
-            if ($current instanceof ValidationFailedException) {
-                foreach ($current->getViolations() as $violation) {
-                    $violations[] = ['propertyPath' => $violation->getPropertyPath(), 'title' => (string) $violation->getMessage()];
-                }
-
-                break;
-            }
-        }
-
-        return $violations;
-    }
-
-    /**
-     * Flatten one serialized field entry (a string, a `{message, ...}` map or a
-     * list of either) to its message strings.
-     *
-     * @return list<string>
-     */
-    private function titles(mixed $entry): array
-    {
-        if (is_string($entry)) {
-            return [$entry];
-        }
-
-        if (!is_array($entry)) {
-            return [];
-        }
-
-        if (isset($entry['message']) && is_string($entry['message'])) {
-            return [$entry['message']];
-        }
-
-        $titles = [];
-
-        foreach ($entry as $item) {
-            array_push($titles, ...$this->titles($item));
-        }
-
-        return $titles;
-    }
-
-    /**
      * The validation answer: a browser with a flash store gets the errors
      * flashed and a 303 back to the referer (the post-redirect-get loop an
      * Inertia form reads as `useForm().errors`); every other client gets the
@@ -319,7 +206,7 @@ final readonly class ExceptionRenderListener
         $header = $request->headers->get('X-Inertia-Error-Bag');
         $errorBag = is_string($header) && '' !== $header ? $header : null;
 
-        if ($this->flash instanceof FlashBag && !$this->expectsJson($request)) {
+        if ($this->flash instanceof FlashBag && !ExpectsJson::check($request)) {
             $this->flash->setErrors($this->serializer->formErrors($exception->errors()), $errorBag);
             $this->flash->add('error', $exception->getMessage());
 

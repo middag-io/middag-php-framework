@@ -50,4 +50,14 @@ abstract class MiddagException extends RuntimeException implements HttpException
     {
         return [];
     }
+
+    /**
+     * The `error` code a class declares for its 4xx envelope and problem
+     * `type`, or null when the code comes from the status table. A code is
+     * honoured only on a 4xx and only when it matches `^[a-z][a-z0-9_]*$`.
+     */
+    public function getErrorCode(): ?string
+    {
+        return null;
+    }
 }

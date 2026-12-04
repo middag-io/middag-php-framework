@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Response;
 
 use Middag\Framework\Http\Controller\ApiResponses;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use WeakMap;
@@ -101,7 +101,7 @@ final class ErrorEnvelope
 
     /**
      * Record the debug flag of the kernel that dispatches `$request`; called
-     * by {@see HttpKernel} before the controller runs.
+     * by {@see DebugMarkListener} before the router runs.
      */
     public static function markDebug(Request $request, bool $debug): void
     {
