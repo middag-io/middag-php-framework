@@ -220,6 +220,19 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
+    public function countAndPaginateCountGroupsWhenTheQueryIsGrouped(): void
+    {
+        $this->seed(5);
+        $this->people()->insert(['email' => 'dup@x.test', 'name' => 'p1', 'age' => 99]);
+
+        $grouped = $this->people()->select('name')->groupBy('name');
+
+        self::assertSame(5, $grouped->count());
+        self::assertSame(5, $grouped->clone()->orderBy('name')->paginate(1, 2)->total());
+        self::assertSame(1, $this->people()->select('name')->groupBy('name')->having(new Expression('COUNT(*)'), '>', 1)->count());
+    }
+
+    #[Test]
     public function updateAndDeleteReportAffectedRows(): void
     {
         $this->seed(3);

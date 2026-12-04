@@ -656,6 +656,26 @@ final class QueryBuilder implements QueryBuilderInterface
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
 
+        if ($this->groups !== [] || $this->havings !== []) {
+            // A grouped query counts its groups, not the rows under them: count
+            // the rows of the grouped select itself (order, bounds and lock do
+            // not change the number of groups).
+            $inner = $this->clone();
+            $inner->orders = [];
+            $inner->limit = null;
+            $inner->offset = null;
+            $inner->lockMode = null;
+            $inner->unions = [];
+            [$innerSql, $innerBindings] = $inner->compile();
+
+            $row = $connection->fetch(
+                'SELECT COUNT(*) AS aggregate FROM (' . $innerSql . ') AS aggregate_sub',
+                $innerBindings,
+            );
+
+            return (int) ($row['aggregate'] ?? 0);
+        }
+
         [$whereSql, $bindings] = $this->compileWheresBody($dialect);
         $where = $whereSql !== '' ? ' WHERE ' . $whereSql : '';
         $from = $this->compileFrom($dialect);

@@ -881,6 +881,20 @@ final class QueryBuilderTest extends TestCase
         self::assertSame([1, 2], $bindings);
     }
 
+    public function testCountAndPaginateCountGroupsNotRows(): void
+    {
+        $grouped = $this->seededUsers()->select('active')->groupBy('active');
+
+        self::assertSame(2, $grouped->count());
+        self::assertSame(2, $grouped->clone()->orderBy('active')->paginate(1, 1)->total());
+
+        $having = $this->seededUsers()->select('active')->groupBy('active')->having(new Expression('COUNT(*)'), '>', 1);
+
+        self::assertSame(1, $having->count());
+        self::assertSame(1, $having->clone()->paginate(1, 5)->total());
+        self::assertSame(1, count($having->get()));
+    }
+
     private function seededUsers(): QueryBuilder
     {
         $pdo = new PDO('sqlite::memory:');
