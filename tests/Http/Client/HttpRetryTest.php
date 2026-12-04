@@ -25,11 +25,15 @@ use Symfony\Component\HttpClient\RetryableHttpClient;
 use Symfony\Contracts\HttpClient\Exception\ServerExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
+use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 
 /**
  * Retry is Symfony's `RetryableHttpClient`: none without a strategy, and with
  * `GenericRetryStrategy` a 503 with `Retry-After` is retried while a POST is
- * not retried on 500, 504 or a transport error.
+ * not retried on 500, 504 or a transport error after the connection, but is
+ * retried on a DNS failure or a refused connection (Symfony retries when
+ * `primary_ip` is empty).
  *
  * @internal
  */
@@ -144,6 +148,61 @@ final class HttpRetryTest extends TestCase
         });
 
         self::assertSame(3, $connections, 'The first attempt plus two retries.');
+    }
+
+    #[Test]
+    public function aPostIsRetriedOnARefusedConnection(): void
+    {
+        // Nothing listens on the pinned address: the connection is refused before it is made, so primary_ip is empty.
+        $guard = new ScriptedGuard(['refused.pin.invalid' => '127.0.0.1']);
+        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(), $guard), new GenericRetryStrategy(delayMs: 1), 2);
+
+        try {
+            $client->request('POST', 'http://refused.pin.invalid:' . $this->closedPort() . '/', ['body' => 'x'])->getStatusCode();
+            self::fail('The connection must be refused.');
+        } catch (TransportExceptionInterface) {
+            // expected
+        }
+
+        self::assertCount(3, $guard->pinned, 'A POST is retried on a refused connection: the first attempt plus two retries.');
+    }
+
+    #[Test]
+    public function aPostIsRetriedOnADnsFailure(): void
+    {
+        // The native transport cannot resolve the name (the guard is not in the stack): primary_ip is empty.
+        $counter = new class(HttpClient::create()) implements HttpClientInterface {
+            public int $attempts = 0;
+
+            public function __construct(private readonly HttpClientInterface $inner) {}
+
+            public function request(string $method, string $url, array $options = []): ResponseInterface
+            {
+                ++$this->attempts;
+
+                return $this->inner->request($method, $url, $options);
+            }
+
+            public function stream(iterable|ResponseInterface $responses, ?float $timeout = null): ResponseStreamInterface
+            {
+                return $this->inner->stream($responses, $timeout);
+            }
+
+            public function withOptions(array $options): static
+            {
+                return $this;
+            }
+        };
+        $client = new RetryableHttpClient($counter, new GenericRetryStrategy(delayMs: 1), 2);
+
+        try {
+            $client->request('POST', 'http://no-such-host.invalid/', ['body' => 'x', 'timeout' => 5])->getStatusCode();
+            self::fail('The name must not resolve.');
+        } catch (TransportExceptionInterface) {
+            // expected
+        }
+
+        self::assertSame(3, $counter->attempts, 'A POST is retried on a DNS failure: the first attempt plus two retries (maxRetries + 1).');
     }
 
     #[Test]

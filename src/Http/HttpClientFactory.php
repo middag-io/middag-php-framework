@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use Middag\Framework\Http\Client\DefaultDestinationGuard;
+use Middag\Framework\Http\Client\DestinationGuardInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
@@ -43,6 +44,19 @@ final class HttpClientFactory
      * `$allowPrivateNetwork` is the one opt-out of the guard and exists on this
      * call only: no option array and no environment variable turns it off.
      *
+     * With the guard on, the `base_uri` and `max_redirects` options (and the
+     * `$baseUri` argument) apply at the guard level too: a relative URL is
+     * resolved against the base URI before the destination check, and the
+     * guard's own redirect loop honours `max_redirects` (0 returns the 3xx). Every
+     * other option goes to the transport only.
+     *
+     * Retry is Symfony's `RetryableHttpClient` and its rules are kept. A POST is
+     * not retried on a 500 or a 504 nor on a failure after the connection was
+     * made; it IS retried on a DNS failure or a refused connection (Symfony
+     * retries when `primary_ip` is empty). With the native transport behind a
+     * proxy `primary_ip` is empty, so `assertConnected()` does not run there and
+     * a POST may be repeated after it was sent.
+     *
      * The stack ignores the proxy variables of the environment (`HTTP_PROXY`,
      * `http_proxy`, `ALL_PROXY`). A product that needs a proxy passes the
      * `proxy` option in `$options`: a proxy given only per request is ignored by
@@ -63,11 +77,28 @@ final class HttpClientFactory
         int $maxRetries = 3,
         bool $allowPrivateNetwork = false,
     ): HttpClientInterface {
+        return self::assemble($options, $baseUri, $retry, $maxRetries, $allowPrivateNetwork ? null : new DefaultDestinationGuard());
+    }
+
+    /**
+     * The PSR-18 view of a client built by {@see self::create()} or by a host.
+     */
+    public static function createPsr18(HttpClientInterface $client): Psr18Client
+    {
+        return new Psr18Client($client);
+    }
+
+    /**
+     * The stack of {@see self::create()} with the guard given (null leaves it out).
+     * Private: tests reach it by reflection to script the guard's DNS.
+     *
+     * @param array<string, mixed> $options
+     */
+    private static function assemble(array $options, ?string $baseUri, ?RetryStrategyInterface $retry, int $maxRetries, ?DestinationGuardInterface $guard): HttpClientInterface
+    {
         if (null !== $baseUri && '' !== $baseUri) {
             $options['base_uri'] = $baseUri;
         }
-
-        $proxy = $options['proxy'] ?? null;
 
         if (!isset($options['proxy'])) {
             // `*` disables the proxy variables of the environment; an explicit proxy stays the caller's decision.
@@ -76,10 +107,8 @@ final class HttpClientFactory
 
         $client = HttpClient::create($options);
 
-        if (!$allowPrivateNetwork) {
-            // The guard must know the proxy (or that there is none) to tell the proxy's address from a destination's.
-            $client = (new GuardedHttpClient($client, new DefaultDestinationGuard()))
-                ->withOptions(null === $proxy ? ['no_proxy' => '*'] : ['proxy' => $proxy] + (isset($options['no_proxy']) ? ['no_proxy' => $options['no_proxy']] : []));
+        if ($guard instanceof DestinationGuardInterface) {
+            $client = self::guard($client, $guard, $options);
         }
 
         if ($retry instanceof RetryStrategyInterface) {
@@ -90,10 +119,26 @@ final class HttpClientFactory
     }
 
     /**
-     * The PSR-18 view of a client built by {@see self::create()} or by a host.
+     * Wraps the transport in the guard and gives the guard the options it needs
+     * itself: the proxy (or that there is none) to tell the proxy's address from
+     * a destination's, and `base_uri` and `max_redirects`, which the guard's
+     * request and redirect loop apply (the transport gets `max_redirects` 0).
+     *
+     * @param array<string, mixed> $options
      */
-    public static function createPsr18(HttpClientInterface $client): Psr18Client
+    private static function guard(HttpClientInterface $client, DestinationGuardInterface $guard, array $options): HttpClientInterface
     {
-        return new Psr18Client($client);
+        $proxy = $options['proxy'] ?? null;
+        $guardOptions = null === $proxy
+            ? ['no_proxy' => '*']
+            : ['proxy' => $proxy] + (isset($options['no_proxy']) ? ['no_proxy' => $options['no_proxy']] : []);
+
+        foreach (['base_uri', 'max_redirects'] as $key) {
+            if (isset($options[$key])) {
+                $guardOptions[$key] = $options[$key];
+            }
+        }
+
+        return (new GuardedHttpClient($client, $guard))->withOptions($guardOptions);
     }
 }

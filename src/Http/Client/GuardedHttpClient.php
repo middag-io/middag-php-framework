@@ -114,15 +114,17 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         $this->pinDestination($host, $url, $options);
 
-        // With a proxy the transport reports the proxy's address as the connected one.
-        $proxyAddresses = $this->proxyAddresses($options, $host);
+        // With a proxy the transport reports the proxy's address as the connected one; the
+        // proxy's addresses are resolved again at each connection (each hop), not once per request.
+        $proxyOptions = array_intersect_key($options, ['proxy' => true, 'no_proxy' => true]);
+        $self = $this;
         $onProgress = $options['on_progress'] ?? null;
 
-        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $proxyAddresses): void {
+        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $self, $proxyOptions): void {
             static $lastPrimaryIp = '';
 
             if (!\in_array($info['primary_ip'] ?? '', ['', $lastPrimaryIp], true)) {
-                if (!self::isProxyAddress($info['primary_ip'], $proxyAddresses)) {
+                if (!self::isProxyAddress($info['primary_ip'], $self->proxyAddresses($proxyOptions, (string) parse_url($info['url'] ?? '', \PHP_URL_HOST)))) {
                     $guard->assertConnected($info['primary_ip'], $info['url']);
                 }
 
@@ -149,7 +151,6 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         }
 
         $noAuthOptions = $this->noAuthOptions;
-        $self = $this;
         $redirectCount = 0;
 
         return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $noAuthOptions, $self, $bodyOffset, &$redirectCount): Generator {

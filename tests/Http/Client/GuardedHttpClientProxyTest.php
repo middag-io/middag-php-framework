@@ -136,6 +136,70 @@ final class GuardedHttpClientProxyTest extends TestCase
         }
     }
 
+    #[Test]
+    public function theProxyAddressesAreResolvedWhenTheConnectionIsMadeAndAreFresh(): void
+    {
+        $calls = 0;
+        $guard = new DefaultDestinationGuard(static function (string $host) use (&$calls): array {
+            if ('localhost' === $host) {
+                ++$calls;
+
+                return ['127.0.0.1', '::1'];
+            }
+
+            return ['93.184.216.34'];
+        });
+        $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://localhost:' . $this->proxy->port()]);
+
+        // The connected loopback address is the proxy's only when the seam names it at the time of the connection.
+        self::assertSame(200, $client->request('GET', 'http://public.example/ok')->getStatusCode());
+        self::assertGreaterThanOrEqual(1, $calls);
+    }
+
+    #[Test]
+    public function aProxyThatNoLongerResolvesToTheConnectedAddressIsRefusedFailClosed(): void
+    {
+        // The seam now says the proxy is elsewhere: the connection to the loopback is not the proxy's and is checked as a destination.
+        $guard = new DefaultDestinationGuard(static fn (string $host): array => 'localhost' === $host ? ['93.184.216.34'] : ['93.184.216.35']);
+        $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://localhost:' . $this->proxy->port()]);
+
+        try {
+            $client->request('GET', 'http://public.example/ok')->getStatusCode();
+            self::fail("The connection to an address that is not the proxy's must be refused.");
+        } catch (TransportExceptionInterface $transportException) {
+            self::assertStringContainsString('blocked', $transportException->getMessage());
+            self::assertSame([], $this->proxy->requests());
+        }
+    }
+
+    #[Test]
+    public function theProxyIsNotResolvedWhenNoConnectionIsMade(): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $name = stream_socket_get_name($socket, false);
+        fclose($socket);
+        $closedPort = (int) substr($name, (int) strrpos($name, ':') + 1);
+
+        $proxyLookups = 0;
+        $guard = new DefaultDestinationGuard(static function (string $host) use (&$proxyLookups): array {
+            if ('localhost' === $host) {
+                ++$proxyLookups;
+            }
+
+            return ['93.184.216.34'];
+        });
+        $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://localhost:' . $closedPort]);
+
+        try {
+            $client->request('GET', 'http://public.example/ok')->getStatusCode();
+            self::fail('The proxy refuses the connection.');
+        } catch (TransportExceptionInterface) {
+            // expected
+        }
+
+        self::assertSame(0, $proxyLookups, 'The proxy addresses are resolved when a connection is made (each hop), not eagerly per request.');
+    }
+
     private function proxyUrl(): string
     {
         return 'http://127.0.0.1:' . $this->proxy->port();
