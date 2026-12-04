@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Controller\LocatorControllerResolver;
+use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -20,6 +21,8 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Routing\Route;
 
 /**
@@ -32,6 +35,7 @@ use Symfony\Component\Routing\Route;
  * @internal
  */
 #[CoversClass(LocatorControllerResolver::class)]
+#[CoversClass(ExceptionRenderListener::class)]
 final class ControllerNotFoundTest extends TestCase
 {
     #[Test]
@@ -66,6 +70,37 @@ final class ControllerNotFoundTest extends TestCase
         $response = $this->send(new Route('/nowhere', ['_controller' => 'Not\A\Class::action']));
 
         self::assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function anHttpExceptionThrownOnPurposeByAnActionKeepsItsMessage(): void
+    {
+        $response = $this->send(new Route('/nowhere', ['_controller' => static function (): never {
+            throw HttpException::fromStatusCode(409, 'Order already paid');
+        }]));
+
+        self::assertSame(Response::HTTP_CONFLICT, $response->getStatusCode());
+        self::assertSame('Order already paid', $this->body($response)['message'] ?? null);
+    }
+
+    #[Test]
+    public function theNotFoundOfAMissingQueryParameterKeepsItsMessage(): void
+    {
+        $response = $this->send(new Route('/nowhere', ['_controller' => static fn (#[MapQueryParameter] int $page): array => ['page' => $page]]));
+
+        self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+        self::assertSame('Missing query parameter "page".', $this->body($response)['message'] ?? null);
+    }
+
+    /**
+     * @return array<array-key, mixed>
+     */
+    private function body(ResponseInterface $response): array
+    {
+        $body = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($body);
+
+        return $body;
     }
 
     private function send(Route $route, bool $debug = false): ResponseInterface
