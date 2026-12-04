@@ -58,6 +58,8 @@ final class KernelHarness
 
     private ?ContainerBuilder $container = null;
 
+    private bool $accessBootCheck = false;
+
     /** @var list<Closure(ContainerBuilder): void> */
     private array $configurators = [];
 
@@ -110,6 +112,17 @@ final class KernelHarness
     public function service(string $id, object $instance): self
     {
         $this->services[$id] = $instance;
+
+        return $this;
+    }
+
+    /**
+     * Keeps the boot check of the access declarations, which a harness build
+     * leaves out by default so a test can reach the runtime refusal.
+     */
+    public function withAccessBootCheck(): self
+    {
+        $this->accessBootCheck = true;
 
         return $this;
     }
@@ -189,6 +202,11 @@ final class KernelHarness
         }
 
         KernelPasses::register($container);
+
+        if (!$this->accessBootCheck) {
+            AccessBootCheck::remove($container);
+        }
+
         $container->compile();
 
         // `set()` drops the definition of an id, so a synthetic service gets its

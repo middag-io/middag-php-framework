@@ -146,7 +146,7 @@ final class RedirectFlowKernelTest extends TestCase
         }]))->setMethods(['POST']));
 
         $response = $this->kernel($routes, $flash)->handle(
-            (new ServerRequest('POST', '/tasks'))->withHeader('Referer', '/tasks/create'),
+            (new ServerRequest('POST', 'http://localhost/tasks'))->withHeader('Referer', 'http://localhost/tasks/create'),
         );
 
         $this->assertSame(303, $response->getStatusCode());
@@ -167,7 +167,7 @@ final class RedirectFlowKernelTest extends TestCase
         }]))->setMethods(['POST']));
 
         $response = $this->kernel($routes, $flash)->handle(
-            (new ServerRequest('POST', '/tasks'))->withHeader('Referer', '/tasks/create'),
+            (new ServerRequest('POST', 'http://localhost/tasks'))->withHeader('Referer', 'http://localhost/tasks/create'),
         );
 
         $this->assertSame(303, $response->getStatusCode());
@@ -186,8 +186,8 @@ final class RedirectFlowKernelTest extends TestCase
         }]))->setMethods(['POST']));
 
         $response = $this->kernel($routes, $flash)->handle(
-            (new ServerRequest('POST', '/tasks'))
-                ->withHeader('Referer', '/tasks/create')
+            (new ServerRequest('POST', 'http://localhost/tasks'))
+                ->withHeader('Referer', 'http://localhost/tasks/create')
                 ->withHeader('X-Inertia-Error-Bag', 'createTask'),
         );
 

@@ -37,7 +37,7 @@ final class RefuseController
      * is called, instead of the listener throwing it. An exception thrown from
      * `kernel.controller` makes Symfony 8.x read the attributes of the original
      * handler for its exception event, and a closure that carries an attribute
-     * which cannot target a function (`#[Auth]`, `#[Middleware]`) then dies in
+     * which cannot target a function (`#[Middleware]`) then dies in
      * `ReflectionAttribute::newInstance()` with an `Error` instead of the
      * `LogicException` that explains the refusal.
      */

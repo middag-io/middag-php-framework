@@ -47,9 +47,9 @@ use ReflectionFunctionAbstract;
  *
  * @api
  */
-final class AccessRequirementReader
+final readonly class AccessRequirementReader
 {
-    private readonly ActionPath $path;
+    private ActionPath $path;
 
     public function __construct()
     {

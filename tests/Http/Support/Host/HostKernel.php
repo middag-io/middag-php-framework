@@ -17,6 +17,7 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Psr15\Psr15RequestHandler;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Tests\Http\Support\AccessBootCheck;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -60,6 +61,7 @@ final readonly class HostKernel
         ?Closure $configure = null,
         bool $debug = false,
         ?ContainerBuilder $container = null,
+        bool $accessBootCheck = false,
     ): self {
         $container ??= new ContainerBuilder();
         $container->setParameter('kernel.debug', $debug);
@@ -87,6 +89,11 @@ final readonly class HostKernel
         }
 
         KernelPasses::register($container, FrameworkDefaults::register($container));
+
+        if (!$accessBootCheck) {
+            AccessBootCheck::remove($container);
+        }
+
         $container->compile();
         $container->set(RouteCollection::class, $routes);
 

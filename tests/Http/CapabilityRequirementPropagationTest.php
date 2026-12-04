@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\CapabilityAwareController;
@@ -28,9 +30,8 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * The access gate forwards the rich #[Auth] CapabilityRequirement list to controllers
- * that opt in via CapabilityRequirementAwareInterface, without disturbing the
- * legacy string surface for controllers that do not.
+ * The access gate hands the `#[Auth]` capability requirements, in declaration
+ * order, to the capability checker port; the controller carries no access code.
  *
  * @internal
  */
@@ -38,39 +39,53 @@ use Symfony\Component\Routing\RouteCollection;
 final class CapabilityRequirementPropagationTest extends TestCase
 {
     #[Test]
-    public function richRequirementsReachOptInController(): void
+    public function richRequirementsReachTheCapabilityChecker(): void
     {
-        $response = $this->dispatch(CapabilityAwareController::class, 'guarded');
+        $checker = new class implements CapabilityCheckerInterface {
+            /** @var list<null|string> */
+            public array $asked = [];
+
+            public function isGranted(CapabilityRequirement $requirement): bool
+            {
+                $this->asked[] = $requirement->key();
+
+                return true;
+            }
+        };
+
+        $response = $this->dispatch(CapabilityAwareController::class, 'guarded', $checker);
 
         $this->assertSame(200, $response->getStatusCode());
-
-        $payload = json_decode((string) $response->getBody(), true);
-        $this->assertSame(['moodle/course:view', 'mod/quiz:attempt'], $payload['keys']);
+        $this->assertSame(['moodle/course:view', 'mod/quiz:attempt'], $checker->asked);
     }
 
     #[Test]
-    public function controllerWithoutOptInStillReachesAction(): void
+    public function controllerWithoutRequirementsStillReachesAction(): void
     {
-        // GatedController does not implement CapabilityRequirementAwareInterface;
-        // the gate must skip the rich call and leave the legacy path intact.
         $response = $this->dispatch(GatedController::class, 'secret');
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertStringContainsString('secret', (string) $response->getBody());
     }
 
-    private function dispatch(string $controllerClass, string $action): ResponseInterface
+    private function dispatch(string $controllerClass, string $action, ?CapabilityCheckerInterface $checker = null): ResponseInterface
     {
         $routes = new RouteCollection();
         $routes->add($action, new Route('/' . $action, ['_controller' => [$controllerClass, $action]]));
 
         // An authenticated session is bound: with none, the gate refuses an
         // #[Auth(login)] action with a 401 (it fails closed), so the action
-        // would never run and the forwarding could not be observed.
+        // would never run.
         $authenticator = new SessionAuthenticator(new ArraySession());
         $authenticator->login(42);
 
-        $kernel = ContainerKernel::build($routes, [$controllerClass], instances: [AuthenticatorInterface::class => $authenticator]);
+        $instances = [AuthenticatorInterface::class => $authenticator];
+
+        if ($checker instanceof CapabilityCheckerInterface) {
+            $instances[CapabilityCheckerInterface::class] = $checker;
+        }
+
+        $kernel = ContainerKernel::build($routes, [$controllerClass], instances: $instances);
 
         $request = (new ServerRequest('GET', '/' . $action))->withHeader('Accept', 'application/json');
 

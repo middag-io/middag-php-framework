@@ -167,7 +167,7 @@ final class ExceptionRenderListenerTest extends TestCase
         $flash = new FlashBag(new ArraySession());
         $listener = new ExceptionRenderListener($this->recordingRenderer(), false, null, $flash);
 
-        $request = Request::create('/form', 'POST', server: ['HTTP_REFERER' => '/form', 'HTTP_X_INERTIA_ERROR_BAG' => 'login']);
+        $request = Request::create('/form', 'POST', server: ['HTTP_REFERER' => 'http://localhost/form', 'HTTP_X_INERTIA_ERROR_BAG' => 'login']);
         $event = $this->event(new MiddagValidationException('Invalid', ['email' => 'Required']), $request);
         $listener($event);
 

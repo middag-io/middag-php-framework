@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Http\DependencyInjection;
+
+use LogicException;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Controller\AbstractController;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use ReflectionClass;
+use ReflectionMethod;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Throwable;
+
+/**
+ * Fails the boot when an action declares access that no bound port can decide
+ * (FW-020, Configuration failures).
+ *
+ * It reads every service tagged `controller.service_arguments` with
+ * {@see AccessRequirementReader::forAction()} for each public method, and
+ * throws a `LogicException` that names the route (when its `#[Route]` can be
+ * read), the class, the action and the missing port when:
+ *
+ * - an action declares login (`#[Auth]`) and no {@see AuthenticatorInterface}
+ *   definition or alias exists;
+ * - an action declares a capability requirement and no
+ *   {@see CapabilityCheckerInterface} exists;
+ * - the {@see AccessDefault} disagrees with the authenticator: `Public` with
+ *   one bound, or `RequireLogin` without one. The default is the
+ *   `middag.access_default` parameter when the composition set it (an
+ *   {@see AccessDefault} or a case name), else the value the access gate was
+ *   registered with.
+ *
+ * It runs in `TYPE_BEFORE_OPTIMIZATION` at priority 0: after the
+ * autoconfiguration passes that tag the controllers, and before the passes that
+ * remove unused definitions, so it sees definitions nothing has injected yet.
+ * What it cannot see (a closure, a route added after the compile) fails closed
+ * at runtime in the gate.
+ *
+ * @internal
+ */
+final class AccessConfigurationPass implements CompilerPassInterface
+{
+    /** The parameter with which a composition states the access default. */
+    public const string DEFAULT_PARAMETER = 'middag.access_default';
+
+    private const string CONTROLLER_TAG = 'controller.service_arguments';
+
+    public function process(ContainerBuilder $container): void
+    {
+        $authenticator = $container->has(AuthenticatorInterface::class);
+        $checker = $container->has(CapabilityCheckerInterface::class);
+
+        $this->checkDefault($container, $authenticator);
+
+        $reader = new AccessRequirementReader();
+
+        foreach (array_keys($container->findTaggedServiceIds(self::CONTROLLER_TAG)) as $id) {
+            $definition = $container->findDefinition($id);
+
+            if ($definition->isAbstract()) {
+                continue;
+            }
+
+            $class = $container->getParameterBag()->resolveValue($definition->getClass() ?? $id);
+
+            if (!is_string($class) || !class_exists($class)) {
+                continue;
+            }
+
+            $reflection = new ReflectionClass($class);
+
+            foreach ($reflection->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+                if ($this->isNotAnAction($method)) {
+                    continue;
+                }
+
+                $requirements = $reader->forAction($class, $method->getName());
+
+                if ($requirements->login && !$authenticator) {
+                    throw new LogicException($this->message($reflection, $method, 'declares #[Auth], which requires login', AuthenticatorInterface::class));
+                }
+
+                if ([] !== $requirements->requirements && !$checker) {
+                    throw new LogicException($this->message($reflection, $method, 'declares a capability requirement', CapabilityCheckerInterface::class));
+                }
+            }
+        }
+    }
+
+    private function checkDefault(ContainerBuilder $container, bool $authenticator): void
+    {
+        $default = $this->declaredDefault($container);
+
+        if (!$default instanceof AccessDefault) {
+            return;
+        }
+
+        if (AccessDefault::Public === $default && $authenticator) {
+            throw new LogicException(sprintf('The access default is Public but an %s is bound, so every route without #[Auth] would stay open; use AccessDefault::RequireLogin.', AuthenticatorInterface::class));
+        }
+
+        if (AccessDefault::RequireLogin === $default && !$authenticator) {
+            throw new LogicException(sprintf('The access default is RequireLogin but no %s is bound, so it cannot be enforced; bind an authenticator or use AccessDefault::Public.', AuthenticatorInterface::class));
+        }
+    }
+
+    private function declaredDefault(ContainerBuilder $container): ?AccessDefault
+    {
+        if ($container->hasParameter(self::DEFAULT_PARAMETER)) {
+            $value = $container->getParameter(self::DEFAULT_PARAMETER);
+
+            if ($value instanceof AccessDefault) {
+                return $value;
+            }
+
+            if (is_string($value)) {
+                foreach (AccessDefault::cases() as $case) {
+                    if (0 === strcasecmp($case->name, $value) || 0 === strcasecmp(str_replace('_', '', $value), $case->name)) {
+                        return $case;
+                    }
+                }
+            }
+
+            throw new LogicException(sprintf('The parameter "%s" must be an AccessDefault or one of its case names.', self::DEFAULT_PARAMETER));
+        }
+
+        if (!$container->hasDefinition(HttpKernelFactory::ACCESS_GATE_ID)) {
+            return null;
+        }
+
+        $argument = $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArguments()[2] ?? null;
+
+        return $argument instanceof AccessDefault ? $argument : null;
+    }
+
+    private function isNotAnAction(ReflectionMethod $method): bool
+    {
+        return $method->isConstructor()
+            || str_starts_with($method->getName(), '__')
+            || AbstractController::class === $method->getDeclaringClass()->getName();
+    }
+
+    /**
+     * @param ReflectionClass<object> $class
+     */
+    private function message(ReflectionClass $class, ReflectionMethod $method, string $what, string $port): string
+    {
+        $routes = $this->routeNames($class, $method);
+
+        return sprintf(
+            '%s%s::%s() %s, but no %s is bound; bind one, or remove the declaration.',
+            [] === $routes ? 'The action ' : sprintf('The route "%s", action ', implode('", "', $routes)),
+            $class->getName(),
+            $method->getName(),
+            $what,
+            $port,
+        );
+    }
+
+    /**
+     * The names of the routes that point at the action, read the way the route
+     * loader reads `#[Route]`; an empty list when they cannot be read.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<string>
+     */
+    private function routeNames(ReflectionClass $class, ReflectionMethod $method): array
+    {
+        if ($class->isAbstract()) {
+            return [];
+        }
+
+        try {
+            $names = [];
+
+            foreach ((new AttributeRouteControllerLoader())->load($class->getName())->all() as $name => $route) {
+                if ([$class->getName(), $method->getName()] === $route->getDefault('_controller')) {
+                    $names[] = $name;
+                }
+            }
+
+            return $names;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+}

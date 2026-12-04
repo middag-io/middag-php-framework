@@ -13,26 +13,18 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Fixture;
 
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Contract\PublicRouteAwareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 /**
- * Controller fixture for the order of the generic #[Auth] flags and the
- * platform hook: each action reports what reached it.
+ * Controller fixture for the order of the access gate and the platform hook:
+ * each action reports what reached it.
  *
  * @internal
  */
-final class PlatformAuthController extends AbstractController implements PublicRouteAwareInterface
+final class PlatformAuthController extends AbstractController
 {
     public bool $platformCheck = true;
-
-    public bool $publicRoute = false;
-
-    public function disableAuthentication(): void
-    {
-        $this->publicRoute = true;
-    }
 
     public function relaxPlatformCheck(): void
     {
@@ -67,6 +59,6 @@ final class PlatformAuthController extends AbstractController implements PublicR
 
     private function report(): JsonResponse
     {
-        return new JsonResponse(['platformCheck' => $this->platformCheck, 'publicRoute' => $this->publicRoute]);
+        return new JsonResponse(['platformCheck' => $this->platformCheck]);
     }
 }

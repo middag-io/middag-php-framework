@@ -91,7 +91,7 @@ final readonly class AccessGate
         }
 
         try {
-            return true === $this->authenticator->check();
+            return $this->authenticator->check();
         } catch (Throwable $throwable) {
             $this->logger?->error('The authenticator failed while checking {path}; the request is refused.', [
                 'path' => $request->getPathInfo(),
@@ -113,7 +113,7 @@ final readonly class AccessGate
         }
 
         try {
-            return true === $this->capabilities->isGranted($requirement);
+            return $this->capabilities->isGranted($requirement);
         } catch (Throwable $throwable) {
             $this->logger?->error('The capability checker failed for {capability} on {path}; the request is refused.', [
                 'capability' => $requirement->key() ?? $requirement->definitionClass ?? 'definition',

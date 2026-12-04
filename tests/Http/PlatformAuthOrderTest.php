@@ -29,8 +29,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
  * The platform hook, a `kernel.controller` listener below priority 64, runs for
- * every dispatched route after the generic #[Auth] flags, a public route
- * included, so a platform attribute on a public action reaches the controller.
+ * every dispatched route after the access gate, a public route included, so a platform attribute on a public action reaches the controller.
  *
  * @internal
  */
@@ -42,7 +41,7 @@ final class PlatformAuthOrderTest extends TestCase
     {
         $body = $this->dispatch('publicOptOut');
 
-        $this->assertSame(['platformCheck' => false, 'publicRoute' => true], $body);
+        $this->assertSame(['platformCheck' => false], $body);
     }
 
     #[Test]
@@ -50,7 +49,7 @@ final class PlatformAuthOrderTest extends TestCase
     {
         $body = $this->dispatch('protectedOptOut');
 
-        $this->assertSame(['platformCheck' => false, 'publicRoute' => false], $body);
+        $this->assertSame(['platformCheck' => false], $body);
     }
 
     #[Test]
@@ -58,7 +57,7 @@ final class PlatformAuthOrderTest extends TestCase
     {
         $body = $this->dispatch('undeclaredOptOut');
 
-        $this->assertSame(['platformCheck' => false, 'publicRoute' => false], $body);
+        $this->assertSame(['platformCheck' => false], $body);
     }
 
     #[Test]
@@ -66,7 +65,7 @@ final class PlatformAuthOrderTest extends TestCase
     {
         $body = $this->dispatch('publicDefault');
 
-        $this->assertSame(['platformCheck' => true, 'publicRoute' => true], $body);
+        $this->assertSame(['platformCheck' => true], $body);
     }
 
     /**

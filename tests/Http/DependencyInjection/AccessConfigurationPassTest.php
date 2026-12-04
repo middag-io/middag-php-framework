@@ -1,0 +1,187 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Http\DependencyInjection;
+
+use LogicException;
+use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Kernel\Container\ControllerLocatorPass;
+use Middag\Framework\Tests\Http\Fixture\AccessMatrixController;
+use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
+use Middag\Framework\Tests\Http\Fixture\GatedController;
+use Middag\Framework\Tests\Http\Fixture\PlainActionController;
+use Middag\Framework\Tests\Http\Support\StubAuthenticator;
+use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
+
+/**
+ * The boot check: an action that declares access no bound port can decide
+ * fails the compile, naming the class, the action and the missing port, and a
+ * default that disagrees with the authenticator fails it too.
+ *
+ * @internal
+ */
+#[CoversClass(AccessConfigurationPass::class)]
+final class AccessConfigurationPassTest extends TestCase
+{
+    #[Test]
+    public function failsWithoutAnAuthenticator(): void
+    {
+        $container = $this->container(GatedController::class);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/' . preg_quote(GatedController::class . '::secret()', '/') . '.*' . preg_quote(AuthenticatorInterface::class, '/') . '/');
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    public function failsWithoutACapabilityChecker(): void
+    {
+        $container = $this->container(AccessMatrixController::class, authenticator: true);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/' . preg_quote(AccessMatrixController::class . '::capability()', '/') . '.*' . preg_quote(CapabilityCheckerInterface::class, '/') . '/');
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function passesWhenEveryPortIsBound(): void
+    {
+        $container = $this->container(AccessMatrixController::class, authenticator: true, checker: true);
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aControllerThatDeclaresNothingNeedsNoPort(): void
+    {
+        (new AccessConfigurationPass())->process($this->container(PlainActionController::class));
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function anOptOutNeedsNoPort(): void
+    {
+        $container = $this->container(GatedController::class);
+        $container->getDefinition(GatedController::class)->setClass(OptOutOnly::class);
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    public function anAccessDefaultThatDisagreesWithTheAuthenticatorFails(): void
+    {
+        $publicWithAuthenticator = $this->container(PlainActionController::class, authenticator: true);
+        $publicWithAuthenticator->setParameter(AccessConfigurationPass::DEFAULT_PARAMETER, AccessDefault::Public);
+
+        try {
+            (new AccessConfigurationPass())->process($publicWithAuthenticator);
+            self::fail('Public with an authenticator must fail the boot.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('Public', $logicException->getMessage());
+        }
+
+        $requireWithout = $this->container(PlainActionController::class);
+        $requireWithout->setParameter(AccessConfigurationPass::DEFAULT_PARAMETER, 'RequireLogin');
+
+        try {
+            (new AccessConfigurationPass())->process($requireWithout);
+            self::fail('RequireLogin without an authenticator must fail the boot.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('RequireLogin', $logicException->getMessage());
+        }
+
+        // A pair that agrees passes, whichever way the composition states it.
+        $agrees = $this->container(PlainActionController::class, authenticator: true);
+        $agrees->setParameter(AccessConfigurationPass::DEFAULT_PARAMETER, 'require_login');
+        (new AccessConfigurationPass())->process($agrees);
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[Test]
+    public function aHandSetGateDefaultThatDisagreesFails(): void
+    {
+        $container = $this->container(PlainActionController::class, authenticator: true);
+        $container->setDefinition(HttpKernelFactory::ACCESS_GATE_ID, new Definition('stdClass', [null, null, AccessDefault::Public]));
+
+        $this->expectException(LogicException::class);
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    public function theFactoryDerivesTheDefaultFromTheAuthenticator(): void
+    {
+        $with = new ContainerBuilder();
+        $with->register(AuthenticatorInterface::class, StubAuthenticator::class);
+        HttpKernelFactory::register($with);
+        self::assertSame(AccessDefault::RequireLogin, $with->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArgument(2));
+
+        $without = new ContainerBuilder();
+        HttpKernelFactory::register($without);
+        self::assertSame(AccessDefault::Public, $without->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArgument(2));
+    }
+
+    #[Test]
+    public function anAuthDeclaredOnAnInterfaceFailsTheBoot(): void
+    {
+        $container = $this->container(InterfaceGuardedController::class, authenticator: true);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/interface/i');
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    /**
+     * @param class-string $controller
+     */
+    private function container(string $controller, bool $authenticator = false, bool $checker = false): ContainerBuilder
+    {
+        $container = new ContainerBuilder();
+        $container->register($controller, $controller)->addTag(ControllerLocatorPass::TAG);
+
+        if ($authenticator) {
+            $container->register(AuthenticatorInterface::class, StubAuthenticator::class);
+        }
+
+        if ($checker) {
+            $container->register(CapabilityCheckerInterface::class, StubCapabilityChecker::class);
+        }
+
+        return $container;
+    }
+}
+
+/**
+ * @internal
+ */
+final class OptOutOnly
+{
+    #[Auth(login: false)]
+    public function act(): void {}
+}

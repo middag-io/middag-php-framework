@@ -110,7 +110,7 @@ final class AuthTest extends TestCase
     }
 
     #[Test]
-    public function isARepeatableFreeReadonlyAttributeTargetingMethodsAndClasses(): void
+    public function isRepeatableAndTargetsFunctions(): void
     {
         $reflection = new ReflectionClass(Auth::class);
         $attributes = $reflection->getAttributes(Attribute::class);
@@ -118,7 +118,7 @@ final class AuthTest extends TestCase
         $this->assertCount(1, $attributes);
         $this->assertTrue($reflection->isReadOnly());
         $this->assertSame(
-            Attribute::TARGET_METHOD | Attribute::TARGET_CLASS,
+            Attribute::TARGET_METHOD | Attribute::TARGET_CLASS | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE,
             $attributes[0]->newInstance()->flags,
         );
     }

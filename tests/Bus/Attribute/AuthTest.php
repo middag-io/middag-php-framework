@@ -65,14 +65,14 @@ final class AuthTest extends TestCase
     }
 
     #[Test]
-    public function targetsMethodAndClass(): void
+    public function targetsClassMethodAndFunctionAndIsRepeatable(): void
     {
         $reflection = new ReflectionClass(Auth::class);
         $attributes = $reflection->getAttributes(Attribute::class);
         $attribute = $attributes[0]->newInstance();
 
         $this->assertSame(
-            Attribute::TARGET_METHOD | Attribute::TARGET_CLASS,
+            Attribute::TARGET_CLASS | Attribute::TARGET_METHOD | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE,
             $attribute->flags,
         );
     }

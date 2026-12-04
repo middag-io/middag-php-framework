@@ -21,8 +21,9 @@ use Middag\Framework\Tests\Http\Fixture\FinalizedResponseController;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Fixture\GroupMiddleware;
 use Middag\Framework\Tests\Http\Fixture\RedirectMiddleware;
-use Middag\Framework\Tests\Http\Fixture\RefusingPreHandleController;
+use Middag\Framework\Tests\Http\Fixture\RefusedCachedController;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
+use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -217,13 +218,14 @@ final class KernelResponseFinalizationTest extends TestCase
     }
 
     #[Test]
-    public function preHandleRefusalGetsNoCacheHeader(): void
+    public function aGateRefusalGetsNoCacheHeader(): void
     {
-        // The refusal has a cacheable status, but the call never reached the
-        // action: a shared cache must not keep it under the action's policy.
-        $response = $this->send(new ServerRequest('GET', '/refused'));
+        // The call never reached the action: a shared cache must not keep the
+        // refusal under the action's policy.
+        $response = $this->send(new ServerRequest('GET', '/refused'), $this->loggedOut());
 
-        self::assertSame(404, $response->getStatusCode());
+        self::assertSame(303, $response->getStatusCode());
+        self::assertSame('/login', $response->getHeaderLine('Location'));
         self::assertStringNotContainsString('public', $response->getHeaderLine('Cache-Control'));
         self::assertStringNotContainsString('s-maxage', $response->getHeaderLine('Cache-Control'));
     }
@@ -317,19 +319,18 @@ final class KernelResponseFinalizationTest extends TestCase
             ...$action('shared'),
             RouteMiddlewareStack::MIDDLEWARE_DEFAULT => [RedirectMiddleware::class],
         ], methods: ['GET']));
-        $routes->add('refused', new Route('/refused', ['_controller' => [RefusingPreHandleController::class, 'shared']], methods: ['GET']));
+        $routes->add('refused', new Route('/refused', ['_controller' => [RefusedCachedController::class, 'shared']], methods: ['GET']));
         $routes->add('plain', new Route('/plain', ['_controller' => [GatedController::class, 'plain']], methods: ['GET']));
 
         $host = HostKernel::build(
             $routes,
-            [FinalizedResponseController::class, GatedController::class, RefusingPreHandleController::class],
+            [FinalizedResponseController::class, GatedController::class, RefusedCachedController::class],
             [GroupMiddleware::class, RedirectMiddleware::class],
             static function (ContainerBuilder $container) use ($authenticator): void {
                 if ($authenticator instanceof AuthenticatorInterface) {
-                    $container->register(AuthenticatorInterface::class, $authenticator::class)
-                        ->setSynthetic(true)
+                    $container->register(AuthenticatorInterface::class, StubAuthenticator::class)
+                        ->setArguments([$authenticator->check()])
                         ->setPublic(true);
-                    $container->set(AuthenticatorInterface::class, $authenticator);
                 }
             },
         );
