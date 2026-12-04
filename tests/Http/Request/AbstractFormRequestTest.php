@@ -259,6 +259,49 @@ final class AbstractFormRequestTest extends TestCase
         self::assertArrayNotHasKey('role', $form->validated());
     }
 
+    /**
+     * Like Laravel's `items.*`: a constraint that wraps a collection (`All`,
+     * `Sequentially`, a compound, `AtLeastOneOf`) still declares its fields.
+     */
+    #[Test]
+    public function undeclaredFieldsInsideWrappedCollectionsNeverComeBackInValidated(): void
+    {
+        $item = static fn (): Assert\Collection => new Assert\Collection(['sku' => new Assert\NotBlank()], allowExtraFields: true);
+        $compound = new class extends Assert\Compound {
+            /** @param array<string, mixed> $options */
+            protected function getConstraints(array $options): array
+            {
+                return [new Assert\Collection(['sku' => new Assert\NotBlank()], allowExtraFields: true)];
+            }
+        };
+        $form = new FixtureFormRequest(
+            $this->request([
+                'items' => [['sku' => 'a', 'price' => '0'], ['sku' => 'b', 'is_admin' => '1']],
+                'steps' => ['sku' => 'c', 'role' => 'root'],
+                'bundle' => ['sku' => 'd', 'owner_id' => '7'],
+                'either' => ['sku' => 'e', 'owner_id' => '7'],
+                'wrapped' => [['sku' => 'f', 'price' => '9']],
+            ]),
+            [
+                'items' => new Assert\All([$item()]),
+                'steps' => [new Assert\Type('array'), new Assert\Sequentially([$item()])],
+                'bundle' => $compound,
+                'either' => new Assert\AtLeastOneOf([$item()]),
+                'wrapped' => new Assert\Optional([new Assert\All([$item()])]),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame([
+            'items' => [['sku' => 'a'], ['sku' => 'b']],
+            'steps' => ['sku' => 'c'],
+            'bundle' => ['sku' => 'd'],
+            'either' => ['sku' => 'e'],
+            'wrapped' => [['sku' => 'f']],
+        ], $form->validated());
+    }
+
     #[Test]
     public function aFieldSentInTheQueryStringButNotDeclaredIsNotValidated(): void
     {
