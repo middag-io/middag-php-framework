@@ -127,8 +127,9 @@ final readonly class ValidationErrorSerializer
     /**
      * The params that go on the wire: the `value` placeholder (the posted
      * input), `compared_value` (the posted value of the field a comparison
-     * constraint points at) are dropped for every field, under any delimiter
-     * form, because a password, a one-time code or a hidden field would leak through a 422
+     * constraint points at) and `file` (the server-side path of an upload) are
+     * dropped for every field, under any delimiter form, because a password,
+     * a one-time code, a hidden field or a temp path would leak through a 422
      * body or a flashed error. The message text is resolved above, on the
      * server, from the full params, and the ui does not translate, so the
      * client needs no input echo.
@@ -141,7 +142,7 @@ final readonly class ValidationErrorSerializer
     {
         return array_filter(
             $params,
-            static fn (int|string $name): bool => !in_array(trim((string) $name, '{}% '), ['value', 'compared_value'], true),
+            static fn (int|string $name): bool => !in_array(trim((string) $name, '{}% '), ['value', 'compared_value', 'file'], true),
             ARRAY_FILTER_USE_KEY,
         );
     }

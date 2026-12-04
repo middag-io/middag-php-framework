@@ -101,6 +101,21 @@ final class ValidationErrorSerializerTest extends TestCase
     }
 
     #[Test]
+    public function theUploadTempPathIsNeverOnTheWire(): void
+    {
+        $violation = new ConstraintViolation('The file is too large.', 'The file is too large.', ['{{ file }}' => '"/tmp/phpAb12Cd"', '{{ name }}' => '"a.pdf"', '{{ limit }}' => '1'], null, 'avatar', null, null, null, new Length(max: 1));
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        $out = $serializer->serialize($errors);
+
+        self::assertArrayNotHasKey('file', $out['avatar']['params']);
+        self::assertSame('1', $out['avatar']['params']['limit']);
+        self::assertStringNotContainsString('phpAb12Cd', (string) json_encode($out));
+        self::assertStringNotContainsString('phpAb12Cd', (string) json_encode($serializer->formErrors($errors)));
+    }
+
+    #[Test]
     public function resolvesMessageThroughABoundTranslator(): void
     {
         $translator = new class implements TranslatorInterface, TranslationProbeInterface {
