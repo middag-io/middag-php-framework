@@ -12,21 +12,19 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\RoutingParity\AccountController;
 use Middag\Framework\Tests\Http\Fixture\RoutingParity\CatalogController;
 use Middag\Framework\Tests\Http\Fixture\RoutingParity\StatusController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
@@ -47,7 +45,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(HttpKernelFactory::class)]
 #[CoversClass(RouteLoader::class)]
 #[CoversClass(AttributeRouteControllerLoader::class)]
 #[CoversClass(RedirectingUrlMatcher::class)]
@@ -213,10 +211,11 @@ final class KernelRoutingRegressionTest extends TestCase
     {
         $container = new ContainerBuilder();
         $routes = $this->routes($container);
-        $container->compile();
+        $host = HostKernel::build($routes, $this->controllers(), container: $container);
+        $container = $host->container;
 
         // 1. The kernel dispatches the request.
-        $kernel = $this->kernel($routes, $container)->handle(new ServerRequest('GET', 'http://example.test/catalog/items/7'));
+        $kernel = $host->handle(new ServerRequest('GET', 'http://example.test/catalog/items/7'));
         self::assertSame(['action' => 'show', 'id' => '7'], $this->json($kernel));
 
         // 2. A host page matches the path itself and calls [class, method] on
@@ -263,23 +262,16 @@ final class KernelRoutingRegressionTest extends TestCase
     {
         $container = new ContainerBuilder();
         $routes = $this->routes($container);
-        $container->compile();
 
-        return $this->kernel($routes, $container)->handle(new ServerRequest($method, $uri));
+        return HostKernel::build($routes, $this->controllers(), container: $container)->handle(new ServerRequest($method, $uri));
     }
 
-    private function kernel(RouteCollection $routes, ContainerBuilder $container): HttpKernel
+    /**
+     * @return list<class-string>
+     */
+    private function controllers(): array
     {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $container,
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-        );
+        return [CatalogController::class, AccountController::class, StatusController::class];
     }
 
     /**

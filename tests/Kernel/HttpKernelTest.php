@@ -14,35 +14,36 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Http\Auth\SessionAuthenticator;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
-use Middag\Framework\Http\Contract\HttpKernelInterface;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Psr15\Psr15RequestHandler;
+use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\AuthPolicyController;
 use Middag\Framework\Tests\Http\Fixture\BogusMiddlewareController;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
+use Middag\Framework\Tests\Http\Fixture\InnerMiddleware;
 use Middag\Framework\Tests\Http\Fixture\MiddlewareController;
 use Middag\Framework\Tests\Http\Fixture\OuterMiddleware;
 use Middag\Framework\Tests\Http\Fixture\PlainActionController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use RuntimeException;
 use stdClass;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\WrappedExceptionsInterface;
 use Symfony\Component\Routing\Generator\UrlGenerator;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Throwable;
@@ -50,14 +51,19 @@ use Throwable;
 /**
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(HttpKernelFactory::class)]
+#[CoversClass(Psr15RequestHandler::class)]
 final class HttpKernelTest extends TestCase
 {
     #[Test]
     public function implementsPsr15RequestHandler(): void
     {
-        $this->assertTrue(is_subclass_of(HttpKernelInterface::class, RequestHandlerInterface::class));
-        $this->assertInstanceOf(RequestHandlerInterface::class, $this->kernel(new RouteCollection()));
+        // The PSR-15 edge is its own class around Symfony's kernel (FW-001,
+        // PSR-15 edge): the kernel itself is a Symfony HttpKernelInterface.
+        $kernel = $this->kernel(new RouteCollection());
+
+        $this->assertInstanceOf(HttpKernelInterface::class, $kernel->kernel());
+        $this->assertInstanceOf(RequestHandlerInterface::class, new Psr15RequestHandler($kernel->kernel()));
     }
 
     #[Test]
@@ -190,16 +196,7 @@ final class HttpKernelTest extends TestCase
             }
         };
 
-        $psr17 = new Psr17Factory();
-        $kernel = new HttpKernel(
-            $this->container(),
-            new RouteCollection(),
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-            $renderer,
-        );
+        $kernel = $this->kernel(new RouteCollection(), instances: [ExceptionRendererInterface::class => $renderer]);
 
         $response = $kernel->handle(new ServerRequest('GET', '/nope'));
 
@@ -210,28 +207,22 @@ final class HttpKernelTest extends TestCase
     #[Test]
     public function injectsBasePathIntoContextSoGeneratedUrlsHonourTheEntryPoint(): void
     {
-        $context = new RequestContext();
         $routes = new RouteCollection();
         $routes->add('home', new Route('/home', ['_controller' => static fn (): JsonResponse => new JsonResponse([])]));
 
-        $psr17 = new Psr17Factory();
-        $kernel = new HttpKernel(
-            $this->container(),
-            $routes,
-            $context,
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-            null,
-            '/local/middag/index.php',
-        );
+        // The entry point is the script the request was made to (SCRIPT_NAME),
+        // not a kernel option.
+        $kernel = $this->kernel($routes);
+        $kernel->handle(new ServerRequest(
+            'GET',
+            'http://example.test/local/middag/index.php/home',
+            serverParams: ['SCRIPT_NAME' => '/local/middag/index.php', 'SCRIPT_FILENAME' => '/srv/local/middag/index.php'],
+        ));
 
-        $kernel->handle(new ServerRequest('GET', '/home'));
-
-        self::assertSame('/local/middag/index.php', $context->getBaseUrl());
+        self::assertSame('/local/middag/index.php', $kernel->context->getBaseUrl());
         self::assertSame(
             '/local/middag/index.php/home',
-            (new UrlGenerator($routes, $context))->generate('home'),
+            (new UrlGenerator($routes, $kernel->context))->generate('home'),
         );
     }
 
@@ -304,8 +295,7 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('str', new Route('/str', ['_controller' => PlainActionController::class . '::show']));
 
-        $container = $this->containerWith([PlainActionController::class => new PlainActionController()]);
-        $response = $this->kernelWith($routes, $container)->handle(new ServerRequest('GET', '/str'));
+        $response = $this->kernel($routes, [PlainActionController::class])->handle(new ServerRequest('GET', '/str'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('{"via":"string-controller"}', (string) $response->getBody());
@@ -327,8 +317,7 @@ final class HttpKernelTest extends TestCase
             }
         };
 
-        $container = $this->containerWith([ExceptionRendererInterface::class => $renderer]);
-        $response = $this->kernelWith(new RouteCollection(), $container)->handle(new ServerRequest('GET', '/nope'));
+        $response = $this->kernel(new RouteCollection(), instances: [ExceptionRendererInterface::class => $renderer])->handle(new ServerRequest('GET', '/nope'));
 
         self::assertSame(404, $response->getStatusCode());
         self::assertSame('bound:not_found', (string) $response->getBody());
@@ -340,8 +329,7 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('guarded', new Route('/guarded', ['_controller' => [AuthPolicyController::class, 'guarded']]));
 
-        $container = $this->containerWith([AuthPolicyController::class => new AuthPolicyController()]);
-        $response = $this->kernelWith($routes, $container)->handle(new ServerRequest('GET', '/guarded'));
+        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => $this->loggedIn()])->handle(new ServerRequest('GET', '/guarded'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('guarded', (string) $response->getBody());
@@ -350,12 +338,13 @@ final class HttpKernelTest extends TestCase
     #[Test]
     public function publicRouteDisablesControllerAuthentication(): void
     {
-        $controller = new AuthPolicyController();
         $routes = new RouteCollection();
         $routes->add('open', new Route('/open', ['_controller' => [AuthPolicyController::class, 'open']]));
 
-        $container = $this->containerWith([AuthPolicyController::class => $controller]);
-        $response = $this->kernelWith($routes, $container)->handle(new ServerRequest('GET', '/open'));
+        $kernel = $this->kernel($routes, [AuthPolicyController::class]);
+        $response = $kernel->handle(new ServerRequest('GET', '/open'));
+        $controller = $kernel->container->get(AuthPolicyController::class);
+        self::assertInstanceOf(AuthPolicyController::class, $controller);
 
         self::assertSame(200, $response->getStatusCode());
         self::assertTrue($controller->authDisabled, 'a public route signals the controller to skip its own auth');
@@ -367,8 +356,7 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('plain-auth', new Route('/plain-auth', ['_controller' => [GatedController::class, 'plain']]));
 
-        $container = $this->containerWith([GatedController::class => new GatedController()]);
-        $response = $this->kernelWith($routes, $container)->handle(new ServerRequest('GET', '/plain-auth'));
+        $response = $this->kernel($routes, [GatedController::class])->handle(new ServerRequest('GET', '/plain-auth'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('plain', (string) $response->getBody());
@@ -380,15 +368,9 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('mw', new Route('/mw', ['_controller' => [MiddlewareController::class, 'run']]));
 
-        // OuterMiddleware (class-level #[Middleware]) is pre-registered in the
-        // container; InnerMiddleware (method-level) is not — proving the two
-        // resolution branches (container->get() vs `new $id()`) both run in the
-        // same chain.
-        $container = $this->containerWith([
-            MiddlewareController::class => new MiddlewareController(),
-            OuterMiddleware::class => new OuterMiddleware(),
-        ]);
-        $response = $this->kernelWith($routes, $container)->handle(new ServerRequest('GET', '/mw'));
+        // Both middleware are services: the class-level one and the method-level
+        // one are built by the container, never by a zero-argument `new`.
+        $response = $this->kernel($routes, [MiddlewareController::class], services: [OuterMiddleware::class, InnerMiddleware::class])->handle(new ServerRequest('GET', '/mw'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('inner outer', $response->getHeaderLine('X-Chain'));
@@ -400,9 +382,8 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('bogus', new Route('/bogus', ['_controller' => [BogusMiddlewareController::class, 'run']]));
 
-        $container = $this->containerWith([BogusMiddlewareController::class => new BogusMiddlewareController()]);
         $request = (new ServerRequest('GET', '/bogus'))->withHeader('Accept', 'application/json');
-        $response = $this->kernelWith($routes, $container)->handle($request);
+        $response = $this->kernel($routes, [BogusMiddlewareController::class])->handle($request);
 
         self::assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->getStatusCode());
     }
@@ -442,57 +423,21 @@ final class HttpKernelTest extends TestCase
         self::assertStringContainsString('server_error', (string) $response->getBody());
     }
 
-    private function kernel(RouteCollection $routes): HttpKernel
-    {
-        return $this->kernelWith($routes, $this->container());
-    }
-
-    private function kernelWith(RouteCollection $routes, ContainerInterface $container): HttpKernel
-    {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $container,
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
-    }
-
     /**
-     * @param array<string, object> $services
+     * @param list<class-string>    $controllers controller services
+     * @param list<class-string>    $services    route middleware services
+     * @param array<string, object> $instances   prebuilt services (authenticator, renderer)
      */
-    private function containerWith(array $services): ContainerInterface
+    private function kernel(RouteCollection $routes, array $controllers = [], array $services = [], array $instances = []): ContainerKernel
     {
-        return new class($services) implements ContainerInterface {
-            /** @param array<string, object> $services */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): mixed
-            {
-                return $this->services[$id] ?? throw new RuntimeException('service not found: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return ContainerKernel::build($routes, $controllers, services: $services, instances: $instances);
     }
 
-    private function container(): ContainerInterface
+    private function loggedIn(): SessionAuthenticator
     {
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                throw new RuntimeException('not used in this test');
-            }
+        $authenticator = new SessionAuthenticator(new ArraySession());
+        $authenticator->login(42);
 
-            public function has(string $id): bool
-            {
-                return false;
-            }
-        };
+        return $authenticator;
     }
 }

@@ -43,7 +43,7 @@ The supported Symfony range is 7.4 to 8.x. Where 7.4 and 8.1 differ, this record
   | `http_kernel` | `HttpKernel` | public through tag `middag.host_entry` (FW-022); alias `HttpKernelInterface`; constructed with `handleAllThrowables: true` |
   | `request_stack` | `RequestStack` | alias `RequestStack` |
   | `controller_resolver` | `Middag\Framework\Http\Controller\LocatorControllerResolver` | see Controller resolution |
-  | `argument_metadata_factory`, `argument_resolver` | `ArgumentMetadataFactory`, `ArgumentResolver` | registered by `FrameworkDefaults::register()`; the resolver list, its tags and its priorities (Symfony's plus the framework's own) are fixed by FW-019, and `ControllerArgumentValueResolverPass` builds it. `http_kernel` takes the `argument_resolver` service |
+  | `argument_metadata_factory`, `argument_resolver` | `ArgumentMetadataFactory`, `ArgumentResolver` | registered by `HttpKernelFactory::register()` (through `ArgumentResolverDefinitions`), which `KernelPasses::register()` calls once, because the kernel needs the event dispatcher and the compiler passes that `KernelPasses` owns; the resolver list, its tags and its priorities (Symfony's plus the framework's own) are fixed by FW-019, and `ControllerArgumentValueResolverPass` builds it. `http_kernel` takes the `argument_resolver` service |
   | `router_listener` | `RouterListener` | matcher is the framework `RedirectingUrlMatcher`; `RequestContext` shared with the URL generator |
   | `exception_listener` | `ErrorListener` | `controller: null`, so it maps status and logs but renders nothing (FW-010) |
   | `response_listener` | `ResponseListener` | calls `Response::prepare()` |
@@ -75,8 +75,9 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.request` | 16 | `LocaleListener::onKernelRequest` | Symfony's, after the router so `_locale` is known |
 | `kernel.controller` | 128 | `RouteAccessListener` (FW-020) | the gate: login, capability, CSRF |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` (FW-021, FW-025) | shares the token after the gate accepted |
+| `kernel.controller` | 96 | `Middag\Framework\Http\EventListener\ControllerLifecycleListener::preHandle` | until the access lot: a `ControllerInterface` gets `setRequest()` and then `preHandle()`, before the route middleware, as the earlier kernel did. The gate checks login and forwards `#[Auth]`; the host's controller base checks the capabilities in `preHandle()`. The access lot moves that check into the gate and removes `preHandle()` and this call together (FW-014) |
 | `kernel.controller` | 64 | `Middag\Framework\Http\EventListener\RouteMiddlewareListener::before` | route middleware, first phase |
-| `kernel.controller` | 40 | `Middag\Framework\Http\EventListener\ControllerLifecycleListener` | `setRequest()`; the generic controller base answers with its `initializeRequest()` hook (FW-022). The generic contract has no `preHandle()` |
+| `kernel.controller` | 40 | `Middag\Framework\Http\EventListener\ControllerLifecycleListener` | `setRequest()` for a request handler that did not get it at 96; the generic controller base answers with its `initializeRequest()` hook (FW-022) |
 | `kernel.controller` | 63 and below | adapter listeners | extension point; Moodle's listener calls `preHandle()` of its own `MoodleControllerInterface` here, after the gate |
 | `kernel.controller` | -10000 | `ControllerAttributesListener` (8.x) | dispatches per-attribute events |
 | `kernel.controller_arguments` | 10 (7.4 `#[Cache]`) | `CacheAttributeListener::onKernelControllerArguments` | 304 before the payload is validated |
@@ -85,10 +86,11 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON |
 | `kernel.response` | 10000 (8.x) | `ControllerAttributesListener::afterController` | dispatches the attribute events in reverse order; `#[Cache]` applies its headers here |
 | `kernel.response` | 64 | `RouteMiddlewareListener::after` | route middleware, second phase |
-| `kernel.response` | 20 | `Middag\Framework\Http\EventListener\InertiaResponseListener` | `Vary: X-Inertia`; 303 for redirects after PUT, PATCH or DELETE on Inertia requests |
-| `kernel.response` | 0 | `CorsListener::onResponse` | CORS headers, error responses included; order-independent with `ResponseListener` below |
+| `kernel.response` | 20 | `Middag\Framework\Http\EventListener\InertiaResponseListener::upgradeRedirect` | 303 for redirects after PUT, PATCH or DELETE on Inertia requests; a POST redirect keeps its status |
 | `kernel.response` | 0 | `ResponseListener` | `Response::prepare()` |
 | `kernel.response` | -10 (7.4 `#[Cache]`) | `CacheAttributeListener::onKernelResponse` | cache headers |
+| `kernel.response` | -15 | `CorsListener::onResponse` | CORS headers and `Vary: Origin`, error responses included; below the 7.4 cache listener, see the note under the table |
+| `kernel.response` | -20 | `Middag\Framework\Http\EventListener\InertiaResponseListener::addVary` | `Vary: X-Inertia` on every response |
 | `kernel.response` | -100 | `XsrfCookieListener` (FW-021) | token cookie, authenticator composition only |
 | `kernel.response` | -128 | `ErrorListener::removeCspHeader` | Symfony's, drops the CSP header of the debug error page |
 | `kernel.response` | -200 | `Middag\Framework\Http\EventListener\SecurityHeadersListener` (FW-025) | fixed headers on every response |
@@ -100,17 +102,22 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.exception` | -64 | `ExceptionRenderListener` (FW-010) | envelope, problem+json or host page |
 | `kernel.exception` | -128 | `ErrorListener::onKernelException` | no-op, its controller is `null` |
 | `kernel.finish_request` | 0 | `LocaleListener::onKernelFinishRequest` | Symfony's, restores the parent request's locale in the router context |
+| `kernel.finish_request` | 0 | `ControllerLifecycleListener::restore` | after a sub-request, gives a shared controller it reached the parent request back (`setRequest()`) |
 | `kernel.terminate` | -1024 | `Middag\Framework\Kernel\EventListener\HttpResetServicesListener` (FW-016) | calls `services_resetter->reset()` after every other terminate listener; never registered in a worker (FW-008) |
 
-The two `kernel.response` listeners at priority 0 do not depend on each other: `CorsListener::onResponse` only adds `Access-Control-*` and `Vary`, and `Response::prepare()` does not read them.
+`InertiaResponseListener` is split in two methods, `upgradeRedirect` at 20 and `addVary` at -20, and `CorsListener::onResponse` runs at -15, for one reason: Symfony 7.4's `CacheAttributeListener` (-10) skips the `vary` of a `#[Cache]` when the response already has a `Vary` header. A `Vary` added by Inertia or CORS above -10 would therefore silently drop `#[Cache(vary: [...])]`. Both headers are added below the cache listener, and the cache `Vary` is kept on 7.4 and on 8.x. The test is `KernelVaryTest` (`aCacheVaryAndTheInertiaVaryAreBothOnTheResponse`, `aCorsPolicyVaryDoesNotHideTheCacheVary`), with the same expected value on both lines.
 
-`CorsListener::onRequest` runs before the router, so it finds the policy itself: it matches the path with the `Access-Control-Request-Method` through the same matcher and reads the `#[Cors]` attribute of the matched controller. A route without `#[Cors]` gets no preflight answer.
+`CorsListener::onResponse` only adds `Access-Control-*` and `Vary`, so its place below `ResponseListener` (`Response::prepare()`) does not matter: `prepare()` does not read them.
+
+`CorsListener::onRequest` runs before the router, so it finds the policy itself: it matches the path with the `Access-Control-Request-Method` through the same matcher and reads the `#[Cors]` attribute of the matched controller. A route without `#[Cors]` gets no preflight answer. The preflight reads the attribute from the class (a service id is mapped to its class by the `middag.controller_classes` parameter that `ControllerLocatorPass` sets) and never builds the controller.
+
+A request without an `Origin` header is not a CORS request: it gets no CORS header, even from a wildcard policy, as browsers and NelmioCors treat it (`CorsListenerTest::aRequestWithoutAnOriginGetsNoCorsHeadersFromAWildcardPolicy`).
 
 `kernel.controller_arguments` has no listener of the framework. A 304 from `#[Cache]` runs at 10 (7.4) or -10000 (8.1), which is before the payload resolver (0 in 7.4, -10100 in 8.1). A validation error never replaces a cache hit. `#[Cache]` headers on the response are applied at -10 in 7.4 and at 10000 in 8.1, so on 8.x a route middleware `after()` (64) and the CORS listener see the cache headers already set.
 
 ### Order: gate, then route middleware, then arguments
 
-- Order is fixed: access gate (priority 128), route middleware first phase (64), controller lifecycle (40), argument resolution, controller call.
+- Order is fixed: access gate (priority 128), `preHandle()` until the access lot (96), route middleware first phase (64), controller lifecycle (40), argument resolution, controller call.
 - It holds because both listeners run on `kernel.controller`, and `HttpKernel` resolves arguments after that event and before `kernel.controller_arguments`.
 - A listener on `kernel.controller` cannot return a response. A refusing listener calls `Middag\Framework\Http\EventListener\RefuseController::apply(ControllerEvent $event, Response $response): void`. It does two things:
   - `$event->setController(static fn (): Response => $response)`, so the argument resolver reads a closure with no parameters and the original action's arguments are never resolved. No attributes are passed, so Symfony recomputes them from the closure (none). The grouped-by-class shape of 7.4 and the flat list of 8.1 never come into play;
@@ -163,6 +170,7 @@ interface RouteMiddlewareInterface
 
 - an `array`, a `JsonSerializable` or a plain object becomes a `JsonResponse`;
 - `null`, a scalar or a string is not handled. `HttpKernel` then throws `ControllerDoesNotReturnResponseException`, which is a `LogicException`. A forgotten `return` is a loud error.
+- An action declared `void` is Symfony's call and differs by line: from 8.2 on Symfony answers 204 for it; on 7.4 and 8.1 it is the same `LogicException` as a forgotten `return`. The framework adds nothing on top (`KernelControllerReturnTest::aVoidActionFollowsSymfony`).
 
 ### `#[Cache]`
 
@@ -186,6 +194,11 @@ An adapter extends the kernel only through Symfony's own tags. It does not subcl
 | Contribute route middleware | `middag.route_middleware` (FW-022) | resolved through the locator |
 
 Reserved range: a listener that is not in the `Middag\Framework\` namespace must not use priority 64 or above on `kernel.controller`. `Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass` fails the compile with the service id and the priority. The pass is registered in `PassConfig::TYPE_BEFORE_REMOVING` at priority -10, after `RegisterListenersPass` (FW-007). It does not read tags itself: it reads the `addListener` method calls that `RegisterListenersPass` wrote on the `event_dispatcher` definition (event name, priority and callable). Those calls already hold the resolved event name, so a listener typed on `ControllerEvent` with no `event` attribute (the event is inferred from the type of the method) is read as `kernel.controller`, and so is a tagged subscriber. A listener added with `addListener()` on the dispatcher at runtime is outside the compiled container and not seen. The pass is a compile-time guard, not a runtime guarantee.
+
+Two limits of this extension point, until the access lot:
+
+- Host access depends on the access ports of the access lot (the authenticator and capability ports of FW-020, which the gate calls at 128). An adapter listener sits at 63 or below, after the route middleware, so it cannot keep a host access check ahead of the middleware. Until that lot, the host check stays in `preHandle()` (priority 96, see the event map). Moodle's adoption of this kernel starts after the access lot.
+- An adapter listener that needs the request set on the controller (`setRequest()`) runs below priority 40, after `ControllerLifecycleListener`.
 
 An adapter that needs to act before the gate has two ways. A listener on `kernel.request` is outside the reserved range: below priority 32 it runs after the router and reads `_route`. For a decision about who the caller is or what the caller may do, the adapter implements the authenticator or capability port (FW-020), which the gate calls. The Moodle web-service token step is this case.
 
@@ -321,37 +334,39 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 |---|---|---|
 | The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest | planned |
 | No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | planned |
-| `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | planned |
+| `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | implemented |
 | `RequestExceptionInterface` is a 400: invalid host, malformed JSON, invalid method override; 404 and 405 with `Allow` | tests/Http/KernelRequestErrorMappingTest | coded |
 | Route matching, trailing-slash and scheme redirects, request context | tests/Http/KernelRouterParityTest | coded |
-| A sub-request runs the gate and the route middleware | tests/Http/KernelSubRequestTest | planned |
-| `terminate()` dispatches `kernel.terminate` after the response is emitted | tests/Http/KernelTerminateTest | planned |
-| Order gate, route middleware, arguments: a refusing middleware leaves an uncoercible route value, a DTO and a service argument untouched | tests/Http/RouteMiddlewareOrderTest | planned |
-| A gate refusal stops the middleware and the lifecycle listener | tests/Http/RouteMiddlewareOrderTest | planned |
+| A sub-request runs the gate and the route middleware | tests/Http/KernelSubRequestTest | implemented |
+| `terminate()` dispatches `kernel.terminate` after the response is emitted | tests/Http/KernelTerminateTest | implemented |
+| Order gate, route middleware, arguments: a refusing middleware leaves an uncoercible route value, a DTO and a service argument untouched | tests/Http/EventListener/RouteMiddlewareOrderTest (`aRefusingMiddlewareRunsNoResolverNoServiceConstructionNoDeserialization`) | implemented |
+| A gate refusal stops the middleware and the lifecycle listener | tests/Http/EventListener/RefuseControllerTest | implemented |
+| Until the access lot, `preHandle()` runs after the gate and before the route middleware, and a capability the logged-in user lacks is refused there | tests/Http/EventListener/RouteAccessOrderTest (`aLoggedInUserWithoutTheCapabilityIsRefusedByPreHandleBeforeAnyMiddleware`) | implemented |
+| A shared controller gets the parent request back when a sub-request finishes | tests/Http/EventListener/ControllerListenersTest (`aSharedControllerGetsTheParentRequestBackWhenASubRequestFinishes`) | implemented |
 | The controller is built before the gate, so a refused request still builds its constructor dependencies (the order the clause states) | tests/Http/RouteMiddlewareOrderTest (`theControllerIsBuiltBeforeTheGate`) | planned |
-| `RefuseController` replaces the controller, clears its attributes on 7.4 and 8.1, stops propagation and skips argument resolution | tests/Http/EventListener/RefuseControllerTest | planned |
-| Two-phase contract: `before` outermost first, `after` innermost first, outer `after` on a refusal, `after` on error responses, request changes reach arguments | tests/Http/EventListener/RouteMiddlewareListenerTest | planned |
+| `RefuseController` replaces the controller, clears its attributes on 7.4 and 8.1, stops propagation and skips argument resolution | tests/Http/EventListener/RefuseControllerTest | implemented |
+| Two-phase contract: `before` outermost first, `after` innermost first, outer `after` on a refusal, `after` on error responses, request changes reach arguments | tests/Http/EventListener/RouteMiddlewareOrderTest | implemented |
 | `#[Middleware]` accumulation along ancestors and traits, single run per class, interface refused | tests/Http/Routing/RouteMiddlewareStackTest | coded |
-| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest | planned |
-| Adapter listeners at priority 64 or above on `kernel.controller` fail the compile, whether tagged with `event`, tagged with no `event` and typed on `ControllerEvent`, or from a subscriber; a listener added at runtime is not seen | tests/Http/DependencyInjection/ReservedListenerPriorityPassTest | planned |
-| Adapter listener, subscriber and value resolver tags take effect, with priority | tests/Http/AdapterExtensionPointTest | planned |
-| The controller resolver uses the locator, refuses an unregistered class, checks the container of controller bases, accepts route closures | tests/Http/Controller/LocatorControllerResolverTest | planned |
-| A static action is refused at route load with a `LogicException` | tests/Http/Controller/LocatorControllerResolverTest (`aStaticActionIsRefusedAtRouteLoad`) | planned |
-| A route with no `_controller` is the 404 envelope; an unregistered controller class fails at boot | tests/Http/ControllerNotFoundTest | planned |
-| `LocaleListener` sets the request locale from the route's `_locale` after the router and restores the parent locale on `kernel.finish_request` | tests/Http/KernelLocaleTest | planned |
-| The kernel matches the Symfony `HttpKernelTest` cases that apply: a controller that does not return a `Response`, `kernel.view`, an exception in a listener | tests/Http/HttpKernelParityTest | planned |
+| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest | implemented |
+| Adapter listeners at priority 64 or above on `kernel.controller` fail the compile, whether tagged with `event`, tagged with no `event` and typed on `ControllerEvent`, or from a subscriber; a listener added at runtime is not seen | tests/Http/DependencyInjection/ReservedListenerPriorityPassTest | implemented |
+| Adapter listener, subscriber and value resolver tags take effect, with priority | tests/Http/AdapterExtensionPointTest | implemented |
+| The controller resolver uses the locator, refuses an unregistered class, checks the container of controller bases, accepts route closures | tests/Http/Controller/LocatorControllerResolverTest | implemented |
+| A static action is refused at route load with a `LogicException` | tests/Http/Controller/LocatorControllerResolverTest (`aStaticActionIsRefusedAtRouteLoad`) | implemented |
+| A route with no `_controller` is the 404 envelope; an unregistered controller class fails at boot | tests/Http/ControllerNotFoundTest | implemented |
+| `LocaleListener` sets the request locale from the route's `_locale` after the router and restores the parent locale on `kernel.finish_request` | tests/Http/KernelLocaleTest | implemented |
+| The kernel matches the Symfony `HttpKernelTest` cases that apply: a controller that does not return a `Response`, `kernel.view`, an exception in a listener | tests/Http/HttpKernelParityTest | implemented |
 | Array, `JsonSerializable` and plain object become JSON; `null` and scalars are a `LogicException` | tests/Http/KernelControllerReturnTest | coded |
 | `#[Cache]` applies etag, last-modified, `if` and 304 on 7.4 and 8.1 | tests/Http/CacheAttributeWiringTest | planned |
-| `#[Cache]` with an expression and no `symfony/expression-language` fails at route load with a clear message | tests/Http/CacheAttributeExpressionTest | planned |
+| `#[Cache]` with an expression and no `symfony/expression-language` fails at route load with a clear message | tests/Http/CacheAttributeExpressionTest | implemented |
 | `Vary: X-Inertia` on every response, error responses included | tests/Http/KernelVaryTest | coded |
-| A redirect after PUT, PATCH or DELETE is promoted to 303 on an Inertia request only; a POST redirect and a non-Inertia request keep their status | tests/Http/Inertia/InertiaProtocolConformanceTest (`redirectIsPromotedTo303OnlyForPutPatchDeleteOnInertia`) | planned |
+| A redirect after PUT, PATCH or DELETE is promoted to 303 on an Inertia request only; a POST redirect and a non-Inertia request keep their status | tests/Http/Inertia/InertiaProtocolConformanceTest (`redirectAfterPutPatchDeleteIs303`, `otherRedirectsAreUntouched`) | implemented |
 | CORS preflight with the route policy before authentication; CORS and cache headers on error responses | tests/Http/KernelResponseFinalizationTest | coded |
-| The PSR-15 handler converts both ways and does not call `terminate()` | tests/Http/Psr15/Psr15RequestHandlerTest | planned |
+| The PSR-15 handler converts both ways and does not call `terminate()` | tests/Http/Psr15/Psr15RequestHandlerTest | implemented |
 | The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | planned |
 | Host emitter rules: first-value replace, `Set-Cookie` append, `sendContent()`, no finish-request, headers already sent (kit `Http\Conformance\ResponseEmitterConformanceTestCase` in `src/Http/Conformance`, FW-024) | tests/Conformance/ResponseEmitterDefaultsTest | planned |
 | `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/StreamedResponseEmitTest | planned |
 | The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | planned |
-| No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | planned |
+| No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | implemented |
 | A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | planned |
 | The vendor dependency set stays closed | `deptrac.yaml` run by `composer check:portability` | coded |
 

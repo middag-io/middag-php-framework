@@ -13,9 +13,11 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Inertia;
 
 use Closure;
+use InvalidArgumentException;
 use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use Middag\Ui\Page\Contract\PageContractInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -51,6 +53,32 @@ final class InertiaFactory
      * adapters stay product-agnostic and each product owns its own mount id.
      */
     private static string $appId = 'app';
+
+    /**
+     * The request stack of the kernel that dispatches, bound when the kernel's
+     * `request_stack` service is built. It is the only source of "the current
+     * request" for the static entry points: the PHP globals are never read.
+     */
+    private static ?RequestStack $requestStack = null;
+
+    /**
+     * Binds (or, with null, unbinds) the request stack the static entry points
+     * read the dispatched request from. The composition calls it once, as the
+     * configurator of the `request_stack` service.
+     */
+    public static function bindRequestStack(?RequestStack $requestStack): void
+    {
+        self::$requestStack = $requestStack;
+    }
+
+    /**
+     * The request being dispatched, or null outside a dispatch (no kernel bound
+     * or an empty stack). There is no fallback to the PHP globals.
+     */
+    public static function currentRequest(): ?Request
+    {
+        return self::$requestStack?->getCurrentRequest();
+    }
 
     /**
      * Build an Inertia response wrapper for the given component and props.
@@ -114,9 +142,22 @@ final class InertiaFactory
      *
      * Called by the product composition root during bootstrap, alongside the
      * other host configuration seams.
+     *
+     * The id is written into the HTML bootstrap (the mount element's `id` and
+     * the page script's `data-page`), so it must look like a DOM id token:
+     * `^[A-Za-z][\w-]*$`. Anything else is refused.
+     *
+     * @throws InvalidArgumentException when the id is not a letter followed by letters, digits, `_` or `-`
      */
     public static function setAppId(string $appId): void
     {
+        if (1 !== preg_match('/^[A-Za-z][\w-]*$/D', $appId)) {
+            throw new InvalidArgumentException(sprintf(
+                'The Inertia app id must start with a letter and contain only letters, digits, "_" or "-"; got "%s".',
+                addcslashes(mb_strimwidth($appId, 0, 40, '...'), "\0..\37\177"),
+            ));
+        }
+
         self::$appId = $appId;
     }
 

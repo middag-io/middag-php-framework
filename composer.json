@@ -91,7 +91,7 @@
     "symfony/amqp-messenger": "AMQP/RabbitMQ async transport for the command worker (^7.4 || ^8.1)",
     "symfony/console": "Recommended CLI layer to expose the command worker and schedule runner as console commands (^7.4 || ^8.1)",
     "symfony/doctrine-messenger": "Persistent DB-backed async transport / outbox for the command worker (^7.4 || ^8.1)",
-    "symfony/expression-language": "Required to use route conditions (#[Route(condition: ...)]); a route with a condition fails to load without it (^7.4 || ^8.1)",
+    "symfony/expression-language": "Required for route conditions (#[Route(condition: ...)]) and for #[Cache] expressions (etag, lastModified, if given as a string); a route with either fails to load without it (^7.4 || ^8.1)",
     "symfony/lock": "Recommended single-run locking around the command worker and schedule runner (concurrency is a host concern by design) (^7.4 || ^8.1)",
     "symfony/mailer": "Recommended SMTP/API transport behind MailerInterface for standalone delivery (^7.4 || ^8.1)",
     "symfony/rate-limiter": "Recommended throttling for HTTP endpoints and worker consumption (^7.4 || ^8.1)",

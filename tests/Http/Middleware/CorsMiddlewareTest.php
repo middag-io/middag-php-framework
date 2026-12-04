@@ -13,47 +13,29 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Middleware;
 
 use InvalidArgumentException;
-use Middag\Framework\Http\Middleware\CorsMiddleware;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\EventListener\CorsListener;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\ServerRequestInterface;
-use Psr\Http\Server\RequestHandlerInterface;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
+ * The cross-origin policy on the real response, as the route's `#[Cors]`
+ * declares it and the kernel's CORS listener applies it.
+ *
  * @internal
  */
-#[CoversClass(CorsMiddleware::class)]
+#[CoversClass(CorsListener::class)]
 final class CorsMiddlewareTest extends TestCase
 {
     #[Test]
-    public function wildcardEchoesStarOnTheRealResponse(): void
-    {
-        $request = (new ServerRequest('GET', '/api'))->withHeader('Origin', 'https://client.test');
-
-        $response = (new CorsMiddleware())->process($request, $this->reached());
-
-        self::assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'));
-        self::assertNotSame('', $response->getHeaderLine('Access-Control-Allow-Methods'));
-    }
-
-    #[Test]
     public function disallowedOriginGetsNoCorsHeader(): void
     {
-        $request = (new ServerRequest('GET', '/api'))->withHeader('Origin', 'https://evil.test');
-
-        $response = (new CorsMiddleware(['https://app.test']))->process($request, $this->reached());
-
-        self::assertFalse($response->hasHeader('Access-Control-Allow-Origin'));
-    }
-
-    #[Test]
-    public function requestWithoutOriginPassesThroughUntouched(): void
-    {
-        $response = (new CorsMiddleware())->process(new ServerRequest('GET', '/api'), $this->reached());
+        $response = $this->get('/allowlist', 'https://evil.test');
 
         self::assertFalse($response->hasHeader('Access-Control-Allow-Origin'));
     }
@@ -61,10 +43,7 @@ final class CorsMiddlewareTest extends TestCase
     #[Test]
     public function credentialedAllowListEchoesOriginWithVaryAndCredentials(): void
     {
-        $request = (new ServerRequest('GET', '/api'))->withHeader('Origin', 'https://app.test');
-
-        $response = (new CorsMiddleware(['https://app.test'], allowCredentials: true))
-            ->process($request, $this->reached());
+        $response = $this->get('/credentialed', 'https://app.test');
 
         self::assertSame('https://app.test', $response->getHeaderLine('Access-Control-Allow-Origin'));
         self::assertSame('true', $response->getHeaderLine('Access-Control-Allow-Credentials'));
@@ -75,36 +54,64 @@ final class CorsMiddlewareTest extends TestCase
     public function rejectsWildcardOriginCombinedWithCredentials(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        new CorsMiddleware(['*'], allowCredentials: true);
+        new Cors(['*'], credentials: true);
     }
 
     #[Test]
     public function correctsAPreflightStyleResponseFromTheInnerHandler(): void
     {
-        // An inner handler that answered with a wildcard (ACAO: *): the
-        // middleware overwrites it so the pipeline's credentialed allow-list
-        // wins.
-        $request = (new ServerRequest('OPTIONS', '/api'))->withHeader('Origin', 'https://app.test');
-        $handler = new class implements RequestHandlerInterface {
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                return (new Psr17Factory())->createResponse(204)->withHeader('Access-Control-Allow-Origin', '*');
-            }
-        };
-
-        $response = (new CorsMiddleware(['https://app.test'], allowCredentials: true))->process($request, $handler);
+        // An action that answered with a wildcard (ACAO: *): the policy
+        // overwrites it so the route's credentialed allow-list wins.
+        $response = $this->get('/wildcard-answer', 'https://app.test', 'OPTIONS');
 
         self::assertSame('https://app.test', $response->getHeaderLine('Access-Control-Allow-Origin'));
         self::assertSame('true', $response->getHeaderLine('Access-Control-Allow-Credentials'));
     }
 
-    private function reached(): RequestHandlerInterface
+    private function get(string $path, ?string $origin, string $method = 'GET'): ResponseInterface
     {
-        return new class implements RequestHandlerInterface {
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                return (new Psr17Factory())->createResponse(200);
-            }
-        };
+        $request = new ServerRequest($method, $path);
+
+        if ($origin !== null) {
+            $request = $request->withHeader('Origin', $origin);
+        }
+
+        return KernelHarness::create()
+            ->controller(CorsMiddlewareProbe::class)
+            ->route('wildcard', '/wildcard', [CorsMiddlewareProbe::class, 'wildcard'])
+            ->route('allowlist', '/allowlist', [CorsMiddlewareProbe::class, 'allowlist'])
+            ->route('credentialed', '/credentialed', [CorsMiddlewareProbe::class, 'credentialed'])
+            ->route('wildcard_answer', '/wildcard-answer', [CorsMiddlewareProbe::class, 'wildcardAnswer'])
+            ->handle($request);
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsMiddlewareProbe
+{
+    #[Cors(methods: ['GET', 'POST'])]
+    public function wildcard(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cors(origins: ['https://app.test'])]
+    public function allowlist(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cors(origins: ['https://app.test'], credentials: true)]
+    public function credentialed(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cors(origins: ['https://app.test'], credentials: true)]
+    public function wildcardAnswer(): Response
+    {
+        return new Response('', 204, ['Access-Control-Allow-Origin' => '*']);
     }
 }

@@ -13,14 +13,15 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Contract;
 
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Http\Resolver\FormRequestResolver;
+use Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Contract for self-validating request objects.
  *
  * Implementers run their validation in `validate()` and throw
  * `MiddagValidationException` when the incoming request is invalid.
- * `FormRequestResolver` invokes `validate()` at resolution time — before the
+ * `FormRequestValueResolver` invokes `validate()` at resolution time — before the
  * controller action runs — so the action only ever sees a valid request.
  *
  * The canonical implementation is {@see AbstractFormRequest}, which adds
@@ -30,10 +31,17 @@ use Middag\Framework\Http\Resolver\FormRequestResolver;
  * @api
  *
  * @see AbstractFormRequest
- * @see FormRequestResolver
+ * @see FormRequestValueResolver
  */
 interface FormRequestInterface
 {
+    /**
+     * Binds the dispatched request. The value resolver calls it on the form
+     * request service before `validate()`; a form request has no constructor
+     * argument for the request, so the service is built by the container.
+     */
+    public function initialize(Request $request): void;
+
     /**
      * Validate the incoming request, throwing on failure.
      *

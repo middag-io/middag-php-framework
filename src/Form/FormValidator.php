@@ -39,7 +39,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * rule makes the field required and replaces the default one. Before the
  * custom constraints run, a string submitted to an INT, FLOAT or CHECKBOX field is
  * converted to that type when it can be (`'42'` becomes `42`), as
- * `#[ValidatedDto]` does, so a `Type('integer')` rule accepts a form post.
+ * `#[MapRequestPayload]` does, so a `Type('integer')` rule accepts a form post.
  *
  * A select, native select, radio or multiselect with static options only
  * accepts their values (Symfony's `Choice`, `multiple` for the multiselect;
@@ -175,7 +175,7 @@ final readonly class FormValidator implements FormValidatorInterface
     }
 
     /**
-     * A submitted string as the field's type, the way `#[ValidatedDto]`
+     * A submitted string as the field's type, the way `#[MapRequestPayload]`
      * converts it before validating: an integer string for an INT field, a
      * numeric string for a FLOAT field and a boolean string for a CHECKBOX
      * field. A value that does not convert is left as submitted, so a type

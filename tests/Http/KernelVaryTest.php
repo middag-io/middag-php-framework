@@ -12,19 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Controller\AbstractController;
+use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\Cache;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -35,7 +34,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(InertiaResponseListener::class)]
 final class KernelVaryTest extends TestCase
 {
     #[Test]
@@ -58,39 +57,73 @@ final class KernelVaryTest extends TestCase
         self::assertStringContainsString('X-Inertia', $response->getHeaderLine('Vary'));
     }
 
-    private function dispatch(string $requestPath): ResponseInterface
+    /**
+     * The same assertion on Symfony 7.4 and 8.x. 7.4's `CacheAttributeListener`
+     * skips `#[Cache(vary: ...)]` once the response has a `Vary` header, so the
+     * Inertia `Vary` is added after it (`kernel.response` -20, below the cache
+     * listener at -10), and the cache `Vary` is not lost.
+     */
+    #[Test]
+    public function aCacheVaryAndTheInertiaVaryAreBothOnTheResponse(): void
+    {
+        $response = $this->dispatch(requestPath: '/varied');
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(['Accept-Encoding', 'X-Inertia'], $this->vary($response));
+    }
+
+    #[Test]
+    public function aCorsPolicyVaryDoesNotHideTheCacheVary(): void
+    {
+        $response = $this->dispatch(requestPath: '/varied-cors', origin: 'https://app.example');
+
+        self::assertSame(['Accept-Encoding', 'Origin', 'X-Inertia'], $this->vary($response));
+        self::assertSame('https://app.example', $response->getHeaderLine('Access-Control-Allow-Origin'));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function vary(ResponseInterface $response): array
+    {
+        $names = array_map(trim(...), explode(',', $response->getHeaderLine('Vary')));
+        sort($names);
+
+        return $names;
+    }
+
+    private function dispatch(string $requestPath, ?string $origin = null): ResponseInterface
     {
         $routes = new RouteCollection();
         $routes->add('open', new Route('/open', ['_controller' => [GatedController::class, 'open']]));
+        $routes->add('varied', new Route('/varied', ['_controller' => [VaryProbe::class, 'varied']]));
+        $routes->add('varied_cors', new Route('/varied-cors', ['_controller' => [VaryProbe::class, 'variedCors']]));
 
-        $psr17 = new Psr17Factory();
-        $kernel = new HttpKernel(
-            $this->container(),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
+        $request = new ServerRequest('GET', $requestPath);
 
-        return $kernel->handle(new ServerRequest('GET', $requestPath));
+        if ($origin !== null) {
+            $request = $request->withHeader('Origin', $origin);
+        }
+
+        return ContainerKernel::build($routes, [GatedController::class, VaryProbe::class])->handle($request);
+    }
+}
+
+/**
+ * @internal
+ */
+final class VaryProbe extends AbstractController
+{
+    #[Cache(vary: ['Accept-Encoding'])]
+    public function varied(): Response
+    {
+        return new Response('ok');
     }
 
-    private function container(): ContainerInterface
+    #[Cors(origins: ['https://app.example'])]
+    #[Cache(vary: ['Accept-Encoding'])]
+    public function variedCors(): Response
     {
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                if ($id === GatedController::class) {
-                    return new GatedController();
-                }
-
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return $id === GatedController::class;
-            }
-        };
+        return new Response('ok');
     }
 }

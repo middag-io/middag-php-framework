@@ -12,21 +12,24 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Fixture;
 
-use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
+use Middag\Framework\Http\Middleware\AbstractRouteMiddleware;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Route-middleware fixture: stamps `inner` on the X-Chain header after the action
- * resolves. Method-level, so it runs INSIDE {@see OuterMiddleware} (class-level).
+ * Route-middleware fixture: stamps `inner` on the X-Chain header in the after phase. Method-level, so it runs INSIDE {@see OuterMiddleware} (class-level).
  *
  * @internal
  */
-final class InnerMiddleware implements RouteMiddlewareInterface
+final class InnerMiddleware extends AbstractRouteMiddleware
 {
-    public function process(Request $request, callable $next): Response
+    public function before(Request $request): ?Response
     {
-        $response = $next($request);
+        return null;
+    }
+
+    public function after(Request $request, Response $response): Response
+    {
         $response->headers->set('X-Chain', trim(($response->headers->get('X-Chain') ?? '') . ' inner'));
 
         return $response;

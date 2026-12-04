@@ -31,7 +31,7 @@ Plugin code couples business logic straight to the host: `$DB`, `$CFG` and `mfor
 
 ## Built on giants
 
-We did not reinvent the wheel. Under the hood it is Symfony (dependency injection, HttpFoundation, routing, Messenger, Validator), plain PSR contracts (the HTTP kernel is PSR-15, bridged to Symfony's `HttpKernelInterface`), Monolog and Inertia, wrapped in a single host-agnostic API. Less of our code to carry bugs, battle-tested foundations underneath.
+We did not reinvent the wheel. Under the hood it is Symfony (dependency injection, HttpFoundation, routing, Messenger, Validator), plain PSR contracts (the HTTP kernel is Symfony's own `HttpKernel`, with PSR-15 as an optional edge), Monolog and Inertia, wrapped in a single host-agnostic API. Less of our code to carry bugs, battle-tested foundations underneath.
 
 ## Installation
 
@@ -70,13 +70,13 @@ final class CourseController extends AbstractController
 The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). Coming from `2.0.0-rc.9`, some URLs change: a class prefix with an empty method path is `/api`, no longer `/api/`; an invokable class with only a class-level `#[Route]` now gets a route; the class's `methods`, `host` and `schemes` now apply to its routes; a parameter default makes its placeholder optional; repeated unnamed `#[Route]` on one method each register (`_1`, `_2`). See [Route changes](API-STABILITY.md#route-changes-from-200-rc9). A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). A `condition` sees `request`, `context` and `params` as in Symfony and needs `symfony/expression-language` (`composer require symfony/expression-language`); without it the route fails when it loads. A host adapter builds the loader for you and decides which environment it passes. A standalone app calls it while it configures the container, so the controller is registered as a service before the container is compiled:
 
 ```php
-use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\Routing\RouteLoader;
-use Middag\Framework\Http\StandaloneKernel;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\RouteCollection;
 
 final class AppBootstrap implements BootstrapInterface
@@ -93,6 +93,9 @@ final class AppBootstrap implements BootstrapInterface
         // The env ('dev', 'test' or 'prod') selects the #[Route(env: ...)] routes.
         $this->routes = new RouteCollection();
         (new RouteLoader(env: 'prod'))->loadRoutes($this->routes, $builder, CourseController::class);
+
+        // The kernel matches this collection; it is handed over after the build.
+        $builder->register(RouteCollection::class, RouteCollection::class)->setSynthetic(true)->setPublic(true);
     }
 
     // platform(), getProjectRoot() and getOptions() omitted.
@@ -100,22 +103,30 @@ final class AppBootstrap implements BootstrapInterface
 
 $bootstrap = new AppBootstrap();
 $container = (new ContainerFactory())->build($bootstrap);
-$http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
+$container->set(RouteCollection::class, $bootstrap->routes);
 
-(new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
+// The entry point builds the request once, the only place that reads the PHP globals.
+$request = Request::createFromGlobals();
+$kernel = $container->get(HttpKernelInterface::class); // Symfony's HttpKernel, registered by the framework
+$response = $kernel->handle($request);
+
+$container->get(ResponseEmitterInterface::class)->emit($response);
+$kernel->terminate($request, $response);
 ```
+
+The kernel is Symfony's `HttpKernel`, and the framework's own pieces are listeners on its events: the access gate, route middleware, CORS, Inertia, the error renderer. [`docs/request-lifecycle.md`](docs/request-lifecycle.md) lists the events in order and where each piece runs. A PSR-15 pipeline can sit in front of it through `Http\Psr15\Psr15RequestHandler`.
 
 `ContainerFactory::build()` and `getContainer()` return Symfony's `ContainerInterface`: the container is compiled on every boot and its services stay public, but configure it only through `BootstrapInterface::configure()`, which receives the `ContainerBuilder`; do not call builder methods on the built container.
 
-Action arguments resolve by name, as with Symfony's `ArgumentResolver`: the `Request`, services, route values coerced to scalars, backed enums, dates and Symfony uids (an invalid route value is a 404), variadics, defaults, and `null` for an absent nullable argument. Symfony's `#[Map*]` value resolver attributes are refused with a `LogicException`; see *Route arguments* in [`API-STABILITY.md`](API-STABILITY.md).
+Action arguments resolve by name through Symfony's `ArgumentResolver`: the `Request`, services (a controller is a service tagged `controller.service_arguments`), route values coerced to scalars, backed enums, dates and Symfony uids (an invalid route value is a 404), variadics, defaults, and `null` for an absent nullable argument. A DTO comes from Symfony's `#[MapRequestPayload]`, `#[MapQueryString]` and `#[MapUploadedFile]`; a failed validation is the framework's 422. Route middleware has two phases, `before()` and `after()`. See *Route arguments* in [`API-STABILITY.md`](API-STABILITY.md).
 
 An action may also return an array, a `JsonSerializable` or another object, and the kernel answers it as JSON; `null` or a scalar is a `LogicException`, so a forgotten `return` is an error rather than a 200 with `{}`. See *Controller return values* in [`API-STABILITY.md`](API-STABILITY.md).
 
-Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
+Error detail stays off unless the container's `kernel.debug` parameter is `true`, set before `KernelPasses::register()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
 
 ### Controller helpers
 
-`AbstractController` keeps the names and signatures of Symfony's `AbstractController` where it has the same helper: `redirect()`, `redirectToRoute(string $route, array $parameters = [], int $status = 302)`, `generateUrl()` and `createNotFoundException()`. A route name with no route throws Symfony's `RouteNotFoundException`. The kernel upgrades a 301 or 302 that answers an Inertia write to 303, so an Inertia form needs no explicit status. Any other write keeps the status it gets: a `PUT`, `PATCH` or `DELETE` sent by `fetch()` follows a 302 with the same method, so pass `Response::HTTP_SEE_OTHER` when the client must re-`GET` the target.
+`AbstractController` keeps the names and signatures of Symfony's `AbstractController` where it has the same helper: `redirect()`, `redirectToRoute(string $route, array $parameters = [], int $status = 302)`, `generateUrl()` and `createNotFoundException()`. A route name with no route throws Symfony's `RouteNotFoundException`. The kernel upgrades a 301 or 302 that answers an Inertia `PUT`, `PATCH` or `DELETE` to 303, so an Inertia form needs no explicit status; a redirect after `POST` keeps its status. Any other write keeps the status it gets: a `PUT`, `PATCH` or `DELETE` sent by `fetch()` follows a 302 with the same method, so pass `Response::HTTP_SEE_OTHER` when the client must re-`GET` the target.
 
 ```php
 use Middag\Framework\Http\Controller\AbstractController;
@@ -162,7 +173,7 @@ A preflight from an origin or for a method the policy does not allow gets a 204 
 
 - **Standalone:** the framework's HTTP kernel requires a login when an `AuthenticatorInterface` is registered in the container. Capabilities are handed to the controller (`setRequireCapabilities()` and `setRequireCapabilityRequirements()`), which the standalone app implements; the framework's `AbstractController` checks none.
 - **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. From `middag-io/moodle` `2.0.0-rc.5` and `middag-io/wordpress` `2.0.0-rc.2`, the adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
-- **Platform attributes:** the kernel hands every dispatched route to the adapter's platform hook (`HttpKernel::applyPlatformAuth()`), a public route (`#[Auth(login: false)]`) included, so a platform attribute on a public action (a CSRF opt-out, say) still reaches the controller.
+- **Platform attributes:** the adapter registers a `kernel.controller` listener below priority 64, which runs after the framework's gate for every dispatched route, a public route (`#[Auth(login: false)]`) included, so a platform attribute on a public action (a CSRF opt-out, say) still reaches the controller.
 
 And the proof of decoupling: the query layer runs with no host at all, over a plain PDO connection.
 
@@ -217,7 +228,7 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 | Concern | What it does |
 |---|---|
 | **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service discovery of the whole `src/` tree by Symfony's `registerClasses()` (`ServiceDiscovery`: an `exclude` glob, `Entity`, `Dto` and `Domain/Model` by default, plus `#[Exclude]`, `#[When]`, `#[WhenNot]`, `#[AsAlias]` and `#[Lazy]`; an interface with one implementation is aliased; `config/services.php` and the host's definitions win over discovered ones), the framework's guarded default bindings (`FrameworkDefaults`), `AbstractModule`, `AbstractFacade` (static proxies to container services, as Laravel's facades: `swap()` rebinds the accessor for every later resolution, one slot per facade base, and a method the service does not declare as public reaches its `__call()`), and a per-instance WordPress-style `HookManager`. |
-| **Http** | A PSR-15 HTTP kernel built by `HttpKernelFactory` and served outside a host by `Http\StandaloneKernel`, attribute routing (Symfony's `#[Route]`, read into a `RouteCollection` by `RouteLoader`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
+| **Http** | Symfony's `HttpKernel` registered by `HttpKernelFactory`, with the framework's listeners (access gate, two-phase route middleware, CORS, Inertia, error rendering), an optional PSR-15 edge (`Psr15RequestHandler`), the `ResponseEmitterInterface`, attribute routing (Symfony's `#[Route]`, read into a `RouteCollection` by `RouteLoader`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`, `before()` and `after()`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
 | **Inertia** | The Inertia v3 page object with `component`, `props`, `url` and `version`, plus lazy (`optional`), deferred (`defer`, `deferredProps`), rescued (`rescuedProps`) and merge props (`merge` / `deepMerge`, `matchPropsOn`), partial reloads and asset versioning. Not emitted yet: the page-level `flash` (flash messages travel as a shared prop), `encryptHistory`, `clearHistory`, `prependProps`, `scrollProps`, `onceProps` and `sharedProps`, and there is no server-side rendering. |
 | **Form** | `AbstractForm` over the `FormValidatorInterface` contract, a set of field types (text, select, date, file, and more), and an Inertia renderer. |
 | **Runtime** | `Runtime\StandaloneRuntime`: a database connection, the bus and a `CommandWorker` on a plain PHP host, with no compiled DI container (handlers resolve from a plain service map) and no HTTP, for workers and scripts. With transports, a message goes to the ones its `routes` entry names or, without an entry, to its `#[AsMessage]` transport, as in Symfony; with no transports, every message is handled inline. |
@@ -238,7 +249,7 @@ Typed events, hooks and the host event bridge are three different tools: [Events
 
 | Target | How |
 |---|---|
-| **Standalone** | Implement `Middag\Framework\Kernel\Contract\BootstrapInterface`, build the container with `ContainerFactory::build()`, build the HTTP kernel with `HttpKernelFactory`, and serve it through `Http\StandaloneKernel`. A worker or script with no HTTP uses `Runtime\StandaloneRuntime`. |
+| **Standalone** | Implement `Middag\Framework\Kernel\Contract\BootstrapInterface`, build the container with `ContainerFactory::build()`, take Symfony's `HttpKernelInterface` from the container, build the `Request` once at your entry point and emit the response with `ResponseEmitterInterface`. A worker or script with no HTTP uses `Runtime\StandaloneRuntime`. |
 | **Moodle** | The OSS [`middag-io/moodle`](https://github.com/middag-io/middag-php-moodle) adapter (`MoodleBootstrap` plus the bridge contracts). |
 | **WordPress** | The OSS [`middag-io/wordpress`](https://github.com/middag-io/middag-php-wordpress) adapter (`WpBootstrap` plus the bridge contracts). |
 

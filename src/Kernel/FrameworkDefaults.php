@@ -29,6 +29,7 @@ use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
@@ -60,6 +61,11 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
  * The framework's default bindings: clock, cache, form pipeline, message bus
  * and scheduler, entity-type registry and logging, each guarded so a binding
  * the host or the product already made wins.
+ *
+ * The HTTP kernel services are not registered here: they need the event
+ * dispatcher and the compiler passes that {@see KernelPasses::register()} owns,
+ * so that call is the one call site of
+ * {@see HttpKernelFactory::register()}.
  *
  * `ContainerFactory::build()` calls it after discovery and after
  * `BootstrapInterface::configure()`. A host that builds its own

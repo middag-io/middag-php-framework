@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Routing;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Http\Contract\RouteLoaderInterface;
+use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Psr\Container\ContainerInterface;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -22,6 +23,8 @@ use ReflectionAttribute;
 use ReflectionClass;
 use SplFileInfo;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\ExpressionLanguage\ExpressionLanguage;
+use Symfony\Component\HttpKernel\Attribute\Cache;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -64,6 +67,16 @@ use Symfony\Component\Routing\RouteCollection;
 final readonly class RouteLoader implements RouteLoaderInterface
 {
     /**
+     * Controller attributes of Symfony 7.4/8.x that no listener of this kernel
+     * handles, by short name under {@see self::SYMFONY_ATTRIBUTE_NAMESPACE}.
+     * Some of them do not exist on every supported Symfony line, so they are
+     * compared by name and never loaded.
+     */
+    private const array UNSUPPORTED_ATTRIBUTES = ['RateLimit', 'Serialize', 'IsSignatureValid'];
+
+    private const string SYMFONY_ATTRIBUTE_NAMESPACE = 'Symfony\Component\HttpKernel\Attribute\\';
+
+    /**
      * @param null|string $env the route environment (`dev`, `test` or `prod`) matched against
      *                         `#[Route(env: ...)]`; null loads no route that declares `env`.
      *                         The host passes its own environment, resolved by its own
@@ -81,7 +94,8 @@ final readonly class RouteLoader implements RouteLoaderInterface
      * already holds it.
      *
      * @throws InvalidArgumentException when the class does not exist or is abstract
-     * @throws LogicException           when a route has a condition and symfony/expression-language is not installed
+     * @throws LogicException           when a route has a condition or a `#[Cache]` expression and symfony/expression-language is not installed,
+     *                                  or declares a middleware that cannot run
      */
     public function loadRoutes(
         RouteCollection $routes,
@@ -119,7 +133,7 @@ final readonly class RouteLoader implements RouteLoaderInterface
      * class without routes never enters the container.
      *
      * Compiled-route caching is intentionally out of scope: the matcher is
-     * rebuilt per request today (see HttpKernel), so discovery runs per request
+     * rebuilt per request today, so discovery runs per request
      * as well. No host (Moodle/WordPress) dependency is used.
      *
      * @param list<string> $directories absolute directory paths to scan recursively
@@ -353,6 +367,190 @@ final readonly class RouteLoader implements RouteLoaderInterface
             $definition->setPublic(true);
         }
 
-        $routes->addCollection((new AttributeRouteControllerLoader($this->env))->load($className));
+        $loaded = (new AttributeRouteControllerLoader($this->env))->load($className);
+
+        $this->checkLoadedRoutes($loaded, $container);
+
+        $routes->addCollection($loaded);
+    }
+
+    /**
+     * Fails at load, naming the route, for what would otherwise fail on the
+     * first request: a `#[Cache]` expression with no expression language
+     * installed, and a route middleware that cannot run.
+     *
+     * @throws LogicException
+     */
+    private function checkLoadedRoutes(RouteCollection $loaded, ContainerInterface $container): void
+    {
+        $reader = new ActionAttributeReader();
+
+        foreach ($loaded->all() as $name => $route) {
+            $action = $this->actionOf($route->getDefault('_controller'));
+
+            if (null === $action) {
+                continue;
+            }
+
+            $this->checkNotStatic($name, $action[0], $action[1]);
+            $this->checkCacheExpressions($name, $action[0], $action[1]);
+            $this->checkUnsupportedAttributes($name, $action[0], $action[1]);
+
+            $ids = $reader->middlewareIds($action[0], $action[1]);
+            $declared = $route->getDefault(RouteMiddlewareStack::MIDDLEWARE_DEFAULT);
+
+            foreach (is_array($declared) ? $declared : [] as $id) {
+                if (is_string($id) && !in_array($id, $ids, true)) {
+                    $ids[] = $id;
+                }
+            }
+
+            foreach ($ids as $id) {
+                $this->checkMiddleware($name, $id, $container);
+            }
+        }
+    }
+
+    /**
+     * @return null|array{0: class-string, 1: string}
+     */
+    private function actionOf(mixed $controller): ?array
+    {
+        if (is_string($controller) && str_contains($controller, '::')) {
+            $controller = explode('::', $controller, 2);
+        }
+
+        if (is_array($controller) && 2 === count($controller) && is_string($controller[0]) && is_string($controller[1]) && class_exists($controller[0])) {
+            return [$controller[0], $controller[1]];
+        }
+
+        return null;
+    }
+
+    /**
+     * Symfony's controller resolver returns `'Class::method'` for a static
+     * action when it cannot instantiate the class, so the resolver cannot refuse
+     * it: the loader does, naming the route.
+     *
+     * @param class-string $class
+     *
+     * @throws LogicException
+     */
+    private function checkNotStatic(string $route, string $class, string $method): void
+    {
+        $reflection = new ReflectionClass($class);
+
+        if ($reflection->hasMethod($method) && $reflection->getMethod($method)->isStatic()) {
+            throw new LogicException(sprintf('Route "%s": the action %s::%s() is static, and a static action would run without injection or the access gate; make it an instance method.', $route, $class, $method));
+        }
+    }
+
+    /**
+     * Symfony controller attributes that need a listener this kernel does not
+     * register do nothing, silently: a rate limit that never limits, a
+     * signature that is never checked. Refused at load instead. Names are
+     * compared as strings because the classes exist from Symfony 7.4 or 8.1
+     * only, and the attribute is never instantiated.
+     *
+     * @param class-string $class
+     *
+     * @throws LogicException
+     */
+    private function checkUnsupportedAttributes(string $route, string $class, string $method): void
+    {
+        $reflection = new ReflectionClass($class);
+        $attributes = $reflection->getAttributes();
+
+        if ($reflection->hasMethod($method)) {
+            array_push($attributes, ...$reflection->getMethod($method)->getAttributes());
+        }
+
+        foreach ($attributes as $attribute) {
+            $name = ltrim($attribute->getName(), '\\');
+            $short = substr($name, strlen(self::SYMFONY_ATTRIBUTE_NAMESPACE));
+
+            if (str_starts_with($name, self::SYMFONY_ATTRIBUTE_NAMESPACE) && in_array($short, self::UNSUPPORTED_ATTRIBUTES, true)) {
+                throw new LogicException(sprintf(
+                    'Route "%s": #[%s] on %s::%s() is not supported by this kernel, which registers no listener for it, so it would do nothing. Remove it, or use a route middleware (#[Middleware]) for the same rule.',
+                    $route,
+                    $name,
+                    $class,
+                    $method,
+                ));
+            }
+        }
+    }
+
+    /**
+     * A string `etag`, `lastModified` or `if` of a `#[Cache]` is an expression:
+     * Symfony fails on the first request that evaluates it when
+     * `symfony/expression-language` is missing; this fails when the routes
+     * load. A closure or a date needs no package and passes.
+     *
+     * @param class-string $class
+     */
+    private function checkCacheExpressions(string $route, string $class, string $method): void
+    {
+        if (class_exists(ExpressionLanguage::class)) {
+            return;
+        }
+
+        $reflection = new ReflectionClass($class);
+        $attributes = [...$reflection->getAttributes(Cache::class, ReflectionAttribute::IS_INSTANCEOF)];
+
+        if ($reflection->hasMethod($method)) {
+            array_push($attributes, ...$reflection->getMethod($method)->getAttributes(Cache::class, ReflectionAttribute::IS_INSTANCEOF));
+        }
+
+        foreach ($attributes as $attribute) {
+            // `if` exists on Symfony 8.x only, so the options are read as properties.
+            $options = get_object_vars($attribute->newInstance());
+
+            foreach (['etag', 'lastModified', 'if'] as $option) {
+                if (is_string($options[$option] ?? null)) {
+                    throw new LogicException(sprintf(
+                        'Route "%s": the "%s" option of #[Cache] on %s::%s() is an expression, which needs symfony/expression-language. Run "composer require symfony/expression-language", or pass a closure.',
+                        $route,
+                        $option,
+                        $class,
+                        $method,
+                    ));
+                }
+            }
+        }
+    }
+
+    /**
+     * A route middleware must be a class that implements the contract and, in a
+     * builder, a service the locator can find.
+     *
+     * @throws LogicException
+     */
+    private function checkMiddleware(string $route, string $id, ContainerInterface $container): void
+    {
+        if (!class_exists($id) && (!$container instanceof ContainerBuilder || !$container->has($id))) {
+            throw new LogicException(sprintf('Route "%s" declares middleware "%s", which does not exist.', $route, $id));
+        }
+
+        $class = $container instanceof ContainerBuilder && $container->has($id) ? $container->findDefinition($id)->getClass() ?? $id : $id;
+
+        if (!is_a($class, RouteMiddlewareInterface::class, true)) {
+            throw new LogicException(sprintf('Route "%s" declares middleware "%s", which must implement %s.', $route, $id, RouteMiddlewareInterface::class));
+        }
+
+        if ($container instanceof ContainerBuilder && !$container->has($id) && !$this->hasDefinitionOfClass($container, $id)) {
+            throw new LogicException(sprintf('Route "%s" declares middleware "%s", which is not a service: register it as a service tagged "middag.route_middleware" (a class that implements %s is tagged automatically).', $route, $id, RouteMiddlewareInterface::class));
+        }
+    }
+
+    private function hasDefinitionOfClass(ContainerBuilder $container, string $class): bool
+    {
+        foreach ($container->getDefinitions() as $definition) {
+            if ($definition->getClass() === $class) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

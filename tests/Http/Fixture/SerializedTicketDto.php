@@ -19,7 +19,7 @@ use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
- * DTO fixture for the Symfony serializer attributes on the `#[ValidatedDto]`
+ * DTO fixture for the Symfony serializer attributes on the `#[MapRequestPayload]`
  * path: a renamed field, an ignored field, dates, a Uuid and an indexed list.
  *
  * @internal

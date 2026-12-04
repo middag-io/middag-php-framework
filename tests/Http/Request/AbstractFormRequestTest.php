@@ -203,7 +203,7 @@ final class FixtureFormRequest extends AbstractFormRequest
      */
     public function __construct(Request $request, private readonly array $ruleset)
     {
-        parent::__construct($request);
+        $this->initialize($request);
     }
 
     public function rules(): array

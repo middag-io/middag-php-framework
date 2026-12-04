@@ -13,8 +13,9 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Serializer;
 
 use Middag\Framework\Http\Inertia\InertiaResponse;
-use Middag\Framework\Http\Request\DtoHydrator;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
+use Symfony\Component\Serializer\Encoder\DecoderInterface;
+use Symfony\Component\Serializer\Encoder\EncoderInterface;
 use Symfony\Component\Serializer\Mapping\ClassDiscriminatorFromClassMetadata;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactoryInterface;
@@ -24,7 +25,6 @@ use Symfony\Component\Serializer\NameConverter\NameConverterInterface;
 use Symfony\Component\Serializer\Normalizer\ArrayDenormalizer;
 use Symfony\Component\Serializer\Normalizer\BackedEnumNormalizer;
 use Symfony\Component\Serializer\Normalizer\DateIntervalNormalizer;
-use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Serializer\Normalizer\DateTimeZoneNormalizer;
 use Symfony\Component\Serializer\Normalizer\JsonSerializableNormalizer;
 use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
@@ -33,7 +33,7 @@ use Symfony\Component\Serializer\Serializer;
 
 /**
  * Builds the serializer the HTTP layer uses to turn request input into DTOs
- * ({@see DtoHydrator}) and objects into Inertia props ({@see InertiaResponse}).
+ * (`#[MapRequestPayload]`) and objects into Inertia props ({@see InertiaResponse}).
  *
  * It is wired the way a Symfony application wires its `serializer` service:
  *
@@ -53,19 +53,25 @@ final class SerializerFactory
     private static ?ClassMetadataFactoryInterface $metadataFactory = null;
 
     /**
-     * @param null|NameConverterInterface $fallbackNameConverter the converter for
-     *                                                           names without a
-     *                                                           `#[SerializedName]`;
-     *                                                           null keeps the
-     *                                                           property names
+     * @param null|NameConverterInterface             $fallbackNameConverter the converter for
+     *                                                                       names without a
+     *                                                                       `#[SerializedName]`;
+     *                                                                       null keeps the
+     *                                                                       property names
+     * @param list<DecoderInterface|EncoderInterface> $encoders              the encoders and
+     *                                                                       decoders of the
+     *                                                                       serializer; none by
+     *                                                                       default, which
+     *                                                                       suits the objects
+     *                                                                       to arrays path
      */
-    public static function create(?NameConverterInterface $fallbackNameConverter = null): Serializer
+    public static function create(?NameConverterInterface $fallbackNameConverter = null, array $encoders = []): Serializer
     {
         $metadataFactory = self::metadataFactory();
 
         return new Serializer([
             new UidNormalizer(),
-            new DateTimeNormalizer(),
+            new LooseDateTimeNormalizer(),
             new DateTimeZoneNormalizer(),
             new DateIntervalNormalizer(),
             new BackedEnumNormalizer(),
@@ -77,7 +83,7 @@ final class SerializerFactory
                 propertyTypeExtractor: new ReflectionExtractor(),
                 classDiscriminatorResolver: new ClassDiscriminatorFromClassMetadata($metadataFactory),
             ),
-        ]);
+        ], $encoders);
     }
 
     /**

@@ -12,27 +12,22 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Middleware;
 
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Tests\Http\Fixture\BlockMiddleware;
 use Middag\Framework\Tests\Http\Fixture\GroupMiddleware;
 use Middag\Framework\Tests\Http\Fixture\InnerMiddleware;
 use Middag\Framework\Tests\Http\Fixture\MiddlewareController;
 use Middag\Framework\Tests\Http\Fixture\OuterMiddleware;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
 use stdClass;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -48,7 +43,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(RouteMiddlewareListener::class)]
 final class RouteMiddlewareTest extends TestCase
 {
     #[Test]
@@ -278,39 +273,16 @@ final class RouteMiddlewareTest extends TestCase
         return $this->kernel($routes)->handle(new ServerRequest('GET', '/' . $action));
     }
 
-    private function kernel(RouteCollection $routes, bool $debug = false): HttpKernel
+    private function kernel(RouteCollection $routes, bool $debug = false): HostKernel
     {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $this->container(),
+        // The middleware classes are registered services: a route middleware is
+        // found through the locator of its tag, there is no `new` fallback.
+        return HostKernel::build(
             $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            $debug,
+            [MiddlewareController::class],
+            [BlockMiddleware::class, GroupMiddleware::class, InnerMiddleware::class, OuterMiddleware::class],
+            debug: $debug,
         );
-    }
-
-    private function container(): ContainerInterface
-    {
-        // Binds only the controller — the middleware classes are unregistered, so
-        // the kernel must fall back to instantiating them directly.
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                if ($id === MiddlewareController::class) {
-                    return new MiddlewareController();
-                }
-
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return $id === MiddlewareController::class;
-            }
-        };
     }
 
     /**

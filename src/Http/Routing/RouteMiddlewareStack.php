@@ -15,7 +15,7 @@ namespace Middag\Framework\Http\Routing;
 use InvalidArgumentException;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 
 /**
  * The ordered route-middleware chain of one matched route, before resolution.
@@ -29,7 +29,7 @@ use Middag\Framework\Http\HttpKernel;
  *    framework models no host vocabulary here, only the two default keys and
  *    their merge semantics.
  * 2. **The controller** — the {@see Middleware} attribute on the action's class
- *    and method, appended by {@see HttpKernel} via {@see self::append()}.
+ *    and method, appended by {@see RouteMiddlewareListener} via {@see self::append()}.
  *
  * **Order (outermost first).** Broader declaration scope wraps narrower, which is
  * the same axis the attribute already follows (class outermost, method innermost):

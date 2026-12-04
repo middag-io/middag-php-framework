@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Inertia;
 
 use Closure;
 use JsonSerializable;
+use LogicException;
 use Middag\Framework\Http\Contract\DeferrableInterface;
 use Middag\Framework\Http\Contract\IgnoreFirstLoadInterface;
 use Middag\Framework\Http\Contract\MergeableInterface;
@@ -89,7 +90,11 @@ final class InertiaResponse
         private readonly array $props = [],
         private ?Request $request = null
     ) {
-        $this->request = $request ?: Request::createFromGlobals();
+        $this->request ??= InertiaFactory::currentRequest();
+
+        if (!$this->request instanceof Request) {
+            throw new LogicException('An Inertia response needs the dispatched request: render it while the kernel handles a request, or pass the request explicitly.');
+        }
     }
 
     /**
@@ -205,7 +210,9 @@ final class InertiaResponse
         // comes from InertiaFactory (default "app"; a product overrides it via
         // setAppId), keeping this generic shell product-agnostic. $json is
         // JSON_HEX_TAG/APOS/QUOT/AMP-encoded, so no </script> breakout is possible.
-        $appId = InertiaFactory::getAppId();
+        // The id is validated by setAppId(); it is escaped again here so no path
+        // can put markup into an attribute.
+        $appId = htmlspecialchars(InertiaFactory::getAppId(), ENT_QUOTES, 'UTF-8');
         $html = <<<HTML
             <div id="{$appId}"></div>
             <script type="application/json" data-page="{$appId}">{$json}</script>

@@ -180,14 +180,18 @@ final class InertiaAdapter
      * or a standard 302 for non-Inertia clients. Use only when the destination is not
      * an Inertia page; for internal redirects after POST/PUT/DELETE use `redirect()`.
      *
+     * The request is the one given, else the one the kernel is dispatching
+     * ({@see InertiaFactory::currentRequest()}); outside a dispatch the visit
+     * counts as a plain browser visit. The PHP globals are never read.
+     *
      * @param array<string, mixed> $params
      */
-    public static function location(string $route, array $params = []): RedirectResponse|Response
+    public static function location(string $route, array $params = [], ?Request $request = null): RedirectResponse|Response
     {
         $url = self::resolveUrl($route, $params);
-        $request = Request::createFromGlobals();
+        $request ??= InertiaFactory::currentRequest();
 
-        if ($request->headers->get('X-Inertia')) {
+        if ($request instanceof Request && $request->headers->get('X-Inertia')) {
             return new Response('', 409, [
                 'X-Inertia-Location' => $url,
                 'Vary' => 'X-Inertia',

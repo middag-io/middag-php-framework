@@ -13,20 +13,18 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Controller;
 
 use Middag\Framework\Http\Controller\AbstractController;
-use Middag\Framework\Http\HttpKernel;
-use Middag\Framework\Http\Response\ThrowableResponseMapper;
 use Middag\Framework\Tests\Http\Fixture\HelperActionsController;
+use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -64,11 +62,12 @@ final class ControllerHelpersKernelTest extends TestCase
     }
 
     #[Test]
-    public function redirectToRouteAfterAnInertiaWriteIsUpgradedTo303(): void
+    public function redirectToRouteAfterAnInertiaPostKeepsItsStatus(): void
     {
+        // Only PUT, PATCH and DELETE are upgraded to 303; a redirect after POST keeps its status.
         $response = $this->handle((new ServerRequest('POST', '/to-route'))->withHeader('X-Inertia', 'true'));
 
-        $this->assertSame(303, $response->getStatusCode());
+        $this->assertSame(302, $response->getStatusCode());
         $this->assertSame('/tasks/5', $response->getHeaderLine('Location'));
     }
 
@@ -119,9 +118,7 @@ final class ControllerHelpersKernelTest extends TestCase
     {
         $this->expectException(RouteNotFoundException::class);
 
-        $this->kernel()->handle(
-            (new ServerRequest('GET', '/to-unknown'))->withAttribute(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE, true),
-        );
+        $this->kernel()->handleRequest(Request::create('/to-unknown'), catch: false);
     }
 
     #[Test]
@@ -155,7 +152,7 @@ final class ControllerHelpersKernelTest extends TestCase
         return $this->kernel()->handle($request);
     }
 
-    private function kernel(): HttpKernel
+    private function kernel(): HostKernel
     {
         $routes = new RouteCollection();
         $routes->add('tasks.show', new Route('/tasks/{id}', ['_controller' => [HelperActionsController::class, 'state']]));
@@ -166,32 +163,13 @@ final class ControllerHelpersKernelTest extends TestCase
         $routes->add('url', new Route('/url', ['_controller' => [HelperActionsController::class, 'url']]));
         $routes->add('state', new Route('/state', ['_controller' => [HelperActionsController::class, 'state']]));
 
-        $context = new RequestContext();
-        $generator = new UrlGenerator($routes, $context);
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            new readonly class($generator) implements ContainerInterface {
-                public function __construct(private UrlGeneratorInterface $generator) {}
-
-                public function get(string $id): mixed
-                {
-                    if ($id === UrlGeneratorInterface::class) {
-                        return $this->generator;
-                    }
-
-                    throw new RuntimeException('Unbound service: ' . $id);
-                }
-
-                public function has(string $id): bool
-                {
-                    return $id === UrlGeneratorInterface::class;
-                }
-            },
+        return HostKernel::build(
             $routes,
-            $context,
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
+            [HelperActionsController::class],
+            configure: static function (ContainerBuilder $container): void {
+                $container->register(UrlGeneratorInterface::class, UrlGenerator::class)
+                    ->setArguments([new Reference(RouteCollection::class), new Reference(RequestContext::class)]);
+            },
         );
     }
 }

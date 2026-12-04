@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel;
 
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
+use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
@@ -190,6 +191,7 @@ final class ContainerFactory
      */
     public function reset(): void
     {
+        InertiaFactory::bindRequestStack(null);
         $this->container = null;
         $this->synthetics = [];
         $this->built = false;

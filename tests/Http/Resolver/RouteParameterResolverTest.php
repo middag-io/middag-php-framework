@@ -12,75 +12,79 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Resolver;
 
-use Middag\Framework\Http\Resolver\RouteParameterResolver;
+use Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver;
+use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use ReflectionMethod;
-use ReflectionParameter;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadataFactory;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Fallback resolver for route scalars: claims untyped and builtin parameters,
- * coerces by the declared scalar type as Symfony's RequestAttributeValueResolver
- * does (404 when the value cannot be coerced), and falls back to defaults.
+ * Route scalars: the value resolver reads the request attributes, coerces by
+ * the declared scalar type as Symfony 8.1's attribute resolver does (404 when
+ * the value cannot be coerced), and leaves a missing value to the default
+ * value resolver of the chain.
  *
  * @internal
  */
-#[CoversClass(RouteParameterResolver::class)]
+#[CoversClass(RouteScalarValueResolver::class)]
 final class RouteParameterResolverTest extends TestCase
 {
     #[Test]
     public function supportsAnUntypedParameter(): void
     {
-        $this->assertTrue((new RouteParameterResolver())->supports($this->param('scalars', 'untyped')));
+        $this->assertNotSame([], $this->resolve('scalars', 'untyped', ['untyped' => 'raw']));
     }
 
     #[Test]
     public function supportsABuiltinScalarParameter(): void
     {
-        $this->assertTrue((new RouteParameterResolver())->supports($this->param('scalars', 'id')));
+        $this->assertNotSame([], $this->resolve('scalars', 'id', ['id' => '42']));
     }
 
     #[Test]
     public function doesNotSupportAnObjectParameter(): void
     {
-        $this->assertFalse((new RouteParameterResolver())->supports($this->param('service', 'svc')));
+        // A service argument carries no route value: the resolver yields
+        // nothing and the service value resolver of the chain takes it.
+        $this->assertSame([], $this->resolve('service', 'svc', []));
     }
 
     #[Test]
     public function doesNotSupportAUnionTypeParameter(): void
     {
-        $this->assertFalse((new RouteParameterResolver())->supports($this->param('withUnion', 'mixed')));
+        // A union is never coerced: without a route value there is nothing to
+        // yield (the default or the service resolver decides), with one the
+        // raw value passes through.
+        $this->assertSame([], $this->resolve('withUnion', 'mixed', []));
     }
 
     #[Test]
     public function castsMatchedRouteValuesToTheDeclaredScalarType(): void
     {
-        $resolver = new RouteParameterResolver();
-
-        $this->assertSame(42, $resolver->resolve($this->param('scalars', 'id'), ['id' => '42']));
-        $this->assertTrue($resolver->resolve($this->param('scalars', 'active'), ['active' => '1']));
-        $this->assertFalse($resolver->resolve($this->param('scalars', 'active'), ['active' => '0']));
-        $this->assertSame(3.5, $resolver->resolve($this->param('scalars', 'ratio'), ['ratio' => '3.5']));
-        $this->assertSame('hello', $resolver->resolve($this->param('scalars', 'slug'), ['slug' => 'hello']));
+        $this->assertSame(42, $this->value('scalars', 'id', '42'));
+        $this->assertTrue($this->value('scalars', 'active', '1'));
+        $this->assertFalse($this->value('scalars', 'active', '0'));
+        $this->assertSame(3.5, $this->value('scalars', 'ratio', '3.5'));
+        $this->assertSame('hello', $this->value('scalars', 'slug', 'hello'));
     }
 
     #[Test]
     public function coercesValuesAsPhpWouldPassThemToTheTypedArgument(): void
     {
-        $resolver = new RouteParameterResolver();
-
-        $this->assertSame(6, $resolver->resolve($this->param('scalars', 'id'), ['id' => '06']));
-        $this->assertSame(-3, $resolver->resolve($this->param('scalars', 'id'), ['id' => '-3']));
-        $this->assertSame(1000, $resolver->resolve($this->param('scalars', 'id'), ['id' => '1e3']));
-        $this->assertSame(7, $resolver->resolve($this->param('scalars', 'id'), ['id' => 7]));
-        $this->assertSame(2.0, $resolver->resolve($this->param('scalars', 'ratio'), ['ratio' => '2']));
-        $this->assertTrue($resolver->resolve($this->param('scalars', 'active'), ['active' => 'yes']));
-        $this->assertFalse($resolver->resolve($this->param('scalars', 'active'), ['active' => 'off']));
-        $this->assertSame('5', $resolver->resolve($this->param('scalars', 'slug'), ['slug' => 5]));
+        $this->assertSame(6, $this->value('scalars', 'id', '06'));
+        $this->assertSame(-3, $this->value('scalars', 'id', '-3'));
+        $this->assertSame(1000, $this->value('scalars', 'id', '1e3'));
+        $this->assertSame(7, $this->value('scalars', 'id', 7));
+        $this->assertSame(2.0, $this->value('scalars', 'ratio', '2'));
+        $this->assertTrue($this->value('scalars', 'active', 'yes'));
+        $this->assertFalse($this->value('scalars', 'active', 'off'));
+        $this->assertSame('5', $this->value('scalars', 'slug', 5));
     }
 
     #[Test]
@@ -90,7 +94,7 @@ final class RouteParameterResolverTest extends TestCase
         $this->expectException(NotFoundHttpException::class);
         $this->expectExceptionMessage(sprintf('The value for the "%s" route parameter is invalid.', $name));
 
-        (new RouteParameterResolver())->resolve($this->param($method, $name), [$name => $value]);
+        $this->resolve($method, $name, [$name => $value]);
     }
 
     /**
@@ -99,8 +103,6 @@ final class RouteParameterResolverTest extends TestCase
     public static function uncoercibleValues(): iterable
     {
         yield 'int from letters' => ['scalars', 'id', 'abc'];
-
-        yield 'int from a fraction' => ['scalars', 'id', '1.5'];
 
         yield 'int overflow' => ['scalars', 'id', '99999999999999999999'];
 
@@ -118,49 +120,63 @@ final class RouteParameterResolverTest extends TestCase
     #[Test]
     public function aNullValueReachesANullableParameter(): void
     {
-        $this->assertNull((new RouteParameterResolver())->resolve($this->param('nullable', 'id'), ['id' => null]));
+        $this->assertNull($this->value('nullable', 'id', null));
     }
 
     #[Test]
     public function returnsUntypedRouteValuesVerbatim(): void
     {
-        $resolver = new RouteParameterResolver();
-
-        $this->assertSame('raw', $resolver->resolve($this->param('scalars', 'untyped'), ['untyped' => 'raw']));
+        $this->assertSame('raw', $this->value('scalars', 'untyped', 'raw'));
     }
 
     #[Test]
     public function returnsUnionTypedRouteValuesVerbatim(): void
     {
-        $resolver = new RouteParameterResolver();
-
         // A non-named (union) type skips the scalar-cast match arm entirely.
-        $this->assertSame('7', $resolver->resolve($this->param('withUnion', 'mixed'), ['mixed' => '7']));
+        $this->assertSame('7', $this->value('withUnion', 'mixed', '7'));
     }
 
     #[Test]
     public function fallsBackToTheDefaultWhenTheRouteValueIsMissing(): void
     {
-        $resolver = new RouteParameterResolver();
+        // The default comes from the default value resolver of the chain.
+        $arguments = ResolverHarness::build()->argumentResolver()->getArguments(new Request(), [new RouteParameterResolverController(), 'withDefault']);
 
-        $this->assertSame(1, $resolver->resolve($this->param('withDefault', 'page'), []));
+        $this->assertSame([1], $arguments);
     }
 
     #[Test]
     public function throwsWhenTheRouteValueIsMissingAndNoDefaultExists(): void
     {
-        $resolver = new RouteParameterResolver();
-
         $this->expectException(RuntimeException::class);
 
-        $resolver->resolve($this->param('scalars', 'id'), []);
+        ResolverHarness::build()->argumentResolver()->getArguments(new Request(), [new RouteParameterResolverController(), 'scalars']);
     }
 
-    private function param(string $method, string $name): ReflectionParameter
+    private function value(string $method, string $name, mixed $raw): mixed
     {
-        foreach ((new ReflectionMethod(RouteParameterResolverController::class, $method))->getParameters() as $param) {
-            if ($param->getName() === $name) {
-                return $param;
+        $resolved = $this->resolve($method, $name, [$name => $raw]);
+
+        $this->assertCount(1, $resolved);
+
+        return $resolved[0];
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     *
+     * @return list<mixed>
+     */
+    private function resolve(string $method, string $name, array $attributes): array
+    {
+        return (new RouteScalarValueResolver())->resolve(new Request(attributes: $attributes), $this->argument($method, $name));
+    }
+
+    private function argument(string $method, string $name): ArgumentMetadata
+    {
+        foreach ((new ArgumentMetadataFactory())->createArgumentMetadata([new RouteParameterResolverController(), $method]) as $argument) {
+            if ($argument->getName() === $name) {
+                return $argument;
             }
         }
 

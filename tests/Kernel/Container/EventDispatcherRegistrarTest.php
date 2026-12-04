@@ -128,7 +128,13 @@ final class EventDispatcherRegistrarTest extends TestCase
 
         $dispatcher = EventDispatcherRegistrar::resolve($container);
 
-        self::assertCount(1, $dispatcher->getListeners(KernelEvents::CONTROLLER), 'ControllerEvent maps to kernel.controller');
+        // The kernel's own listeners share the event; this test counts its own.
+        $own = array_filter(
+            $dispatcher->getListeners(KernelEvents::CONTROLLER),
+            static fn (mixed $listener): bool => is_array($listener) && $listener[0] instanceof ControllerListener,
+        );
+
+        self::assertCount(1, $own, 'ControllerEvent maps to kernel.controller');
         self::assertSame([], $dispatcher->getListeners(ControllerEvent::class));
     }
 

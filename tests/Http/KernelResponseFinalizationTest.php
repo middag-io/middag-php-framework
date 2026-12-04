@@ -14,9 +14,7 @@ namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
-use Middag\Framework\Http\HttpKernel;
-use Middag\Framework\Http\Response\CacheHeaderApplier;
-use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\FinalizedResponseController;
@@ -24,17 +22,13 @@ use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Fixture\GroupMiddleware;
 use Middag\Framework\Tests\Http\Fixture\RedirectMiddleware;
 use Middag\Framework\Tests\Http\Fixture\RefusingPreHandleController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -46,9 +40,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
-#[CoversClass(CorsHeaderApplier::class)]
-#[CoversClass(CacheHeaderApplier::class)]
+#[CoversClass(CorsListener::class)]
 final class KernelResponseFinalizationTest extends TestCase
 {
     private const string ORIGIN = 'https://app.example';
@@ -328,41 +320,20 @@ final class KernelResponseFinalizationTest extends TestCase
         $routes->add('refused', new Route('/refused', ['_controller' => [RefusingPreHandleController::class, 'shared']], methods: ['GET']));
         $routes->add('plain', new Route('/plain', ['_controller' => [GatedController::class, 'plain']], methods: ['GET']));
 
-        $psr17 = new Psr17Factory();
-        $kernel = new HttpKernel(
-            $this->container($authenticator),
+        $host = HostKernel::build(
             $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
+            [FinalizedResponseController::class, GatedController::class, RefusingPreHandleController::class],
+            [GroupMiddleware::class, RedirectMiddleware::class],
+            static function (ContainerBuilder $container) use ($authenticator): void {
+                if ($authenticator instanceof AuthenticatorInterface) {
+                    $container->register(AuthenticatorInterface::class, $authenticator::class)
+                        ->setSynthetic(true)
+                        ->setPublic(true);
+                    $container->set(AuthenticatorInterface::class, $authenticator);
+                }
+            },
         );
 
-        return $kernel->handle($request);
-    }
-
-    private function container(?AuthenticatorInterface $authenticator): ContainerInterface
-    {
-        return new readonly class($authenticator) implements ContainerInterface {
-            public function __construct(private ?AuthenticatorInterface $authenticator) {}
-
-            public function get(string $id): mixed
-            {
-                if (in_array($id, [FinalizedResponseController::class, GatedController::class, RefusingPreHandleController::class], true)) {
-                    return new $id();
-                }
-
-                if ($id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface) {
-                    return $this->authenticator;
-                }
-
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return in_array($id, [FinalizedResponseController::class, GatedController::class, RefusingPreHandleController::class], true)
-                    || ($id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface);
-            }
-        };
+        return $host->handle($request);
     }
 }

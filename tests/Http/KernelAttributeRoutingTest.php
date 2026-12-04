@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\DevToolsController;
@@ -20,16 +20,13 @@ use Middag\Framework\Tests\Http\Fixture\AttributeRouting\EnvironmentRoutesContro
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\GroupedController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\InvokableController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
@@ -39,7 +36,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(HttpKernelFactory::class)]
 #[CoversClass(RouteLoader::class)]
 #[CoversClass(AttributeRouteControllerLoader::class)]
 final class KernelAttributeRoutingTest extends TestCase
@@ -179,17 +176,7 @@ final class KernelAttributeRoutingTest extends TestCase
             $loader->loadRoutes($routes, $container, $controller);
         }
 
-        $container->compile();
-        $psr17 = new Psr17Factory();
-
-        $kernel = new HttpKernel(
-            $container,
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-        );
+        $kernel = HostKernel::build($routes, $controllers, container: $container);
 
         return $kernel->handle(new ServerRequest($method, $uri));
     }

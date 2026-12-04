@@ -36,7 +36,7 @@ SPA screens need a server-side implementation of a client protocol: global data,
   - partial reloads by `X-Inertia-Partial-Component`, `X-Inertia-Partial-Data` and `X-Inertia-Partial-Except`;
   - optional, deferred (grouped, with an optional rescue) and merge props (`X-Inertia-Reset` honoured);
   - `303 See Other` for a redirect to another Inertia page after `PUT`, `PATCH` or `DELETE` (`InertiaAdapter::redirect()` always sends 303).
-- The protocol is attached at the kernel's response step by `Middag\Framework\Http\EventListener\InertiaResponseListener`, on `kernel.response` at priority 20 (FW-001). It sets `Vary: X-Inertia` and, on an Inertia request, promotes a redirect after `PUT`, `PATCH` or `DELETE` to 303; a redirect after `POST` and any redirect on a request that is not an Inertia visit keep their status. It reads the request that the kernel dispatched, never one built from globals.
+- The protocol is attached at the kernel's response step by `Middag\Framework\Http\EventListener\InertiaResponseListener`, on `kernel.response` in two steps (FW-001, Event map): `upgradeRedirect` at priority 20 and `addVary` at -20. `addVary` sets `Vary: X-Inertia` below Symfony 7.4's `#[Cache]` listener so that listener does not skip a `#[Cache(vary: [...])]`. `upgradeRedirect`, on an Inertia request, promotes a redirect after `PUT`, `PATCH` or `DELETE` to 303; a redirect after `POST` and any redirect on a request that is not an Inertia visit keep their status. It reads the request that the kernel dispatched, never one built from globals.
 - **Shared props** are global data. Each shared value that costs anything is registered as a `Closure`. `InertiaManager::getShared()` returns the map raw, and `InertiaResponse` runs each closure once, only when its key is part of the response. A partial reload skips the closures of keys it did not ask for. A shared closure that returns `null` drops its key from the page. A local prop set to `null` keeps its key.
 - A local prop overrides a shared prop of the same key.
 - **The mount id** must be a plain HTML id, and the framework enforces it when it is set: `InertiaFactory::setAppId()` accepts only `^[A-Za-z][\w-]*$` and throws otherwise (`InertiaAppIdEscapeTest` proves it). `InertiaResponse` escapes the id and the `data-page` payload for HTML with `htmlspecialchars(..., ENT_QUOTES)`, and hex-escapes the characters of the props that can break out of a `<script>` tag.
@@ -76,9 +76,9 @@ Difference between 7.4 and 8.1: none in behaviour. Only line numbers move.
 | Asset versioning | tests/Http/Inertia/InertiaVersionManagerTest | coded |
 | Shared props registered as closures stay raw until the response, resolve once and skip on a partial reload | tests/Http/Inertia/InertiaManagerTest (`getSharedReturnsClosurePropsRawWithoutExecutingThem`), tests/Http/Inertia/InertiaResponseTest (`sharedClosureResolvesExactlyOnce`, `partialReloadSkipsComputeOfUnrequestedKeys`) | coded |
 | HTML bootstrap hex-escapes prop metacharacters | tests/Http/Inertia/InertiaResponseTest (`htmlBootstrapHexEscapesPropMetacharacters`) | coded |
-| One line per protocol item, each with the specification section in its docblock, including `303` after `PUT`, `PATCH` and `DELETE` on an Inertia request, and no promotion after `POST` or on a plain request | tests/Http/Inertia/InertiaProtocolConformanceTest | planned |
-| `setAppId()` throws on an id that is not a plain HTML id; the id and the `data-page` payload are escaped in every output path | tests/Http/Inertia/InertiaAppIdEscapeTest | planned |
-| Protocol runs on the dispatched request, not on globals | tests/Http/Inertia/InertiaProtocolConformanceTest (`usesTheDispatchedRequest`) | planned |
+| One line per protocol item, each with the specification section in its docblock, including `303` after `PUT`, `PATCH` and `DELETE` on an Inertia request, and no promotion after `POST` or on a plain request | tests/Http/Inertia/InertiaProtocolConformanceTest | implemented |
+| `setAppId()` throws on an id that is not a plain HTML id; the id and the `data-page` payload are escaped in every output path | tests/Http/Inertia/InertiaAppIdEscapeTest | implemented |
+| Protocol runs on the dispatched request, not on globals | tests/Http/Inertia/InertiaProtocolConformanceTest (`usesTheDispatchedRequest`) | implemented |
 
 ## Consumer impact
 

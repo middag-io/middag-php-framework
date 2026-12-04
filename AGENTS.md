@@ -68,14 +68,14 @@ is intentional. Each concern owns its own `Contract/` — there is **no** global
 | `Database/`      | connection abstraction (`ConnectionAdapterInterface`) + SQL dialect + schema builder/migrations; OSS default `PdoConnectionAdapter`                               |
 | `Persistence/`   | `AbstractRepository`/`AbstractMapper` + the **immutable** QueryBuilder + the `Model` active record + `Page` (pagination). |
 | `Form/`          | `AbstractForm` + `FormValidator` + field types + the Inertia renderer (an impl of `Middag\Ui\Form\FormRendererInterface`)                                  |
-| `Http/`          | `HttpKernel` (PSR-15) + `StandaloneKernel` + Inertia (v3 protocol) + FormRequest + route middleware (`#[Middleware]`) + the auth gate (`#[Auth]` with rich `CapabilityRequirement`) |
+| `Http/`          | Symfony `HttpKernel` registered by `HttpKernelFactory` + the framework's `kernel.*` listeners + optional PSR-15 edge (`Psr15RequestHandler`) + Inertia (v3 protocol) + FormRequest + two-phase route middleware (`#[Middleware]`) + the auth gate (`#[Auth]` with rich `CapabilityRequirement`) |
 | `Kernel/`        | `ContainerFactory` (boot/DI) + `ServiceDiscovery` (Symfony `registerClasses()`) + `FrameworkDefaults` + `KernelPasses` (swap, visibility, `EventDispatcherRegistrar`) + `AbstractModule` + `AbstractFacade` + `HookManager` (per-instance) |
 | `Logging/`       | `LoggerFactory` (Monolog) per module/channel + `RotatingStreamHandler`                                                                                     |
 | `Observability/` | `ErrorReporterInterface` port (`NullErrorReporter`/`SentryErrorReporter`) + `ProfileCollectorInterface` profiling sink (single `bus`/`hook`/`query` timeline) |
 | `Mail/`          | `MailerInterface` port + `Mail`/`Address`/`Attachment` value objects (`cid:` embeds); OSS default `NullMailer`; adapters map onto the host sender          |
 | `Shared/`        | cross-cutting: DTOs, enums (`Operator`/`DebugMode`), utils, `Attribute/TrustedOutput` (an output-trust marker; behaviour in the host adapter) |
 | `Translation/`   | the i18n contract (`TranslatorInterface`) + OSS default `FallbackTranslator` (standalone); adapters wrap `get_string`/`__`                                 |
-| `Exception/`     | a typed, status-mapped hierarchy consumed by `HttpKernel::mapThrowable`                                                                                    |
+| `Exception/`     | a typed, status-mapped hierarchy read by Symfony's `ErrorListener` and rendered by `DefaultExceptionRenderer`                                                                                    |
 
 ### Domain-model libs (DDD)
 

@@ -18,6 +18,7 @@ use Middag\Framework\Translation\TranslatableMessage;
 use ReflectionNamedType;
 use ReflectionProperty;
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
+use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Component\Validator\ConstraintViolationListInterface;
 
@@ -26,7 +27,7 @@ use Symfony\Component\Validator\ConstraintViolationListInterface;
  * {@see MiddagValidationException}: each entry is a
  * {@see TranslatableMessage} (or a list when a field has several errors).
  *
- * Shared by {@see AbstractFormRequest} and {@see DtoHydrator} so both produce an
+ * Used by {@see AbstractFormRequest} and the payload validation answer so both produce an
  * identical shape; field names are normalised to the snake_case key the client
  * sent.
  *
@@ -34,6 +35,9 @@ use Symfony\Component\Validator\ConstraintViolationListInterface;
  */
 final readonly class ValidationErrorBag
 {
+    /** Templates Symfony gives the violation of a value that could not be denormalized. */
+    private const array DENORMALIZATION_TEMPLATES = ['This value should be of type {{ type }}.', 'This value was of an unexpected type.'];
+
     public function __construct(
         private ViolationKeyMap $keyMap = new ViolationKeyMap(),
     ) {}
@@ -59,6 +63,13 @@ final readonly class ValidationErrorBag
      */
     public function messageFor(ConstraintViolationInterface $violation): TranslatableMessage
     {
+        // Symfony's payload resolver reports a type mismatch found while
+        // denormalizing as a violation with no constraint and no code.
+        if (!$violation->getConstraint() instanceof Constraint && null === $violation->getCode()
+            && in_array($violation->getMessageTemplate(), self::DENORMALIZATION_TEMPLATES, true)) {
+            return $this->denormalizationMessage();
+        }
+
         return new TranslatableMessage(
             $this->keyMap->keyFor($violation),
             'validators',

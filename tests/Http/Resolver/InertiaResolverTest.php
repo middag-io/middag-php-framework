@@ -12,114 +12,85 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Resolver;
 
+use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
 use Middag\Framework\Http\Inertia\InertiaFactory;
-use Middag\Framework\Http\Resolver\InertiaResolver;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
+use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use ReflectionMethod;
-use ReflectionParameter;
-use RuntimeException;
-use stdClass;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 
 /**
- * Injects Inertia services listed in the supported allow-list, only when the
- * container actually provides them; everything else is declined.
+ * Injects Inertia services of the tagged locator; everything else is declined
+ * and left to the next resolver.
  *
  * @internal
  */
-#[CoversClass(InertiaResolver::class)]
+#[CoversClass(InertiaValueResolver::class)]
 final class InertiaResolverTest extends TestCase
 {
     #[Test]
     public function supportsAllowListedClassPresentInTheContainer(): void
     {
-        $resolver = new InertiaResolver(
-            $this->container([InertiaResolverService::class => new InertiaResolverService()]),
-            [InertiaResolverService::class],
-        );
+        $resolver = new InertiaValueResolver(new ServiceLocator([InertiaResolverService::class => static fn (): InertiaResolverService => new InertiaResolverService()]));
 
-        $this->assertTrue($resolver->supports($this->param('svc')));
+        $this->assertNotSame([], $resolver->resolve(new Request(), $this->argument(InertiaResolverService::class)));
     }
 
     #[Test]
     public function doesNotSupportABuiltinType(): void
     {
-        $resolver = new InertiaResolver($this->container([]), [InertiaResolverService::class]);
+        $resolver = new InertiaValueResolver(new ServiceLocator([InertiaResolverService::class => static fn (): InertiaResolverService => new InertiaResolverService()]));
 
-        $this->assertFalse($resolver->supports($this->param('n')));
+        $this->assertSame([], $resolver->resolve(new Request(), $this->argument('int')));
     }
 
     #[Test]
     public function doesNotSupportAClassAbsentFromTheAllowList(): void
     {
-        $resolver = new InertiaResolver(
-            $this->container([InertiaResolverOther::class => new InertiaResolverOther()]),
-            [InertiaResolverService::class],
-        );
+        $resolver = new InertiaValueResolver(new ServiceLocator([InertiaResolverService::class => static fn (): InertiaResolverService => new InertiaResolverService()]));
 
-        $this->assertFalse($resolver->supports($this->param('other')));
+        $this->assertSame([], $resolver->resolve(new Request(), $this->argument(InertiaResolverOther::class)));
     }
 
     #[Test]
     public function doesNotSupportAnAllowListedClassTheContainerLacks(): void
     {
-        $resolver = new InertiaResolver($this->container([]), [InertiaResolverService::class]);
+        $resolver = new InertiaValueResolver(new ServiceLocator([]));
 
-        $this->assertFalse($resolver->supports($this->param('svc')));
+        $this->assertSame([], $resolver->resolve(new Request(), $this->argument(InertiaResolverService::class)));
     }
 
     #[Test]
     public function defaultAllowListRecognisesTheInertiaFactory(): void
     {
-        // Constructed without an explicit list, so the InertiaFactory default applies.
-        $resolver = new InertiaResolver($this->container([InertiaFactory::class => new stdClass()]));
+        // The kernel services tag the InertiaFactory as the one Inertia entry,
+        // so an action asks for it by type with no wiring of its own.
+        $response = KernelHarness::create()
+            ->controller(InertiaResolverController::class)
+            ->route('factory', '/factory', [InertiaResolverController::class, 'factory'])
+            ->handle(new ServerRequest('GET', '/factory'));
 
-        $this->assertTrue($resolver->supports($this->param('factory')));
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(InertiaFactory::class, (string) $response->getBody());
     }
 
     #[Test]
     public function resolveReturnsTheContainerEntry(): void
     {
         $service = new InertiaResolverService();
-        $resolver = new InertiaResolver(
-            $this->container([InertiaResolverService::class => $service]),
-            [InertiaResolverService::class],
-        );
+        $resolver = new InertiaValueResolver(new ServiceLocator([InertiaResolverService::class => static fn (): InertiaResolverService => $service]));
 
-        $this->assertSame($service, $resolver->resolve($this->param('svc'), []));
+        $this->assertSame([$service], $resolver->resolve(new Request(), $this->argument(InertiaResolverService::class)));
     }
 
-    private function param(string $name): ReflectionParameter
+    private function argument(string $type): ArgumentMetadata
     {
-        foreach ((new ReflectionMethod(InertiaResolverController::class, 'action'))->getParameters() as $param) {
-            if ($param->getName() === $name) {
-                return $param;
-            }
-        }
-
-        throw new RuntimeException('parameter not found: ' . $name);
-    }
-
-    /** @param array<string, object> $services */
-    private function container(array $services): ContainerInterface
-    {
-        return new readonly class($services) implements ContainerInterface {
-            /** @param array<string, object> $services */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): object
-            {
-                return $this->services[$id]
-                    ?? throw new RuntimeException('service not bound: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return new ArgumentMetadata('svc', $type, false, false, null);
     }
 }
 
@@ -129,5 +100,8 @@ final class InertiaResolverOther {}
 
 final class InertiaResolverController
 {
-    public function action(InertiaResolverService $svc, int $n, InertiaResolverOther $other, InertiaFactory $factory): void {}
+    public function factory(InertiaFactory $factory): Response
+    {
+        return new Response($factory::class);
+    }
 }

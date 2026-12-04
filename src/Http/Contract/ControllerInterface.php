@@ -15,10 +15,13 @@ namespace Middag\Framework\Http\Contract;
 /**
  * Public contract for a full page controller executed by the MIDDAG Kernel.
  *
- * Lifecycle, in guaranteed order: the kernel injects collaborators
- * (setContainer(), setRequest()), applies the route's auth gate
- * (setRequireLogin()/setRequireCapabilities() derived from #[Auth]), runs
- * preHandle(), then invokes the route-matched action method. handle() is a host
+ * Lifecycle, in guaranteed order: the container injects collaborators
+ * (setContainer()); the access gate checks login and forwards the route's
+ * `#[Auth]` (setRequireLogin()/setRequireCapabilities()); the kernel hands the
+ * request (setRequest()) and runs preHandle(), where the host's controller base
+ * checks the forwarded capabilities until the access lot moves that check into
+ * the gate; then the route middleware, the arguments and the route-matched
+ * action method. handle() is a host
  * page-controller entry point that the kernel does not call directly — an
  * adapter's page controller invokes it from its own flow. Platform-specific
  * capabilities (context levels, sesskeys) are defined in host-specific

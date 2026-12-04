@@ -18,15 +18,20 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Route-middleware fixture that short-circuits with 403 without calling `$next`,
+ * Route-middleware fixture that short-circuits with 403 in `before()`, so the action never runs,
  * proving a middleware can block before the action ever runs.
  *
  * @internal
  */
 final class BlockMiddleware implements RouteMiddlewareInterface
 {
-    public function process(Request $request, callable $next): JsonResponse
+    public function before(Request $request): JsonResponse
     {
         return new JsonResponse(['blocked' => true], Response::HTTP_FORBIDDEN);
+    }
+
+    public function after(Request $request, Response $response): Response
+    {
+        return $response;
     }
 }

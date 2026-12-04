@@ -18,10 +18,12 @@ use LogicException;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\FakeGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
+use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +32,7 @@ use stdClass;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\DependencyInjection\ResettableServicePass;
 use Symfony\Component\HttpKernel\DependencyInjection\ServicesResetter;
 use Symfony\Contracts\Service\ResetInterface;
@@ -179,6 +182,43 @@ final class AbstractFacadeSemanticsTest extends TestCase
         GreeterFacade::swap($fake);
 
         self::assertSame($fake, $container->get(GreeterInterface::class));
+    }
+
+    /**
+     * An action argument typed with the accessor is resolved by Symfony's
+     * `ServiceValueResolver` through the controller's argument locator. There is
+     * no value resolver of the framework's own: the decorator that
+     * `FacadeSwapPass` puts on the accessor is what the locator reaches, so the
+     * swap arrives at the action and a service built before it keeps the
+     * original, as everywhere else.
+     */
+    #[Test]
+    public function actionArgument(): void
+    {
+        $harness = KernelHarness::create()
+            ->controller(GreeterActionController::class)
+            ->route('greet', '/greet', [GreeterActionController::class, 'greet'], ['GET'])
+            ->build(static function (ContainerBuilder $container): void {
+                $container->register(GreeterInterface::class, RealGreeter::class)->addTag(FacadeSwapPass::TAG);
+            });
+        AbstractFacade::setFacadeContainer($harness->container());
+
+        $request = static fn (): ServerRequest => (new ServerRequest('GET', '/greet'))->withHeader('Accept', 'application/json');
+
+        $before = $harness->handle($request());
+        self::assertSame('real', json_decode((string) $before->getBody(), true, 512, JSON_THROW_ON_ERROR)['greeting']);
+
+        $fake = new FakeGreeter();
+        GreeterFacade::swap($fake);
+
+        $after = $harness->handle($request());
+        self::assertSame('fake', json_decode((string) $after->getBody(), true, 512, JSON_THROW_ON_ERROR)['greeting']);
+        self::assertSame($fake, $harness->container()->get(GreeterInterface::class));
+
+        GreeterFacade::clearResolvedInstance();
+
+        $restored = $harness->handle($request());
+        self::assertSame('real', json_decode((string) $restored->getBody(), true, 512, JSON_THROW_ON_ERROR)['greeting']);
     }
 
     #[Test]
@@ -476,5 +516,18 @@ final class PlainRoot
     private function hidden(): string
     {
         return 'hidden';
+    }
+}
+
+/**
+ * An action that asks for the accessor by type.
+ *
+ * @internal
+ */
+final class GreeterActionController
+{
+    public function greet(GreeterInterface $greeter): JsonResponse
+    {
+        return new JsonResponse(['greeting' => $greeter->greet()]);
     }
 }

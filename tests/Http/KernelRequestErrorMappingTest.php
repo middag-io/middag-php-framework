@@ -13,20 +13,16 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
-use Middag\Framework\Http\HttpKernel;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Http\EventListener\ExceptionRenderListener;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\AbstractLogger;
-use Psr\Log\LoggerInterface;
-use RuntimeException;
 use Stringable;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -37,9 +33,6 @@ use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
-use Symfony\Component\Routing\RequestContext;
-use Symfony\Component\Routing\Route;
-use Symfony\Component\Routing\RouteCollection;
 use Throwable;
 
 /**
@@ -49,10 +42,10 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(ExceptionRenderListener::class)]
 final class KernelRequestErrorMappingTest extends TestCase
 {
-    /** @var list<string> */
+    /** @var list<array{string, string}> level and message of every record */
     private array $logged = [];
 
     #[Test]
@@ -67,7 +60,7 @@ final class KernelRequestErrorMappingTest extends TestCase
         self::assertSame(400, $response->getStatusCode());
         self::assertStringContainsString('Bad Request', $response->getContent() ?: '');
         self::assertStringNotContainsString('bad host', $response->getContent() ?: '');
-        self::assertSame([], $this->logged);
+        $this->assertLoggedOnceBelowWarning();
     }
 
     #[Test]
@@ -78,7 +71,7 @@ final class KernelRequestErrorMappingTest extends TestCase
         $response = $this->handle($request);
 
         self::assertSame(400, $response->getStatusCode());
-        self::assertSame([], $this->logged);
+        $this->assertLoggedOnceBelowWarning();
     }
 
     #[Test]
@@ -91,7 +84,7 @@ final class KernelRequestErrorMappingTest extends TestCase
         $response = $this->handle($request);
 
         self::assertSame(400, $response->getStatusCode());
-        self::assertSame([], $this->logged);
+        $this->assertLoggedOnceBelowWarning();
     }
 
     #[Test]
@@ -118,7 +111,7 @@ final class KernelRequestErrorMappingTest extends TestCase
         self::assertSame(405, $response->getStatusCode());
         self::assertSame('GET, POST', $response->headers->get('Allow'));
         self::assertStringContainsString('method_not_allowed', $response->getContent() ?: '');
-        self::assertStringContainsString('Method not allowed', $response->getContent() ?: '');
+        self::assertStringContainsString('Method Not Allowed', $response->getContent() ?: '');
     }
 
     #[Test]
@@ -143,7 +136,7 @@ final class KernelRequestErrorMappingTest extends TestCase
 
         self::assertSame(404, $response->getStatusCode());
         self::assertStringContainsString('not_found', $response->getContent() ?: '');
-        self::assertStringContainsString('Route not found', $response->getContent() ?: '');
+        self::assertStringContainsString('Not Found', $response->getContent() ?: '');
     }
 
     private function handle(ServerRequestInterface $request): Response
@@ -171,57 +164,52 @@ final class KernelRequestErrorMappingTest extends TestCase
         return $renderer->seen;
     }
 
-    private function kernel(?ExceptionRendererInterface $renderer): HttpKernel
+    /**
+     * One record, the line of Symfony's error listener, below warning: a client
+     * error is not an operational alarm and is logged in one place.
+     */
+    private function assertLoggedOnceBelowWarning(): void
     {
-        $routes = new RouteCollection();
-        $routes->add('payload', (new Route('/payload', ['_controller' => ['probe', 'payload']]))->setMethods(['GET', 'POST']));
+        self::assertCount(1, $this->logged);
+        [$level, $message] = $this->logged[0];
 
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $this->container(),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-            $renderer,
-        );
+        self::assertContains($level, ['debug', 'info', 'notice']);
+        self::assertStringStartsWith('Uncaught PHP Exception', $message);
     }
 
-    private function container(): ContainerInterface
+    private function kernel(?ExceptionRendererInterface $renderer): KernelHarness
     {
-        $probe = new class {
-            public function payload(Request $request): JsonResponse
-            {
-                return new JsonResponse($request->getPayload()->all());
-            }
-        };
-
         $logged = &$this->logged;
         $logger = new class($logged) extends AbstractLogger {
-            /** @param list<string> $logged */
+            /** @param list<array{string, string}> $logged */
             public function __construct(private array &$logged) {}
 
             public function log($level, string|Stringable $message, array $context = []): void
             {
-                $this->logged[] = (string) $message;
+                $this->logged[] = [(string) $level, (string) $message];
             }
         };
 
-        return new class(['probe' => $probe, LoggerInterface::class => $logger]) implements ContainerInterface {
-            /** @param array<string, object> $services */
-            public function __construct(private array $services) {}
+        $harness = KernelHarness::create()
+            ->controller(KernelRequestErrorProbe::class)
+            ->route('payload', '/payload', [KernelRequestErrorProbe::class, 'payload'], ['GET', 'POST'])
+            ->logger($logger);
 
-            public function get(string $id): mixed
-            {
-                return $this->services[$id] ?? throw new RuntimeException('Unbound service: ' . $id);
-            }
+        if ($renderer instanceof ExceptionRendererInterface) {
+            $harness->renderer($renderer);
+        }
 
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return $harness;
+    }
+}
+
+/**
+ * @internal
+ */
+final class KernelRequestErrorProbe
+{
+    public function payload(Request $request): JsonResponse
+    {
+        return new JsonResponse($request->getPayload()->all());
     }
 }

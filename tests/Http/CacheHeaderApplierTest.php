@@ -12,30 +12,36 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use LogicException;
-use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Tests\Http\Fixture\CachedController;
-use PHPUnit\Framework\Attributes\CoversClass;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\Cache;
+use Symfony\Component\HttpKernel\EventListener\ControllerAttributesListener;
 
 /**
  * #[Cache] HTTP caching headers are applied to a cacheable response, ignored
- * otherwise, the way Symfony's CacheAttributeListener applies them: directives
- * the controller set win, class and method attributes combine, and arguments
- * that need the ExpressionLanguage are refused.
+ * otherwise, by Symfony's CacheAttributeListener in the framework's kernel:
+ * directives the controller set win, class and method attributes combine, and an
+ * expression that cannot be evaluated stops the request before the action.
  *
  * @internal
  */
-#[CoversClass(CacheHeaderApplier::class)]
+#[CoversNothing]
 final class CacheHeaderApplierTest extends TestCase
 {
+    public static int $actionCalls = 0;
+
+    protected function setUp(): void
+    {
+        self::$actionCalls = 0;
+    }
+
     public function testAppliesCacheHeadersFromTheAttribute(): void
     {
-        $response = new Response('ok');
-
-        $this->applyTo(new CachedController(), 'fresh', $response);
+        $response = $this->call(CachedController::class, 'fresh');
 
         self::assertSame(3600, $response->getMaxAge());
         self::assertTrue($response->headers->hasCacheControlDirective('public'));
@@ -44,44 +50,29 @@ final class CacheHeaderApplierTest extends TestCase
 
     public function testNoOpWhenActionHasNoAttribute(): void
     {
-        $response = new Response('ok');
-
-        $this->applyTo(new CachedController(), 'plain', $response);
+        $response = $this->call(CachedController::class, 'plain');
 
         self::assertNull($response->getMaxAge());
     }
 
     public function testNoOpForNonCacheableStatus(): void
     {
-        $response = new Response('', 500);
+        $response = $this->call(CacheProbe::class, 'serverError');
 
-        $this->applyTo(new CachedController(), 'fresh', $response);
-
+        self::assertSame(500, $response->getStatusCode());
         self::assertNull($response->getMaxAge());
     }
 
     public function testPrivateVisibilityIsApplied(): void
     {
-        $controller = new class {
-            #[Cache(public: false)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheProbe::class, 'private');
 
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
     }
 
     public function testSharedMaxAgeMustRevalidateAndExpiresAreApplied(): void
     {
-        $controller = new class {
-            #[Cache(expires: '2030-01-01 00:00:00', smaxage: 60, mustRevalidate: true)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheProbe::class, 'shared');
 
         self::assertSame('60', $response->headers->getCacheControlDirective('s-maxage'));
         self::assertTrue($response->headers->hasCacheControlDirective('must-revalidate'));
@@ -91,26 +82,14 @@ final class CacheHeaderApplierTest extends TestCase
 
     public function testMaxAgeFromNumericStringIsCoerced(): void
     {
-        $controller = new class {
-            #[Cache(maxage: '120')]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheProbe::class, 'numericMaxAge');
 
         self::assertSame(120, $response->getMaxAge());
     }
 
     public function testMaxAgeFromRelativeDateStringIsResolvedToSeconds(): void
     {
-        $controller = new class {
-            #[Cache(maxage: '+1 hour')]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheProbe::class, 'relativeMaxAge');
 
         // strtotime('+1 hour') - now ≈ 3600, allowing a few seconds of clock drift.
         self::assertGreaterThan(3590, $response->getMaxAge());
@@ -119,27 +98,14 @@ final class CacheHeaderApplierTest extends TestCase
 
     public function testClassLevelAttributeIsUsedWhenTheMethodHasNone(): void
     {
-        $controller = new #[Cache(maxage: 300)] class {
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheClassLevel::class, 'action');
 
         self::assertSame(300, $response->getMaxAge());
     }
 
     public function testDirectivesSetByTheControllerWin(): void
     {
-        $controller = new class {
-            #[Cache(expires: '+1 day', maxage: 3600, public: true, staleIfError: 30)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-        $response->headers->set('Cache-Control', 'private, max-age=60');
-        $response->headers->set('Expires', 'Thu, 01 Jan 2032 00:00:00 GMT');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheProbe::class, 'controllerWins');
 
         self::assertSame(60, $response->getMaxAge());
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
@@ -150,13 +116,7 @@ final class CacheHeaderApplierTest extends TestCase
 
     public function testStaleNoStoreDirectivesAreApplied(): void
     {
-        $controller = new class {
-            #[Cache(maxStale: 10, staleWhileRevalidate: '20', staleIfError: 30, noStore: true)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheProbe::class, 'stale');
 
         self::assertSame('10', $response->headers->getCacheControlDirective('max-stale'));
         self::assertSame('20', $response->headers->getCacheControlDirective('stale-while-revalidate'));
@@ -166,61 +126,46 @@ final class CacheHeaderApplierTest extends TestCase
 
     public function testNoStoreFalseRemovesTheDirective(): void
     {
-        $controller = new class {
-            #[Cache(noStore: false)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-        $response->headers->set('Cache-Control', 'no-store');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheProbe::class, 'noStoreFalse');
 
         self::assertFalse($response->headers->hasCacheControlDirective('no-store'));
     }
 
     public function testClassAndMethodAttributesCombineAndTheMethodWins(): void
     {
-        $controller = new #[Cache(maxage: 300, vary: ['Accept-Encoding'], staleIfError: 60)] class {
-            #[Cache(maxage: 30, vary: ['Accept-Language'])]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheClassAndMethod::class, 'action');
 
         self::assertSame(30, $response->getMaxAge());
         self::assertSame('60', $response->headers->getCacheControlDirective('stale-if-error'));
-        self::assertSame(['Accept-Language', 'Accept-Encoding'], $response->getVary());
+
+        // 7.4 merges the class's vary into the method's; 8.x dispatches one event
+        // per attribute (method first) and skips a vary once the response has one.
+        self::assertSame(
+            class_exists(ControllerAttributesListener::class) ? ['Accept-Language'] : ['Accept-Language', 'Accept-Encoding'],
+            $this->varyWithoutInertia($response),
+        );
     }
 
-    public function testOpposedNoStoreOnClassAndMethodFollowsSymfonyAndTheClassWins(): void
+    /**
+     * Symfony decides which attribute wins: 8.x applies them in reverse (method
+     * first, class last), so the class wins; 7.4's `CacheAttributeListener`
+     * applies class then method, so the method wins. The framework does not
+     * wrap either listener, so the test follows the installed line.
+     */
+    public function testOpposedNoStoreOnClassAndMethodFollowsSymfony(): void
     {
-        $classStores = new #[Cache(noStore: true)] class {
-            #[Cache(noStore: false)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-        $this->applyTo($classStores, 'action', $response);
-        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $classWins = class_exists(ControllerAttributesListener::class);
 
-        $classAllows = new #[Cache(noStore: false)] class {
-            #[Cache(noStore: true)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-        $this->applyTo($classAllows, 'action', $response);
-        self::assertFalse($response->headers->hasCacheControlDirective('no-store'));
+        $response = $this->call(CacheClassStores::class, 'action');
+        self::assertSame($classWins, $response->headers->hasCacheControlDirective('no-store'));
+
+        $response = $this->call(CacheClassAllows::class, 'action');
+        self::assertSame(!$classWins, $response->headers->hasCacheControlDirective('no-store'));
     }
 
     public function testOpposedVisibilityOnClassAndMethodKeepsTheMethods(): void
     {
-        $controller = new #[Cache(public: true)] class {
-            #[Cache(public: false)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        $this->applyTo($controller, 'action', $response);
+        $response = $this->call(CacheOpposedVisibility::class, 'action');
 
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertFalse($response->headers->hasCacheControlDirective('public'));
@@ -228,29 +173,192 @@ final class CacheHeaderApplierTest extends TestCase
 
     public function testVaryIsLeftAloneWhenTheResponseAlreadyVaries(): void
     {
+        $response = $this->call(CacheProbe::class, 'alreadyVaries');
+
+        self::assertSame(['Cookie'], $this->varyWithoutInertia($response));
+    }
+
+    public function testAnExpressionThatCannotBeEvaluatedStopsTheRequestBeforeTheAction(): void
+    {
+        // symfony/expression-language is installed: the expressions are
+        // evaluated with the action's arguments, and `post` is not one of them.
+        // Without the package the route load fails naming it (the route loader's
+        // own test).
+        $response = $this->call(CacheProbe::class, 'expressions');
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame(0, self::$actionCalls, 'the action never ran');
+    }
+
+    /**
+     * The kernel adds `Vary: X-Inertia` to every response (the Inertia listener,
+     * after the cache listener); what these tests assert is the `#[Cache]` part.
+     *
+     * @return list<string>
+     */
+    private function varyWithoutInertia(Response $response): array
+    {
+        return array_values(array_diff($response->getVary(), ['X-Inertia']));
+    }
+
+    /**
+     * @param class-string $controller
+     */
+    private function call(string $controller, string $action): Response
+    {
+        $harness = KernelHarness::create()
+            ->controller($controller)
+            ->route('probe', '/probe', [$controller, $action])
+            ->build();
+
+        return $harness->handleRequest(Request::create('/probe'));
+    }
+}
+
+/**
+ * @internal
+ */
+final class CacheProbe
+{
+    #[Cache(maxage: 3600, public: true, vary: ['Accept-Encoding'])]
+    public function serverError(): Response
+    {
+        return new Response('', 500);
+    }
+
+    #[Cache(maxage: 3600, public: true)]
+    public function fresh(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cache(public: false)]
+    public function private(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cache(expires: '2030-01-01 00:00:00', smaxage: 60, mustRevalidate: true)]
+    public function shared(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cache(maxage: '120')]
+    public function numericMaxAge(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cache(maxage: '+1 hour')]
+    public function relativeMaxAge(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cache(expires: '+1 day', maxage: 3600, public: true, staleIfError: 30)]
+    public function controllerWins(): Response
+    {
+        $response = new Response('ok');
+        $response->headers->set('Cache-Control', 'private, max-age=60');
+        $response->headers->set('Expires', 'Thu, 01 Jan 2032 00:00:00 GMT');
+
+        return $response;
+    }
+
+    #[Cache(maxStale: 10, staleWhileRevalidate: '20', staleIfError: 30, noStore: true)]
+    public function stale(): Response
+    {
+        return new Response('ok');
+    }
+
+    #[Cache(noStore: false)]
+    public function noStoreFalse(): Response
+    {
+        $response = new Response('ok');
+        $response->headers->set('Cache-Control', 'no-store');
+
+        return $response;
+    }
+
+    #[Cache(maxage: 60, vary: ['Accept-Encoding'])]
+    public function alreadyVaries(): Response
+    {
         $response = new Response('ok');
         $response->setVary(['Cookie']);
 
-        CacheHeaderApplier::apply(CacheHeaderApplier::attributes(new CachedController(), 'fresh'), $response, true);
-
-        self::assertSame(['Cookie'], $response->getVary());
+        return $response;
     }
 
-    public function testExpressionArgumentsAreRefused(): void
+    #[Cache(lastModified: 'post.updatedAt', etag: 'post.version')]
+    public function expressions(): Response
     {
-        $controller = new class {
-            #[Cache(lastModified: 'post.updatedAt', etag: 'post.version')]
-            public function action(): void {}
-        };
+        ++CacheHeaderApplierTest::$actionCalls;
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('etag, lastModified');
-
-        CacheHeaderApplier::attributes($controller, 'action');
+        return new Response('ok');
     }
+}
 
-    private function applyTo(object $controller, string $method, Response $response): void
+/**
+ * @internal
+ */
+#[Cache(maxage: 300)]
+final class CacheClassLevel
+{
+    public function action(): Response
     {
-        CacheHeaderApplier::apply(CacheHeaderApplier::attributes($controller, $method), $response, $response->hasVary());
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+#[Cache(maxage: 300, vary: ['Accept-Encoding'], staleIfError: 60)]
+final class CacheClassAndMethod
+{
+    #[Cache(maxage: 30, vary: ['Accept-Language'])]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+#[Cache(noStore: true)]
+final class CacheClassStores
+{
+    #[Cache(noStore: false)]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+#[Cache(noStore: false)]
+final class CacheClassAllows
+{
+    #[Cache(noStore: true)]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+#[Cache(public: true)]
+final class CacheOpposedVisibility
+{
+    #[Cache(public: false)]
+    public function action(): Response
+    {
+        return new Response('ok');
     }
 }

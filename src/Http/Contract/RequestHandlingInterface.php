@@ -15,9 +15,15 @@ namespace Middag\Framework\Http\Contract;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * Role: the kernel request lifecycle — the collaborator receives the Request,
- * runs preHandle(), then handle() is invoked as the page-controller entry
- * point.
+ * Role: the kernel request lifecycle. The kernel's `ControllerLifecycleListener`
+ * hands the dispatched Request (setRequest()); for a {@see ControllerInterface}
+ * it then calls preHandle(), on `kernel.controller` at priority 96: after the
+ * access gate has checked login and forwarded the `#[Auth]` flags, before the
+ * route middleware, the argument resolution and the action. Until the access
+ * lot, a capability declared by `#[Auth]` is checked by the host's controller
+ * base in preHandle(); that lot moves the check into the gate and removes
+ * preHandle() and its call together. handle() is a host page-controller entry
+ * point that the kernel never calls.
  *
  * Segregated from {@see ControllerInterface} so this is the piece an adapter
  * opts OUT of when its dispatch model is not the kernel's single

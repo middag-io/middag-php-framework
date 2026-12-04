@@ -13,23 +13,15 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Controller;
 
 use Middag\Framework\Http\Controller\ApiResponses;
-use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Tests\Http\Fixture\ErrorApiController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
-use Symfony\Component\Routing\Route;
-use Symfony\Component\Routing\RouteCollection;
 
 /**
  * The API error helpers through the kernel: one envelope with the exception
@@ -37,7 +29,6 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
 #[CoversTrait(ApiResponses::class)]
 #[CoversClass(ErrorEnvelope::class)]
 final class ApiErrorResponseKernelTest extends TestCase
@@ -69,7 +60,7 @@ final class ApiErrorResponseKernelTest extends TestCase
             $this->body($kernel, '/missing'),
         );
         $this->assertSame(
-            ['success' => false, 'error' => 'not_found', 'message' => 'Route not found'],
+            ['success' => false, 'error' => 'not_found', 'message' => 'Not Found'],
             $this->body($kernel, '/no-such-route'),
         );
         $this->assertSame(
@@ -153,7 +144,7 @@ final class ApiErrorResponseKernelTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function body(HttpKernel $kernel, string $path): array
+    private function body(KernelHarness $kernel, string $path): array
     {
         $response = $kernel->handle((new ServerRequest('GET', $path))->withHeader('Accept', 'application/json'));
         $decoded = json_decode((string) $response->getBody(), true);
@@ -163,41 +154,24 @@ final class ApiErrorResponseKernelTest extends TestCase
         return $decoded;
     }
 
-    private function kernel(?bool $debug): HttpKernel
+    private function kernel(?bool $debug): KernelHarness
     {
-        $routes = new RouteCollection();
-        $routes->add('server_error', new Route('/server-error', ['_controller' => [ErrorApiController::class, 'serverError']]));
-        $routes->add('client_error', new Route('/client-error', ['_controller' => [ErrorApiController::class, 'clientError']]));
-        $routes->add('missing', new Route('/missing', ['_controller' => [ErrorApiController::class, 'missing']], methods: ['GET']));
+        $harness = KernelHarness::create()
+            ->debug($debug)
+            ->controller(ErrorApiController::class)
+            ->route('server_error', '/server-error', [ErrorApiController::class, 'serverError'])
+            ->route('client_error', '/client-error', [ErrorApiController::class, 'clientError'])
+            ->route('missing', '/missing', [ErrorApiController::class, 'missing'], methods: ['GET']);
 
         foreach (['unauthenticated', 'denied', 'invalid', 'conflict', 'untyped', 'unavailable'] as $action) {
-            $routes->add($action, new Route('/' . $action, ['_controller' => [ErrorApiController::class, $action]]));
+            $harness->route($action, '/' . $action, [ErrorApiController::class, $action]);
         }
 
-        $routes->add('middag_server_error', new Route('/middag-server-error', ['_controller' => [ErrorApiController::class, 'middagServerError']]));
-        $routes->add('helper_unauthorized', new Route('/helper-unauthorized', ['_controller' => [ErrorApiController::class, 'helperUnauthorized']]));
-        $routes->add('helper_forbidden', new Route('/helper-forbidden', ['_controller' => [ErrorApiController::class, 'helperForbidden']]));
-        $routes->add('helper_unprocessable', new Route('/helper-unprocessable', ['_controller' => [ErrorApiController::class, 'helperUnprocessable']]));
-
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            new class implements ContainerInterface {
-                public function get(string $id): mixed
-                {
-                    throw new RuntimeException('Unbound service: ' . $id);
-                }
-
-                public function has(string $id): bool
-                {
-                    return false;
-                }
-            },
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            $debug,
-        );
+        return $harness
+            ->route('middag_server_error', '/middag-server-error', [ErrorApiController::class, 'middagServerError'])
+            ->route('helper_unauthorized', '/helper-unauthorized', [ErrorApiController::class, 'helperUnauthorized'])
+            ->route('helper_forbidden', '/helper-forbidden', [ErrorApiController::class, 'helperForbidden'])
+            ->route('helper_unprocessable', '/helper-unprocessable', [ErrorApiController::class, 'helperUnprocessable'])
+            ->build();
     }
 }

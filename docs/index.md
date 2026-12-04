@@ -2,6 +2,12 @@
 
 Moved to the hub: [framework overview](https://docs.middag.dev/framework/explanation/overview). Decision records stay in [`decisions/`](decisions/).
 
+## Guides
+
+| Page | Content |
+|---|---|
+| [Request lifecycle](request-lifecycle.md) | The kernel events in order and where each piece of the framework runs |
+
 ## Decision records
 
 | Record | Decision |

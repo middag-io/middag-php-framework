@@ -28,11 +28,14 @@ use Attribute;
  * middleware declared on a base controller therefore runs for its subclasses.
  * Declaring it on an interface is refused with a LogicException.
  *
- * Each entry is a class-string resolved from the container (falling back to a
- * zero-argument `new` when unregistered) and MUST implement
- * {@see Middag\Framework\Http\Contract\RouteMiddlewareInterface}. The kernel
- * composes them around the action, where a middleware may short-circuit the
- * request or decorate the response.
+ * Each entry is a class-string of a service tagged `middag.route_middleware` (a
+ * class that implements the contract is tagged automatically), found through a
+ * locator: there is no `new` fallback. It MUST implement
+ * {@see Middag\Framework\Http\Contract\RouteMiddlewareInterface}, whose two
+ * phases run on `kernel.controller` (`before()`, after the access gate and
+ * before the arguments are resolved, where a returned Response refuses the
+ * request) and on `kernel.response` (`after()`, innermost first). The route
+ * loader checks every entry when the routes load.
  *
  * ```php
  * #[Middleware(RateLimitMiddleware::class)]

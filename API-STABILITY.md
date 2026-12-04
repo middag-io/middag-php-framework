@@ -72,7 +72,7 @@ A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR car
 
 - **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and catching an `@api` type keep working across MINOR and PATCH releases.
 - **Implementing and extending bind both sides.** For an `@api` interface, or an `@api` class that is not `final`, a new method or a new parameter on an overridable method (even an optional one) is a **MAJOR** change. A new optional parameter is a MINOR change only on a `final` class, its constructor included.
-- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
+- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\DefaultExceptionRenderer`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
 - **Adapter wrappers are a second tier.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), the classes that wrap a host API are not extension points: they are not for subclassing, and their signatures may change in a MINOR when the host changes. Each adapter names its own extension points in its `API-STABILITY.md`.
 - **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
@@ -221,7 +221,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Attribute\Auth`
 - `Middag\Framework\Http\Attribute\Cors`
 - `Middag\Framework\Http\Attribute\Middleware`
-- `Middag\Framework\Http\Attribute\ValidatedDto`
 - `Middag\Framework\Http\Auth\CapabilityReference`
 - `Middag\Framework\Http\Auth\CapabilityRequirement`
 - `Middag\Framework\Http\Auth\DeclarationScope`
@@ -237,11 +236,11 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\DeferrableInterface`
 - `Middag\Framework\Http\Contract\ExceptionRendererInterface`
 - `Middag\Framework\Http\Contract\FormRequestInterface`
-- `Middag\Framework\Http\Contract\HttpKernelInterface`
 - `Middag\Framework\Http\Contract\IgnoreFirstLoadInterface`
 - `Middag\Framework\Http\Contract\MergeableInterface`
 - `Middag\Framework\Http\Contract\PublicRouteAwareInterface`
 - `Middag\Framework\Http\Contract\RequestHandlingInterface`
+- `Middag\Framework\Http\Contract\ResponseEmitterInterface`
 - `Middag\Framework\Http\Contract\RouteLoaderInterface`
 - `Middag\Framework\Http\Contract\RetryPolicyInterface`
 - `Middag\Framework\Http\Contract\RouteMiddlewareInterface`
@@ -252,7 +251,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\DefaultExceptionRenderer`
 - `Middag\Framework\Http\FatalErrorHandler`
 - `Middag\Framework\Http\HttpClientFactory`
-- `Middag\Framework\Http\HttpKernel`
 - `Middag\Framework\Http\HttpKernelFactory`
 - `Middag\Framework\Http\Inertia\DeferProp`
 - `Middag\Framework\Http\Inertia\InertiaAdapter`
@@ -262,20 +260,41 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
+- `Middag\Framework\Http\Middleware\AbstractRouteMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
 - `Middag\Framework\Http\Middleware\ShareFlashMiddleware`
 - `Middag\Framework\Http\Middleware\StartSessionMiddleware`
 - `Middag\Framework\Http\Middleware\VerifyCsrfMiddleware`
 - `Middag\Framework\Http\Request\AbstractFormRequest`
+- `Middag\Framework\Http\Request\ExpectsJson`
 - `Middag\Framework\Http\Retry\RetryPolicy`
+- `Middag\Framework\Http\Routing\ActionAttributeReader`
 - `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
+- `Middag\Framework\Http\SapiResponseEmitter`
 - `Middag\Framework\Http\Security\CsrfTokenManager`
 - `Middag\Framework\Http\Session\ArraySession`
 - `Middag\Framework\Http\Session\FlashBag`
 - `Middag\Framework\Http\Session\NativeSession`
 - `Middag\Framework\Http\StandaloneKernel`
+- `Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\FormValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\InertiaValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\UnresolvableClosureArgumentValueResolver`
+- `Middag\Framework\Http\EventListener\ControllerLifecycleListener`
+- `Middag\Framework\Http\EventListener\ControllerResultListener`
+- `Middag\Framework\Http\EventListener\CorsListener`
+- `Middag\Framework\Http\EventListener\DebugMarkListener`
+- `Middag\Framework\Http\EventListener\ExceptionRenderListener`
+- `Middag\Framework\Http\EventListener\InertiaResponseListener`
+- `Middag\Framework\Http\EventListener\RefuseController`
+- `Middag\Framework\Http\EventListener\RouteAccessListener`
+- `Middag\Framework\Http\EventListener\RouteMiddlewareListener`
+- `Middag\Framework\Http\EventListener\ValidationFailedListener`
+- `Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener`
+- `Middag\Framework\Http\Psr15\Psr15RequestHandler`
 
 ### Kernel
 
@@ -325,6 +344,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Logging\Contract\SecretRedactorInterface`
 - `Middag\Framework\Logging\Enum\LogLevel`
 - `Middag\Framework\Logging\ErrorLogFallbackLogger`
+- `Middag\Framework\Logging\FailSafeLogger`
 - `Middag\Framework\Logging\Formatter\MiddagLineFormatter`
 - `Middag\Framework\Logging\Handler\RotatingStreamHandler`
 - `Middag\Framework\Logging\LoggerFactory`
@@ -332,6 +352,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Logging\NullOriginResolver`
 - `Middag\Framework\Logging\Processor\ActorOriginProcessor`
 - `Middag\Framework\Logging\Processor\RedactionProcessor`
+- `Middag\Framework\Logging\RedactingLogger`
 - `Middag\Framework\Logging\Redactor\DefaultSecretRedactor`
 
 ### Mail
@@ -564,6 +585,77 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   readable through `getAttribute()` and still persisted. `getHidden()`
   returns the list.
 
+## HTTP kernel
+
+The HTTP kernel is Symfony's `HttpKernel` (the `http_kernel` service). The
+framework registers it with `HttpKernelFactory::register()`, which
+`KernelPasses::register()` calls once; there is no kernel class of the
+framework's own. A host enters at the Symfony `HttpKernelInterface`: it builds
+one `Request` at its entry point, calls `handle()`, hands the response to a
+`ResponseEmitterInterface` and calls `terminate()`. [Request lifecycle](docs/request-lifecycle.md)
+lists the events in order and where each piece of the framework runs.
+
+- **Symfony core.** `RouterListener` (with the framework's
+  `RedirectingUrlMatcher`), `ErrorListener` (status and log only, it renders
+  nothing), `ResponseListener`, `LocaleListener` (the route's `_locale` reaches
+  `Request::setLocale()`) and, on 7.4, `CacheAttributeListener`, or
+  `ControllerAttributesListener` on 8.x. The kernel is built with
+  `handleAllThrowables`, so a PHP `Error` in a controller is a 500.
+- **Optional PSR-15 edge.** `Psr15RequestHandler` adapts the Symfony kernel to a
+  PSR-15 `RequestHandlerInterface`: it converts the PSR-7 request in and the
+  response out, calls `handle()` as a main request that catches, and never calls
+  `terminate()`. `StandaloneKernel` is a Symfony `HttpKernelInterface` over a
+  PSR-15 pipeline that still carries session, flash and CSRF middleware; it
+  leaves when those move to kernel listeners. The kernel itself does not need
+  PSR-7.
+- **Own listeners.** Plain classes under `Http\EventListener`, each declared
+  with `#[AsEventListener]`, which is the single source of the event, the method
+  and the priority (the Event map of the kernel record lists them):
+  `CorsListener`, `RouteAccessListener`, `RouteMiddlewareListener`,
+  `ControllerLifecycleListener`, `ControllerResultListener`,
+  `InertiaResponseListener`, `WrappedExceptionUnwrapListener`,
+  `ValidationFailedListener`, `ExceptionRenderListener` and `DebugMarkListener`.
+  `RefuseController` is how a `kernel.controller` listener refuses a request.
+- **Extension point for an adapter.** A host adapter registers its own
+  listeners and subscribers with the tags of the event dispatcher and its own
+  value resolvers with the tag `controller.argument_value_resolver` (a priority
+  orders them). A `kernel.controller` listener at priority 64 or above is
+  refused at compile time: that range belongs to the framework's gate and route
+  middleware, and an adapter's platform check runs below it, after the gate has
+  accepted. The adapter does not reimplement the order of the gate.
+- **Value resolvers.** The `argument_resolver` is Symfony's `ArgumentResolver`.
+  The framework adds `FormValueResolver`, `FormRequestValueResolver`,
+  `InertiaValueResolver` (an argument typed with a class tagged
+  `middag.inertia_entry`), `RouteScalarValueResolver` and
+  `UnresolvableClosureArgumentValueResolver`, with the priorities of the
+  argument record. A controller is a service tagged `controller.service_arguments`
+  (a class that implements `ControllerInterface`, or carries `#[AsController]` or
+  `#[Route]`, is tagged for you), and an action gets a service through
+  Symfony's `ServiceValueResolver`. A facade swap reaches an action argument
+  through the decorator `FacadeSwapPass` puts on the accessor; there is no
+  resolver of the framework's own for it.
+- **`#[Map*]`.** A DTO argument is built by Symfony's `#[MapRequestPayload]`,
+  `#[MapQueryString]` and `#[MapUploadedFile]`, with the framework's request
+  serializer; a failed validation is the framework's 422. See
+  [Route arguments](#route-arguments).
+- **Two-phase route middleware.** `RouteMiddlewareInterface` has `before(Request):
+  ?Response` and `after(Request, Response): Response`; there is no
+  `process($request, $next)`. `before()` runs on `kernel.controller` after the
+  gate and before the arguments are resolved, outermost first, and the first
+  `Response` refuses the request. `after()` runs on `kernel.response`, innermost
+  first, on error responses too, and the outer middleware get it on a refusal. A
+  middleware is a service found through the locator
+  `middag.route_middleware_locator` (a class that implements the interface is
+  tagged for you); an id that is not a class, does not implement the interface or
+  is not a registered service fails when the routes load.
+- **Emitter.** `ResponseEmitterInterface::emit(Response)`; `SapiResponseEmitter`
+  is the default: it calls `Response::send()`, which writes the status line and the
+  headers and then the content through `sendContent()`, so a `StreamedResponse`
+  or a `BinaryFileResponse` streams chunk by chunk.
+- **Request.** No class under `src/` builds a request from the PHP globals. The
+  request is the one the kernel dispatched, taken from the request stack; the
+  composition entry point is the one place that reads the globals.
+
 ## Route attributes
 
 `RouteLoader` reads `#[Route]` with Symfony's `AttributeClassLoader`, so a
@@ -698,65 +790,70 @@ normalizes it; the adapter never maps it.
 ## Route arguments
 
 A route parameter reaches an argument of the same name, for a controller
-action and for a route closure (or any other callable route handler) alike,
-as in Symfony's `ArgumentResolver`: a closure is never called with the matched
-parameters spread by position, so a route default that is not a placeholder
-(`_format`, `_locale`) does not shift its arguments, and it can take the
-`Request` and container services as an action does. When the
-argument is typed `int`, `float`, `bool` or `string`, the value is coerced as
-Symfony's `RequestAttributeValueResolver` coerces it, that is as PHP would pass
-it to the typed argument: `06` reaches an `int` as `6`. A value that cannot be
-coerced (`abc` or an overflowing number for an `int`, `maybe` for a `bool`) is
-a `NotFoundHttpException`, so the response is a 404 and the action does not
-run. A `null` value reaches a nullable argument as `null`. The arguments of
-a route closure are resolved inside its route middleware chain, so a
-middleware that refuses the request answers before any argument is coerced.
+action and for a route closure alike, through Symfony's `ArgumentResolver`: a
+closure is never called with the matched parameters spread by position, so a
+route default that is not a placeholder (`_format`, `_locale`) does not shift
+its arguments. A route closure can take the `Request`, the route values and a
+mapped DTO; it cannot take a service, because it is not a service subscriber:
+asking for one is an explicit `LogicException` that names the closure and the
+argument (`UnresolvableClosureArgumentValueResolver`), never `null` and never a
+generic 500. A controller that is not registered as a service, with a service
+argument, gets the same kind of error.
 
-The kernel keeps its own resolver chain and ports the rest of Symfony's
-default value resolvers onto it:
+When the argument is typed `int`, `float`, `bool` or `string`, the value is
+coerced as Symfony 8.1's `RequestAttributeValueResolver` coerces it, on 7.4
+too (`RouteScalarValueResolver`): `06` reaches an `int` as `6`. A value that
+cannot be coerced (`abc`, a fraction such as `1.5` or an overflowing number for
+an `int`, `maybe` for a `bool`) is a `NotFoundHttpException`, so the response
+is a 404 and the action does not run. A `null` value reaches a nullable
+argument as `null`. The route middleware of a route runs before any argument is
+resolved, so a middleware that refuses the request answers before a route value
+is coerced.
 
-- an argument typed with a backed enum gets the case whose backing value is
-  the route value (`BackedEnumValueResolver`); a numeric string reaches an
-  int-backed enum as it would reach an `int`;
-- an argument typed `DateTimeInterface` (built as `DateTimeImmutable`),
-  `DateTime`, `DateTimeImmutable` or a subclass gets the route value parsed as
-  a date, a non-negative integer being a Unix timestamp
-  (`DateTimeValueResolver`, without a clock); an empty value is `null` for a
-  nullable argument and the current time otherwise;
-- an argument typed with a Symfony uid class (`Uuid`, `Ulid` or a subclass)
-  gets `fromString()` of the route value (`UidValueResolver`);
-- a variadic argument whose name the route carries gets the route value
-  spread, which must be an array (`VariadicValueResolver`); each value of a
-  variadic typed `int`, `float`, `bool` or `string` is coerced as a single
-  value is;
+The other arguments follow Symfony's own resolvers:
+
+- backed enum, `DateTime*` and uid arguments from a route value
+  (`BackedEnumValueResolver`, `DateTimeValueResolver`, `UidValueResolver`); a
+  value that is no case, no date or no uid is a 404;
+- a variadic argument gets the route value, which is an array that only a
+  listener or a default can set, never the URL; an element of the wrong type is
+  a developer error and answers 500 (`VariadicValueResolver`);
 - an argument with no value gets its default, or `null` when it is typed and
-  nullable and not variadic (`DefaultValueResolver`): an absent `?int $page`
-  is `null`, and so is a nullable service the container does not have. An
-  untyped argument is not nullable here, as in Symfony.
+  nullable and not variadic (`DefaultValueResolver`); an untyped argument that
+  nothing fills is a `RuntimeException` with Symfony's message;
+- `Request`, the session and, tagged, the Inertia entry point, a form and a form
+  request, by the framework's resolvers.
 
-A route value that is no case of the enum, not a valid date or not a valid
-uid is a `NotFoundHttpException` (404), as in Symfony. An argument that no
-resolver can fill is still an error (a 500).
-
-Symfony's value resolver attributes (`#[MapQueryParameter]`,
+Symfony's value resolver attributes work: `#[MapQueryParameter]`,
 `#[MapQueryString]`, `#[MapRequestPayload]`, `#[MapUploadedFile]`,
-`#[MapDateTime]`, any other `#[Map*]` of a Symfony package, and
-`#[ValueResolver]`) are refused: an argument that carries one is a
-`LogicException` (a 500), instead of the attribute being silently ignored.
-Read the value from the `Request`, or use `#[ValidatedDto]` or a form request.
+`#[MapDateTime]` and `#[ValueResolver]`, on an action and on a closure. A DTO is
+mapped by `#[MapRequestPayload]` (the body only) or `#[MapQueryString]` (the
+query only), with the request serializer: snake_case wire names, a
+`#[SerializedName]` first, JSON and form bodies, a 415 for a body it cannot
+decode. A `''` is not turned into `null` and there is no scalar coercion of the
+framework's own on a DTO. When a field fails to denormalize, Symfony skips
+validation; the framework validates the partly built object as well, so one 422
+carries the type errors and the constraint errors together, in the order of the
+DTO's properties. A 422 from `#[Map*]` is the validation response of
+[Error responses](#error-responses); any other status passes through.
+`#[ValidatedDto]` and its hydrator are gone: use `#[MapRequestPayload]`, or a
+form request.
 
 ## Controller return values
 
 A controller action or a route handler normally returns a Symfony `Response`.
-The kernel also has a built-in `kernel.view` for JSON, the one place it
-differs from Symfony's `HttpKernel`, which has no view without a listener:
-an array, a `JsonSerializable` or any other object becomes a `JsonResponse`
-(an object without `jsonSerialize()` is encoded through its public
-properties, as `json_encode()` does). Anything else, `null` or a scalar
-(`string`, `int`, `float`, `bool`), is a `LogicException`, so the response is
-a 500: an action that forgot its `return` fails instead of answering 200 with
-`{}`. The rule is the same with and without route middleware, for an action
-and for a route closure.
+The framework adds one `kernel.view` listener for JSON, the one place it differs
+from Symfony's `HttpKernel`, which has no view without a listener: an array, a
+`JsonSerializable` or any other object becomes a `JsonResponse` (an object
+without `jsonSerialize()` is encoded through its public properties, as
+`json_encode()` does). Anything else, `null` or a scalar, is Symfony's
+`ControllerDoesNotReturnResponseException`, a `LogicException`, with Symfony's
+message (`it returned null. Did you forget to add a return statement`, or
+`it returned a string ("hello")`), so the response is a 500: an action that
+forgot its `return` fails instead of answering 200 with `{}`. On Symfony 8.x an
+action declared `: void` is a 204, Symfony's rule, which the framework leaves as
+it is. The rule is the same with and without route middleware, for an action and
+for a route closure.
 
 ## Controller base
 
@@ -781,10 +878,11 @@ and for a route closure.
   read. Without a container it throws a `LogicException` saying the controller
   was built outside the resolver and is not registered as a service
   subscriber. A host base inherits `container()` and does not redeclare it.
-- The kernel upgrades a 301 or 302 to 303 only when it answers an Inertia
-  (`X-Inertia`) `POST`, `PUT`, `PATCH` or `DELETE`. Any other response keeps
-  its status: a write without `X-Inertia` that must be followed by a `GET`
-  passes `Response::HTTP_SEE_OTHER` to `redirectToRoute()` or `redirect()`.
+- On an Inertia request (`X-Inertia`), a 301 or 302 answered after `PUT`, `PATCH`
+  or `DELETE` becomes 303; a redirect after `POST` keeps its status, and so does
+  any response to a request that is not an Inertia visit. A write that must be
+  followed by a `GET` passes `Response::HTTP_SEE_OTHER` to `redirectToRoute()`
+  or `redirect()`.
 - `jsonResponse()`, `flash()` and `redirectBack()` keep their own names.
   `render()` is not part of the base: each host adapter renders its own way.
 - `setContainer()` (`#[Required]`) only stores the container and returns the
@@ -793,8 +891,7 @@ and for a route closure.
   request the kernel dispatches and runs the `initializeRequest()` hook, which
   fills `$params` and `$payload` from it; the controller never builds a
   request from the PHP globals.
-- Host extension points: `preHandle()` (run by the kernel before every
-  action), `handle()` (the adapter's page flow, never called by the kernel),
+- Host extension points: `preHandle()` (run by the host adapter's listener below the gate, never by the generic kernel), `handle()` (the adapter's page flow, never called by the kernel),
   and `initializeRequest()` (a subclass calls the parent).
 - `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate
   to `InertiaAdapter`.
@@ -805,22 +902,38 @@ and for a route closure.
   `AbstractController` and provides `jsonResponse()`.
 - `errorResponse()` writes the error envelope of [Error responses](#error-responses).
   The `$debug` argument of `errorResponse()` reaches the body, as `debug`, only
-  for a 5xx answered while the kernel runs with debug on (`debug: true` given
-  to `HttpKernel` or `HttpKernelFactory::create()`), the rule the exception
+  for a 5xx answered while the kernel runs with debug on (`kernel.debug` set before `KernelPasses::register()`), the rule the exception
   renderer follows. Otherwise it is dropped.
 
 ## Error responses
 
-`HttpKernel` maps an exception to a status and a client-safe message, and
-`DefaultExceptionRenderer` writes the body:
+The kernel maps a failure to a status and a log line with Symfony's
+`ErrorListener`, and the framework's `ExceptionRenderListener` hands the result
+to `DefaultExceptionRenderer` (or the host's `ExceptionRendererInterface`),
+which writes the body. Status, log and body are three separate steps:
 
-- A JSON error has one envelope, `{success: false, error, message}`, whoever
-  writes it: `DefaultExceptionRenderer`, the 422 of a failed validation (which
-  adds `errors`) and `ApiResponses::errorResponse()`. The envelope is the
-  framework's own shape, not RFC 9457 problem details, and has no other code
-  field. `error` is a machine code from one table, the same for a
-  `MiddagException`, a Symfony HTTP exception, any other throwable and
-  `errorResponse()`:
+- **Status precedence.** First the host's mapping (`middag.exceptions_mapping`),
+  then the exception's own status (`HttpExceptionInterface::getStatusCode()`:
+  every `MiddagException` is one, a `MiddagException` that returns 409 is a 409),
+  then `#[WithHttpStatus]` on a class the framework does not own (`418` for
+  `#[WithHttpStatus(418)]`), then 500. A request exception from HttpFoundation
+  (`RequestExceptionInterface`: an invalid `Host`, a malformed JSON body, an
+  invalid method override) is a `400 Bad Request`. A routing failure is
+  Symfony's: 404, or 405 with `Allow`, with the status text as the message
+  (`Not Found`, `Method Not Allowed`). The renderer reads the class of the
+  original exception through `getPrevious()`, so a wrapped exception keeps its
+  error code.
+- **One log line.** `ErrorListener` writes it, once, at the level of the host's
+  mapping, then `#[WithLogLevel]`, then the default (`error` for a 5xx; a 400, a
+  404 and a 405 never log at `warning` or above). A renderer never logs. The
+  logger is `FailSafeLogger(RedactingLogger(inner))`: a context key such as
+  `password` or `token` reaches the log redacted, the trace carries no argument
+  values, and a logger that throws does not change the response.
+- **Envelope.** A JSON error has one shape, `{success: false, error, message}`,
+  whoever writes it: `DefaultExceptionRenderer`, the 422 of a failed validation
+  (which adds `errors`) and `ApiResponses::errorResponse()`. `error` is a
+  machine code from one table, the same for a `MiddagException`, a Symfony HTTP
+  exception, any other throwable and `errorResponse()`:
 
   | Status | `error` |
   |---|---|
@@ -833,91 +946,123 @@ and for a route closure.
   | any other 4xx | `http_error` |
   | reserved for the CSRF check | `csrf_token_mismatch` |
 
-  `csrf_token_mismatch` is reserved for the CSRF check; no status maps to it.
   `ApiErrorResponseKernelTest` tests each line of the table.
-- Below 500, the response carries the exception's message: a
-  `MiddagException`'s own message, or the message of a Symfony HTTP exception
-  (its status text when that message is empty).
-- A request exception from HttpFoundation (an untrusted or invalid `Host`,
-  a malformed JSON body, an invalid method override: any
-  `RequestExceptionInterface`) is a `400 Bad Request`, as in Symfony's
-  `HttpKernel`. The renderer gets a `BadRequestHttpException` that wraps it,
-  with the message `Bad Request`; the original message, which may echo client
-  input, stays on the wrapped exception.
-- A routing failure maps as in Symfony's `RouterListener`: no matching route
-  is a `NotFoundHttpException` (404, message `Route not found`), a route that
-  does not accept the method is a `MethodNotAllowedHttpException` (405,
-  message `Method not allowed`) and the response carries the `Allow` header.
-  The renderer gets the HTTP exception, with the routing exception as its
-  previous exception.
-- From 500, without debug, the response carries only a generic message:
-  `Server Error` for a 500 and the status text for any other 5xx
-  (`Service Unavailable` for a 503). This holds for a `MiddagException` too,
-  even when its message was written for users. `HttpKernel` never passes an
-  exception's own message for a 5xx to an `ExceptionRendererInterface` (the
-  throwable itself still reaches it), and `DefaultExceptionRenderer`, without
-  debug, replaces any message it is given for a 5xx.
-- `DefaultExceptionRenderer` logs every 5xx at `error` level, with the
-  exception message and `['exception' => $throwable, 'status' => $statusCode]`
-  as context. It takes an optional PSR-3 logger as its second constructor
-  argument (a `NullLogger` by default); the kernel's default renderer gets the
-  container's `Psr\Log\LoggerInterface` when one is bound. A logger that
-  throws does not change the response.
-- `StandaloneKernel` maps a throwable that escapes its inner handler (one
-  thrown by a PSR-15 middleware in front of the kernel, say) as `HttpKernel`
-  does, through `DefaultExceptionRenderer` with its own debug flag, and logs a
-  5xx to the PHP error log (`ErrorLogFallbackLogger`). `handle()` with
-  `$catch` false catches nothing, as Symfony's `HttpKernel`: the throwable
-  propagates, from an inner `HttpKernel` too (a request exception as a
-  `BadRequestHttpException`, a routing failure as a `NotFoundHttpException`
-  or `MethodNotAllowedHttpException`). Its `$type` argument has no effect: a
-  sub-request runs as a main request.
-- Debug is the host's decision. The `$debug` argument of `HttpKernel`,
-  `HttpKernelFactory::create()` and `DefaultExceptionRenderer` is `?bool`,
-  `null` by default: only `true` turns debug on; `null` means off, like
-  `false`. The environment (`$_ENV['APP_DEBUG']`, the `MIDDAG_DEBUG`
-  constant) is never read. With debug, a 5xx JSON body adds a `debug` object
-  (message, class, file, trace) and a browser gets the developer page for a
-  5xx. A 4xx response never carries a `debug` object.
+- **problem+json.** A request whose `Accept` lists `application/problem+json`
+  (never an Inertia visit) gets RFC 9457 instead of the envelope: `type`
+  (`urn:middag:error:<error code>`), `title` (the status text), `status`,
+  `detail` (the message), `code`, and on a 422 `violations`, each with
+  `propertyPath` and `title`, in the shape of Symfony's
+  `ConstraintViolationListNormalizer`. The same exception with and without the
+  `Accept` gives the two formats (`ProblemJsonRendererTest`).
+- **Messages.** Below 500 the response carries the exception's message: a
+  `MiddagException`'s own, or a Symfony HTTP exception's (its status text when
+  that is empty). A request exception's message, which may echo client input,
+  stays on the wrapped exception; the response says `Bad Request`. A foreign
+  exception wrapped by the bus shows the status text, not its message. From 500,
+  without debug, the response carries only a generic message (`Server Error`
+  for a 500, the status text for any other 5xx), whatever the exception says,
+  and no class and no trace. This holds for the envelope and for problem+json.
+- **JSON client.** `Http\Request\ExpectsJson::check()` is the one detection: an
+  Inertia visit is never JSON; any other request is JSON when it is XHR, when
+  its preferred format is `json` or when the route's `_format` is `json`. The
+  access gate, the renderer and `AbstractController::isJson()` call it.
+  `AbstractApiController` always answers JSON.
+- **Debug** is the host's decision, the `kernel.debug` parameter set before
+  `KernelPasses::register()`, `false` when unset. The environment
+  (`$_ENV['APP_DEBUG']`, the `MIDDAG_DEBUG` constant) is never read. With debug,
+  a 5xx JSON body adds a `debug` object (message, class, file, trace) and a
+  browser gets the developer page. A 4xx response never carries debug detail,
+  and problem+json never does.
+- **A throwable that escapes a PSR-15 pipeline in front of the kernel**
+  (`StandaloneKernel`) is answered with the same renderer and logged to the PHP
+  error log (`ErrorLogFallbackLogger`) when it is a 5xx, because no
+  `ErrorListener` saw it. `handle()` with `$catch` false catches nothing, as
+  Symfony's `HttpKernel` does.
 
 ## Response finalization
 
-`HttpKernel` finalizes every response it returns, success or error alike (the
-auth gate's refusals, a failed validation and a mapped exception included), as
-Symfony's `kernel.response` listeners do:
+Every response the kernel returns, success or error alike (the gate's refusals,
+a failed validation and a mapped exception included), is finalized by
+`kernel.response` listeners, in this order (the event map of the kernel record
+has the priorities):
 
-1. `Vary: X-Inertia`;
-2. the action's `#[Cors]`: `Access-Control-Allow-Origin`,
-   `Access-Control-Allow-Credentials` and `Access-Control-Expose-Headers`;
-3. the action's `#[Cache]` (Symfony's attribute), as Symfony's
-   `CacheAttributeListener` applies it: only when the call reached the
-   action (a refusal from `preHandle()`, argument resolution or a route
-   middleware gets no cache header), only for a cacheable status, the
-   directives and the `Expires` and `Vary` headers the controller set win,
-   the class's and the method's attributes combine as in Symfony 8 (the
-   method's wins for values and `public`/`private`, the class's for
-   `noStore`), and
-   `noStore`, `maxStale`, `staleWhileRevalidate` and `staleIfError` apply.
-   `etag`, `lastModified` and a condition need Symfony's ExpressionLanguage:
-   the kernel refuses them with a `LogicException` (a 500) before the action
-   runs;
-4. `Response::prepare()`, after a default `UTF-8` charset, just before the
-   PSR-7 bridge: a HEAD request gets no body, a 204 or 304 has no body nor
-   `Content-Type`, a `text/*` type carries its charset and cookies are
-   `Secure` by default on HTTPS. `StandaloneKernel` prepares the responses it
-   returns too, its own error responses included.
+1. the cache headers of the action's `#[Cache]` (Symfony's attribute, applied by
+   Symfony's own listener): only when the call reached the action, only for a
+   status Symfony lists as cacheable (200, 203, 300, 301, 302, 304, 404, 410),
+   the directives and the `Expires` and `Vary` the controller set win. A 401,
+   422 or 500 therefore carries no `#[Cache]` directive and no `#[Cache]` `vary`,
+   as in Symfony. `etag`, `lastModified` and `if` are expressions: they need
+   `symfony/expression-language`, and without it the routes fail when they load,
+   naming the package. Which of a class's and a method's `#[Cache]` wins is the
+   installed Symfony's: on 8.x the class wins for `noStore`, on 7.4 the method;
+   the framework does not wrap either listener;
+2. `Response::prepare()` (a HEAD request gets no body, a 204 or 304 has no body
+   nor `Content-Type`, a `text/*` type carries its charset, cookies are `Secure`
+   by default on HTTPS);
+3. the action's `#[Cors]`: `Access-Control-Allow-Origin`,
+   `Access-Control-Allow-Credentials`, `Access-Control-Expose-Headers` and
+   `Vary: Origin`, on the 401, 422 and 500 too;
+4. `Vary: X-Inertia` and, earlier, the 303 upgrade of an Inertia redirect (see
+   [Inertia](#inertia)).
+
+The `Vary` of Inertia and of CORS is added below Symfony 7.4's `#[Cache]`
+listener on purpose: that listener skips the `vary` of an attribute once the
+response already has a `Vary` header, so a `Vary` added above it would drop
+`#[Cache(vary: [...])]`. `KernelVaryTest` pins the same result on 7.4 and 8.x.
 
 A CORS preflight (an `OPTIONS` request with `Origin` and
 `Access-Control-Request-Method`) is answered only for a route whose action
 carries `#[Cors]`: the route is matched by path with the requested method,
-before authentication, and the answer is a 204 with the attribute's policy.
-The route's host and scheme restrictions apply: a preflight over another
-scheme, or on a path that differs from the route only by its trailing slash,
-is not answered, because the actual request would get a 301 there.
-Any other `OPTIONS` request is matched like any other method, so it usually
-gets a 405 with `Allow`, or a 404. A policy with specific origins never
-reflects another origin, and the wildcard origin cannot be combined with
-credentials.
+before authentication, and the answer is a 204 with the attribute's policy. Two
+cases are documented exceptions, each with a test:
+
+- A preflight the policy refuses (an origin outside the list, a method outside
+  `methods`) is still a 204, with no `Access-Control-Allow-*` header, so the
+  browser blocks the actual request (`CorsListenerTest`,
+  `aRefusedOriginIsA204WithoutCorsHeaders`).
+- A `#[Cors]` with no `headers` sends no `Access-Control-Allow-Headers`, so the
+  browser allows only the CORS-safelisted request headers
+  (`aPolicyWithoutHeadersSendsNoAllowHeaders`).
+
+The route's host and scheme restrictions apply: a preflight over another scheme,
+or on a path that differs from the route only by its trailing slash, is not
+answered, because the actual request would get a redirect there. Any other
+`OPTIONS` request is matched like any other method, so it usually gets a 405
+with `Allow`, or a 404. A policy with specific origins never reflects another
+origin, and the wildcard origin cannot be combined with credentials. A `GET` or
+`HEAD` that differs from a route only by a trailing slash, or that reaches an
+`https` route over `http`, gets the status of Symfony's permanent redirect, a
+301, from the matcher's own decision (`RedirectingUrlMatcher::REDIRECT_STATUS`).
+
+## Inertia
+
+The Inertia server side follows the protocol (https://inertiajs.com/the-protocol)
+one item at a time; `InertiaProtocolConformanceTest` has a row for each, with the
+section of the specification in its docblock:
+
+- `InertiaResponse` builds the page object (component, props, url, version):
+  HTML with the page in `data-page` for a first visit, JSON with `X-Inertia:
+  true` for a visit. Partial reloads read `X-Inertia-Partial-Component`,
+  `X-Inertia-Partial-Data` and `X-Inertia-Partial-Except`; deferred and merge
+  props are announced by group.
+- `InertiaResponseListener` runs on `kernel.response` in two steps:
+  `upgradeRedirect` (priority 20) turns a 301 or 302 into a 303 after `PUT`,
+  `PATCH` or `DELETE` on an Inertia request, and `addVary` (-20) adds
+  `Vary: X-Inertia` to every response. A `409` with `X-Inertia-Location` answers
+  a `GET` whose `X-Inertia-Version` is stale. The access gate answers an
+  unauthenticated Inertia visit with that 409 to the login path.
+- The protocol runs on the request the kernel dispatched. `InertiaResponse`
+  takes it from the request stack (`InertiaFactory` holds the stack) or from its
+  constructor, and throws a `LogicException` when there is none: it never builds
+  one from the PHP globals. `InertiaAdapter::location()` takes an optional
+  request and, without one, treats the visit as a plain browser visit.
+- `InertiaFactory::setAppId()` accepts a letter followed by letters, digits, `_`
+  or `-` and throws an `InvalidArgumentException` for anything else; the id and
+  the `data-page` payload are escaped in every output path, and the page JSON
+  cannot end the script element.
+- An Inertia visit is never answered with JSON errors (`ExpectsJson`), and the
+  validation failure of `#[Map*]` or a form is the flash and a 303 back, not a
+  422 body.
 
 ## Form conditions
 
