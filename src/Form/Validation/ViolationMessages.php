@@ -93,7 +93,7 @@ final readonly class ViolationMessages
     {
         $params = [];
 
-        foreach (ViolationPrivacy::withoutPrivate($violation->getParameters(), $this->masks($violation)) as $name => $value) {
+        foreach (ViolationPrivacy::withoutPrivate(ViolationPrivacy::parameters($violation), $this->masks($violation)) as $name => $value) {
             $name = ViolationPrivacy::name($name);
             $params[$name] = in_array($name, self::NUMERIC, true) ? $this->number($value) : $value;
         }
@@ -126,8 +126,7 @@ final readonly class ViolationMessages
             $masks['pattern'] = $constraint->source;
         }
 
-        return ViolationPrivacy::render($violation->getMessageTemplate(), $violation->getParameters(), $masks, $violation->getPlural(), $this->translator)
-            ?? (string) $violation->getMessage();
+        return ViolationPrivacy::message($violation, ViolationPrivacy::parameters($violation), $masks, $this->translator);
     }
 
     /**
@@ -135,7 +134,7 @@ final readonly class ViolationMessages
      */
     private function masks(ConstraintViolationInterface $violation): array
     {
-        return ViolationPrivacy::masks($violation->getParameters(), ViolationPrivacy::limitSide($violation->getCode()));
+        return ViolationPrivacy::masks(ViolationPrivacy::parameters($violation), ViolationPrivacy::limitSide($violation->getCode()));
     }
 
     private function number(mixed $value): mixed

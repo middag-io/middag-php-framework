@@ -574,11 +574,18 @@ final readonly class HttpKernelFactory
             ->setArguments([
                 new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(TranslationProbeInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            ]);
+            ])
+            ->setPublic(true);
+
+        // The bag renders a masked message through the bound translator, as the
+        // form engine does, so the 422 and the flash keep the locale.
+        $container->register(ValidationErrorBag::class, ValidationErrorBag::class)
+            ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
+            ->setPublic(true);
 
         // A subscriber: it declares its own event and priority.
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)
-            ->setArguments([new Definition(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->setArguments([new Reference(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
             ->addTag('kernel.event_subscriber');
     }
 
