@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Database\Matrix;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
+use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
@@ -157,6 +158,43 @@ final class QuotedSchemaMatrixTest extends TestCase
 
         $this->ddl->dropColumn(self::TABLE, 'extraNote');
         self::assertFalse($this->ddl->columnExists(self::TABLE, 'extraNote'));
+    }
+
+    #[Test]
+    public function theMysqlFallbackAdapterQuotesReservedWordNamesInEveryStatement(): void
+    {
+        if (!in_array(MatrixConnection::driver(), ['mysql', 'mariadb'], true)) {
+            self::markTestSkipped('The fallback adapter writes MySQL and MariaDB DDL.');
+        }
+
+        $adapter = new MysqlSchemaBuilderAdapter($this->connection);
+        $table = 'group';
+        $adapter->dropTable($table);
+
+        try {
+            $adapter->createTable([
+                'name' => $table,
+                'columns' => [
+                    ['name' => 'id', 'type' => 'bigint', 'notnull' => true, 'sequence' => true],
+                    ['name' => 'order', 'type' => 'int'],
+                ],
+                'indexes' => [['name' => 'idx_order', 'fields' => ['order']]],
+            ]);
+            self::assertTrue($adapter->tableExists($table));
+            self::assertTrue($adapter->indexExistsOnColumns($table, ['order']));
+
+            $adapter->addColumn($table, ['name' => 'select', 'type' => 'int']);
+            $adapter->addIndex($table, ['name' => 'idx_select', 'fields' => ['select'], 'unique' => true]);
+            self::assertTrue($adapter->columnExists($table, 'select'));
+
+            $adapter->dropIndex($table, 'idx_select');
+            $adapter->dropColumn($table, 'select');
+            self::assertFalse($adapter->columnExists($table, 'select'));
+        } finally {
+            $adapter->dropTable($table);
+        }
+
+        self::assertFalse($adapter->tableExists($table));
     }
 
     private function rows(): QueryBuilder

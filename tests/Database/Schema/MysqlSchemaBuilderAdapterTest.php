@@ -38,7 +38,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title');
 
-        self::assertSame(['DROP INDEX idx_title ON demo_tasks'], $connection->queries);
+        self::assertSame(['DROP INDEX `idx_title` ON `demo_tasks`'], $connection->queries);
         self::assertStringNotContainsStringIgnoringCase('IF EXISTS', $connection->queries[0]);
     }
 
@@ -166,8 +166,8 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             ],
         ]);
 
-        self::assertStringContainsString('INDEX idx_demo_slug (slug)', $connection->queries[0]);
-        self::assertStringContainsString('PRIMARY KEY (id)', $connection->queries[0]);
+        self::assertStringContainsString('INDEX `idx_demo_slug` (`slug`)', $connection->queries[0]);
+        self::assertStringContainsString('PRIMARY KEY (`id`)', $connection->queries[0]);
     }
 
     #[Test]
@@ -187,7 +187,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             ],
         ]);
 
-        self::assertStringContainsString('INDEX idx_demo_ab (a, b)', $connection->queries[0]);
+        self::assertStringContainsString('INDEX `idx_demo_ab` (`a`, `b`)', $connection->queries[0]);
     }
 
     #[Test]
@@ -205,7 +205,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             ],
         ]);
 
-        self::assertStringContainsString('PRIMARY KEY (a_id, b_id)', $connection->queries[0]);
+        self::assertStringContainsString('PRIMARY KEY (`a_id`, `b_id`)', $connection->queries[0]);
     }
 
     #[Test]
@@ -226,7 +226,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             'keys' => ['garbage', ['type' => 'primary', 'fields' => ['a']]],
         ]);
 
-        self::assertStringContainsString('PRIMARY KEY (a)', $connection->queries[0]);
+        self::assertStringContainsString('PRIMARY KEY (`a`)', $connection->queries[0]);
     }
 
     #[Test]
@@ -266,7 +266,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             ],
         ]);
 
-        self::assertStringContainsString('PRIMARY KEY (a_id, b_id)', $connection->queries[0]);
+        self::assertStringContainsString('PRIMARY KEY (`a_id`, `b_id`)', $connection->queries[0]);
     }
 
     #[Test]
@@ -285,7 +285,38 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         ]);
 
         self::assertSame(1, substr_count($connection->queries[0], 'PRIMARY KEY'));
-        self::assertStringContainsString('PRIMARY KEY (id)', $connection->queries[0]);
+        self::assertStringContainsString('PRIMARY KEY (`id`)', $connection->queries[0]);
+    }
+
+    #[Test]
+    public function everyStatementQuotesTheNamesWithBackticks(): void
+    {
+        $connection = $this->capturingConnection();
+        $adapter = new MysqlSchemaBuilderAdapter($connection);
+
+        $adapter->createTable([
+            'name' => 'group',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                ['name' => 'order', 'type' => 'int', 'default' => 1],
+            ],
+            'indexes' => [['name' => 'idx_order', 'fields' => ['order'], 'unique' => true]],
+        ]);
+        $adapter->addColumn('group', ['name' => 'user', 'type' => 'int']);
+        $adapter->addIndex('group', ['name' => 'idx_user', 'fields' => ['user', 'order']]);
+        $adapter->dropIndex('group', 'idx_user');
+        $adapter->dropColumn('group', 'user');
+        $adapter->dropTable('group');
+
+        self::assertStringContainsString('CREATE TABLE IF NOT EXISTS `group` (', $connection->queries[0]);
+        self::assertStringContainsString('`order` INT NULL', $connection->queries[0]);
+        self::assertStringContainsString('PRIMARY KEY (`id`)', $connection->queries[0]);
+        self::assertStringContainsString('UNIQUE INDEX `idx_order` (`order`)', $connection->queries[0]);
+        self::assertSame('ALTER TABLE `group` ADD COLUMN `user` INT NULL', $connection->queries[1]);
+        self::assertSame('CREATE INDEX `idx_user` ON `group` (`user`, `order`)', $connection->queries[2]);
+        self::assertSame('DROP INDEX `idx_user` ON `group`', $connection->queries[3]);
+        self::assertSame('ALTER TABLE `group` DROP COLUMN `user`', $connection->queries[4]);
+        self::assertSame('DROP TABLE IF EXISTS `group`', $connection->queries[5]);
     }
 
     #[Test]
@@ -294,7 +325,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new MysqlSchemaBuilderAdapter($connection))->dropTable('demo');
 
-        self::assertSame(['DROP TABLE IF EXISTS demo'], $connection->queries);
+        self::assertSame(['DROP TABLE IF EXISTS `demo`'], $connection->queries);
     }
 
     #[Test]
@@ -303,7 +334,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new MysqlSchemaBuilderAdapter($connection))->addColumn('demo', ['name' => 'slug', 'type' => 'varchar', 'length' => 64]);
 
-        self::assertStringStartsWith('ALTER TABLE demo ADD COLUMN slug VARCHAR(64)', $connection->queries[0]);
+        self::assertStringStartsWith('ALTER TABLE `demo` ADD COLUMN `slug` VARCHAR(64)', $connection->queries[0]);
     }
 
     #[Test]
@@ -312,7 +343,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new MysqlSchemaBuilderAdapter($connection))->dropColumn('demo', 'slug');
 
-        self::assertSame(['ALTER TABLE demo DROP COLUMN slug'], $connection->queries);
+        self::assertSame(['ALTER TABLE `demo` DROP COLUMN `slug`'], $connection->queries);
     }
 
     #[Test]
@@ -321,7 +352,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new MysqlSchemaBuilderAdapter($connection))->addIndex('demo', ['name' => 'idx_slug', 'fields' => ['slug']]);
 
-        self::assertSame(['CREATE INDEX idx_slug ON demo (slug)'], $connection->queries);
+        self::assertSame(['CREATE INDEX `idx_slug` ON `demo` (`slug`)'], $connection->queries);
     }
 
     #[Test]
@@ -342,9 +373,9 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $adapter->addIndex('demo', ['name' => $long, 'fields' => ['slug']]);
         $adapter->dropIndex('demo', $long);
 
-        self::assertStringContainsString(sprintf('INDEX %s (slug)', $fitted), $connection->queries[0]);
-        self::assertSame(sprintf('CREATE INDEX %s ON demo (slug)', $fitted), $connection->queries[1]);
-        self::assertSame(sprintf('DROP INDEX %s ON demo', $fitted), $connection->queries[2]);
+        self::assertStringContainsString(sprintf('INDEX `%s` (`slug`)', $fitted), $connection->queries[0]);
+        self::assertSame(sprintf('CREATE INDEX `%s` ON `demo` (`slug`)', $fitted), $connection->queries[1]);
+        self::assertSame(sprintf('DROP INDEX `%s` ON `demo`', $fitted), $connection->queries[2]);
     }
 
     #[Test]
@@ -354,7 +385,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new MysqlSchemaBuilderAdapter($connection))->addIndex('demo', ['name' => $name, 'fields' => ['slug']]);
 
-        self::assertSame(sprintf('CREATE INDEX %s ON demo (slug)', $name), $connection->queries[0]);
+        self::assertSame(sprintf('CREATE INDEX `%s` ON `demo` (`slug`)', $name), $connection->queries[0]);
     }
 
     #[Test]
@@ -363,7 +394,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new MysqlSchemaBuilderAdapter($connection))->addIndex('demo', ['name' => 'uq_slug', 'columns' => ['slug'], 'unique' => true]);
 
-        self::assertSame(['CREATE UNIQUE INDEX uq_slug ON demo (slug)'], $connection->queries);
+        self::assertSame(['CREATE UNIQUE INDEX `uq_slug` ON `demo` (`slug`)'], $connection->queries);
     }
 
     #[Test]
@@ -397,26 +428,26 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         ]);
 
         $sql = $connection->queries[0];
-        self::assertStringContainsString('c_int INT ', $sql);
-        self::assertStringContainsString('c_int_len INT(11)', $sql);
-        self::assertStringContainsString('c_bigint BIGINT', $sql);
-        self::assertStringContainsString('c_smallint SMALLINT', $sql);
-        self::assertStringContainsString('c_char VARCHAR(255)', $sql);
-        self::assertStringContainsString('c_varchar VARCHAR(64)', $sql);
-        self::assertStringContainsString('c_text TEXT', $sql);
-        self::assertStringContainsString('c_longtext TEXT', $sql);
-        self::assertStringContainsString('c_float DOUBLE', $sql);
-        self::assertStringContainsString('c_number DOUBLE', $sql);
-        self::assertStringContainsString('c_decimal DECIMAL(10,2)', $sql);
-        self::assertStringContainsString('c_numeric DECIMAL(8,4)', $sql);
-        self::assertStringContainsString('c_datetime DATETIME', $sql);
-        self::assertStringContainsString('c_date DATE', $sql);
-        self::assertStringContainsString('c_boolean TINYINT(1)', $sql);
-        self::assertStringContainsString('c_bool TINYINT(1)', $sql);
-        self::assertStringContainsString('c_blob BLOB', $sql);
-        self::assertStringContainsString('c_binary BLOB', $sql);
-        self::assertStringContainsString('c_unknown TEXT', $sql);
-        self::assertStringContainsString('c_untyped TEXT', $sql);
+        self::assertStringContainsString('`c_int` INT ', $sql);
+        self::assertStringContainsString('`c_int_len` INT(11)', $sql);
+        self::assertStringContainsString('`c_bigint` BIGINT', $sql);
+        self::assertStringContainsString('`c_smallint` SMALLINT', $sql);
+        self::assertStringContainsString('`c_char` VARCHAR(255)', $sql);
+        self::assertStringContainsString('`c_varchar` VARCHAR(64)', $sql);
+        self::assertStringContainsString('`c_text` TEXT', $sql);
+        self::assertStringContainsString('`c_longtext` TEXT', $sql);
+        self::assertStringContainsString('`c_float` DOUBLE', $sql);
+        self::assertStringContainsString('`c_number` DOUBLE', $sql);
+        self::assertStringContainsString('`c_decimal` DECIMAL(10,2)', $sql);
+        self::assertStringContainsString('`c_numeric` DECIMAL(8,4)', $sql);
+        self::assertStringContainsString('`c_datetime` DATETIME', $sql);
+        self::assertStringContainsString('`c_date` DATE', $sql);
+        self::assertStringContainsString('`c_boolean` TINYINT(1)', $sql);
+        self::assertStringContainsString('`c_bool` TINYINT(1)', $sql);
+        self::assertStringContainsString('`c_blob` BLOB', $sql);
+        self::assertStringContainsString('`c_binary` BLOB', $sql);
+        self::assertStringContainsString('`c_unknown` TEXT', $sql);
+        self::assertStringContainsString('`c_untyped` TEXT', $sql);
     }
 
     #[Test]
@@ -434,10 +465,10 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
 
         $sql = $connection->queries[0];
         // Sequence column carries AUTO_INCREMENT and ignores its default.
-        self::assertStringContainsString('id BIGINT NULL AUTO_INCREMENT', $sql);
+        self::assertStringContainsString('`id` BIGINT NULL AUTO_INCREMENT', $sql);
         self::assertStringNotContainsString('DEFAULT 99', $sql);
         // Numeric default is emitted unquoted; NOT NULL honoured.
-        self::assertStringContainsString('status INT NOT NULL', $sql);
+        self::assertStringContainsString('`status` INT NOT NULL', $sql);
         self::assertStringContainsString('DEFAULT 0', $sql);
         // String default is quoted and escaped.
         self::assertStringContainsString("DEFAULT 'O\\'Brien'", $sql);

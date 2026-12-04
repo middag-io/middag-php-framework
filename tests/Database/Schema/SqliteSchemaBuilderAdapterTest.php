@@ -46,6 +46,53 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         self::assertFalse($adapter->tableExists('missing_table'));
     }
 
+    public function testAReservedWordTableAndColumnsAreQuotedInEveryStatement(): void
+    {
+        $adapter = $this->adapter();
+        $adapter->createTable([
+            'name' => 'group',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                ['name' => 'order', 'type' => 'int'],
+                ['name' => 'select', 'type' => 'int'],
+            ],
+            'indexes' => [['name' => 'idx_order', 'fields' => ['order', 'select']]],
+        ]);
+
+        self::assertTrue($adapter->tableExists('group'));
+        self::assertTrue($adapter->columnExists('group', 'order'));
+        self::assertTrue($adapter->indexExistsOnColumns('group', ['order', 'select']));
+
+        $adapter->addColumn('group', ['name' => 'user', 'type' => 'int']);
+        $adapter->addIndex('group', ['name' => 'idx_user', 'fields' => ['user'], 'unique' => true]);
+        self::assertTrue($adapter->columnExists('group', 'user'));
+        self::assertTrue($adapter->indexExistsOnColumns('group', ['user']));
+
+        $adapter->dropIndex('group', 'idx_user');
+        self::assertFalse($adapter->indexExistsOnColumns('group', ['user']));
+
+        $adapter->dropColumn('group', 'user');
+        self::assertFalse($adapter->columnExists('group', 'user'));
+
+        $adapter->dropTable('group');
+        self::assertFalse($adapter->tableExists('group'));
+    }
+
+    public function testACompositePrimaryKeyOfReservedWordColumnsIsQuoted(): void
+    {
+        $adapter = $this->adapter();
+        $adapter->createTable([
+            'name' => 'order',
+            'columns' => [
+                ['name' => 'group', 'type' => 'int', 'notnull' => true],
+                ['name' => 'user', 'type' => 'int', 'notnull' => true],
+            ],
+            'keys' => [['type' => 'primary', 'fields' => ['group', 'user']]],
+        ]);
+
+        self::assertTrue($adapter->tableExists('order'));
+    }
+
     public function testCreateTableIsIdempotentViaIfNotExists(): void
     {
         $adapter = $this->adapter();
@@ -291,7 +338,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         $connection = $this->capturingConnection();
         (new SqliteSchemaBuilderAdapter($connection))->dropColumn('grows', 'slug');
 
-        self::assertSame(['ALTER TABLE grows DROP COLUMN slug'], $connection->queries);
+        self::assertSame(['ALTER TABLE "grows" DROP COLUMN "slug"'], $connection->queries);
     }
 
     public function testIndexExistsOnColumnsMatchesTheOrderedColumnSet(): void
@@ -329,7 +376,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         (new SqliteSchemaBuilderAdapter($connection))->addIndex('grows', ['columns' => ['a', 'b']]);
 
         self::assertSame(
-            ['CREATE  INDEX IF NOT EXISTS idx_grows_a_b ON grows (a, b)'],
+            ['CREATE  INDEX IF NOT EXISTS "idx_grows_a_b" ON "grows" ("a", "b")'],
             $connection->queries,
         );
     }
@@ -348,13 +395,13 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         ]);
 
         $sql = $connection->queries[0];
-        self::assertStringContainsString('id INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
+        self::assertStringContainsString('"id" INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
         // NOT NULL honoured; numeric default emitted unquoted.
-        self::assertStringContainsString('qty INTEGER NOT NULL DEFAULT 0', $sql);
+        self::assertStringContainsString('"qty" INTEGER NOT NULL DEFAULT 0', $sql);
         // Nullable column with a quoted + escaped string default.
-        self::assertStringContainsString("label TEXT NULL DEFAULT 'O\\'Brien'", $sql);
+        self::assertStringContainsString("\"label\" TEXT NULL DEFAULT 'O\\'Brien'", $sql);
         // No 'default' key → the DEFAULT clause is absent and trimmed away.
-        self::assertStringContainsString('note TEXT NULL', $sql);
+        self::assertStringContainsString('"note" TEXT NULL', $sql);
         self::assertStringNotContainsString('note TEXT NULL DEFAULT', $sql);
     }
 
@@ -388,26 +435,26 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         ]);
 
         $sql = $connection->queries[0];
-        self::assertStringContainsString('c_int INTEGER', $sql);
-        self::assertStringContainsString('c_integer INTEGER', $sql);
-        self::assertStringContainsString('c_bigint INTEGER', $sql);
-        self::assertStringContainsString('c_smallint INTEGER', $sql);
-        self::assertStringContainsString('c_char TEXT', $sql);
-        self::assertStringContainsString('c_varchar TEXT', $sql);
-        self::assertStringContainsString('c_text TEXT', $sql);
-        self::assertStringContainsString('c_longtext TEXT', $sql);
-        self::assertStringContainsString('c_float REAL', $sql);
-        self::assertStringContainsString('c_number REAL', $sql);
-        self::assertStringContainsString('c_decimal REAL', $sql);
-        self::assertStringContainsString('c_numeric REAL', $sql);
-        self::assertStringContainsString('c_datetime TEXT', $sql);
-        self::assertStringContainsString('c_date TEXT', $sql);
-        self::assertStringContainsString('c_boolean INTEGER', $sql);
-        self::assertStringContainsString('c_bool INTEGER', $sql);
-        self::assertStringContainsString('c_blob BLOB', $sql);
-        self::assertStringContainsString('c_binary BLOB', $sql);
-        self::assertStringContainsString('c_unknown TEXT', $sql);
-        self::assertStringContainsString('c_untyped TEXT', $sql);
+        self::assertStringContainsString('"c_int" INTEGER', $sql);
+        self::assertStringContainsString('"c_integer" INTEGER', $sql);
+        self::assertStringContainsString('"c_bigint" INTEGER', $sql);
+        self::assertStringContainsString('"c_smallint" INTEGER', $sql);
+        self::assertStringContainsString('"c_char" TEXT', $sql);
+        self::assertStringContainsString('"c_varchar" TEXT', $sql);
+        self::assertStringContainsString('"c_text" TEXT', $sql);
+        self::assertStringContainsString('"c_longtext" TEXT', $sql);
+        self::assertStringContainsString('"c_float" REAL', $sql);
+        self::assertStringContainsString('"c_number" REAL', $sql);
+        self::assertStringContainsString('"c_decimal" REAL', $sql);
+        self::assertStringContainsString('"c_numeric" REAL', $sql);
+        self::assertStringContainsString('"c_datetime" TEXT', $sql);
+        self::assertStringContainsString('"c_date" TEXT', $sql);
+        self::assertStringContainsString('"c_boolean" INTEGER', $sql);
+        self::assertStringContainsString('"c_bool" INTEGER', $sql);
+        self::assertStringContainsString('"c_blob" BLOB', $sql);
+        self::assertStringContainsString('"c_binary" BLOB', $sql);
+        self::assertStringContainsString('"c_unknown" TEXT', $sql);
+        self::assertStringContainsString('"c_untyped" TEXT', $sql);
     }
 
     public function testNonArrayKeyEntriesAreSkippedWhenResolvingPrimaryKey(): void
@@ -420,7 +467,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
             'keys' => ['garbage', ['type' => 'primary', 'fields' => ['a']]],
         ]);
 
-        self::assertStringContainsString('PRIMARY KEY (a)', $connection->queries[0]);
+        self::assertStringContainsString('PRIMARY KEY ("a")', $connection->queries[0]);
     }
 
     public function testUntypedKeyEntryIsNotEmittedAsPrimaryKey(): void
@@ -460,7 +507,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
 
         $sql = $connection->queries[0];
         self::assertSame(1, substr_count($sql, 'PRIMARY KEY'));
-        self::assertStringContainsString('id INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
+        self::assertStringContainsString('"id" INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
     }
 
     public function testColumnExistsReturnsFalseForAbsentColumn(): void
