@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http\ArgumentResolver;
 
 use LogicException;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\Greeter;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\MethodRouteController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\UntaggedController;
@@ -61,6 +62,17 @@ final class ServiceArgumentRegistrationTest extends TestCase
         });
 
         self::assertSame('hello', $harness->handle(new Request(), ProbeController::class . '::service', ['id' => '1'])->getContent());
+    }
+
+    #[Test]
+    public function aControllerWithARouteOnlyOnAMethodIsTaggedByTheAutoconfiguration(): void
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
+            $container->register(Greeter::class, Greeter::class);
+            $container->register(MethodRouteController::class, MethodRouteController::class)->setAutoconfigured(true);
+        });
+
+        self::assertSame('hello', $harness->handle(new Request(), MethodRouteController::class . '::greet')->getContent());
     }
 
     #[Test]

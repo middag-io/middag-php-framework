@@ -18,12 +18,14 @@ use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\TaggedLocatorPass;
 use Middag\Ui\Form\Contract\FormInterface;
+use Reflector;
 use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Attribute\AsTargetedValueResolver;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\BackedEnumValueResolver;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\DateTimeValueResolver;
@@ -192,9 +194,23 @@ final class ArgumentResolverDefinitions
                 $definition->addTag(self::TAG_CONTROLLER);
             },
         );
+        // As FrameworkBundle: a resolver with #[AsTargetedValueResolver] runs
+        // only for an argument that names it with #[ValueResolver], never as a
+        // generic resolver.
+        $container->registerAttributeForAutoconfiguration(
+            AsTargetedValueResolver::class,
+            static function (ChildDefinition $definition, AsTargetedValueResolver $attribute): void {
+                $definition->addTag(self::TAG_TARGETED, null !== $attribute->name ? ['name' => $attribute->name] : []);
+            },
+        );
+        // The third parameter makes the callable run for a #[Route] on a
+        // method too (FrameworkBundle types it ReflectionClass|ReflectionMethod;
+        // Reflector is the type the container's signature declares, and
+        // #[Route] targets only classes and methods): a class with #[Route]
+        // only on its methods is a controller service.
         $container->registerAttributeForAutoconfiguration(
             Route::class,
-            static function (ChildDefinition $definition, Route $attribute): void {
+            static function (ChildDefinition $definition, Route $attribute, Reflector $reflector): void {
                 $definition->addTag(self::TAG_CONTROLLER)->addTag('routing.controller');
             },
         );

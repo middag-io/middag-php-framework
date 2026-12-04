@@ -27,6 +27,8 @@ use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Attribute\AsTargetedValueResolver;
+use Symfony\Component\HttpKernel\Attribute\ValueResolver;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
@@ -88,6 +90,27 @@ final class AdapterExtensionPointTest extends TestCase
 
         self::assertSame(401, $response->getStatusCode());
         self::assertSame([], $resolved->getArrayCopy(), 'a refused request never resolves the arguments');
+    }
+
+    #[Test]
+    public function anAutoconfiguredTargetedValueResolverRunsOnlyForTheArgumentThatNamesIt(): void
+    {
+        $harness = KernelHarness::create()
+            ->controller(AdapterProbe::class)
+            ->route('plain_query', '/plain-query', [AdapterProbe::class, 'plainQuery'], ['GET'])
+            ->route('targeted', '/targeted', [AdapterProbe::class, 'targeted'], ['GET'])
+            ->build(static function (ContainerBuilder $container): void {
+                $container->register(MagicTargetedResolver::class, MagicTargetedResolver::class)
+                    ->setAutoconfigured(true);
+            });
+
+        $plain = $harness->handle((new ServerRequest('GET', '/plain-query'))->withHeader('Accept', 'application/json'));
+        self::assertSame(200, $plain->getStatusCode());
+        self::assertSame(['q' => 'default'], json_decode((string) $plain->getBody(), true, 512, JSON_THROW_ON_ERROR), 'the targeted resolver never runs as a generic one');
+
+        $targeted = $harness->handle((new ServerRequest('GET', '/targeted'))->withHeader('Accept', 'application/json'));
+        self::assertSame(200, $targeted->getStatusCode());
+        self::assertSame(['q' => 'MAGIC'], json_decode((string) $targeted->getBody(), true, 512, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -177,8 +200,30 @@ final readonly class AdapterContextResolver implements ValueResolverInterface
 /**
  * @internal
  */
+#[AsTargetedValueResolver('magic')]
+final readonly class MagicTargetedResolver implements ValueResolverInterface
+{
+    public function resolve(Request $request, ArgumentMetadata $argument): iterable
+    {
+        return ['MAGIC'];
+    }
+}
+
+/**
+ * @internal
+ */
 final class AdapterProbe extends AbstractController
 {
+    public function plainQuery(string $q = 'default'): JsonResponse
+    {
+        return new JsonResponse(['q' => $q]);
+    }
+
+    public function targeted(#[ValueResolver('magic')] string $q): JsonResponse
+    {
+        return new JsonResponse(['q' => $q]);
+    }
+
     public function open(): JsonResponse
     {
         return new JsonResponse(['ok' => true]);
