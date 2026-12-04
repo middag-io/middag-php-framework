@@ -390,7 +390,7 @@ final class ModelQuery
     {
         $result = $this->scoped()->paginate($page, $perPage);
 
-        return new Page($this->hydrate($result->items()), $result->total(), $result->page(), $result->perpage());
+        return new Page($this->hydrateWithRelations($result->items()), $result->total(), $result->page(), $result->perpage());
     }
 
     public function count(): int
@@ -431,23 +431,49 @@ final class ModelQuery
     }
 
     /**
+     * Rows are read in pages of $chunkSize ordered by the key when the query has
+     * no order, and with() relations are loaded once per page.
+     *
      * @return iterable<int, TModel>
      */
     public function lazy(int $chunkSize = 1000): iterable
     {
-        foreach ($this->scoped()->lazy($chunkSize) as $row) {
-            foreach ($this->hydrate([$row]) as $model) {
-                yield $model;
+        $chunkSize = max(1, $chunkSize);
+
+        if ($this->eagerLoad === []) {
+            foreach ($this->ordered()->lazy($chunkSize) as $row) {
+                foreach ($this->hydrate([$row]) as $model) {
+                    yield $model;
+                }
             }
+
+            return;
+        }
+
+        $batch = [];
+        foreach ($this->ordered()->lazy($chunkSize) as $row) {
+            $batch[] = $row;
+
+            if (count($batch) === $chunkSize) {
+                yield from $this->hydrateWithRelations($batch);
+                $batch = [];
+            }
+        }
+
+        if ($batch !== []) {
+            yield from $this->hydrateWithRelations($batch);
         }
     }
 
     /**
+     * Rows are read in pages ordered by the key when the query has no order, and
+     * with() relations are loaded once per page.
+     *
      * @param callable(Collection<int, TModel>): mixed $callback
      */
     public function chunk(int $size, callable $callback): bool
     {
-        return $this->scoped()->chunk($size, fn (array $rows) => $callback($this->model->newCollection($this->hydrate($rows))));
+        return $this->ordered()->chunk($size, fn (array $rows) => $callback($this->model->newCollection($this->hydrateWithRelations($rows))));
     }
 
     public function exists(): bool
@@ -546,6 +572,58 @@ final class ModelQuery
      * scope, else a clone with every scope applied, so a ModelQuery can be
      * inspected and reused (`Eloquent\Builder::applyScopes()`).
      */
+    /**
+     * The scoped builder, ordered by the model key when it has no order: paging
+     * over an unordered query can repeat or skip rows.
+     */
+    private function ordered(): QueryBuilder
+    {
+        $builder = $this->scoped();
+
+        return $this->hasTopLevelOrder($builder->toSql()) ? $builder : $builder->orderBy($this->model->getKeyName());
+    }
+
+    /**
+     * Whether compiled SQL carries an ORDER BY outside any parenthesis or quote
+     * (an order inside a subquery does not order the outer rows).
+     */
+    private function hasTopLevelOrder(string $sql): bool
+    {
+        $sql = (string) preg_replace('/\'(?:[^\']|\'\')*\'|"[^"]*"|`[^`]*`/', '', $sql);
+        $depth = 0;
+        $top = '';
+
+        foreach (str_split($sql) as $char) {
+            if ($char === '(') {
+                ++$depth;
+            } elseif ($char === ')') {
+                --$depth;
+            } elseif ($depth === 0) {
+                $top .= $char;
+            }
+        }
+
+        return preg_match('/\bORDER\s+BY\b/i', $top) === 1;
+    }
+
+    /**
+     * Hydrate rows and, when with() relations are set, load them on the batch.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     *
+     * @return list<TModel>
+     */
+    private function hydrateWithRelations(array $rows): array
+    {
+        $models = $this->hydrate($rows);
+
+        if ($models !== [] && $this->eagerLoad !== []) {
+            $models = $this->eagerLoadRelations($models);
+        }
+
+        return $models;
+    }
+
     private function scoped(): QueryBuilder
     {
         if ($this->scopes === []) {
