@@ -18,6 +18,10 @@ use LogicException;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\FacadeSwapRegistry;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\FakeGreeter;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
+use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -388,43 +392,6 @@ final class AbstractFacadeSemanticsTest extends TestCase
 /**
  * @internal
  */
-interface GreeterInterface
-{
-    public function greet(): string;
-}
-
-/**
- * @internal
- */
-final class RealGreeter implements GreeterInterface, ResetInterface
-{
-    public int $resets = 0;
-
-    public function greet(): string
-    {
-        return 'real';
-    }
-
-    public function reset(): void
-    {
-        ++$this->resets;
-    }
-}
-
-/**
- * @internal
- */
-final class FakeGreeter implements GreeterInterface
-{
-    public function greet(): string
-    {
-        return 'fake';
-    }
-}
-
-/**
- * @internal
- */
 final readonly class GreeterConsumer
 {
     public function __construct(
@@ -440,17 +407,6 @@ final readonly class Resets
     public function __construct(
         public ResetInterface $resetter,
     ) {}
-}
-
-/**
- * @internal
- */
-final class GreeterFacade extends AbstractFacade
-{
-    public static function getFacadeAccessor(): string
-    {
-        return GreeterInterface::class;
-    }
 }
 
 /**

@@ -16,6 +16,7 @@ use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
@@ -107,7 +108,7 @@ final class ContainerFactory
             ServiceProvider::register($container, $projectRoot);
         }
 
-        FacadeSwapPass::register($container, [HookFacade::class]);
+        FacadeSwapPass::register($container, $container->has(HookManagerInterface::class) ? [HookFacade::class] : []);
 
         $container->compile();
 

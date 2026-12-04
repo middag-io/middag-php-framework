@@ -303,30 +303,30 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | `config/services.php` loads after discovery and its definitions win | `tests/Kernel/ServiceDiscoveryTest` (`servicesFileWins`) | planned |
 | Symfony's `#[Lazy]` honoured | `tests/Kernel/ServiceDiscoveryTest` (`lazy`) | planned |
 | `dev`/`test`/`prod`, the host table, unknown value never matches `#[When]` | `tests/Kernel/EnvironmentNamesTest` | planned |
-| Swap by facade and by id; built before keeps the original; built after receives the swapped instance | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` | planned |
-| A shared service built during the swap keeps it after the clear; the accessor is restored | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`builtDuringSwap`) | planned |
+| Swap by facade and by id; built before keeps the original; built after receives the swapped instance | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aSwapReachesTheFacadeAndTheAccessById`, `aServiceBuiltBeforeTheSwapKeepsTheOriginal`, `aServiceBuiltAfterTheSwapReceivesTheFake`) | implemented |
+| A shared service built during the swap keeps it after the clear; the accessor is restored | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aSharedServiceBuiltDuringTheSwapKeepsTheFakeAfterTheClear`) | implemented |
 | Swap reaches an action argument through `ServiceValueResolver`, with no framework value resolver | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`actionArgument`) | planned |
-| Alias accessor swaps; injection by the concrete id is not reached | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aliasAccessor`) | planned |
-| Swap refuses an unregistered accessor ("not a registered accessor") and a wrong type, by facade and on the registry | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`refusals`) | planned |
-| `swap()` with no container in the slot only fills the facade cache | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`noContainer`) | planned |
-| A facade with `$cached = false` resolves from the container on every call | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`notCached`) | planned |
-| `__callStatic()` to `__call()`, otherwise `BadMethodCallException` | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`magic`) | planned |
-| `Container::reset()` plus `clearResolvedInstances()` leaves facade and id access in agreement | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`containerReset`) | planned |
-| A user decorator on the accessor still applies; the swap wins over it, compiled and dumped | `tests/Kernel/Facade/FacadeSwapPassTest` (`userDecorator`) | planned |
-| An accessor that names no service fails the compile; a synthetic accessor fails with its id | `tests/Kernel/Facade/FacadeSwapPassTest` (`compileErrors`) | planned |
-| `kernel.reset` on an accessor still resets the real service | `tests/Kernel/Facade/FacadeSwapPassTest` (`resetTag`) | planned |
-| Swap holds on the dumped container | `tests/Kernel/CachedContainerParityTest` (`swap`) | planned |
-| Slot per facade base; `ProductHookFacade` in a product slot; two kernels do not collide; `clearResolvedInstances()` limited to its slot | `tests/Kernel/Facade/FacadeSlotTest` | planned |
+| Alias accessor swaps; injection by the concrete id is not reached | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`anAccessorThatIsAnAliasIsSwappedByItsId`) | implemented |
+| Swap refuses an unregistered accessor ("not a registered accessor") and a wrong type, by facade and on the registry | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aSwapOfAnAccessorThatIsNotRegisteredIsRefused`, `aSwapWithAnInstanceOfAnotherTypeIsRefused`); `tests/Kernel/Facade/FacadeSwapPassTest` (`theRegistryRefusesAnUnregisteredAccessorAndAWrongType`) | implemented |
+| `swap()` with no container in the slot only fills the facade cache | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`withoutAContainerASwapOnlyFillsTheFacade`) | implemented |
+| A facade with `$cached = false` resolves from the container on every call | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aFacadeThatIsNotCachedResolvesOnEveryCall`) | implemented |
+| `__callStatic()` to `__call()`, otherwise `BadMethodCallException` | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aMissingMethodReachesTheRootMagicCall`, `aNonPublicMethodWithoutMagicCallThrowsBadMethodCall`) | implemented |
+| `Container::reset()` plus `clearResolvedInstances()` leaves facade and id access in agreement | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aContainerResetWithTheSlotClearRestoresTheOriginalEverywhere`) | implemented |
+| A user decorator on the accessor still applies; the swap wins over it, compiled and dumped | `tests/Kernel/Facade/FacadeSwapPassTest` (`aUserDecoratorStillAppliesAndTheSwapWinsOverIt`) | implemented |
+| An accessor that names no service fails the compile; a synthetic accessor fails with its id | `tests/Kernel/Facade/FacadeSwapPassTest` (`anAccessorThatNamesNoServiceFailsTheCompile`); `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aSyntheticAccessorIsRefusedAtCompile`) | implemented |
+| `kernel.reset` on an accessor still resets the real service | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`theServicesResetterResetsTheRealServiceOfAnAccessor`, `theRealDefinitionOfAnAccessorKeepsItsTags`) | implemented |
+| Swap holds on the dumped container | `tests/Kernel/CachedContainerParityTest` (`aSwapHoldsOnTheDumpedContainer`) | implemented |
+| Slot per facade base; `ProductHookFacade` in a product slot; two kernels do not collide; `clearResolvedInstances()` limited to its slot | `tests/Kernel/Facade/FacadeSlotTest` | implemented |
 | `getDefinitions()` of a host loader feeds the accessor list | `tests/Kernel/Container/KernelPassesTest` (`hostLoader`) | planned |
 | Private by default: a handler without injection is still found; route middleware resolves; the authenticator stays and a protected route answers 401; a module hook fires; `has()` of a discovered service is false from outside; `HookFacade::addAction()` and a product facade work in the standalone composition; swap still holds (facade, id, action argument); `container()` sees only subscribed ids | `tests/Kernel/PrivateByDefaultTest` | planned |
 | Only the visibility pass makes services public (besides Symfony's controller pass); the registry is a host entry | `tests/Kernel/Container/HostVisibilityPassTest` | planned |
 | Pass order: swap (-8), visibility (-16), resettable (-32), before decoration; accessor alias and registry are public; a module pass at default priority that tags an accessor or redefines it still gets the decorator, and a host entry it tags is published; a pass below -8 reads an accessor with `findDefinition()` | `tests/Kernel/Container/KernelPassesTest` (`order`) | planned |
-| `ContainerFactory::reset()` clears and unbinds every slot it bound | `tests/Kernel/ContainerFactoryLifecycleTest` (`resetClearsFacadeSlots`) | planned |
+| `ContainerFactory::reset()` clears and unbinds every slot it bound | `tests/Kernel/ContainerFactoryLifecycleTest` (`resetDiscardsTheContainerAndClearsTheDefaultFacadeSlot`) | implemented |
 | `flash()` throws `LogicException` without `RequestStack`, without a session or with a session that has no flash bag | `tests/Http/Controller/ControllerServiceSubscriberTest` (`flash`) | planned |
-| A listener, hook or handler collected by tag is not reached by a swap of its accessor | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`taggedConsumer`) | planned |
+| A listener, hook or handler collected by tag is not reached by a swap of its accessor | `tests/Kernel/Facade/FacadeSwapPassTest` (`aConsumerCollectedByTagIsNotReachedByASwap`) | implemented |
 | A host-built `ContainerBuilder` gets the same passes | `tests/Kernel/Container/KernelPassesTest` | planned |
 | Dumped container resolves the same public ids as the in-memory one; file keyed by environment and debug; no resource tracking without a cache directory | `tests/Kernel/CachedContainerParityTest` | planned |
-| Controller base: subscribed ids only, `LogicException` without a container, `redirectToRoute()` throws on an unknown route | `tests/Http/Controller/ControllerServiceSubscriberTest` | planned |
+| Controller base: subscribed ids only, `LogicException` without a container, `redirectToRoute()` throws on an unknown route | `tests/Http/Controller/ControllerServiceSubscriberTest`; `tests/Http/Controller/AbstractControllerTest` (`generateUrlAndRedirectToRouteThrowRouteNotFoundForAnUnknownName`) | implemented |
 | Module extension loaded without config; module compiler pass runs | `tests/Kernel/Module/ModuleCompositionTest` | planned |
 
 ## Consumer impact

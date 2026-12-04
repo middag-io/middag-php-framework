@@ -96,7 +96,11 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
 
         foreach (array_values(array_unique($ids)) as $id) {
             if (!$container->has($id)) {
-                continue;
+                throw new LogicException(sprintf(
+                    'The facade accessor "%s" names no service: register the service, or remove its facade from %s::register().',
+                    $id,
+                    self::class,
+                ));
             }
 
             $definition = $container->findDefinition($id);
