@@ -191,8 +191,14 @@ final class QueryBuilder implements QueryBuilderInterface
 
         // Illuminate\Database\Query\Builder::where(): a null value with `=` or
         // `<>` is not a comparison (`col = NULL` never matches), it is IS [NOT] NULL.
-        if ($value === null && is_string($column) && ($resolved === Operator::Eq || $resolved === Operator::Neq)) {
-            return $this->whereNull($column, $boolean, $resolved === Operator::Neq);
+        if ($value === null) {
+            if ($resolved === Operator::Eq || $resolved === Operator::Neq) {
+                return $this->whereNull($column, $boolean, $resolved === Operator::Neq);
+            }
+
+            // `col > NULL` and `col LIKE NULL` never match: refuse them, as
+            // Illuminate\Database\Query\Builder::invalidOperatorAndValue().
+            throw new InvalidArgumentException('Illegal operator and value combination: a null value only works with = or <>.');
         }
 
         return $this->pushWhere([
@@ -265,17 +271,17 @@ final class QueryBuilder implements QueryBuilderInterface
         ]);
     }
 
-    public function whereNull(string $column, string $boolean = 'and', bool $not = false): static
+    public function whereNull(Expression|string $column, string $boolean = 'and', bool $not = false): static
     {
         return $this->pushWhere([
             'type' => 'null',
             'boolean' => $this->normalizeBoolean($boolean),
-            'column' => SqlIdentifier::column($column),
+            'column' => $this->columnOrExpression($column),
             'not' => $not,
         ]);
     }
 
-    public function whereNotNull(string $column, string $boolean = 'and'): static
+    public function whereNotNull(Expression|string $column, string $boolean = 'and'): static
     {
         return $this->whereNull($column, $boolean, true);
     }
