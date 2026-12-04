@@ -17,6 +17,7 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
 use Middag\Framework\Tests\Persistence\Fixture\Writer;
 use PDO;
+use PDOStatement;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -34,13 +35,15 @@ final class ModelQueryBulkTerminalsTest extends TestCase
     /** @var list<string> */
     private array $sql = [];
 
+    private PDO $pdo;
+
     protected function setUp(): void
     {
-        $pdo = new class ('sqlite::memory:') extends PDO {
+        $pdo = new class('sqlite::memory:') extends PDO {
             /** @var list<string> */
             public array $log = [];
 
-            public function prepare(string $query, array $options = []): \PDOStatement|false
+            public function prepare(string $query, array $options = []): false|PDOStatement
             {
                 $this->log[] = $query;
 
@@ -53,12 +56,11 @@ final class ModelQueryBulkTerminalsTest extends TestCase
         $pdo->exec('CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, writer_id INTEGER, title TEXT)');
         $pdo->exec("INSERT INTO writers (id, name) VALUES (3, 'C'), (1, 'A'), (2, 'B')");
         $pdo->exec("INSERT INTO books (writer_id, title) VALUES (1, 'x'), (2, 'y'), (3, 'z')");
+
         $this->pdo = $pdo;
 
         Model::setConnection(new PdoConnectionAdapter($pdo));
     }
-
-    private PDO $pdo;
 
     protected function tearDown(): void
     {
