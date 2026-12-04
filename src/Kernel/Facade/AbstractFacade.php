@@ -16,10 +16,12 @@ use BadMethodCallException;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionMethod;
 use RuntimeException;
+use Throwable;
 
 /**
  * Static proxy to a service resolved from the DI container, as Laravel's
@@ -97,8 +99,8 @@ abstract class AbstractFacade implements FacadeInterface
      * Set the container of this facade's slot, or remove it with null.
      *
      * A slot that already holds another container gets the new one, and a
-     * warning is logged through the new container's PSR-3 logger when it has
-     * one: two kernels sharing a slot is usually a product that did not
+     * warning is logged through the new container's PSR-3 logger, or PHP's
+     * error log when it has none, without ever throwing: two kernels sharing a slot is usually a product that did not
      * declare its own slot. Before the new container is stored, the slot's
      * cached and swapped instances are cleared, as by
      * {@see self::clearResolvedInstances()}, so none of the previous container
@@ -299,14 +301,24 @@ abstract class AbstractFacade implements FacadeInterface
     }
 
     /**
-     * Log, through the logger of `$container` when it has one, that the slot's container was replaced.
+     * Log that the slot's container was replaced: through the PSR-3 logger of
+     * `$container` when it has one, otherwise through PHP's error log. It
+     * never throws: a logger that fails does not stop the switch.
      */
     private static function warnReplacedContainer(ContainerInterface $container, string $slot): void
     {
-        $logger = $container->has(LoggerInterface::class) ? $container->get(LoggerInterface::class) : null;
+        $message = 'The facade slot {slot} already held another container; it now resolves from the new one. A product with its own kernel declares its own facade slot.';
 
-        if ($logger instanceof LoggerInterface) {
-            $logger->warning('The facade slot {slot} already held another container; it now resolves from the new one. A product with its own kernel declares its own facade slot.', ['slot' => $slot]);
+        try {
+            $logger = $container->has(LoggerInterface::class) ? $container->get(LoggerInterface::class) : null;
+
+            if (!$logger instanceof LoggerInterface) {
+                $logger = new ErrorLogFallbackLogger();
+            }
+
+            $logger->warning($message, ['slot' => $slot]);
+        } catch (Throwable) {
+            // The warning is advisory: the switch goes on.
         }
     }
 

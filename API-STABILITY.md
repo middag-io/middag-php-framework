@@ -1016,7 +1016,8 @@ slot.
   slot.
 - `setFacadeContainer()` on a slot that already holds another container
   replaces it and logs a warning through the new container's
-  `Psr\Log\LoggerInterface` when it has one; it does not throw. Before the
+  `Psr\Log\LoggerInterface`, or PHP's error log when it has none; the
+  warning never throws, even when the logger fails. Before the
   new container is stored, the slot's cached and swapped instances are
   cleared, as by `clearResolvedInstances()`, so none of the previous container
   leaks. This differs from Laravel's `Facade::setFacadeApplication()`, which
