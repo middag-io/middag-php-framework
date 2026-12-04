@@ -30,16 +30,16 @@ The boot sequence has two phases, split by the compile.
 3. For each module, in dependency order: its container extension is registered and loaded, and its `build()` adds compiler passes (FW-022, "Product composition").
 4. `KernelPasses::register()` and the event dispatcher registrar (FW-007) add the framework's compiler passes.
 
-**The compile.** The container is compiled once. Circular dependencies fail the compile and are never worked around with proxies. With a cache directory, the compiled container is dumped with `PhpDumper` and later boots load the dumped class (FW-022, "Compiled and dumped container").
+**The compile.** The container is compiled at most once per boot; a boot that loads the dumped class does not compile. Circular dependencies fail the compile and are never worked around with proxies. With a cache directory, the compiled container is dumped with `PhpDumper` and later boots load the dumped class (FW-022, "Compiled and dumped container").
 
 **After the compile** (the container is frozen):
 
 1. The synthetic services are set.
-2. The facade slot receives the container.
+2. Each facade slot bound to this kernel receives the container.
 3. Each module's `register()` and `boot()` run. A module can resolve services while it boots but cannot add bindings.
 4. What happens when a module fails to boot is decided by a policy the consumer supplies.
 
-A facade swap (FW-022) is runtime state held by a registry service, not a binding. It does not change any definition, and it holds the same way on the compiled and on the dumped container.
+A facade swap (FW-022) is runtime state held by a registry service, not a binding. It does not change any definition, and it holds the same way on the compiled and on the dumped container. It lives until the swap is cleared or the container is discarded (`Container::reset()` included); a shared service first built while it is active keeps the swapped instance for the life of the container. The facade slot map that points at the container is static state from the closed list of FW-016.
 
 The module contract is minimal: governed module vocabulary, such as dependency cascades and distribution classes, lives in the products.
 
@@ -70,4 +70,4 @@ The module contract is minimal: governed module vocabulary, such as dependency c
 ## Consumer impact
 
 - **middag-io/moodle and middag-io/wordpress:** a host that builds its own `ContainerBuilder` follows the same order, calls `KernelPasses::register()` and the event registrar, and never sets a non-synthetic service after the compile. A host with a writable cache directory (Moodle's `localcachedir`, WordPress uploads or a configured path) passes it to the factory to get the dumped container.
-- **Demo and boilerplates:** modules add services through their extension and `build()`, never after the compile. Tests that need another implementation of an injected dependency replace the definition before the compile, or swap a facade accessor.
+- **Demo and boilerplates:** modules add services through their extension and `build()`, never after the compile. Tests that need another implementation of an injected dependency replace the definition before the compile, or swap the facade accessor before the consumer is built.
