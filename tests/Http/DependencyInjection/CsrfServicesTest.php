@@ -62,7 +62,10 @@ final class CsrfServicesTest extends TestCase
 
         $share = $container->getDefinition('middag.listener.csrf_token_share');
         self::assertSame(CsrfTokenShareListener::class, $share->getClass());
-        self::assertSame([['event' => KernelEvents::CONTROLLER, 'method' => '__invoke', 'priority' => 118]], $share->getTag('kernel.event_listener'));
+        self::assertSame([
+            ['event' => KernelEvents::CONTROLLER, 'method' => '__invoke', 'priority' => 118],
+            ['event' => KernelEvents::RESPONSE, 'method' => 'refresh', 'priority' => -90],
+        ], $share->getTag('kernel.event_listener'));
 
         $cookie = $container->getDefinition('middag.listener.xsrf_cookie');
         self::assertSame(XsrfCookieListener::class, $cookie->getClass());

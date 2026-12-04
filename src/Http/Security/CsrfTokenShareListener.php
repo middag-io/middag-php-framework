@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
@@ -30,6 +31,13 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * An anonymous GET of a public route therefore opens a session. A route that
  * opted out never touches the session through CSRF.
  *
+ * A login or logout rotates the session (new id) and clears the tokens inside
+ * the action, after the token was shared. {@see self::refresh()} runs on
+ * `kernel.response` (priority -90, before the cookie listener at -100) and, only
+ * when the session id changed during the request, asks the verifier again so the
+ * attribute, and with it the cookie, carries a token that validates in the
+ * migrated session. Without a rotation the attribute is left untouched.
+ *
  * It decides nothing: a request that reaches it was already accepted. The
  * composition registers it only when {@see AccessGate::csrfApplies()} is true.
  *
@@ -42,6 +50,11 @@ final readonly class CsrfTokenShareListener
 
     /** The name of the Inertia prop. */
     public const string PROP = 'csrfToken';
+
+    /** The request attributes remembered for {@see self::refresh()}. */
+    private const string TOKEN_ID_ATTRIBUTE = '_middag_csrf_token_id';
+
+    private const string SESSION_ID_ATTRIBUTE = '_middag_csrf_session_id';
 
     public function __construct(
         private CsrfTokenVerifierInterface $verifier,
@@ -70,5 +83,33 @@ final readonly class CsrfTokenShareListener
 
         InertiaManager::share(self::PROP, $token);
         $request->attributes->set(self::REQUEST_ATTRIBUTE, $token);
+
+        if ($request->hasSession()) {
+            $request->attributes->set(self::TOKEN_ID_ATTRIBUTE, $requirements->csrfTokenId);
+            $request->attributes->set(self::SESSION_ID_ATTRIBUTE, $request->getSession()->getId());
+        }
+    }
+
+    /**
+     * Re-reads the token when the action migrated the session (login, logout),
+     * so the response cookie does not carry a token the rotation invalidated.
+     */
+    #[AsEventListener(event: KernelEvents::RESPONSE, priority: -90)]
+    public function refresh(ResponseEvent $event): void
+    {
+        $request = $event->getRequest();
+        $sessionId = $request->attributes->get(self::SESSION_ID_ATTRIBUTE);
+        $tokenId = $request->attributes->get(self::TOKEN_ID_ATTRIBUTE);
+
+        if (!$event->isMainRequest() || !is_string($sessionId) || !is_string($tokenId) || !$request->hasSession()) {
+            return;
+        }
+
+        if ($request->getSession()->getId() === $sessionId) {
+            return;
+        }
+
+        $request->attributes->set(self::REQUEST_ATTRIBUTE, $this->verifier->getToken($request, $tokenId));
+        $request->attributes->set(self::SESSION_ID_ATTRIBUTE, $request->getSession()->getId());
     }
 }
