@@ -28,7 +28,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\DependencyInjection\ResettableServicePass;
 use Symfony\Component\HttpKernel\DependencyInjection\ServicesResetter;
-use Symfony\Component\HttpKernel\DependencyInjection\ServicesResetterInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
@@ -245,12 +244,20 @@ final class AbstractFacadeSemanticsTest extends TestCase
         $container->register(GreeterInterface::class, RealGreeter::class)
             ->setPublic(true)
             ->addTag('kernel.reset', ['method' => 'reset']);
-        $container->register('services_resetter', ServicesResetter::class)->setArguments([null, []]);
+        // The services resetter lives in the DependencyInjection component from Symfony 8.1, in HttpKernel on 7.4.
+        $resetter = class_exists(\Symfony\Component\DependencyInjection\ServicesResetter::class)
+            ? \Symfony\Component\DependencyInjection\ServicesResetter::class
+            : ServicesResetter::class;
+        $container->register('services_resetter', $resetter)->setArguments([null, []]);
         $container->register(Resets::class, Resets::class)
             ->setPublic(true)
             ->setArguments([new Reference('services_resetter')]);
         FacadeSwapPass::register($container, [GreeterFacade::class]);
-        $container->addCompilerPass(new ResettableServicePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -32);
+        // The pass lives in the DependencyInjection component from Symfony 8.1, in HttpKernel on 7.4.
+        $resettable = class_exists(\Symfony\Component\DependencyInjection\Compiler\ResettableServicePass::class)
+            ? \Symfony\Component\DependencyInjection\Compiler\ResettableServicePass::class
+            : ResettableServicePass::class;
+        $container->addCompilerPass(new $resettable(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -32);
         $container->compile();
 
         $real = $container->get(GreeterInterface::class);
@@ -431,7 +438,7 @@ final readonly class GreeterConsumer
 final readonly class Resets
 {
     public function __construct(
-        public ServicesResetterInterface $resetter,
+        public ResetInterface $resetter,
     ) {}
 }
 
