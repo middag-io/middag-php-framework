@@ -14,6 +14,7 @@ namespace Middag\Framework\Form\Validation;
 
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
+use Symfony\Component\Validator\Constraints\AbstractComparison;
 use Symfony\Component\Validator\Constraints\File;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 
@@ -60,7 +61,7 @@ final readonly class ViolationMessages
         $code = $violation->getCode();
         $key = $code !== null && isset(self::CODE_KEYS[$code]) ? self::CODE_KEYS[$code] : $this->keyMap->keyFor($violation);
 
-        return new FieldMessage((string) $violation->getMessage(), $key, 'validators', $this->params($violation));
+        return new FieldMessage($this->message($violation), $key, 'validators', $this->params($violation));
     }
 
     /**
@@ -71,7 +72,10 @@ final readonly class ViolationMessages
      * field: a password, a one-time code or a hidden field would otherwise
      * travel back in a 422 body or a flash message. The message text is
      * already resolved on the server and the ui does not translate, so the
-     * client has no use for the input.
+     * client has no use for the input. `file` (a server temp path) is never
+     * carried either, and neither is `compared_value` of a comparison against
+     * another property, which is another posted input (a password
+     * confirmation); the comparison against a constant keeps it.
      *
      * @return array<string, mixed>
      */
@@ -82,7 +86,7 @@ final readonly class ViolationMessages
         foreach ($violation->getParameters() as $name => $value) {
             $name = trim((string) $name, '{}% ');
 
-            if ($name === 'value') {
+            if (in_array($name, self::private($violation), true)) {
                 continue;
             }
 
@@ -94,6 +98,39 @@ final readonly class ViolationMessages
         }
 
         return $params;
+    }
+
+    /**
+     * The message text with the private values taken out of it.
+     */
+    private function message(ConstraintViolationInterface $violation): string
+    {
+        $message = (string) $violation->getMessage();
+
+        foreach ($violation->getParameters() as $name => $value) {
+            if (in_array(trim((string) $name, '{}% '), self::private($violation), true) && is_scalar($value) && (string) $value !== '') {
+                $message = str_replace((string) $value, '…', $message);
+            }
+        }
+
+        return $message;
+    }
+
+    /**
+     * Placeholder names that never leave the server.
+     *
+     * @return list<string>
+     */
+    private static function private(ConstraintViolationInterface $violation): array
+    {
+        $names = ['value', 'file'];
+        $constraint = $violation->getConstraint();
+
+        if ($constraint instanceof AbstractComparison && $constraint->propertyPath !== null) {
+            array_push($names, 'compared_value', 'compared_value_type');
+        }
+
+        return $names;
     }
 
     private function number(mixed $value): mixed
