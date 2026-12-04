@@ -21,14 +21,14 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * It follows Laravel's request input, with one scope difference: Laravel runs
  * `TrimStrings` and `ConvertEmptyStringsToNull` as global middleware, here they
- * run on this input only, so `#[MapRequestPayload]`, `#[MapQueryString]` and the
- * form engine are not affected (FW-019).
+ * run on this input only, so `#[MapRequestPayload]` and `#[MapQueryString]` are
+ * not affected (FW-019). The form engine does not read this input: it normalizes
+ * its own payload (`InputNormalizer`, trimming with {@see StringTrimmer} too).
  *
  * - **Merge.** The body wins on a key in both, as in Laravel's
  *   `$this->getInputSource()->all() + $this->query->all()`
- *   (`Illuminate\Http\Request::all()` and `InteractsWithInput`). The keys keep
- *   the query's order first (`array_replace`), where Laravel's `+` lists the body
- *   first: the values are the same. `getPayload()`
+ *   (`Illuminate\Http\Request::all()` and `InteractsWithInput`), so the body's
+ *   keys come first, then the query-only ones. `getPayload()`
  *   is the form body, or the decoded JSON body when the form body is empty.
  *   Uploaded files are not part of it (`$request->files`).
  * - **Trim.** `Illuminate\Foundation\Http\Middleware\TrimStrings`: whitespace and
@@ -54,9 +54,6 @@ final class RequestPayload
     /** Laravel's `TrimStrings::$except` default. */
     public const array DEFAULT_TRIM_EXCEPT = ['current_password', 'password', 'password_confirmation'];
 
-    /** `Illuminate\Support\Str::INVISIBLE_CHARACTERS`, as a character class body. */
-    private const string INVISIBLE_CHARACTERS = '\x{0009}\x{0020}\x{00A0}\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180E}\x{2000}-\x{200F}\x{202F}\x{205F}\x{2060}-\x{2064}\x{206A}-\x{206F}\x{3000}\x{2800}\x{3164}\x{FEFF}\x{FFA0}\x{1D159}\x{1D173}-\x{1D17A}';
-
     /**
      * @param list<string> $trimExcept keys (full dotted path, `*` wildcard) that are never trimmed
      *
@@ -78,19 +75,15 @@ final class RequestPayload
      */
     public static function merged(Request $request): array
     {
-        return array_replace($request->query->all(), $request->getPayload()->all());
+        return $request->getPayload()->all() + $request->query->all();
     }
 
     /**
-     * Laravel's `Str::trim()` with no character list: whitespace and invisible
-     * characters from both ends. A value that is not valid UTF-8 falls back to
-     * PHP's `trim()`, as Laravel does.
+     * Laravel's `Str::trim()` with no character list ({@see StringTrimmer}).
      */
     public static function trim(string $value): string
     {
-        $class = '\s' . self::INVISIBLE_CHARACTERS;
-
-        return preg_replace('~^[' . $class . ']+|[' . $class . ']+$~u', '', $value) ?? trim($value);
+        return StringTrimmer::trim($value);
     }
 
     /**
@@ -134,7 +127,7 @@ final class RequestPayload
                 return true;
             }
 
-            if (str_contains($pattern, '*') && preg_match('/^' . str_replace('\*', '.*', preg_quote($pattern, '/')) . '$/u', $path) === 1) {
+            if (str_contains($pattern, '*') && preg_match('#^' . str_replace('\*', '.*', preg_quote($pattern, '#')) . '\z#su', $path) === 1) {
                 return true;
             }
         }

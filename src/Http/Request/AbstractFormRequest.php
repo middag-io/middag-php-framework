@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Request;
 use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\FormRequestInterface;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Validator\Constraint;
@@ -183,35 +184,65 @@ abstract class AbstractFormRequest implements FormRequestInterface
         $declared = array_intersect_key($data, $rules);
 
         foreach ($declared as $field => $value) {
-            $collection = $this->collectionOf($rules[$field]);
-
-            if ($collection instanceof Assert\Collection && is_array($value)) {
-                $declared[$field] = $this->declared($value, $collection->fields);
-            }
+            $declared[$field] = $this->declaredValue($value, $rules[$field]);
         }
 
         return $declared;
     }
 
     /**
-     * The `Assert\Collection` among a field's constraints, looking inside
-     * `Optional` and `Required`.
+     * A field's value with every undeclared key removed from the collections
+     * its constraints declare, looking inside `Optional` and `Required`, each
+     * element of `All`, `Sequentially`, compound constraints and
+     * `AtLeastOneOf` (the keys of any of its alternatives stay).
      *
      * @param array<Constraint>|Constraint $constraints
      */
-    private function collectionOf(array|Constraint $constraints): ?Assert\Collection
+    private function declaredValue(mixed $value, array|Constraint $constraints): mixed
     {
-        foreach (is_array($constraints) ? $constraints : [$constraints] as $constraint) {
-            if ($constraint instanceof Assert\Collection) {
-                return $constraint;
-            }
-
-            if ($constraint instanceof Assert\Existence && ($inner = $this->collectionOf($constraint->constraints)) instanceof Assert\Collection) {
-                return $inner;
-            }
+        if (!is_array($value)) {
+            return $value;
         }
 
-        return null;
+        foreach (is_array($constraints) ? $constraints : [$constraints] as $constraint) {
+            $value = $this->declaredByConstraint($value, $constraint);
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @return array<array-key, mixed>
+     */
+    private function declaredByConstraint(array $value, Constraint $constraint): array
+    {
+        if ($constraint instanceof Assert\Collection) {
+            return $this->declared($value, $constraint->fields);
+        }
+
+        if ($constraint instanceof Assert\All) {
+            return array_map(fn (mixed $element): mixed => $this->declaredValue($element, $constraint->constraints), $value);
+        }
+
+        if ($constraint instanceof Assert\AtLeastOneOf) {
+            $union = [];
+
+            foreach ($constraint->constraints as $alternative) {
+                $union += $this->declaredByConstraint($value, $alternative);
+            }
+
+            return $constraint->constraints === [] ? $value : $union;
+        }
+
+        if ($constraint instanceof Assert\Existence || $constraint instanceof Assert\Sequentially || $constraint instanceof Assert\Compound) {
+            $inner = $this->declaredValue($value, $constraint->constraints);
+
+            return is_array($inner) ? $inner : $value;
+        }
+
+        return $value;
     }
 
     private function validator(): ValidatorInterface

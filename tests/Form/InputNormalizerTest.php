@@ -47,6 +47,32 @@ final class InputNormalizerTest extends TestCase
     }
 
     #[Test]
+    public function nulAndTheLateInvisibleCharactersAreTrimmed(): void
+    {
+        $out = $this->normalize([FieldFactory::text('a'), FieldFactory::text('b')], ['a' => "\0x\0", 'b' => "\u{2065}y\u{2065}"]);
+
+        self::assertSame(['a' => 'x', 'b' => 'y'], $out);
+    }
+
+    #[Test]
+    public function aLongRunOfWhitespaceIsTrimmedInLinearTime(): void
+    {
+        $previous = [ini_get('pcre.jit'), ini_get('pcre.backtrack_limit')];
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '5000');
+
+        try {
+            $out = $this->normalize([FieldFactory::text('a')], ['a' => 'a' . str_repeat(' ', 20000) . "b\u{00A0}"]);
+        } finally {
+            ini_set('pcre.jit', (string) $previous[0]);
+            ini_set('pcre.backtrack_limit', (string) $previous[1]);
+        }
+
+        // The trailing no-break space is gone: the trim did not fall back to trim().
+        self::assertSame(20002, strlen((string) $out['a']));
+    }
+
+    #[Test]
     public function trimRunsBeforeEmptyToNull(): void
     {
         self::assertSame(['a' => null], $this->normalize([FieldFactory::text('a')], ['a' => " \t\n"]));
@@ -86,6 +112,10 @@ final class InputNormalizerTest extends TestCase
         yield 'int, negative' => [FieldType::Int, '-7', -7];
 
         yield 'int, plus and leading zeros' => [FieldType::Int, '+007', 7];
+
+        yield 'int, negative zero' => [FieldType::Int, '-0', 0];
+
+        yield 'int, negative zeros' => [FieldType::Int, '-000', 0];
 
         yield 'int, not an integer' => [FieldType::Int, '4.5', '4.5'];
 

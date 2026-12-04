@@ -93,6 +93,7 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | A mapped DTO is validated before the action and a failure is the shared error | `tests/Http/ArgumentResolver/RequestPayloadMappingTest` | implemented |
 | One error shape: 422 body, or flash and 303; same messages in both | `tests/Http/EventListener/ValidationFailedListenerTest`, `tests/Http/Validation/ValidationErrorBagTest` | implemented |
 | An invalid form stays in its state and does not throw | `tests/Http/FormSubmissionKernelTest` | coded |
+| A submitted payload is normalized by the schema: trim (Laravel's `Str::trim()`, passwords never), `''` to `null`, typed values, read-only fields dropped | `tests/Form/InputNormalizerTest` | implemented |
 | A form request validates through `rules()` and throws the validation exception | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | implemented |
 | Conditional behaviour is schema data | `tests/Form/ConditionEvaluatorTest` | coded |

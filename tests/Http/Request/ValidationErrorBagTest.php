@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Request;
 
-use Middag\Framework\Http\Request\ValidationErrorBag;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;

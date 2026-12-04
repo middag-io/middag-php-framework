@@ -6,7 +6,7 @@ last-updated: 2026-12-04
 lang: en
 domains: [framework, http, forms]
 deciders: [leadership]
-decision: 'Controller arguments are resolved by the Symfony ArgumentResolver with the official value resolvers plus four own-named ones (route scalars, Inertia, Form, FormRequest); a DTO is mapped only by #[MapRequestPayload], #[MapQueryString] and #[MapUploadedFile] on a request serializer with snake_case names, and a 422 from them takes the same path as every other validation failure; AbstractFormRequest follows Laravel (query and body, body wins, trim, empty string to null); every controller is a tagged service and services reach actions through the Symfony controller locator, with closures and unregistered controllers as explicit errors.'
+decision: 'Controller arguments are resolved by the Symfony ArgumentResolver with the official value resolvers plus four own-named ones (route scalars, Inertia, Form, FormRequest); a DTO is mapped only by #[MapRequestPayload], #[MapQueryString] and #[MapUploadedFile] on a request serializer with snake_case names, and a 422 from them takes the same path as every other validation failure (one exception: a required `#[MapUploadedFile]` that is absent keeps Symfony's bare 422, with no field error); AbstractFormRequest follows Laravel (query and body, body wins, trim, empty string to null); every controller is a tagged service and services reach actions through the Symfony controller locator, with closures and unregistered controllers as explicit errors.'
 related: [FW-001, FW-003, FW-004, FW-006, FW-010, FW-020, FW-021, FW-022, FW-025]
 enforced_by:
   mdgstan: []
@@ -130,6 +130,8 @@ A DTO is a plain class. It is mapped only by Symfony's attributes, resolved by `
 | `#[MapQueryString]` | the query string only | 404 (Symfony's default) |
 | `#[MapUploadedFile]` | one named upload, or a list | 422 |
 
+A required `#[MapUploadedFile]` argument whose upload is absent is Symfony's bare 422 `HttpException`, with no `ValidationFailedException` behind it, so it has no field map and the client gets the plain HTTP error, not a field error. The framework keeps this as Symfony has it. To get a field error for a missing upload, declare the argument nullable and check it in the action, or use the form engine's `File` field with `required()`.
+
 The resolver is built with:
 
 - **Serializer.** The service `middag.request_serializer`, built by `SerializerFactory::create(new CamelCaseToSnakeCaseNameConverter(), [new JsonEncoder()])`. `create()` takes the encoders as a second argument, `list<EncoderInterface|DecoderInterface> $encoders = []`, and builds a serializer with no encoder when the list is empty. The service has the Symfony normalizers in Symfony's order, a `MetadataAwareNameConverter` over the camel-to-snake converter (a `#[SerializedName]` wins), the attribute metadata (`#[Context]`, `#[SerializedName]`) and the `JsonEncoder`. The encoder is required: `RequestPayloadValueResolver` calls `deserialize()` for a JSON body (`RequestPayloadValueResolver.php` 7.4 `:255`, 8.1 `:280`), which a serializer without encoders cannot do and would answer with 415. XML is not supported, and a request in XML gets 415. A product adds `XmlEncoder` by decorating the service. The serializer that renders Inertia props (FW-006) is a different service: it comes from `SerializerFactory::create()` with no name converter and no encoder, so it keeps the property names.
@@ -198,7 +200,7 @@ The framework's reference page for this ADR lists the three treatments.
 
 - **Input.** `input()` merges the query string and the body, and **the body wins**: `$request->getPayload()->all() + $request->query->all()`. This is Laravel's `$this->getInputSource()->all() + $this->query->all()`. `getPayload()` reads the form body, or decodes JSON when the body is JSON. A malformed or non-array JSON body is Symfony's `JsonException` (a `RequestExceptionInterface`), which the kernel turns into a 400. An empty body falls back to the query string.
 - **Normalization.** Applied inside `input()`, in Laravel's order: trim, then `''` to `null`.
-  - Trim removes whitespace and the invisible characters that `Illuminate\Support\Str::trim()` removes. The keys `password`, `current_password` and `password_confirmation` are never trimmed (Laravel's default `$except`). A subclass extends the list with `protected array $trimExcept`.
+  - Trim is `Illuminate\Support\Str::trim()`: whitespace, the invisible characters and `" \n\r\t\v\0"` are removed, with Laravel's linear expression (`StringTrimmer`). The `$except` keys are matched as `Str::is()` does. The keys `password`, `current_password` and `password_confirmation` are never trimmed (Laravel's default `$except`). A subclass extends the list with `protected array $trimExcept`.
   - Both steps run on nested arrays.
 - **Rules.** `rules()` returns `array<string, Constraint|list<Constraint>>` and runs as an `Assert\Collection` with extra fields allowed. `validated()` returns only the declared fields.
 - **Failure.** `validate()` throws `MiddagValidationException`, so it takes the response path above.
@@ -207,7 +209,7 @@ The framework's reference page for this ADR lists the three treatments.
   2. Authorization is `#[Auth]` on the action (FW-020). There is no `authorize()`.
   3. A failure is the 422 body or the Inertia flash and a 303 back. There are no `$redirect`, `$redirectRoute` or `$errorBag` properties and no redirect-back configuration. The error bag comes from `X-Inertia-Error-Bag`.
   4. Uploaded files are not part of `input()` or of the validated data. Use `#[MapUploadedFile]` or `$request->files`.
-- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` and the form engine are not affected. A DTO relies on the treatment in the previous section.
+- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` is not affected; a DTO relies on the treatment in the previous section. The form engine does not use `input()` either: it has its own normalization, `InputNormalizer` (FW-003), which trims with the same `StringTrimmer`.
 - **URL data.** The URL is part of the input, as in Laravel. The docblock and the reference page say so and tell the author to declare every field the action reads.
 
 ### The form engine
