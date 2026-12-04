@@ -949,9 +949,9 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
 `getFacadeAccessor()` names, resolved from the container given to
 `setFacadeContainer()`.
 
-- A method the service does not declare is handed to the service's
-  `__call()` when it has one; otherwise the call throws a
-  `BadMethodCallException`.
+- A method the service does not declare as public (missing, protected or
+  private) is handed to the service's `__call()` when it has one; otherwise
+  the call throws a `BadMethodCallException`, never a visibility `Error`.
 - `swap()` replaces the instance until it is cleared, and the swapped instance
   wins over the container whether caching is on or off.
 - `disableCache()` drops every resolved instance, swapped ones included, and
