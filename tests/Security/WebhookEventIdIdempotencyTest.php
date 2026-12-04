@@ -16,8 +16,8 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemInterface;
-use Psr\Cache\InvalidArgumentException;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\CacheItem;
 use Symfony\Contracts\Cache\CacheInterface;
 
 /**
@@ -66,8 +66,11 @@ final class WebhookEventIdIdempotencyTest extends TestCase
 
         self::assertSame(1, $runs);
 
-        $this->expectException(InvalidArgumentException::class);
-        $cache->get('webhook.' . $id, static fn (): bool => true);
+        // The raw id would be refused by the key validation; the hashed key the
+        // recipe uses has none of the reserved characters. Asserted directly:
+        // ArrayAdapter validates keys only when zend.assertions is on.
+        self::assertNotFalse(strpbrk('webhook.' . $id, CacheItem::RESERVED_CHARACTERS));
+        self::assertFalse(strpbrk('webhook.' . hash('xxh128', $id), CacheItem::RESERVED_CHARACTERS));
     }
 
     #[Test]
