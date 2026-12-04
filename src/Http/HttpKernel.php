@@ -46,6 +46,7 @@ use Middag\Framework\Http\Resolver\UidResolver;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Response\ThrowableResponseMapper;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
@@ -360,6 +361,10 @@ class HttpKernel implements HttpKernelInterface
             $symfonyRequest->attributes->add($parameters);
             unset($parameters['_controller'], $parameters['_route']);
             $symfonyRequest->attributes->set('_route_params', $parameters);
+
+            // The controller's error helpers attach their debug detail only
+            // when the host turned debug on for this kernel.
+            ErrorEnvelope::markDebug($symfonyRequest, $this->debug === true);
 
             // Execute Controller
             $resolved = $this->resolveController($controller, $symfonyRequest);
@@ -742,9 +747,11 @@ class HttpKernel implements HttpKernelInterface
     /**
      * Build the response for a failed validation.
      *
-     * JSON/XHR/API clients get a 422 with the field-level error map
-     * (`{message, errors:{field:…}}`, each structured message in the ui
-     * `FieldMessage` shape), consumed by API clients directly.
+     * JSON/XHR/API clients get a 422 with the error envelope plus the
+     * field-level error map (`{success: false, error: 'validation_failed',
+     * message, errors: {field: …}}`, each structured message in the ui
+     * `FieldMessage` shape), consumed by API clients directly. It is the
+     * framework's own shape, not RFC 9457 problem details.
      *
      * Browser/Inertia clients complete the post-redirect-get loop when a
      * {@see FlashBag} is bound: the errors are flashed to the session as a ui
@@ -779,12 +786,11 @@ class HttpKernel implements HttpKernelInterface
         // gets its field map nested under the bag name here.
         $errors = $serializer->serialize($exception->errors());
 
-        return new JsonResponse([
-            'success' => false,
-            'error' => 'validation_failed',
-            'message' => $exception->getMessage(),
-            'errors' => $errorBag !== null ? [$errorBag => $errors] : $errors,
-        ], $exception->getStatusCode());
+        return new JsonResponse(
+            ErrorEnvelope::body(ErrorEnvelope::VALIDATION_FAILED, $exception->getMessage())
+            + ['errors' => $errorBag !== null ? [$errorBag => $errors] : $errors],
+            $exception->getStatusCode(),
+        );
     }
 
     private function resolveTranslator(): TranslatorInterface

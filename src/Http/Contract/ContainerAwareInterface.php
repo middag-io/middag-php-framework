@@ -26,5 +26,9 @@ use Psr\Container\ContainerInterface;
  */
 interface ContainerAwareInterface
 {
-    public function setContainer(ContainerInterface $container): void;
+    /**
+     * Store the container and return the previous one, as Symfony's
+     * `AbstractController::setContainer()`.
+     */
+    public function setContainer(ContainerInterface $container): ?ContainerInterface;
 }
