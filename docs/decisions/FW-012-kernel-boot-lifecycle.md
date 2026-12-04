@@ -2,52 +2,72 @@
 title: 'Compiled container as the only resolver, frozen before modules boot'
 status: accepted
 date: 2026-03-29
-last-updated: 2026-11-04
+last-updated: 2026-12-04
 lang: en
 domains: [framework, kernel]
 deciders: [leadership]
-decision: 'A compiled container is the only resolver, frozen before modules boot; module failure handling is a pluggable policy.'
-related: [FW-011, FW-013, FW-016]
-supersedes: []
-superseded_by: null
+decision: 'A compiled Symfony container is the only resolver, built from discovery, framework defaults and module extensions, optionally dumped to a cache, and frozen before modules boot; module failure handling is a pluggable policy.'
+related: [FW-011, FW-013, FW-016, FW-022]
 enforced_by:
   mdgstan: []
-  docs: []
+  docs: [docs-middag-dev:docs/framework/reference/kernel-boot-lifecycle.md]
 ---
 
 # FW-012: Compiled container as the only resolver, frozen before modules boot
 
 ## Context
 
-A set of modules has to become a running process in one reliable sequence. Dependencies are resolved by convention, not wired by hand. No module may change bindings after other code depends on them. A broken module must not take the whole host down unless the consumer wants it to.
-
-## Considered Options
-
-1. A container that stays mutable at runtime, where modules may add bindings while they boot.
-2. A reflection scan of each module's whole source tree.
-3. Lazy proxies accepted as a way around circular dependencies.
-4. A fixed failure taxonomy built into the framework, such as a distribution enum.
-5. A compiled container as the only resolver, with discovery by convention and cycles rejected at compile time. The container is frozen before any module boots, the module contract is minimal, and failure handling is a pluggable policy. ← chosen
+A set of modules has to become a running process in one reliable sequence. Dependencies are resolved by the container, not wired by hand. No module may change bindings after other code depends on them. A broken module must not take the whole host down unless the consumer wants it to.
 
 ## Decision
 
-The container is compiled once and is the only way dependencies are resolved. Services are discovered by naming convention. Circular dependencies fail compilation and are never worked around with proxies. The container is frozen before any module's boot hook runs, so a module can resolve services while it boots but cannot add bindings. The module contract is minimal: governed module vocabulary, such as dependency cascades and distribution classes, lives downstream. What happens when a module fails to boot is decided by a policy the consumer supplies.
+The boot sequence has two phases, split by the compile.
 
-## Consequences
+**Before the compile** (the only time bindings change):
 
-- (+) Boot does not depend on the order modules load in.
-- (+) A circular dependency is a compile error, not a runtime surprise.
-- (+) Each consumer chooses whether a failed module aborts the boot or is isolated.
-- (−) Breaking a cycle can force a refactor, such as setter injection, a factory or splitting a responsibility.
-- (−) Anything a module needs bound has to be declared before the container is compiled.
-- (−) Facades read the compiled container statically, which is a bounded exception covered by FW-016.
+1. Synthetic definitions for what the host hands in (the container itself and host objects).
+2. `FrameworkDefaults::register()`, then `ServiceDiscovery` over the product's resource, then the product's `config/services.php` when it exists (FW-022).
+3. For each module, in dependency order: its container extension is registered and loaded, and its `build()` adds compiler passes (FW-022, "Product composition").
+4. `KernelPasses::register()` and the event dispatcher registrar (FW-007) add the framework's compiler passes.
 
-## Enforcement
+**The compile.** The container is compiled once. Circular dependencies fail the compile and are never worked around with proxies. With a cache directory, the compiled container is dumped with `PhpDumper` and later boots load the dumped class (FW-022, "Compiled and dumped container").
 
-| Decision clause | Verification | State |
+**After the compile** (the container is frozen):
+
+1. The synthetic services are set.
+2. The facade slot receives the container.
+3. Each module's `register()` and `boot()` run. A module can resolve services while it boots but cannot add bindings.
+4. What happens when a module fails to boot is decided by a policy the consumer supplies.
+
+A facade swap (FW-022) is runtime state held by a registry service, not a binding. It does not change any definition, and it holds the same way on the compiled and on the dumped container.
+
+The module contract is minimal: governed module vocabulary, such as dependency cascades and distribution classes, lives in the products.
+
+## Symfony/Laravel reference
+
+| Behaviour | Reference (7.4: `symfony/dependency-injection` and `symfony/http-kernel` v7.4.25; 8.1: v8.1.13) |
+|---|---|
+| A compiled builder refuses new non-synthetic services | DI `ContainerBuilder.php` `set()` 7.4 `:538-548`; 8.1 `:536-546` |
+| Extensions registered, then bundle `build()`, then compile | 7.4 HttpKernel `Kernel.php` `:662-663`, `:672`, `:682`; 8.1 DI `Kernel/KernelTrait.php` `:318-319`, `:330`, `:341` |
+| Dump into a config cache | 7.4 HttpKernel `Kernel.php` `:420-426`, `:709`; 8.1 DI `Kernel/KernelTrait.php` `:120`, `:359`, `:470`; DI `Dumper/PhpDumper.php` `dump()` 7.4 `:131`, 8.1 `:133` |
+| Cycles rejected at compile | DI `Compiler/PassConfig.php` (`CheckCircularReferencesPass`, optimization passes) 7.4 `:78`, 8.1 `:79` |
+
+## Deliberate exceptions
+
+- **The kernel is not Symfony's `Kernel`.** Hosts own the request entry and the process (a Moodle page, a WordPress hook), so the framework keeps its own `ContainerFactory` and boot sequence. Each step uses the Symfony piece that does the same job: extensions, compiler passes, `PhpDumper` and `ConfigCache`.
+- **Module boot failures go to a policy.** Symfony has no notion of a failed bundle. A host that runs third-party modules needs to choose between aborting and isolating.
+
+## Tests that prove it
+
+| Clause | Test | State |
 |---|---|---|
-| No binding after compile | test `tests/Kernel/ContainerFactoryLifecycleTest.php` (`addSyntheticAfterBuildThrowsLifecycleViolation`) | coded |
-| Module boot failures routed to the policy | tests `tests/Kernel/ContainerFactoryLifecycleTest.php` (`bootModulesBootsEachAndRoutesFailuresToThePolicy`), `tests/Kernel/Bootstrap/BootRethrowFailurePolicyTest.php`, `tests/Kernel/Bootstrap/BootIsolateFailurePolicyTest.php` | coded |
-| Discovery by convention | test `tests/Kernel/ServiceProviderDiscoveryTest.php` | coded |
-| Cycles rejected at compile | Symfony container compilation (no MIDDAG test) | coded |
-| Boot sequence, discovery suffixes, phase rules | doc `docs-middag-dev:docs/framework/reference/kernel-boot-lifecycle.md` | coded |
+| No binding after compile | `tests/Kernel/ContainerFactoryLifecycleTest` (`addSyntheticAfterBuildThrowsLifecycleViolation`) | coded |
+| Module boot failures routed to the policy | `tests/Kernel/ContainerFactoryLifecycleTest` (`bootModulesBootsEachAndRoutesFailuresToThePolicy`), `tests/Kernel/Bootstrap/BootRethrowFailurePolicyTest`, `tests/Kernel/Bootstrap/BootIsolateFailurePolicyTest` | coded |
+| Cycles rejected at compile | Symfony container compilation | coded |
+| Discovery, defaults and module extensions before the compile, in that order | `tests/Kernel/ServiceDiscoveryTest`, `tests/Kernel/Module/ModuleCompositionTest` | planned |
+| Dumped container used on later boots, same services as in memory | `tests/Kernel/CachedContainerParityTest` | planned |
+
+## Consumer impact
+
+- **middag-io/moodle and middag-io/wordpress:** a host that builds its own `ContainerBuilder` follows the same order, calls `KernelPasses::register()` and the event registrar, and never sets a non-synthetic service after the compile. A host with a writable cache directory (Moodle's `localcachedir`, WordPress uploads or a configured path) passes it to the factory to get the dumped container.
+- **Demo and boilerplates:** modules add services through their extension and `build()`, never after the compile. Tests that need another implementation of an injected dependency replace the definition before the compile, or swap a facade accessor.
