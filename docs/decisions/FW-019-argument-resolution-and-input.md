@@ -6,7 +6,7 @@ last-updated: 2026-12-04
 lang: en
 domains: [framework, http, forms]
 deciders: [leadership]
-decision: 'Controller arguments are resolved by the Symfony ArgumentResolver with the official value resolvers plus four own-named ones (route scalars, Inertia, Form, FormRequest); a DTO is mapped only by #[MapRequestPayload], #[MapQueryString] and #[MapUploadedFile] on a request serializer with snake_case names, and a 422 from them takes the same path as every other validation failure; AbstractFormRequest follows Laravel (query and body, body wins, trim, empty string to null); every controller is a tagged service and services reach actions through the Symfony controller locator, with closures and unregistered controllers as explicit errors.'
+decision: 'Controller arguments are resolved by the Symfony ArgumentResolver with the official value resolvers plus four own-named ones (route scalars, Inertia, Form, FormRequest); a DTO is mapped only by #[MapRequestPayload], #[MapQueryString] and #[MapUploadedFile] on a request serializer with snake_case names, and a 422 from them takes the same path as every other validation failure (one exception: a required `#[MapUploadedFile]` that is absent keeps Symfony's bare 422, with no field error); AbstractFormRequest follows Laravel (query and body, body wins, trim, empty string to null); every controller is a tagged service and services reach actions through the Symfony controller locator, with closures and unregistered controllers as explicit errors.'
 related: [FW-001, FW-003, FW-004, FW-006, FW-010, FW-020, FW-021, FW-022, FW-025]
 enforced_by:
   mdgstan: []
@@ -129,6 +129,8 @@ A DTO is a plain class. It is mapped only by Symfony's attributes, resolved by `
 | `#[MapRequestPayload]` | the body only: form, JSON and `+json` suffix formats by default | 422 |
 | `#[MapQueryString]` | the query string only | 404 (Symfony's default) |
 | `#[MapUploadedFile]` | one named upload, or a list | 422 |
+
+A required `#[MapUploadedFile]` argument whose upload is absent is Symfony's bare 422 `HttpException`, with no `ValidationFailedException` behind it, so it has no field map and the client gets the plain HTTP error, not a field error. The framework keeps this as Symfony has it. To get a field error for a missing upload, declare the argument nullable and check it in the action, or use the form engine's `File` field with `required()`.
 
 The resolver is built with:
 
