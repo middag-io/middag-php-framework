@@ -954,6 +954,27 @@ not adopted. Tests:
 `anOldSessionCookieDoesNotAuthenticateAfterLogout`, and
 `tests/Http/Session/SymfonySessionIntegrationTest::aPlantedSessionIdIsNotAdopted`.
 
+**#10. The queue never deserializes an arbitrary class.** `CommandSerializer`
+decodes only a class that implements `CommandInterface` and only the stamps on
+its closed list (`DelayStamp`, `RedeliveryStamp`, `ErrorDetailsStamp`,
+`SentToFailureTransportStamp` and the framework's own); it never calls
+`unserialize()`. A row with another class or another stamp is refused. Tests:
+`tests/Bus/CommandSerializerSecurityTest` and
+`tests/Bus/CommandSerializerStampsTest` (FW-008, "Serialized-payload contract").
+
+**#11. The HTTP client refuses private destinations.** The client that
+`HttpClientFactory::create()` returns checks the destination of every request
+and every redirect hop, pins the address it checked, and refuses a connection
+to another address: loopback, private, link-local and metadata addresses are
+refused, as literals, in IPv6-mapped, decimal or octal forms, or by name. The
+one opt-out is `allowPrivateNetwork: true` on that call. A host client uses the
+host's own protection through `DestinationGuardInterface`. Tests:
+`tests/Http/Client/HttpClientSsrfTest` (over real HTTP),
+`tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest`,
+`tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest`,
+`tests/Http/Client/GuardedHttpClientProxyTest` and the kit
+`tests/Conformance/HttpClientDecoratorDefaultsTest` (FW-023, "HTTP client").
+
 **#15. The resolver, the middleware and the action do not run before login and
 capability are decided.** A refused request never reaches the route middleware,
 the controller lifecycle, argument coercion or DTO validation: an anonymous
@@ -1593,6 +1614,42 @@ slot.
   kernels can share a process. Setting the same container again, or null,
   logs and clears nothing. Any facade accessor can be swapped: there is no
   list of protected services, as in Laravel.
+
+## Bus and scheduler
+
+The bus is Symfony Messenger and the scheduler is Symfony Scheduler, assembled by
+definitions that mirror FrameworkBundle (`MessengerServices`,
+`MessengerConfigurator`, `MessengerOptions`). Handlers use `#[AsMessageHandler]`;
+recurring work uses `#[RecurringCommand]`, which `RecurringCommandCatalog`
+exposes to a host. The worker is Symfony's `Worker`, built by `WorkerFactory`
+with the official listeners. A transport that is not synchronous needs a failure
+transport, or the compile fails. The decisions and their tests are in
+`docs/decisions/FW-008-command-bus-async-job-model.md`.
+
+## Infrastructure ports
+
+Each port is a Symfony contract; the decisions and their tests are in
+`docs/decisions/FW-023-infrastructure-services-on-symfony-contracts.md`.
+
+- **HTTP client:** `Symfony\Contracts\HttpClient\HttpClientInterface`, from
+  `HttpClientFactory::create()` (guarded, see Security defaults #11);
+  `createPsr18()` gives a PSR-18 client. Retries are a `RetryableHttpClient`
+  that runs through the guard.
+- **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
+  default. A host transport extends `AbstractHostTransport`.
+- **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound
+  `AdapterInterface`, a filesystem pool by default (in memory only in the
+  `test` environment).
+- **Translation:** Symfony's `TranslatorInterface`, plus
+  `TranslationProbeInterface::has()`.
+- **HMAC:** `SignatureVerifierInterface::verify()` and `verifyFresh()`, whose
+  timestamp must be part of the signed payload. An empty secret never verifies,
+  and the secret is a `#[\SensitiveParameter]`.
+
+Host adapters run the conformance kits `HttpClientDecoratorConformanceTestCase`,
+`MailTransportConformanceTestCase`, `CacheAdapterConformanceTestCase` and
+`TranslatorConformanceTestCase`, and for the bus `HostReceiverConformanceTestCase`
+and `HostTaskFailureSemanticsConformanceTestCase`.
 
 ## In-memory transport
 
