@@ -86,7 +86,7 @@ final class MessengerConsoleCommands
         self::define($container, self::FAILED_REMOVE, FailedMessagesRemoveCommand::class, [null, null, $phpSerializer]);
 
         self::define($container, self::DEBUG_SCHEDULER, DebugCommand::class, [
-            new ServiceLocatorArgument(new TaggedIteratorArgument('scheduler.schedule_provider', 'name', null, true)),
+            new ServiceLocatorArgument(new TaggedIteratorArgument('scheduler.schedule_provider', 'name', needsIndexes: true)),
         ]);
     }
 

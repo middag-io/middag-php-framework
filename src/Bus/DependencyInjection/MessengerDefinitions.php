@@ -301,10 +301,10 @@ final class MessengerDefinitions
     private static function registerScheduler(ContainerBuilder $container): void
     {
         $container->register('scheduler.messenger.service_call_message_handler', ServiceCallMessageHandler::class)
-            ->setArguments([new ServiceLocatorArgument(new TaggedIteratorArgument('scheduler.task', null, null, true))])
+            ->setArguments([new ServiceLocatorArgument(new TaggedIteratorArgument('scheduler.task', needsIndexes: true))])
             ->addTag(MessengerAutoconfiguration::HANDLER_TAG, ['sign' => true]);
 
-        $providers = new ServiceLocatorArgument(new TaggedIteratorArgument('scheduler.schedule_provider', 'name', null, true));
+        $providers = new ServiceLocatorArgument(new TaggedIteratorArgument('scheduler.schedule_provider', 'name', needsIndexes: true));
 
         $container->register('scheduler.messenger_transport_factory', SchedulerTransportFactory::class)
             ->setArguments([$providers, new Reference(SymfonyClockInterface::class)])
