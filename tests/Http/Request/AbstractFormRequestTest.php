@@ -12,13 +12,19 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Request;
 
-use Middag\Framework\Exception\MiddagDomainException;
+use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Request\AbstractFormRequest;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\TitleFormRequest;
+use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -132,17 +138,106 @@ final class AbstractFormRequestTest extends TestCase
         self::assertArrayHasKey('email', $errors);
     }
 
+    /**
+     * FW-019, security: malformed JSON is never read as "no input". It is
+     * Symfony's `JsonException` (a `RequestExceptionInterface`), which the
+     * kernel answers with a 400.
+     */
     #[Test]
-    public function rejectsAMalformedJsonBodyAsBadRequest(): void
+    public function malformedJsonBodyIsAJsonException(): void
     {
         $form = new FixtureFormRequest($this->jsonRequest('{"title": '), ['title' => new Assert\NotBlank()]);
 
-        try {
-            $form->validate();
-            self::fail('Expected MiddagDomainException');
-        } catch (MiddagDomainException $middagDomainException) {
-            self::assertSame(400, $middagDomainException->getStatusCode());
-        }
+        $this->expectException(JsonException::class);
+
+        $form->validate();
+    }
+
+    #[Test]
+    public function aMalformedJsonBodyIsA400ThroughTheKernel(): void
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
+            $container->register(TitleFormRequest::class, TitleFormRequest::class)->setAutoconfigured(true);
+            $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
+        });
+
+        $this->expectException(BadRequestHttpException::class);
+
+        $harness->handle($this->jsonRequest('{"title": '), ProbeController::class . '::formRequest');
+    }
+
+    #[Test]
+    public function aFormRequestWithoutARequestIsALogicException(): void
+    {
+        $form = new class extends AbstractFormRequest {
+            public function rules(): array
+            {
+                return [];
+            }
+        };
+
+        $this->expectException(LogicException::class);
+
+        $form->input();
+    }
+
+    /**
+     * FW-019, security: no field that `rules()` leaves out comes back in
+     * `validated()`, whatever the client sends, at the top level or inside a
+     * declared nested collection.
+     */
+    #[Test]
+    public function undeclaredFieldsNeverComeBackInValidated(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request([
+                'title' => 'Hello',
+                'is_admin' => '1',
+                'role' => 'root',
+                'address' => ['city' => 'Rio', 'owner_id' => '7'],
+                'tags' => ['a', 'b'],
+            ]),
+            [
+                'title' => new Assert\NotBlank(),
+                'address' => new Assert\Collection(['city' => new Assert\NotBlank()], allowExtraFields: true),
+                'tags' => new Assert\Optional(new Assert\Count(min: 1)),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame(['title' => 'Hello', 'address' => ['city' => 'Rio'], 'tags' => ['a', 'b']], $form->validated());
+        self::assertArrayNotHasKey('is_admin', $form->validated());
+        self::assertArrayNotHasKey('role', $form->validated());
+    }
+
+    #[Test]
+    public function aFieldSentInTheQueryStringButNotDeclaredIsNotValidated(): void
+    {
+        $form = new FixtureFormRequest(
+            Request::create('/x?is_admin=1&title=Hi', 'POST', ['note' => 'n']),
+            ['title' => new Assert\NotBlank()],
+        );
+
+        $form->validate();
+
+        self::assertSame(['title' => 'Hi'], $form->validated());
+    }
+
+    #[Test]
+    public function aSubclassExtendsTheTrimExceptList(): void
+    {
+        $form = new class extends AbstractFormRequest {
+            protected array $trimExcept = ['pin', 'card.*'];
+
+            public function rules(): array
+            {
+                return [];
+            }
+        };
+        $form->initialize($this->request(['pin' => ' 12 ', 'card' => ['number' => ' 4 '], 'name' => ' Ada ', 'password' => ' p ']));
+
+        self::assertSame(['pin' => ' 12 ', 'card' => ['number' => ' 4 '], 'name' => 'Ada', 'password' => ' p '], $form->input());
     }
 
     #[Test]

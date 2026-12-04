@@ -13,11 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\ArgumentResolver;
 
 use Middag\Framework\Http\Contract\FormRequestInterface;
+use Middag\Framework\Http\Request\AbstractFormRequest;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Exception\NearMissValueResolverException;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * Resolves an argument whose type is a form request class.
@@ -38,6 +40,7 @@ final readonly class FormRequestValueResolver implements ValueResolverInterface
 
     public function __construct(
         private ContainerInterface $locator,
+        private ?ValidatorInterface $validator = null,
     ) {}
 
     /**
@@ -57,6 +60,10 @@ final readonly class FormRequestValueResolver implements ValueResolverInterface
 
         $formRequest = $this->locator->get($type);
         assert($formRequest instanceof FormRequestInterface);
+
+        if ($this->validator instanceof ValidatorInterface && $formRequest instanceof AbstractFormRequest) {
+            $formRequest->useValidator($this->validator);
+        }
 
         $formRequest->initialize($request);
         $formRequest->validate();

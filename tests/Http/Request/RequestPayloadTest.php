@@ -12,16 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Request;
 
-use Middag\Framework\Exception\MiddagDomainException;
 use Middag\Framework\Http\Request\RequestPayload;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Exception\JsonException;
+use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
  * The single source of truth for request input: merges query + body (+ JSON),
- * decodes JSON strictly, and normalises blank strings to null.
+ * decodes JSON strictly (a JsonException), trims, and normalises blank strings to null.
  *
  * @internal
  */
@@ -53,30 +54,43 @@ final class RequestPayloadTest extends TestCase
     }
 
     #[Test]
-    public function whitespaceOnlyJsonBodyFallsBackToTheQueryString(): void
+    public function anEmptyBodyFallsBackToTheQueryString(): void
     {
-        $request = $this->jsonRequest('/api?page=2', '   ');
+        $request = $this->jsonRequest('/api?page=2', '');
 
         $this->assertSame(['page' => '2'], RequestPayload::extract($request));
     }
 
     #[Test]
-    public function nonArrayJsonBodyIsIgnoredInFavourOfTheQueryString(): void
+    public function aJsonBodyThatIsNotAnArrayIsAJsonException(): void
     {
-        // A bare JSON scalar decodes fine but is not a key/value map.
         $request = $this->jsonRequest('/api?q=1', '"just-a-string"');
 
-        $this->assertSame(['q' => '1'], RequestPayload::extract($request));
+        $this->expectException(JsonException::class);
+
+        RequestPayload::extract($request);
     }
 
+    /**
+     * FW-019, security: a body that is not valid JSON is never dropped silently
+     * (the action would validate the query string alone); it is Symfony's
+     * `JsonException`, a `RequestExceptionInterface` that the kernel makes a 400.
+     */
     #[Test]
-    public function malformedJsonBodyRaisesADomainException(): void
+    public function malformedJsonBodyIsAJsonException(): void
     {
         $request = $this->jsonRequest('/api', '{ not valid json');
 
-        $this->expectException(MiddagDomainException::class);
+        $this->expectException(JsonException::class);
+        $this->expectExceptionMessage('Could not decode request body.');
 
         RequestPayload::extract($request);
+    }
+
+    #[Test]
+    public function aJsonExceptionIsARequestExceptionTheKernelAnswersWith400(): void
+    {
+        $this->assertInstanceOf(RequestExceptionInterface::class, new JsonException('x'));
     }
 
     #[Test]

@@ -14,6 +14,8 @@ namespace Middag\Framework\Tests\Http\ArgumentResolver;
 
 use Middag\Framework\Http\ArgumentResolver\FormValueResolver;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\Greeter;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\RecordingForm;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -100,6 +102,35 @@ final class FormValueResolverTest extends TestCase
 
         self::assertInstanceOf(RecordingForm::class, $first);
         self::assertNotSame($first, $second, 'a form is a non-shared service');
+    }
+
+    /**
+     * FW-003: a form request is never required for a form or for a mapped DTO.
+     * Nothing tagged `middag.form_request` is registered here, and both still
+     * resolve.
+     */
+    #[Test]
+    public function aFormAndAMappedDtoNeedNoFormRequestService(): void
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
+            $container->register(RecordingForm::class, RecordingForm::class)->setAutoconfigured(true)->setShared(false);
+            $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
+            $container->getDefinition('argument_resolver.form')->setPublic(true);
+        });
+
+        self::assertSame([], $harness->container->findTaggedServiceIds('middag.form_request'));
+
+        $resolver = $harness->container->get('argument_resolver.form');
+        self::assertInstanceOf(FormValueResolver::class, $resolver);
+        [$form] = $resolver->resolve(Request::create('/x', 'POST', ['title' => 'A']), $this->argument());
+        self::assertInstanceOf(RecordingForm::class, $form);
+        self::assertTrue($form->validated);
+
+        $harness->handle(Request::create('/', 'POST', ['price' => '5', 'full_name' => 'Ada']), ProbeController::class . '::payload');
+
+        $probe = $harness->container->get(ProbeController::class);
+        self::assertInstanceOf(ProbeController::class, $probe);
+        self::assertInstanceOf(PayloadDto::class, $probe->received[0]);
     }
 
     private function resolver(): FormValueResolver

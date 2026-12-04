@@ -13,9 +13,9 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Request;
 
 use LogicException;
-use Middag\Framework\Exception\MiddagDomainException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\FormRequestInterface;
+use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -23,15 +23,35 @@ use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
- * Base form request validated with the Symfony Validator.
+ * Base form request validated with the Symfony Validator, shaped after
+ * Laravel's `Illuminate\Foundation\Http\FormRequest` (FW-019, FW-003).
  *
  * Subclasses declare `rules()` returning a map of field => Symfony constraint(s).
  * `FormRequestValueResolver` fetches the subclass service, calls `initialize()` with
  * the dispatched request and then `validate()` before the controller action runs; failure throws `MiddagValidationException`
  * (HTTP 422) carrying a `field => message(s)` error map.
  *
+ * Input ({@see self::input()}) is the query string and the body merged with the
+ * body winning, then normalized like Laravel's global middleware does, but for
+ * this input only: `Illuminate\Foundation\Http\Middleware\TrimStrings` (the
+ * keys `password`, `current_password` and `password_confirmation` are never
+ * trimmed; a subclass extends the list with `$trimExcept`) and then
+ * `Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull`, on nested
+ * arrays too. The URL query is part of the input, as in Laravel: declare every
+ * field the action reads, because only declared fields reach `validated()`.
+ *
  * Input is validated as an `Assert\Collection`: each declared field must be
  * present unless wrapped in `Assert\Optional`, and extra input keys are ignored.
+ *
+ * Differences from Laravel, all deliberate:
+ *
+ * 1. Rules are Symfony constraints, not Laravel rule strings.
+ * 2. Authorization is `#[Auth]` on the action (FW-020); there is no `authorize()`.
+ * 3. A failure is the 422 body or the Inertia flash and a 303 back; there are no
+ *    `$redirect`, `$redirectRoute` or `$errorBag` properties and no redirect-back
+ *    configuration (the error bag comes from `X-Inertia-Error-Bag`).
+ * 4. Uploaded files are not part of the input or of the validated data; use
+ *    `#[MapUploadedFile]` or `$request->files`.
  *
  * ```php
  * use Symfony\Component\Validator\Constraints as Assert;
@@ -50,7 +70,18 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 abstract class AbstractFormRequest implements FormRequestInterface
 {
+    /**
+     * Keys that are never trimmed, in addition to Laravel's default
+     * (`password`, `current_password`, `password_confirmation`). A key is matched
+     * by its full dotted path (`user.pin`); `*` stands for any characters.
+     *
+     * @var list<string>
+     */
+    protected array $trimExcept = [];
+
     protected ?Request $request = null;
+
+    private ?ValidatorInterface $validator = null;
 
     /** @var array<string, mixed> */
     private array $validatedData = [];
@@ -88,11 +119,14 @@ abstract class AbstractFormRequest implements FormRequestInterface
             throw new MiddagValidationException('Validation failed', (new ValidationErrorBag())->fromViolations($violations));
         }
 
-        $this->validatedData = array_intersect_key($data, $rules);
+        $this->validatedData = $this->declared($data, $rules);
     }
 
     /**
-     * Get only the validated data (the declared fields present in the input).
+     * Get only the validated data: the declared fields present in the input.
+     * A field that `rules()` does not declare never comes back, however it was
+     * sent (no mass assignment); a field declared with a nested
+     * `Assert\Collection` is filtered to the keys of that collection too.
      *
      * @return array<string, mixed>
      */
@@ -102,15 +136,18 @@ abstract class AbstractFormRequest implements FormRequestInterface
     }
 
     /**
-     * Get all input data from the request (query + body + JSON).
+     * Get the input of the request: the query string and the body merged (the
+     * body wins), trimmed, with `''` turned into `null`, nested arrays included.
+     * Uploaded files are not input.
      *
-     * A body declared as `application/json` is decoded strictly: malformed JSON
-     * raises a {@see MiddagDomainException} (HTTP 400) instead of being silently
-     * dropped. An empty body falls back to the query string.
+     * A malformed JSON body (or one that decodes to a scalar) is Symfony's
+     * {@see JsonException}, which the kernel answers with a 400. An empty body
+     * falls back to the query string.
      *
      * @return array<string, mixed>
      *
-     * @throws MiddagDomainException when the JSON body is present but malformed
+     * @throws JsonException  when the body is not a JSON object or array
+     * @throws LogicException when `initialize()` has not run
      */
     public function input(): array
     {
@@ -118,11 +155,64 @@ abstract class AbstractFormRequest implements FormRequestInterface
             throw new LogicException(sprintf('Form request "%s" has no request: initialize() runs before validate().', static::class));
         }
 
-        return RequestPayload::extract($this->request);
+        return RequestPayload::extract($this->request, [...RequestPayload::DEFAULT_TRIM_EXCEPT, ...$this->trimExcept]);
+    }
+
+    /**
+     * Use the container's validator (attribute mapping, service constraint
+     * validators, the bound translator). `FormRequestValueResolver` calls it
+     * before `validate()`; without it the request falls back to a plain Symfony
+     * validator.
+     */
+    public function useValidator(ValidatorInterface $validator): void
+    {
+        $this->validator = $validator;
+    }
+
+    /**
+     * @param array<string, mixed>                                                $data
+     * @param array<array-key, mixed>|array<string, array<Constraint>|Constraint> $rules
+     *
+     * @return array<string, mixed>
+     */
+    private function declared(array $data, array $rules): array
+    {
+        $declared = array_intersect_key($data, $rules);
+
+        foreach ($declared as $field => $value) {
+            $collection = $this->collectionOf($rules[$field]);
+
+            if ($collection instanceof Assert\Collection && is_array($value)) {
+                $declared[$field] = $this->declared($value, $collection->fields);
+            }
+        }
+
+        return $declared;
+    }
+
+    /**
+     * The `Assert\Collection` among a field's constraints, looking inside
+     * `Optional` and `Required`.
+     *
+     * @param array<Constraint>|Constraint $constraints
+     */
+    private function collectionOf(array|Constraint $constraints): ?Assert\Collection
+    {
+        foreach (is_array($constraints) ? $constraints : [$constraints] as $constraint) {
+            if ($constraint instanceof Assert\Collection) {
+                return $constraint;
+            }
+
+            if ($constraint instanceof Assert\Existence && ($inner = $this->collectionOf($constraint->constraints)) instanceof Assert\Collection) {
+                return $inner;
+            }
+        }
+
+        return null;
     }
 
     private function validator(): ValidatorInterface
     {
-        return Validation::createValidator();
+        return $this->validator ??= Validation::createValidator();
     }
 }

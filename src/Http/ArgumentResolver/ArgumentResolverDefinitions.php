@@ -112,7 +112,7 @@ final class ArgumentResolverDefinitions
         self::registerResolver($container, 'argument_resolver.session', SessionValueResolver::class, 120);
 
         self::registerResolver($container, 'argument_resolver.inertia', InertiaValueResolver::class, 110, [new Reference(self::INERTIA_LOCATOR)]);
-        self::registerResolver($container, 'argument_resolver.form_request', FormRequestValueResolver::class, 110, [new Reference(self::FORM_REQUEST_LOCATOR)]);
+        self::registerResolver($container, 'argument_resolver.form_request', FormRequestValueResolver::class, 110, [new Reference(self::FORM_REQUEST_LOCATOR), new Reference('validator', ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
         self::registerResolver($container, 'argument_resolver.form', FormValueResolver::class, 110, [new Reference(self::FORM_LOCATOR)]);
 
         self::registerResolver($container, 'argument_resolver.backed_enum_resolver', BackedEnumValueResolver::class, 100);
