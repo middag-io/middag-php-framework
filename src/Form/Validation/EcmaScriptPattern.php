@@ -53,20 +53,27 @@ final class EcmaScriptPattern
      * escape sequence the source already holds (including `\/`) keeps its
      * meaning.
      *
-     * With `$unicode` (the `u` and `v` flags, which the browser applies to an
-     * HTML `pattern` attribute) `\u{X...}` is a code point.
+     * With `$unicode` (the `v` flag, which the browser applies to an HTML
+     * `pattern` attribute) `\u{X...}` is a code point and the stricter grammar
+     * of that mode applies: a pattern the browser would reject (a lone `{` or
+     * `}`, `{,n}`, an unescaped `-` at a class edge, an unescaped `( ) { } / |`
+     * or a doubled punctuator in a class, an identity escape such as `\-`
+     * outside a class, a back reference to a group that does not exist) is
+     * refused, and so is the class-set syntax the server cannot reproduce
+     * (nested classes, `&&`, `--`, `\q{}`).
      */
     public static function toPcre(string $pattern, bool $unicode = false): ?string
     {
         $out = '';
         $length = strlen($pattern);
         $inClass = false;
+        $groups = $unicode ? self::captureGroups($pattern) : null;
 
         for ($i = 0; $i < $length; ++$i) {
             $char = $pattern[$i];
 
             if ($char === '\\') {
-                $escape = self::translateEscape($pattern, $i, $inClass, $unicode);
+                $escape = self::translateEscape($pattern, $i, $inClass, $unicode, $groups);
 
                 if ($escape === null) {
                     return null;
@@ -99,6 +106,14 @@ final class EcmaScriptPattern
                     } elseif (substr($pattern, $i + 1, 2) === '^]') {
                         $out .= '[\s\S]';
                         $i += 2;
+                    } elseif ($unicode) {
+                        $class = self::translateClassSet($pattern, $i, $groups);
+
+                        if ($class === null) {
+                            return null;
+                        }
+
+                        $out .= $class;
                     } else {
                         $inClass = true;
                         $out .= '[';
@@ -156,6 +171,33 @@ final class EcmaScriptPattern
 
                     break;
 
+                case '{':
+                    if ($unicode) {
+                        // Under "u"/"v" a brace is only ever a quantifier: {n}, {n,} or {n,m}.
+                        if (preg_match('/\G\{[0-9]+(?:,[0-9]*)?\}/', $pattern, $m, 0, $i) !== 1) {
+                            return null;
+                        }
+
+                        $out .= $m[0];
+                        $i += strlen($m[0]) - 1;
+
+                        break;
+                    }
+
+                    $out .= $char;
+
+                    break;
+
+                case '}':
+                case ']':
+                    if ($unicode) {
+                        return null;
+                    }
+
+                    $out .= $char;
+
+                    break;
+
                 default:
                     $out .= $char;
             }
@@ -168,8 +210,10 @@ final class EcmaScriptPattern
      * Translate the escape sequence that starts at `$i` (the backslash),
      * advancing `$i` to its last byte, or return null when ECMAScript and PCRE
      * read it differently and it has no translation.
+     *
+     * @param null|array{int, list<string>} $groups the capture group count and names (Unicode mode only)
      */
-    private static function translateEscape(string $pattern, int &$i, bool $inClass, bool $unicode): ?string
+    private static function translateEscape(string $pattern, int &$i, bool $inClass, bool $unicode, ?array $groups = null): ?string
     {
         if ($i + 1 >= strlen($pattern)) {
             return null;
@@ -184,6 +228,12 @@ final class EcmaScriptPattern
             case 'W':
             case 'b':
             case 'B':
+                if ($inClass && $unicode && $char === 'B') {
+                    return null;
+                }
+
+                return '\\' . $char;
+
             case 't':
             case 'n':
             case 'r':
@@ -228,11 +278,36 @@ final class EcmaScriptPattern
 
             case 'k':
                 // A named back reference, "\k<name>", reads the same in PCRE.
+                if ($groups !== null) {
+                    // Under "u"/"v" the name must exist (and a class cannot hold one).
+                    if ($inClass || preg_match('/\G<([^>]*)>/', $pattern, $m, 0, $i + 1) !== 1 || !in_array($m[1], $groups[1], true)) {
+                        return null;
+                    }
+
+                    $i += strlen($m[0]);
+
+                    return '\k<' . $m[1] . '>';
+                }
+
                 return substr($pattern, $i + 1, 1) === '<' ? '\k' : null;
         }
 
         if ($char >= '1' && $char <= '9') {
-            return '\\' . $char;
+            if ($groups === null) {
+                return '\\' . $char;
+            }
+
+            // Under "u"/"v" a back reference must name an existing group.
+            preg_match('/\G[0-9]*/', $pattern, $m, 0, $i + 1);
+            $number = (int) ($char . $m[0]);
+
+            if ($inClass || $number > $groups[0]) {
+                return null;
+            }
+
+            $i += strlen($m[0]);
+
+            return '\g{' . $number . '}';
         }
 
         // Any other letter or digit is either PCRE-only (\A, \z, \Q, \p, ...)
@@ -242,8 +317,146 @@ final class EcmaScriptPattern
             return null;
         }
 
+        if ($unicode) {
+            // Under "u"/"v" only a syntax character (or "/") can be escaped, and
+            // in a class also the reserved punctuators and "-".
+            $allowed = '^$\.*+?()[]{}|/' . ($inClass ? '&-!#%,:;<=>@`~' : '');
+
+            return str_contains($allowed, $char) ? '\\' . $char : null;
+        }
+
         // An escaped syntax character (or "/", or a non-ASCII byte) is literal in both.
         return '\\' . $char;
+    }
+
+    /**
+     * Count the capture groups and collect the group names of a pattern.
+     *
+     * @return array{int, list<string>}
+     */
+    private static function captureGroups(string $pattern): array
+    {
+        $count = 0;
+        $names = [];
+        $length = strlen($pattern);
+        $inClass = false;
+
+        for ($i = 0; $i < $length; ++$i) {
+            $char = $pattern[$i];
+
+            if ($char === '\\') {
+                ++$i;
+            } elseif ($inClass) {
+                $inClass = $char !== ']';
+            } elseif ($char === '[') {
+                $inClass = true;
+            } elseif ($char === '(') {
+                if (preg_match('/\G\(\?<([A-Za-z_$][A-Za-z0-9_$]*)>/', $pattern, $m, 0, $i) === 1) {
+                    ++$count;
+                    $names[] = $m[1];
+                } elseif (substr($pattern, $i + 1, 1) !== '?') {
+                    ++$count;
+                }
+            }
+        }
+
+        return [$count, $names];
+    }
+
+    /**
+     * Translate a character class under the `v` flag (with `$i` on the "["),
+     * advancing `$i` to its "]", or return null when the browser would reject
+     * it or it uses class-set syntax with no translation (nested classes,
+     * `&&`, `--`, `\q{}`).
+     *
+     * @param null|array{int, list<string>} $groups
+     */
+    private static function translateClassSet(string $pattern, int &$i, ?array $groups): ?string
+    {
+        $length = strlen($pattern);
+        $j = $i + 1;
+        $out = '[';
+
+        if (substr($pattern, $j, 1) === '^') {
+            $out .= '^';
+            ++$j;
+        }
+
+        while ($j < $length && $pattern[$j] !== ']') {
+            $first = self::translateClassAtom($pattern, $j, $groups);
+
+            if ($first === null) {
+                return null;
+            }
+
+            if (substr($pattern, $j, 1) !== '-') {
+                $out .= $first[0];
+
+                continue;
+            }
+
+            // A range: both ends must be single characters ("--" and an edge "-" are refused).
+            ++$j;
+            $last = $j < $length ? self::translateClassAtom($pattern, $j, $groups) : null;
+
+            if ($last === null || !$first[1] || !$last[1]) {
+                return null;
+            }
+
+            $out .= $first[0] . '-' . $last[0];
+        }
+
+        if ($j >= $length) {
+            return null;
+        }
+
+        $i = $j;
+
+        return $out . ']';
+    }
+
+    /**
+     * Read one class atom at `$j` (advancing it): its PCRE text and whether it
+     * is a single character (a range end) rather than a set such as `\d`.
+     *
+     * @param null|array{int, list<string>} $groups
+     *
+     * @return null|array{string, bool}
+     */
+    private static function translateClassAtom(string $pattern, int &$j, ?array $groups): ?array
+    {
+        $char = $pattern[$j];
+
+        if ($char === '\\') {
+            $letter = substr($pattern, $j + 1, 1);
+            $escape = self::translateEscape($pattern, $j, true, true, $groups);
+
+            if ($escape === null) {
+                return null;
+            }
+
+            ++$j;
+
+            return [$escape, !in_array($letter, ['d', 'D', 'w', 'W', 's', 'S'], true)];
+        }
+
+        // Syntax characters need an escape in a class, and "-" only joins a range.
+        if (str_contains('()[]{}/|-', $char)) {
+            return null;
+        }
+
+        // A doubled punctuator is reserved (it would start a set operation).
+        if (str_contains('&!#$%*+,.:;<=>?@^`~', $char) && substr($pattern, $j + 1, 1) === $char) {
+            return null;
+        }
+
+        if (preg_match('/\G./su', $pattern, $m, 0, $j) !== 1) {
+            $m = [$char];
+        }
+
+        $j += strlen($m[0]);
+
+        return [$m[0] === '^' ? '\^' : $m[0], true];
     }
 
     /**
