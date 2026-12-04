@@ -816,10 +816,10 @@ and for a route closure.
   | 405 | `method_not_allowed` |
   | 422 | `validation_failed` |
   | any other 4xx | `http_error` |
-  | 403 of a request whose CSRF token does not match (reserved) | `csrf_token_mismatch` |
+  | reserved for the CSRF check | `csrf_token_mismatch` |
 
-  `csrf_token_mismatch` is reserved: no status maps to it, and only the CSRF
-  check writes it. Each status line is tested in `ApiErrorResponseKernelTest`.
+  `csrf_token_mismatch` is reserved for the CSRF check; no status maps to it.
+  `ApiErrorResponseKernelTest` tests each line of the table.
 - Below 500, the response carries the exception's message: a
   `MiddagException`'s own message, or the message of a Symfony HTTP exception
   (its status text when that message is empty).

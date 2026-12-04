@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http\Controller;
 
 use Middag\Framework\Http\Controller\ApiResponses;
 use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Tests\Http\Fixture\ErrorApiController;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
@@ -38,6 +39,7 @@ use Symfony\Component\Routing\RouteCollection;
  */
 #[CoversClass(HttpKernel::class)]
 #[CoversTrait(ApiResponses::class)]
+#[CoversClass(ErrorEnvelope::class)]
 final class ApiErrorResponseKernelTest extends TestCase
 {
     #[Test]
@@ -126,6 +128,18 @@ final class ApiErrorResponseKernelTest extends TestCase
         yield 'other 4xx from a Symfony HTTP exception' => ['GET', '/conflict', 409, 'http_error'];
 
         yield 'other 4xx from errorResponse()' => ['GET', '/client-error', 400, 'http_error'];
+    }
+
+    #[Test]
+    public function theCsrfCodeIsReservedAndNoStatusMapsToIt(): void
+    {
+        $this->assertSame('csrf_token_mismatch', ErrorEnvelope::CSRF_TOKEN_MISMATCH);
+
+        foreach (range(100, 599) as $status) {
+            $this->assertNotSame(ErrorEnvelope::CSRF_TOKEN_MISMATCH, ErrorEnvelope::errorCode($status), (string) $status);
+        }
+
+        $this->assertSame('forbidden', ErrorEnvelope::errorCode(403));
     }
 
     #[Test]
