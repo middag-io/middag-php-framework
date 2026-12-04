@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
 use Middag\Framework\Http\Console\RoutesAccessCommand;
@@ -22,6 +23,7 @@ use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Controller\LocatorControllerResolver;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
+use Middag\Framework\Http\DependencyInjection\CsrfServices;
 use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\ControllerResultListener;
 use Middag\Framework\Http\EventListener\CorsListener;
@@ -40,8 +42,16 @@ use Middag\Framework\Http\Routing\RequestContextHolder;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
-use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Http\Session\FlashedErrors;
+use Middag\Framework\Http\Session\FlashShareListener;
+use Middag\Framework\Http\Session\HostSessionStorage;
+use Middag\Framework\Http\Session\RequestSessionListener;
+use Middag\Framework\Http\Session\SaveSessionListener;
+use Middag\Framework\Http\Session\SessionCacheControlListener;
+use Middag\Framework\Http\Session\SessionStorageFactory;
+use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
@@ -61,6 +71,10 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\ExpressionLanguage\ExpressionLanguage;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
+use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolverInterface;
 use Symfony\Component\HttpKernel\Controller\ControllerResolverInterface;
 use Symfony\Component\HttpKernel\EventListener\CacheAttributeListener;
@@ -142,6 +156,39 @@ final readonly class HttpKernelFactory
     /** The id of the reader of `#[Auth]`, the only code that reads it. */
     public const string ACCESS_READER_ID = 'middag.access_requirement_reader';
 
+    /** The id of the one `Session` service, which `registerSession()` registers. */
+    public const string SESSION_ID = 'middag.session';
+
+    /** The id of the storage factory the `Session` service is built by. */
+    public const string SESSION_STORAGE_FACTORY_ID = 'middag.session.storage_factory';
+
+    /** The id of the flash bag of the `Session` service. */
+    public const string SESSION_FLASH_BAG_ID = 'middag.session.flash_bag';
+
+    /** The parameter that holds the session key of the flash bag. */
+    public const string FLASH_KEY_PARAMETER = 'middag.session.flash_key';
+
+    /** The parameter that holds the session key of the Inertia validation errors. */
+    public const string ERRORS_KEY_PARAMETER = 'middag.session.errors_key';
+
+    /** The parameter that holds the namespace of the CSRF tokens in the session. */
+    public const string CSRF_NAMESPACE_PARAMETER = 'middag.session.csrf_namespace';
+
+    /** The parameter that says a session is bound; the access gate reads it. */
+    public const string SESSION_BOUND_PARAMETER = 'middag.session.bound';
+
+    /** The standalone session key of the flash bag. */
+    private const string DEFAULT_FLASH_KEY = '_middag_flash';
+
+    /** The standalone namespace of the CSRF tokens. */
+    private const string DEFAULT_CSRF_NAMESPACE = '_csrf';
+
+    /** The options `registerSession()` accepts. */
+    private const array SESSION_OPTIONS = [
+        'flash_key', 'errors_key', 'csrf_namespace', 'flash_bag', 'environment',
+        'mock_storage', 'allow_same_site_none', 'host_storage',
+    ];
+
     /**
      * Log levels the framework fixes for Symfony's own HTTP exceptions; a host
      * entry of `middag.exceptions_mapping` for the same class wins.
@@ -169,6 +216,17 @@ final readonly class HttpKernelFactory
             $container->setParameter('kernel.debug', false);
         }
 
+        // The standalone values; registerSession() overrides them by option.
+        foreach ([
+            self::FLASH_KEY_PARAMETER => self::DEFAULT_FLASH_KEY,
+            self::ERRORS_KEY_PARAMETER => FlashedErrors::DEFAULT_KEY,
+            self::CSRF_NAMESPACE_PARAMETER => self::DEFAULT_CSRF_NAMESPACE,
+        ] as $name => $default) {
+            if (!$container->hasParameter($name)) {
+                $container->setParameter($name, $default);
+            }
+        }
+
         // ControllerLocatorPass fills it at compile time.
         if (!$container->hasParameter(ControllerLocatorPass::CLASSES_PARAMETER)) {
             $container->setParameter(ControllerLocatorPass::CLASSES_PARAMETER, []);
@@ -188,6 +246,126 @@ final readonly class HttpKernelFactory
         // A route middleware is found through the locator of this tag.
         $container->registerForAutoconfiguration(RouteMiddlewareInterface::class)
             ->addTag(RouteMiddlewareLocatorPass::TAG);
+    }
+
+    /**
+     * Registers the session of the composition: ONE Symfony `Session` service
+     * (`new Session($storage, null, $flashBag, null)`, a `HostSession` over a
+     * host storage), built when it is first requested through
+     * {@see SessionStorageFactory}, and the listeners around it:
+     *
+     * - {@see RequestSessionListener} (`kernel.request`, 128);
+     * - {@see FlashShareListener} (`kernel.request`, 120);
+     * - {@see SaveSessionListener} (`kernel.response`, -1001), on the standalone
+     *   target only: a host owns the write and the close;
+     * - {@see SessionCacheControlListener} (`kernel.response`, -1000), on every
+     *   target.
+     *
+     * It also binds the access gate to the session (`$sessionBound`) and to the
+     * CSRF verifier port when the composition provides one, and registers the
+     * CSRF services when the framework ships them.
+     *
+     * The session bag keys are options, so a host passes the keys of its
+     * product without changing a class. The standalone values are the defaults,
+     * and they are exposed as parameters that the CSRF services read:
+     * `middag.session.flash_key` (`_middag_flash`), `middag.session.errors_key`
+     * (`_middag_errors`) and `middag.session.csrf_namespace` (`_csrf`).
+     *
+     * Options:
+     *
+     * - `flash_key`, `errors_key`, `csrf_namespace`: the keys above;
+     * - `flash_bag`: `FlashBag::class` (default; a message lives until it is read)
+     *   or `AutoExpireFlashBag::class` (a message lives exactly one request);
+     * - `environment`: the composition's environment; `test` selects the mock
+     *   storage (default: the `kernel.environment` parameter, when set);
+     * - `mock_storage`: `true` selects the mock storage on any environment;
+     * - `allow_same_site_none`: `true` lets a `SameSite=None` ini stand, with `Secure`;
+     * - `host_storage`: the service id of the {@see HostSessionStorage}
+     *   (default: its class name), for {@see SessionTarget::Host}.
+     *
+     * Idempotent: a builder that already has the session service is left as it is.
+     *
+     * @param array<string, mixed> $options
+     *
+     * @throws InvalidArgumentException for an unknown option or a value of the wrong type
+     */
+    public static function registerSession(ContainerBuilder $container, SessionTarget $target, array $options = []): void
+    {
+        if ($container->hasDefinition(self::SESSION_ID)) {
+            return;
+        }
+
+        $unknown = array_diff(array_keys($options), self::SESSION_OPTIONS);
+
+        if ([] !== $unknown) {
+            throw new InvalidArgumentException(sprintf('Unknown session option "%s"; expected one of: %s.', (string) reset($unknown), implode(', ', self::SESSION_OPTIONS)));
+        }
+
+        $flashBagClass = $options['flash_bag'] ?? FlashBag::class;
+
+        if (!\is_string($flashBagClass) || !\in_array($flashBagClass, [FlashBag::class, AutoExpireFlashBag::class], true)) {
+            throw new InvalidArgumentException('The "flash_bag" option is FlashBag::class or AutoExpireFlashBag::class.');
+        }
+
+        $keys = [
+            self::FLASH_KEY_PARAMETER => $options['flash_key'] ?? self::DEFAULT_FLASH_KEY,
+            self::ERRORS_KEY_PARAMETER => $options['errors_key'] ?? FlashedErrors::DEFAULT_KEY,
+            self::CSRF_NAMESPACE_PARAMETER => $options['csrf_namespace'] ?? self::DEFAULT_CSRF_NAMESPACE,
+        ];
+
+        foreach ($keys as $name => $value) {
+            if (!\is_string($value) || '' === $value) {
+                throw new InvalidArgumentException(sprintf('The session key of "%s" must be a non-empty string.', $name));
+            }
+
+            $container->setParameter($name, $value);
+        }
+
+        $environment = $options['environment'] ?? ($container->hasParameter('kernel.environment') ? $container->getParameter('kernel.environment') : null);
+        $hostStorageId = $options['host_storage'] ?? HostSessionStorage::class;
+
+        $container->register(self::SESSION_STORAGE_FACTORY_ID, SessionStorageFactory::class)
+            ->setArguments([
+                '$target' => $target,
+                '$environment' => \is_string($environment) ? $environment : null,
+                '$mockStorage' => true === ($options['mock_storage'] ?? false),
+                '$allowSameSiteNone' => true === ($options['allow_same_site_none'] ?? false),
+                '$hostStorage' => new Reference(\is_string($hostStorageId) ? $hostStorageId : HostSessionStorage::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
+
+        $container->register(self::SESSION_FLASH_BAG_ID, $flashBagClass)
+            ->setArguments(['%' . self::FLASH_KEY_PARAMETER . '%']);
+
+        // One instance for the session listener, the save step, the CSRF token
+        // storage and the authenticator. The factory builds it on first use.
+        $container->register(self::SESSION_ID, Session::class)
+            ->setFactory([new Reference(self::SESSION_STORAGE_FACTORY_ID), 'createSession'])
+            ->setArguments([new Reference(self::REQUEST_STACK_ID), new Reference(self::SESSION_FLASH_BAG_ID)])
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        $container->setAlias(SessionInterface::class, self::SESSION_ID)->setPublic(true);
+
+        self::listener($container, 'middag.listener.request_session', RequestSessionListener::class, [new Reference(self::SESSION_ID)]);
+        self::listener($container, 'middag.listener.flash_share', FlashShareListener::class, ['%' . self::ERRORS_KEY_PARAMETER . '%']);
+        self::listener($container, 'middag.listener.session_cache_control', SessionCacheControlListener::class);
+
+        if (SessionTarget::Standalone === $target) {
+            self::listener($container, 'middag.listener.save_session', SaveSessionListener::class, [new Reference(self::SESSION_ID)]);
+        }
+
+        // The gate: a session is bound, and the verifier port decides the token.
+        $container->setParameter(self::SESSION_BOUND_PARAMETER, true);
+
+        if ($container->hasDefinition(self::ACCESS_GATE_ID)) {
+            $container->getDefinition(self::ACCESS_GATE_ID)
+                ->setArgument('$sessionBound', true)
+                ->setArgument('$csrf', new Reference(CsrfTokenVerifierInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
+        }
+
+        // The CSRF services belong to the session composition; the class is
+        // guarded so the registration also works where the CSRF branch is absent.
+        if (class_exists(CsrfServices::class)) {
+            CsrfServices::register($container);
+        }
     }
 
     /**
@@ -368,7 +546,7 @@ final readonly class HttpKernelFactory
             new Reference(ExceptionRendererInterface::class),
             $debug,
             new Reference(ValidationErrorSerializer::class),
-            new Reference(FlashBag::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            '%' . self::ERRORS_KEY_PARAMETER . '%',
         ]);
 
         // The serializer uses the container's translator when one is bound.

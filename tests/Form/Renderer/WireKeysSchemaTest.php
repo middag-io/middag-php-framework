@@ -19,6 +19,7 @@ use Middag\Framework\Http\Middleware\VerifyCsrfMiddleware;
 use Middag\Framework\Http\Security\CsrfTokenManager;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Http\Session\FlashShareListener;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\FieldConstraints;
 use Middag\Ui\Form\FieldDefinition;
@@ -35,6 +36,11 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
  * The wire keys the framework emits, checked against the schema `middag-io/ui`
@@ -47,6 +53,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 #[CoversClass(InertiaFieldMapper::class)]
 #[CoversClass(VerifyCsrfMiddleware::class)]
 #[CoversClass(ShareFlashMiddleware::class)]
+#[CoversClass(FlashShareListener::class)]
 final class WireKeysSchemaTest extends TestCase
 {
     protected function setUp(): void
@@ -129,6 +136,38 @@ final class WireKeysSchemaTest extends TestCase
 
         $schema = FlashMessages::jsonSchema();
         self::assertFalse($schema['additionalProperties'] ?? null);
+        self::assertIsArray($wire);
+
+        foreach ($wire as $level => $messages) {
+            $level = (string) $level;
+            self::assertArrayHasKey($level, $schema['properties']);
+            self::assertSame('array', $schema['properties'][$level]['type']);
+            self::assertSame('string', $schema['properties'][$level]['items']['type']);
+            self::assertIsList($messages);
+            self::assertGreaterThanOrEqual($schema['properties'][$level]['minItems'], count($messages));
+        }
+    }
+
+    #[Test]
+    public function anAccumulatedFlashIsSentAsAListAndValidatesAgainstTheSchema(): void
+    {
+        $session = new Session(new MockArraySessionStorage());
+        $session->getFlashBag()->add('success', 'a');
+        $session->getFlashBag()->add('success', 'b');
+        $request = new Request();
+        $request->setSession($session);
+        $request->cookies->set($session->getName(), 'previous');
+
+        (new FlashShareListener())(new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST));
+
+        $wire = json_decode(
+            json_encode(InertiaManager::getShared()['flash'], JSON_THROW_ON_ERROR),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        self::assertSame(['success' => ['a', 'b']], $wire);
+
+        $schema = FlashMessages::jsonSchema();
         self::assertIsArray($wire);
 
         foreach ($wire as $level => $messages) {

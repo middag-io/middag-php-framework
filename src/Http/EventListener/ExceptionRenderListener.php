@@ -19,7 +19,7 @@ use Middag\Framework\Http\DefaultExceptionRenderer;
 use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Security\RefererTarget;
-use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\FallbackTranslator;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -28,6 +28,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -56,7 +57,7 @@ use Throwable;
  *    and request failures stay as the HTTP exception.
  * 4. Answers with, in this order: the validation answer for a
  *    {@see MiddagValidationException} (a 303 to the referer with the errors
- *    flashed for a browser with a flash store, else a 422 envelope with
+ *    flashed for a browser whose request has a session, else a 422 envelope with
  *    `errors`; a client that asks for problem details gets the renderer's
  *    answer instead), or the {@see ExceptionRendererInterface}. The default
  *    renderer emits the JSON envelope, `application/problem+json` (RFC 9457)
@@ -77,13 +78,14 @@ final readonly class ExceptionRenderListener
     private ValidationErrorSerializer $serializer;
 
     /**
-     * @param bool $debug the host's debug decision; only `true` counts
+     * @param bool   $debug     the host's debug decision; only `true` counts
+     * @param string $errorsKey the session key of the flashed validation errors (a composition option)
      */
     public function __construct(
         private ExceptionRendererInterface $renderer,
         private bool $debug = false,
         ?ValidationErrorSerializer $serializer = null,
-        private ?FlashBag $flash = null,
+        private string $errorsKey = FlashedErrors::DEFAULT_KEY,
     ) {
         $this->serializer = $serializer ?? new ValidationErrorSerializer(new FallbackTranslator());
     }
@@ -212,7 +214,7 @@ final readonly class ExceptionRenderListener
     }
 
     /**
-     * The validation answer: a browser with a flash store gets the errors
+     * The validation answer: a browser whose request has a session gets the errors
      * flashed and a 303 back to the referer, under the same-origin rule of
      * `redirectBack()` (the post-redirect-get loop an
      * Inertia form reads as `useForm().errors`); every other client gets the
@@ -223,9 +225,13 @@ final readonly class ExceptionRenderListener
         $header = $request->headers->get('X-Inertia-Error-Bag');
         $errorBag = is_string($header) && '' !== $header ? $header : null;
 
-        if ($this->flash instanceof FlashBag && !ExpectsJson::check($request)) {
-            $this->flash->setErrors($this->serializer->formErrors($exception->errors()), $errorBag);
-            $this->flash->add('error', $exception->getMessage());
+        if ($request->hasSession() && !ExpectsJson::check($request)) {
+            $session = $request->getSession();
+            (new FlashedErrors($session, $this->errorsKey))->flash($this->serializer->formErrors($exception->errors()), $errorBag);
+
+            if ($session instanceof FlashBagAwareSessionInterface) {
+                $session->getFlashBag()->add('error', $exception->getMessage());
+            }
 
             return new RedirectResponse(RefererTarget::resolve($request), Response::HTTP_SEE_OTHER);
         }

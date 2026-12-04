@@ -17,8 +17,6 @@ use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\Security\RefererTarget;
-use Middag\Framework\Http\Session\ArraySession;
-use Middag\Framework\Http\Session\FlashBag;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,6 +25,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ControllerResolver;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -162,9 +162,12 @@ final class OpenRedirectRefererTest extends TestCase
 
     private function validationTarget(string $referer): string
     {
-        $listener = new ExceptionRenderListener($this->renderer(), false, null, new FlashBag(new ArraySession()));
+        $listener = new ExceptionRenderListener($this->renderer());
         $kernel = new HttpKernel(new EventDispatcher(), new ControllerResolver(), null, new ArgumentResolver());
-        $event = new ExceptionEvent($kernel, $this->request($referer), HttpKernelInterface::MAIN_REQUEST, new MiddagValidationException('Invalid', ['title' => 'Required']));
+        $request = $this->request($referer);
+        $request->setSession(new Session(new MockArraySessionStorage()));
+
+        $event = new ExceptionEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, new MiddagValidationException('Invalid', ['title' => 'Required']));
         $listener($event);
 
         $response = $event->getResponse();

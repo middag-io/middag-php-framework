@@ -14,8 +14,6 @@ namespace Middag\Framework\Tests\Http\Controller;
 
 use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
-use Middag\Framework\Http\Session\ArraySession;
-use Middag\Framework\Http\Session\FlashBag;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +21,9 @@ use Psr\Container\ContainerInterface;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
@@ -71,15 +72,22 @@ final class AbstractControllerRedirectTest extends TestCase
     }
 
     #[Test]
-    public function flashDelegatesToTheSubscribedFlashBag(): void
+    public function flashDelegatesToTheFlashBagOfTheRequestsSession(): void
     {
-        $flash = new FlashBag(new ArraySession());
-        $this->controller($this->container(flash: $flash))->callFlash('success', 'Saved.');
-        $this->assertSame(['success' => 'Saved.'], $flash->pull());
+        $session = new Session(new MockArraySessionStorage());
+        $request = new Request();
+        $request->setSession($session);
+
+        $stack = new RequestStack();
+        $stack->push($request);
+
+        $this->controller($this->container(stack: $stack))->callFlash('success', 'Saved.');
+
+        $this->assertSame(['success' => ['Saved.']], $session->getFlashBag()->all());
     }
 
     #[Test]
-    public function flashWithoutAFlashBagThrows(): void
+    public function flashWithoutASessionThrows(): void
     {
         $this->expectException(LogicException::class);
         $this->controller($this->container())->callFlash('success', 'Saved.');
@@ -118,12 +126,12 @@ final class AbstractControllerRedirectTest extends TestCase
         return $controller;
     }
 
-    private function container(?UrlGeneratorInterface $urlGenerator = null, ?FlashBag $flash = null): ContainerInterface
+    private function container(?UrlGeneratorInterface $urlGenerator = null, ?RequestStack $stack = null): ContainerInterface
     {
-        return new readonly class($urlGenerator, $flash) implements ContainerInterface {
+        return new readonly class($urlGenerator, $stack) implements ContainerInterface {
             public function __construct(
                 private ?UrlGeneratorInterface $urlGenerator,
-                private ?FlashBag $flash,
+                private ?RequestStack $stack,
             ) {}
 
             public function get(string $id): mixed
@@ -132,8 +140,8 @@ final class AbstractControllerRedirectTest extends TestCase
                     return $this->urlGenerator;
                 }
 
-                if ($id === FlashBag::class && $this->flash instanceof FlashBag) {
-                    return $this->flash;
+                if ($id === RequestStack::class && $this->stack instanceof RequestStack) {
+                    return $this->stack;
                 }
 
                 throw new RuntimeException('Unbound service: ' . $id);
@@ -145,7 +153,7 @@ final class AbstractControllerRedirectTest extends TestCase
                     return $this->urlGenerator instanceof UrlGeneratorInterface;
                 }
 
-                return $id === FlashBag::class && $this->flash instanceof FlashBag;
+                return $id === RequestStack::class && $this->stack instanceof RequestStack;
             }
         };
     }

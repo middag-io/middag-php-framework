@@ -16,8 +16,7 @@ use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
-use Middag\Framework\Http\Session\ArraySession;
-use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -26,6 +25,8 @@ use RuntimeException;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ControllerResolver;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -164,22 +165,49 @@ final class ExceptionRenderListenerTest extends TestCase
     #[Test]
     public function aBrowserValidationFailureIsFlashedAnd303ToTheReferer(): void
     {
-        $flash = new FlashBag(new ArraySession());
-        $listener = new ExceptionRenderListener($this->recordingRenderer(), false, null, $flash);
+        $session = new Session(new MockArraySessionStorage());
+        $listener = new ExceptionRenderListener($this->recordingRenderer());
 
         $request = Request::create('/form', 'POST', server: ['HTTP_REFERER' => 'http://localhost/form', 'HTTP_X_INERTIA_ERROR_BAG' => 'login']);
+        $request->setSession($session);
+
         $event = $this->event(new MiddagValidationException('Invalid', ['email' => 'Required']), $request);
         $listener($event);
 
         self::assertSame(303, $event->getResponse()?->getStatusCode());
         self::assertSame('/form', $event->getResponse()->headers->get('Location'));
-        self::assertSame(['error' => 'Invalid'], $flash->pull());
+        self::assertSame(['error' => ['Invalid']], $session->getFlashBag()->all());
+        self::assertSame('{"login":{"email":"Required"}}', json_encode((new FlashedErrors($session))->pull(), JSON_THROW_ON_ERROR));
+    }
+
+    #[Test]
+    public function theErrorsKeyOfTheCompositionIsUsed(): void
+    {
+        $session = new Session(new MockArraySessionStorage());
+        $listener = new ExceptionRenderListener($this->recordingRenderer(), false, null, 'product_errors');
+        $request = Request::create('/form', 'POST', server: ['HTTP_REFERER' => 'http://localhost/form']);
+        $request->setSession($session);
+
+        $listener($this->event(new MiddagValidationException('Invalid', ['email' => 'Required']), $request));
+
+        self::assertTrue($session->has('product_errors'));
+        self::assertFalse($session->has(FlashedErrors::DEFAULT_KEY));
+    }
+
+    #[Test]
+    public function aBrowserValidationFailureWithoutASessionIsA422(): void
+    {
+        $listener = new ExceptionRenderListener($this->recordingRenderer());
+        $event = $this->event(new MiddagValidationException('Invalid', ['email' => 'Required']), Request::create('/form', 'POST'));
+        $listener($event);
+
+        self::assertSame(422, $event->getResponse()?->getStatusCode());
     }
 
     #[Test]
     public function aJsonValidationFailureIsA422EnvelopeWithErrors(): void
     {
-        $listener = new ExceptionRenderListener($this->recordingRenderer(), false, null, new FlashBag(new ArraySession()));
+        $listener = new ExceptionRenderListener($this->recordingRenderer());
         $event = $this->event(new MiddagValidationException('Invalid', ['email' => 'Required']), Request::create('/form', 'POST', server: ['HTTP_ACCEPT' => 'application/json']));
         $listener($event);
 
