@@ -252,13 +252,29 @@ final class CommandSerializer implements SerializerInterface
             ),
             BusNameStamp::class => new BusNameStamp((string) ($data['busName'] ?? '')),
             UserContextStamp::class => new UserContextStamp(
-                isset($data['userId']) ? (int) $data['userId'] : null,
+                $this->decodeUserId($data['userId'] ?? null),
             ),
             default => throw new MiddagInfrastructureException(sprintf(
                 'CommandSerializer has no decoding rule for whitelisted stamp %s.',
                 $stampClass,
             )),
         };
+    }
+
+    /**
+     * The user id of a stamp, kept as read: null, an integer or a non-empty
+     * string. A numeric string stays a string; nothing is cast.
+     */
+    private function decodeUserId(mixed $userId): int|string|null
+    {
+        if (null === $userId || is_int($userId) || (is_string($userId) && '' !== $userId)) {
+            return $userId;
+        }
+
+        throw new MiddagInfrastructureException(sprintf(
+            'The user context id of a command must be null, an integer or a non-empty string, %s given.',
+            get_debug_type($userId),
+        ));
     }
 
     /**

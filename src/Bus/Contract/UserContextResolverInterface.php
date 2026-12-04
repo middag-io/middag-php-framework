@@ -25,6 +25,7 @@ interface UserContextResolverInterface
 {
     /**
      * Get the current authenticated user's ID, or null if not authenticated.
+     * An adapter whose ids are integers may narrow the return type to `?int`.
      */
-    public function getCurrentUserId(): ?int;
+    public function getCurrentUserId(): int|string|null;
 }

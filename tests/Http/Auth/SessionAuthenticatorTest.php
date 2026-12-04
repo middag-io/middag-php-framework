@@ -50,6 +50,20 @@ final class SessionAuthenticatorTest extends TestCase
     }
 
     #[Test]
+    public function aUuidIdentityIsKeptAsAString(): void
+    {
+        $uuid = '0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44';
+        $auth = new SessionAuthenticator(new ArraySession());
+        $auth->login($uuid);
+
+        $this->assertTrue($auth->check());
+        $this->assertSame($uuid, $auth->id());
+
+        $auth->login('42');
+        $this->assertSame('42', $auth->id());
+    }
+
+    #[Test]
     public function logoutClearsIdentity(): void
     {
         $auth = new SessionAuthenticator(new ArraySession());
