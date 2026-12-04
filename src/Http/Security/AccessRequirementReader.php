@@ -206,7 +206,9 @@ final readonly class AccessRequirementReader
     {
         $name = $function->getName();
 
-        if (str_starts_with($name, '{closure')) {
+        // An anonymous closure is "{closure}" (PHP 8.3, namespaced as
+        // "Ns\{closure}") or "{closure:file:line}" (PHP 8.4 on).
+        if (str_contains($name, '{closure')) {
             return null;
         }
 

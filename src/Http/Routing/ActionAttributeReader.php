@@ -133,7 +133,7 @@ final readonly class ActionAttributeReader
         $name = $function->getName();
         $bound = $function->getClosureThis();
         $scope = $function->getClosureScopeClass();
-        $named = !str_starts_with($name, '{closure') || $this->answersName($bound, $scope, $name);
+        $named = !str_contains($name, '{closure') || $this->answersName($bound, $scope, $name);
 
         // A named closure bound to a controller is one of its actions.
         if ($named && $bound instanceof ControllerInterface) {
