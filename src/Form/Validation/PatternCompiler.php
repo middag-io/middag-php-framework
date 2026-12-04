@@ -19,10 +19,16 @@ use InvalidArgumentException;
  *
  * A field pattern travels without delimiters or flags (the `middag-io/ui`
  * contract: the client tests it against the whole value). The server wraps it
- * as `/^(?:<pattern>)$/uD`: anchored at both ends, so the whole value must
- * match, in UTF mode, with `D` so that `$` never matches before a trailing
+ * as `/(*UTF)^(?:<pattern>)$/D`: anchored at both ends, so the whole value must
+ * match, with `D` so that `$` never matches before a trailing
  * newline (ECMAScript, and the condition evaluator, do not either). A slash in
  * the pattern is escaped, never taken as a delimiter.
+ *
+ * UTF-8 comes from the `(*UTF)` verb, not from the `/u` modifier: `/u` also
+ * turns on PCRE2_UCP, which makes `\d`, `\w`, `\s` and `\b` Unicode-aware
+ * (`\d+` would accept Arabic-Indic digits, `\w+` would accept `é`), while a
+ * JavaScript RegExp keeps them ASCII. With `(*UTF)` alone, literal and `.`
+ * matching stay UTF-8 and the shorthand classes stay ASCII, as on the client.
  *
  * @internal
  */
@@ -50,7 +56,7 @@ final class PatternCompiler
             $escaped .= $char === '/' ? '\/' : $char;
         }
 
-        $compiled = '/^(?:' . $escaped . ')$/uD';
+        $compiled = '/(*UTF)^(?:' . $escaped . ')$/D';
 
         set_error_handler(static fn (): bool => true);
 

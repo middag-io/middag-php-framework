@@ -86,7 +86,7 @@ final class ServerConstraints
             FieldType::Multiselect => [new Assert\Type('array')],
             FieldType::Tags => [new Sequentially([new Assert\Type('array'), new Assert\All([new Assert\Type('scalar')])])],
             FieldType::EntityPicker, FieldType::Autocomplete => [new Assert\Type(['scalar', 'array'])],
-            // A file arrives as an upload, a descriptor array or a ui FileValue; forField() checks what it can measure.
+            // A file is an upload (SplFileInfo) or a host-built ui FileValue, never a posted array; forField() checks what it can measure.
             FieldType::File, FieldType::Static, FieldType::Header => [],
         };
     }
@@ -235,7 +235,8 @@ final class ServerConstraints
     /**
      * The file checks: a failed upload, `max_size` (bytes) and `accept`
      * (`.pdf`, `image/*`, `application/pdf`). A value whose size or type
-     * cannot be read is refused when the matching limit is set.
+     * cannot be read is refused when the matching limit is set, and a posted
+     * array or string is refused as not a file.
      *
      * @param array<string, mixed> $attributes
      */
@@ -246,6 +247,16 @@ final class ServerConstraints
 
         return new Callback(static function (mixed $value, ExecutionContextInterface $context) use ($maxSize, $accept): void {
             if ($value instanceof UploadedFile && !$value->isValid()) {
+                $context->buildViolation('The file could not be uploaded.')
+                    ->setCode(File::NOT_READABLE_ERROR)
+                    ->addViolation();
+
+                return;
+            }
+
+            // Only what the server can measure is a file: a posted array or string
+            // is the client's claim, never a measured file.
+            if (!in_array($value, [null, '', []], true) && !$value instanceof SplFileInfo && !$value instanceof FileValue) {
                 $context->buildViolation('The file could not be uploaded.')
                     ->setCode(File::NOT_READABLE_ERROR)
                     ->addViolation();
@@ -320,14 +331,6 @@ final class ServerConstraints
 
         if ($value instanceof FileValue) {
             return ['size' => $value->size, 'mime' => $value->type, 'name' => $value->name];
-        }
-
-        if (is_array($value)) {
-            return [
-                'size' => isset($value['size']) && is_numeric($value['size']) ? (int) $value['size'] : null,
-                'mime' => isset($value['type']) && is_string($value['type']) ? $value['type'] : null,
-                'name' => isset($value['name']) && is_string($value['name']) ? $value['name'] : null,
-            ];
         }
 
         return $info;

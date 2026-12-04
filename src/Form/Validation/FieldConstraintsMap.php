@@ -119,9 +119,9 @@ final class FieldConstraintsMap
         return $out;
     }
 
-    public static function pattern(string $pattern): Assert\Regex
+    public static function pattern(string $pattern): WholeValuePattern
     {
-        return new Assert\Regex(pattern: PatternCompiler::compile($pattern));
+        return new WholeValuePattern(pattern: PatternCompiler::compile($pattern));
     }
 
     /**
@@ -132,6 +132,8 @@ final class FieldConstraintsMap
     {
         $quotient = $distance / $step;
 
-        return abs($quotient - round($quotient)) <= 1e-9 * max(1.0, abs($quotient));
+        // The tolerance is absolute, in steps: a relative one grows with the
+        // value and lets a large number off the step through.
+        return abs($quotient - round($quotient)) <= 1e-6;
     }
 }

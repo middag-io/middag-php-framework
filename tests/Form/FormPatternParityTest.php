@@ -102,11 +102,25 @@ final class FormPatternParityTest extends TestCase
     }
 
     #[Test]
-    public function theServerBuildsAnAnchoredUnicodePattern(): void
+    public function theServerBuildsAnAnchoredUtf8Pattern(): void
     {
-        self::assertSame('/^(?:^[a-z]+$)$/uD', PatternCompiler::compile('^[a-z]+$'));
-        self::assertSame('/^(?:a\/b)$/uD', PatternCompiler::compile('a/b'));
-        self::assertSame('/^(?:a\/b)$/uD', PatternCompiler::compile('a\/b'));
+        self::assertSame('/(*UTF)^(?:^[a-z]+$)$/D', PatternCompiler::compile('^[a-z]+$'));
+        self::assertSame('/(*UTF)^(?:a\/b)$/D', PatternCompiler::compile('a/b'));
+        self::assertSame('/(*UTF)^(?:a\/b)$/D', PatternCompiler::compile('a\/b'));
+    }
+
+    #[Test]
+    public function shorthandClassesAreAsciiLikeRegExp(): void
+    {
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $ok = static fn (string $pattern, string $value): bool => $validator->validate([FieldFactory::text('f')->pattern($pattern)], ['f' => $value]) === [];
+
+        self::assertTrue($ok('\d+', '123'));
+        self::assertFalse($ok('\d+', "\u{0663}\u{0663}"));
+        self::assertTrue($ok('\w+', 'abc_1'));
+        self::assertFalse($ok('\w+', 'é'));
+        self::assertTrue($ok('é+', 'éé'));
+        self::assertTrue($ok('.', "\u{1F600}"));
     }
 
     #[Test]

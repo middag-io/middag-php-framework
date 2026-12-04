@@ -19,6 +19,7 @@ use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Validation\ServerConstraints;
 use Middag\Ui\Form\FieldMessage;
+use Middag\Ui\Form\FileValue;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -105,10 +106,10 @@ final class FormServerConstraintsTest extends TestCase
     {
         $field = FieldFactory::file('doc')->maxSize(10);
 
-        self::assertSame([], $this->validate($field, ['doc' => ['name' => 'a.txt', 'size' => 5]]));
-        self::assertArrayHasKey('doc', $this->validate($field, ['doc' => ['name' => 'a.txt', 'size' => 11]]));
+        self::assertSame([], $this->validate($field, ['doc' => new FileValue('/f/a', 'a.txt', 5)]));
+        self::assertArrayHasKey('doc', $this->validate($field, ['doc' => new FileValue('/f/a', 'a.txt', 11)]));
         // A value whose size cannot be read is refused while a limit is set.
-        self::assertArrayHasKey('doc', $this->validate($field, ['doc' => ['name' => 'a.txt']]));
+        self::assertArrayHasKey('doc', $this->validate($field, ['doc' => new FileValue('/f/a', 'a.txt')]));
     }
 
     #[Test]
@@ -116,11 +117,11 @@ final class FormServerConstraintsTest extends TestCase
     {
         $field = FieldFactory::file('doc')->accept(['image/*', '.pdf', 'text/csv']);
 
-        self::assertSame([], $this->validate($field, ['doc' => ['name' => 'p.png', 'size' => 1, 'type' => 'image/png']]));
-        self::assertSame([], $this->validate($field, ['doc' => ['name' => 'Report.PDF', 'size' => 1]]));
-        self::assertSame([], $this->validate($field, ['doc' => ['name' => 'x', 'size' => 1, 'type' => 'text/csv; charset=utf-8']]));
+        self::assertSame([], $this->validate($field, ['doc' => new FileValue('/f/a', 'p.png', 1, 'image/png')]));
+        self::assertSame([], $this->validate($field, ['doc' => new FileValue('/f/a', 'Report.PDF', 1)]));
+        self::assertSame([], $this->validate($field, ['doc' => new FileValue('/f/a', 'x', 1, 'text/csv; charset=utf-8')]));
 
-        $error = $this->validate($field, ['doc' => ['name' => 'run.exe', 'size' => 1, 'type' => 'application/x-msdownload']])['doc'];
+        $error = $this->validate($field, ['doc' => new FileValue('/f/a', 'run.exe', 1, 'application/x-msdownload')])['doc'];
         self::assertInstanceOf(FieldMessage::class, $error);
         self::assertSame('validation.file.invalid_type', $error->key);
     }
@@ -131,11 +132,37 @@ final class FormServerConstraintsTest extends TestCase
         $field = FieldFactory::file('doc')->accept(['text/plain']);
 
         // The client says text/plain; the content is not.
-        $binary = $this->tempFile("\x89PNG\r\n\x1a\n" . str_repeat("\0", 32));
+        // A complete 1x1 PNG: its signature, IHDR, IDAT and IEND are recognised by every libmagic.
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', true);
+        self::assertIsString($png);
+        $binary = $this->tempFile($png);
         $liar = new UploadedFile($binary, 'notes.txt', 'text/plain', null, true);
 
         self::assertArrayHasKey('doc', $this->validate($field, ['doc' => $liar]));
         self::assertSame([], $this->validate($field, ['doc' => $this->upload(5, 'notes.txt')]));
+    }
+
+    #[Test]
+    public function aFileFieldRefusesAnArrayOrStringTheClientPosted(): void
+    {
+        $field = FieldFactory::file('doc')->maxSize(10)->accept(['application/pdf']);
+        $spoof = ['doc' => ['name' => 'evil.pdf', 'type' => 'application/pdf', 'size' => 1]];
+
+        $error = $this->validate($field, $spoof)['doc'] ?? null;
+        self::assertInstanceOf(FieldMessage::class, $error);
+        self::assertSame('validation.file.not_readable', $error->key);
+        // Refused even with no limit set, and a string is no file either.
+        self::assertArrayHasKey('doc', $this->validate(FieldFactory::file('doc'), $spoof));
+        self::assertArrayHasKey('doc', $this->validate(FieldFactory::file('doc'), ['doc' => 'evil.pdf']));
+    }
+
+    #[Test]
+    public function aRealUploadOverTheLimitIsRefused(): void
+    {
+        $error = $this->validate(FieldFactory::file('doc')->maxSize(10), ['doc' => $this->upload(11, 'a.txt')])['doc'] ?? null;
+
+        self::assertInstanceOf(FieldMessage::class, $error);
+        self::assertSame('validation.file.too_large', $error->key);
     }
 
     // --- date: server only --------------------------------------------------
@@ -263,6 +290,18 @@ final class FormServerConstraintsTest extends TestCase
         self::assertArrayHasKey('n', $this->validate(FieldFactory::integer('n')->step(5), ['n' => '16']));
         self::assertSame([], $this->validate(FieldFactory::decimal('x')->step(0.1), ['x' => '0.3']));
         self::assertArrayHasKey('x', $this->validate(FieldFactory::decimal('x')->step(0.1), ['x' => '0.35']));
+    }
+
+    #[Test]
+    public function aLargeNumberOffTheStepIsRefused(): void
+    {
+        $step1 = FieldFactory::decimal('x')->step(1);
+
+        self::assertArrayHasKey('x', $this->validate($step1, ['x' => '10000000000.4']));
+        self::assertArrayHasKey('x', $this->validate(FieldFactory::decimal('x')->step(0.1), ['x' => '1000000.05']));
+        self::assertSame([], $this->validate($step1, ['x' => '10000000000']));
+        self::assertSame([], $this->validate(FieldFactory::decimal('x')->step(0.1), ['x' => '0.3']));
+        self::assertSame([], $this->validate(FieldFactory::decimal('x')->step(0.1), ['x' => '1000000.3']));
     }
 
     // --- support ----------------------------------------------------------
