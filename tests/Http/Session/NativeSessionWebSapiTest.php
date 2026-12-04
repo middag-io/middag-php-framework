@@ -12,13 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Session;
 
+use Middag\Framework\Http\Session\RequestAwareNativeSessionStorage;
 use Middag\Framework\Http\Session\SessionOptionsResolver;
 use Middag\Framework\Http\Session\SessionStorageFactory;
 use Middag\Framework\Tests\Http\Session\Support\BuiltInServer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\HttpFoundation\Session\Storage\NativeSessionStorage;
 
 /**
  * The native storage opens with the resolved options in a real web SAPI.
@@ -56,7 +56,7 @@ final class NativeSessionWebSapiTest extends TestCase
         $ini = json_decode($response['body'], true, flags: \JSON_THROW_ON_ERROR);
 
         $this->assertIsArray($ini);
-        $this->assertSame(NativeSessionStorage::class, $ini['class']);
+        $this->assertSame(RequestAwareNativeSessionStorage::class, $ini['class']);
         $this->assertSame('1', $ini['cookie_httponly']);
         $this->assertSame('Lax', ucfirst(strtolower((string) $ini['cookie_samesite'])));
         $this->assertSame('1', $ini['use_strict_mode']);

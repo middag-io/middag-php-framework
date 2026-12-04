@@ -34,8 +34,9 @@ final class BuiltInServer
 
     /**
      * @param list<string> $iniArguments `-d key=value` pairs, as `key=value`
+     * @param null|string  $router       router script; the default one when null
      */
-    public function start(array $iniArguments = []): bool
+    public function start(array $iniArguments = [], ?string $router = null): bool
     {
         if (!\function_exists('proc_open')) {
             return false;
@@ -59,7 +60,7 @@ final class BuiltInServer
         }
         $command[] = '-S';
         $command[] = '127.0.0.1:' . $this->port;
-        $command[] = __DIR__ . '/session_router.php';
+        $command[] = $router ?? __DIR__ . '/session_router.php';
 
         $process = proc_open(
             $command,

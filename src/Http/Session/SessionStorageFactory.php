@@ -20,7 +20,6 @@ use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
-use Symfony\Component\HttpFoundation\Session\Storage\NativeSessionStorage;
 use Symfony\Component\HttpFoundation\Session\Storage\SessionStorageInterface;
 
 /**
@@ -35,8 +34,8 @@ use Symfony\Component\HttpFoundation\Session\Storage\SessionStorageInterface;
  *   supplies, returned as it is. The framework never builds a raw
  *   `PhpBridgeSessionStorage`, so `regenerate()` is never open on a host
  *   session by accident.
- * - {@see SessionTarget::Standalone}: `NativeSessionStorage` over the options
- *   of {@see SessionOptionsResolver}. It throws a `LogicException` where the
+ * - {@see SessionTarget::Standalone}: {@see RequestAwareNativeSessionStorage} over the options
+ *   of {@see SessionOptionsResolver}, `Secure` resolved when the session starts. It throws a `LogicException` where the
  *   hardened options would be dropped without a message (a session already
  *   active, headers already sent) and on a CLI SAPI, where one `Session` would
  *   be shared between users by a long-running worker. `cli-server` is a web
@@ -100,9 +99,9 @@ final readonly class SessionStorageFactory
             ini_set('session.' . $directive, $value);
         }
 
-        $secure = $requestStack?->getMainRequest()?->isSecure() ?? false;
-
-        return new NativeSessionStorage($this->resolver->resolve($ini, $secure, $this->allowSameSiteNone));
+        // The Secure flag is decided when the session starts, from the main
+        // request of the stack: the Session can be resolved before handle().
+        return new RequestAwareNativeSessionStorage($this->resolver, $ini, $this->allowSameSiteNone, $requestStack);
     }
 
     /**
