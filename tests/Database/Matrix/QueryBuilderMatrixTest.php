@@ -248,6 +248,23 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
+    public function aSharedAndAnExclusiveRowLockRunOnEveryServerEngine(): void
+    {
+        if (MatrixConnection::driver() === 'sqlite') {
+            self::markTestSkipped('SQLite has no row-lock syntax.');
+        }
+
+        $this->seed(1);
+
+        $names = $this->connection->transaction(fn (): array => [
+            $this->people()->where('email', 'e1@x.test')->sharedLock()->first()['name'] ?? null,
+            $this->people()->where('email', 'e1@x.test')->lockForUpdate()->first()['name'] ?? null,
+        ]);
+
+        self::assertSame(['p1', 'p1'], $names);
+    }
+
+    #[Test]
     public function aFailedStatementIsWrappedInAPersistenceException(): void
     {
         $this->expectException(MiddagPersistenceException::class);

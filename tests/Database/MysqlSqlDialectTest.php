@@ -93,7 +93,7 @@ final class MysqlSqlDialectTest extends TestCase
     #[Test]
     public function lockClauseEmitsForShare(): void
     {
-        self::assertSame(' FOR SHARE', (new MysqlSqlDialect())->lockClause('share'));
+        self::assertSame(' LOCK IN SHARE MODE', (new MysqlSqlDialect())->lockClause('share'));
     }
 
     #[Test]

@@ -166,6 +166,27 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function theDialectBuildsRowLocksThatRunInATransaction(): void
+    {
+        $connection = $this->connection();
+
+        if (!$connection->supports(Capability::RowLock)) {
+            $this->markTestSkipped('The connection does not claim Capability::RowLock.');
+        }
+
+        $table = $this->table();
+        $dialect = $connection->dialect();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'locked')");
+
+        $names = $connection->transaction(static fn (ConnectionAdapterInterface $c): array => [
+            $c->fetch("SELECT name FROM {$table} WHERE id = 1" . $dialect->lockClause('update'))['name'] ?? null,
+            $c->fetch("SELECT name FROM {$table} WHERE id = 1" . $dialect->lockClause('share'))['name'] ?? null,
+        ]);
+
+        $this->assertSame(['locked', 'locked'], $names);
+    }
+
+    #[Test]
     final public function theDialectBuildsLimitAndOffsetThatRun(): void
     {
         $connection = $this->connection();
