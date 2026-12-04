@@ -106,6 +106,24 @@ final class AbstractFacadeSemanticsTest extends TestCase
         SemanticsFacade::anything(); // @phpstan-ignore staticMethod.notFound
     }
 
+    #[Test]
+    public function aNonPublicMethodReachesTheRootMagicCall(): void
+    {
+        SemanticsFacade::swap(new MagicRoot());
+
+        self::assertSame('hidden:1', SemanticsFacade::hidden(1)); // @phpstan-ignore staticMethod.notFound
+    }
+
+    #[Test]
+    public function aNonPublicMethodWithoutMagicCallThrowsBadMethodCall(): void
+    {
+        SemanticsFacade::swap(new PlainRoot());
+
+        $this->expectException(BadMethodCallException::class);
+        $this->expectExceptionMessage('Method [hidden] is not public on');
+        SemanticsFacade::hidden(); // @phpstan-ignore staticMethod.notFound
+    }
+
     /**
      * @return ContainerInterface&object{gets: int}
      */
@@ -156,5 +174,21 @@ final class MagicRoot
     public function declared(): string
     {
         return 'declared';
+    }
+
+    private function hidden(): string
+    {
+        return 'hidden';
+    }
+}
+
+/**
+ * @internal
+ */
+final class PlainRoot
+{
+    private function hidden(): string
+    {
+        return 'hidden';
     }
 }

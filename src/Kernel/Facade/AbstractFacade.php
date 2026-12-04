@@ -15,6 +15,7 @@ namespace Middag\Framework\Kernel\Facade;
 use BadMethodCallException;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Psr\Container\ContainerInterface;
+use ReflectionMethod;
 use RuntimeException;
 
 /**
@@ -45,35 +46,38 @@ abstract class AbstractFacade implements FacadeInterface
     /**
      * Forward static calls to the resolved facade instance.
      *
-     * A method the instance does not declare is handed to the instance's
-     * __call() when it has one (a macroable or proxy root); otherwise the
-     * call throws.
+     * A method the instance does not declare as public (missing, protected
+     * or private) is handed to the instance's __call() when it has one (a
+     * macroable or proxy root); otherwise the call throws
+     * BadMethodCallException, never a visibility Error.
      *
      * @param string       $method
      * @param array<mixed> $args
      *
-     * @throws BadMethodCallException when the instance neither declares the method nor has __call()
+     * @throws BadMethodCallException when the instance has no such public method and no __call()
      */
     public static function __callStatic(string $method, array $args): mixed
     {
         $instance = static::getFacadeRoot();
 
-        if (!method_exists($instance, $method)) {
-            if (method_exists($instance, '__call')) {
-                return $instance->__call($method, $args);
-            }
-
-            throw new BadMethodCallException(
-                sprintf(
-                    'Method [%s] does not exist on [%s] (facade accessor: %s).',
-                    $method,
-                    $instance::class,
-                    static::getFacadeAccessor(),
-                ),
-            );
+        if (self::isPublicMethod($instance, $method)) {
+            return $instance->{$method}(...$args);
         }
 
-        return $instance->{$method}(...$args);
+        if (method_exists($instance, '__call')) {
+            return $instance->__call($method, $args);
+        }
+
+        throw new BadMethodCallException(
+            sprintf(
+                method_exists($instance, $method)
+                    ? 'Method [%s] is not public on [%s] (facade accessor: %s).'
+                    : 'Method [%s] does not exist on [%s] (facade accessor: %s).',
+                $method,
+                $instance::class,
+                static::getFacadeAccessor(),
+            ),
+        );
     }
 
     /**
@@ -184,5 +188,17 @@ abstract class AbstractFacade implements FacadeInterface
         }
 
         return $instance;
+    }
+
+    /**
+     * Whether $method is a public method of $instance.
+     */
+    private static function isPublicMethod(object $instance, string $method): bool
+    {
+        if (!method_exists($instance, $method)) {
+            return false;
+        }
+
+        return (new ReflectionMethod($instance, $method))->isPublic();
     }
 }
