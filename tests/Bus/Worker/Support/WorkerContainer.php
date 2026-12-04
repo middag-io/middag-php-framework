@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Bus\Worker\Support;
 
 use ArrayIterator;
 use Closure;
+use LogicException;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Worker\WorkerFactory;
@@ -22,7 +23,9 @@ use Middag\Framework\Tests\Bus\Fixture\ResettableCounter;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
 use Middag\Framework\Tests\Bus\Worker\Fixture\WorkerJobHandler;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 
@@ -64,6 +67,21 @@ final class WorkerContainer
                 $container->getDefinition('messenger.listener.reset_services')->setPublic(true);
             },
         );
+    }
+
+    /**
+     * A hard stop for a test that has no other bound: the run fails after
+     * `$maxRounds` worker rounds instead of spinning (a MockClock never ends a
+     * runaway loop by itself).
+     */
+    public static function hardStop(EventDispatcherInterface $dispatcher, int $maxRounds = 500): void
+    {
+        $rounds = 0;
+        $dispatcher->addListener(WorkerRunningEvent::class, static function () use (&$rounds, $maxRounds): void {
+            if (++$rounds > $maxRounds) {
+                throw new LogicException(sprintf('The worker ran more than %d rounds: no stop reached it.', $maxRounds));
+            }
+        }, 1024);
     }
 
     public static function factory(ContainerBuilder $container): WorkerFactory

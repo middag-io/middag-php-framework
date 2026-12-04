@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Worker;
 
+use Composer\InstalledVersions;
 use LogicException;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
@@ -22,6 +23,7 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnFailureLimitListener;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnMemoryLimitListener;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnMessageLimitListener;
+use Symfony\Component\Messenger\EventListener\StopWorkerOnTimeLimitListener;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Messenger\Worker;
@@ -37,9 +39,8 @@ use Throwable;
  * reset, limits, idle stop) and removes them again in a `finally`. Each call
  * builds a new `Worker`, because `stop()` is final for an instance.
  *
- * The time limit is the `time_limit` option of `Worker::run()`, which both
- * supported Symfony lines have; `StopWorkerOnTimeLimitListener` is deprecated on
- * 8.1 and never loaded here.
+ * The time limit is Symfony's `StopWorkerOnTimeLimitListener` on 7.x and the
+ * `time_limit` option of `Worker::run()` on 8.x, see {@see self::usesTimeLimitOption()}.
  *
  * @api
  */
@@ -97,7 +98,13 @@ final readonly class WorkerFactory
         $restoreSignals = $options->signals === [] ? static function (): void {} : $this->installSignals($worker, $options->signals);
 
         try {
-            $worker->run($options->toRunOptions());
+            $runOptions = $options->toRunOptions();
+
+            if (!$this->usesTimeLimitOption()) {
+                unset($runOptions['time_limit']);
+            }
+
+            $worker->run($runOptions);
         } finally {
             $restoreSignals();
 
@@ -154,11 +161,30 @@ final readonly class WorkerFactory
             $listeners[] = new StopWorkerOnFailureLimitListener($options->failureLimit, $this->logger);
         }
 
+        if ($options->timeLimit !== null && !$this->usesTimeLimitOption()) {
+            $listeners[] = new StopWorkerOnTimeLimitListener($options->timeLimit, $this->logger);
+        }
+
         if ($options->stopWhenIdle) {
             $listeners[] = new StopWorkerWhenIdleListener();
         }
 
         return $listeners;
+    }
+
+    /**
+     * Whether the time limit goes to `Worker::run()` as the `time_limit` option
+     * (Messenger 8.x) instead of `StopWorkerOnTimeLimitListener` (7.x).
+     *
+     * `Worker::run()` of 7.4.0 has no `time_limit` option and silently ignores
+     * it, so on 7.x the listener is the only way; the listener is deprecated on
+     * 8.1, where the option exists. An unknown version counts as 7.x.
+     */
+    private function usesTimeLimitOption(): bool
+    {
+        $version = InstalledVersions::getVersion('symfony/messenger');
+
+        return $version !== null && version_compare($version, '8.0.0.0', '>=');
     }
 
     /**

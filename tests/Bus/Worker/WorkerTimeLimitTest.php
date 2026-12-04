@@ -12,23 +12,24 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Worker;
 
+use Composer\InstalledVersions;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
 use Middag\Framework\Tests\Bus\Worker\Support\WorkerContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\EventListener\ResetServicesListener;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnTimeLimitListener;
 
 /**
- * The time limit is the `time_limit` option of `Worker::run()`; the deprecated
- * `StopWorkerOnTimeLimitListener` is never loaded (FW-008, The worker).
- *
- * Only the installed Symfony line runs here. `Worker::run()` has the option on
- * 7.4 and 8.1 alike, and the factory does not branch on the line.
+ * The time limit is Symfony's `StopWorkerOnTimeLimitListener` on 7.x (7.4.0 has
+ * no `time_limit` run option) and the `time_limit` option of `Worker::run()` on
+ * 8.x, where the listener is deprecated (FW-008, The worker). The branch is on
+ * the installed Messenger major; each test asserts the mechanism of its line.
  *
  * @internal
  */
@@ -37,7 +38,7 @@ use Symfony\Component\Messenger\EventListener\StopWorkerOnTimeLimitListener;
 final class WorkerTimeLimitTest extends TestCase
 {
     #[Test]
-    public function theTimeLimitIsAWorkerRunOption(): void
+    public function theRunOptionsCarryTheLimitForTheLineThatUsesIt(): void
     {
         self::assertSame(
             ['sleep' => 250_000, 'time_limit' => 7],
@@ -50,13 +51,17 @@ final class WorkerTimeLimitTest extends TestCase
     }
 
     #[Test]
-    public function theRunEndsAtTheLimitWithoutAnyTimeLimitListener(): void
+    public function theRunEndsAtTheLimitByTheMechanismOfTheInstalledLine(): void
     {
         $container = WorkerContainer::build();
         $dispatcher = $container->get('event_dispatcher');
-        $clock = new MockClock();
+        $modern = $this->messengerIsEightOrNewer();
+        // 7.x: Symfony's listener reads the real clock, so the run is real and short. 8.x: the Worker reads the injected clock.
+        $clock = $modern ? new MockClock() : new Clock();
         $factory = new WorkerFactory($dispatcher, $container->get('messenger.bus.default'), $container->get('messenger.listener.reset_services'), clock: $clock);
-        $start = (float) $clock->now()->format('U.u');
+        $start = microtime(true);
+        $mockStart = (float) $clock->now()->format('U.u');
+        WorkerContainer::hardStop($dispatcher);
         $classes = [];
         $receiver = WorkerContainer::callbackReceiver(static function () use ($dispatcher, &$classes): void {
             foreach ($dispatcher->getListeners(WorkerRunningEvent::class) as $listener) {
@@ -64,11 +69,18 @@ final class WorkerTimeLimitTest extends TestCase
             }
         });
 
-        $factory->run(['async' => $receiver], new WorkerRunOptions(timeLimit: 2, sleepMicroseconds: 500_000));
+        $factory->run(['async' => $receiver], new WorkerRunOptions(timeLimit: $modern ? 2 : 1, sleepMicroseconds: $modern ? 500_000 : 100_000));
 
-        self::assertEqualsWithDelta(2.0, (float) $clock->now()->format('U.u') - $start, 0.001);
         self::assertContains(ResetServicesListener::class, $classes, 'the listeners of the run were in place');
-        self::assertNotContains(StopWorkerOnTimeLimitListener::class, $classes);
+
+        if ($modern) {
+            self::assertEqualsWithDelta(2.0, (float) $clock->now()->format('U.u') - $mockStart, 0.001);
+            self::assertNotContains(StopWorkerOnTimeLimitListener::class, $classes, 'the listener is deprecated on 8.x and never loaded');
+        } else {
+            self::assertContains(StopWorkerOnTimeLimitListener::class, $classes);
+            self::assertGreaterThanOrEqual(1.0, microtime(true) - $start);
+            self::assertLessThan(5.0, microtime(true) - $start);
+        }
     }
 
     #[Test]
@@ -79,6 +91,7 @@ final class WorkerTimeLimitTest extends TestCase
         $factory = new WorkerFactory($dispatcher = $container->get('event_dispatcher'), $container->get('messenger.bus.default'), clock: $clock);
         $receiver = WorkerContainer::callbackReceiver(static function (int $gets): void {});
         $rounds = 0;
+        WorkerContainer::hardStop($dispatcher);
         $dispatcher->addListener(WorkerRunningEvent::class, static function (WorkerRunningEvent $event) use (&$rounds): void {
             if (++$rounds === 5) {
                 $event->getWorker()->stop();
@@ -88,5 +101,12 @@ final class WorkerTimeLimitTest extends TestCase
         $factory->run(['async' => $receiver], new WorkerRunOptions(sleepMicroseconds: 1_000_000));
 
         self::assertSame(5, $rounds);
+    }
+
+    private function messengerIsEightOrNewer(): bool
+    {
+        $version = InstalledVersions::getVersion('symfony/messenger');
+
+        return $version !== null && version_compare($version, '8.0.0.0', '>=');
     }
 }
