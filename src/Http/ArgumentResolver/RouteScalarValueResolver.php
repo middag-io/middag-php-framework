@@ -86,6 +86,12 @@ final class RouteScalarValueResolver implements ValueResolverInterface
             // call_user_func() because a callback invoked by an internal
             // function uses weak typing even in a strict_types file, which is
             // the mode the kernel calls the action in.
+            // A fractional numeric value for an int is not an int: PHP 8.1+
+            // truncates it with a deprecation instead of a TypeError.
+            if ($type === 'int' && (is_string($value) || is_float($value)) && is_numeric($value) && fmod((float) $value, 1.0) !== 0.0) {
+                throw $this->invalid($name);
+            }
+
             try {
                 $value = $type === 'int'
                     ? call_user_func(static fn (int $v): int => $v, $value)

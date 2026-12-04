@@ -41,10 +41,13 @@ use Symfony\Component\Routing\RouteCollection;
  * origin or method outside it) is still a 204, with no `Access-Control-Allow-*`
  * header, so the browser blocks the actual request.
  *
- * {@see self::onResponse()} (`kernel.response`, priority 0) adds the policy's
+ * {@see self::onResponse()} (`kernel.response`, priority -15) adds the policy's
  * headers (and `Vary: Origin`) to the actual response, an error response built
  * from an exception included (401, 422, 500). It only adds `Access-Control-*`
  * and `Vary`, so it does not depend on the order against `Response::prepare()`.
+ * It runs below Symfony 7.4's `CacheAttributeListener` (-10), which skips a
+ * `#[Cache(vary: ...)]` when the response already has a `Vary` header, and above
+ * the Inertia `addVary` (-20).
  *
  * @api
  */
@@ -83,7 +86,7 @@ final readonly class CorsListener
         $event->setResponse($response);
     }
 
-    #[AsEventListener(event: KernelEvents::RESPONSE, method: 'onResponse', priority: 0)]
+    #[AsEventListener(event: KernelEvents::RESPONSE, method: 'onResponse', priority: -15)]
     public function onResponse(ResponseEvent $event): void
     {
         $request = $event->getRequest();

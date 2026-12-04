@@ -56,6 +56,8 @@ final class RouteScalarValueResolverTest extends TestCase
 
         yield 'negative int' => ['int', '-3', -3];
 
+        yield 'integral exponent int' => ['int', '1e3', 1000];
+
         yield 'float' => ['float', '1.5', 1.5];
 
         yield 'int as float' => ['float', '2', 2.0];
@@ -91,6 +93,8 @@ final class RouteScalarValueResolverTest extends TestCase
     public static function notFound(): iterable
     {
         yield 'letters for int' => ['int', 'abc'];
+
+        yield 'fraction for int' => ['int', '1.5'];
 
         yield 'overflowing int' => ['int', '99999999999999999999'];
 

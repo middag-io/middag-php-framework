@@ -160,8 +160,19 @@ final readonly class RouteMiddlewareListener
     private function resolve(string $id, string $routeName): RouteMiddlewareInterface
     {
         if (!$this->locator->has($id)) {
+            // An id that names a class which is not a route middleware is a
+            // contract breach; any other id is simply unknown to the locator.
+            if (class_exists($id) && !is_subclass_of($id, RouteMiddlewareInterface::class)) {
+                throw new LogicException(sprintf(
+                    'Route middleware "%s" declared on route "%s" must implement %s.',
+                    $id,
+                    $routeName,
+                    RouteMiddlewareInterface::class,
+                ));
+            }
+
             throw new LogicException(sprintf(
-                'Route middleware "%s" declared on route "%s" is not in the middag.route_middleware_locator: register it as a service tagged "middag.route_middleware".',
+                'Route middleware "%s" declared on route "%s" cannot be resolved: it is not in the middag.route_middleware_locator. Register it as a service tagged "middag.route_middleware".',
                 $id,
                 $routeName,
             ));

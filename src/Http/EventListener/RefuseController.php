@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\EventListener;
 
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Throwable;
 
 /**
  * Refuses a request from a `kernel.controller` listener.
@@ -30,6 +31,21 @@ use Symfony\Component\HttpKernel\Event\ControllerEvent;
 final class RefuseController
 {
     private function __construct() {}
+
+    /**
+     * Refuses by failing: the replacement controller throws `$failure` when it
+     * is called, instead of the listener throwing it. An exception thrown from
+     * `kernel.controller` makes Symfony 8.x read the attributes of the original
+     * handler for its exception event, and a closure that carries an attribute
+     * which cannot target a function (`#[Auth]`, `#[Middleware]`) then dies in
+     * `ReflectionAttribute::newInstance()` with an `Error` instead of the
+     * `LogicException` that explains the refusal.
+     */
+    public static function fail(ControllerEvent $event, Throwable $failure): void
+    {
+        $event->setController(static fn (): never => throw $failure);
+        $event->stopPropagation();
+    }
 
     public static function apply(ControllerEvent $event, Response $response): void
     {

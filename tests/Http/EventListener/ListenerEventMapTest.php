@@ -98,6 +98,6 @@ final class ListenerEventMapTest extends TestCase
 
         yield 'cors request' => [CorsListener::class, KernelEvents::REQUEST, 'onRequest', 250];
 
-        yield 'cors response' => [CorsListener::class, KernelEvents::RESPONSE, 'onResponse', 0];
+        yield 'cors response' => [CorsListener::class, KernelEvents::RESPONSE, 'onResponse', -15];
     }
 }

@@ -30,9 +30,11 @@ use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
 use Middag\Framework\Http\Inertia\InertiaFactory;
+use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Routing\ActionAttributeReader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RequestContextHolder;
+use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Http\Session\FlashBag;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
@@ -42,6 +44,8 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Translation\Contract\TranslatorInterface;
+use Middag\Framework\Translation\FallbackTranslator;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -162,6 +166,14 @@ final readonly class HttpKernelFactory
         // A route middleware is found through the locator of this tag.
         $container->registerForAutoconfiguration(RouteMiddlewareInterface::class)
             ->addTag(RouteMiddlewareLocatorPass::TAG);
+    }
+
+    /**
+     * @internal service factory of the validation error serializer
+     */
+    public static function validationErrorSerializer(?TranslatorInterface $translator): ValidationErrorSerializer
+    {
+        return new ValidationErrorSerializer($translator ?? new FallbackTranslator());
     }
 
     /**
@@ -323,12 +335,18 @@ final readonly class HttpKernelFactory
         self::listener($container, 'middag.listener.exception_render', ExceptionRenderListener::class, [
             new Reference(ExceptionRendererInterface::class),
             $debug,
-            null,
+            new Reference(ValidationErrorSerializer::class),
             new Reference(FlashBag::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
 
+        // The serializer uses the container's translator when one is bound.
+        $container->register(ValidationErrorSerializer::class, ValidationErrorSerializer::class)
+            ->setFactory([self::class, 'validationErrorSerializer'])
+            ->setArguments([new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+
         // A subscriber: it declares its own event and priority.
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)
+            ->setArguments([new Definition(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
             ->addTag('kernel.event_subscriber');
     }
 

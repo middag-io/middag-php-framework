@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\EventListener;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -70,16 +71,22 @@ final readonly class RouteAccessListener
     #[AsEventListener(event: KernelEvents::CONTROLLER, priority: 128)]
     public function __invoke(ControllerEvent $event): void
     {
-        $target = $this->reader->actionOf($event->getController());
+        try {
+            $target = $this->reader->actionOf($event->getController());
 
-        if (null === $target) {
-            return;
-        }
+            if (null === $target) {
+                return;
+            }
 
-        [$handler, $method] = $target;
+            [$handler, $method] = $target;
 
-        if (!$handler instanceof ControllerInterface) {
-            $this->reader->refuseUncheckedHandler($handler, $method);
+            if (!$handler instanceof ControllerInterface) {
+                $this->reader->refuseUncheckedHandler($handler, $method);
+
+                return;
+            }
+        } catch (LogicException $logicException) {
+            RefuseController::fail($event, $logicException);
 
             return;
         }
