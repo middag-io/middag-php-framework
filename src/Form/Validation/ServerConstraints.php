@@ -23,6 +23,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 use SplFileInfo;
 use Symfony\Component\HttpFoundation\File\File as HttpFile;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\Mime\MimeTypes;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Constraints\Callback;
@@ -306,39 +307,47 @@ final class ServerConstraints
      * name. An upload is measured from the file itself, never from what the
      * client declared.
      *
-     * @return array{size: null|int, mime: null|string, name: null|string}
+     * `measured` is true when the type was detected from a file's content, so
+     * an extension of its name can be checked against it.
+     *
+     * @return array{size: null|int, mime: null|string, name: null|string, measured: bool}
      */
     private static function fileInfo(mixed $value): array
     {
-        $info = ['size' => null, 'mime' => null, 'name' => null];
+        $info = ['size' => null, 'mime' => null, 'name' => null, 'measured' => false];
 
         try {
             if ($value instanceof UploadedFile) {
                 $size = $value->getSize();
 
-                return ['size' => is_int($size) ? $size : null, 'mime' => $value->getMimeType(), 'name' => $value->getClientOriginalName()];
+                return ['size' => is_int($size) ? $size : null, 'mime' => $value->getMimeType(), 'name' => $value->getClientOriginalName(), 'measured' => true];
             }
 
             if ($value instanceof SplFileInfo) {
                 $file = $value instanceof HttpFile ? $value : new HttpFile($value->getPathname(), false);
                 $size = $file->isFile() ? $file->getSize() : null;
 
-                return ['size' => is_int($size) ? $size : null, 'mime' => $file->isFile() ? $file->getMimeType() : null, 'name' => $file->getFilename()];
+                return ['size' => is_int($size) ? $size : null, 'mime' => $file->isFile() ? $file->getMimeType() : null, 'name' => $file->getFilename(), 'measured' => true];
             }
         } catch (Throwable) {
             return $info;
         }
 
         if ($value instanceof FileValue) {
-            return ['size' => $value->size, 'mime' => $value->type, 'name' => $value->name];
+            return ['size' => $value->size, 'mime' => $value->type, 'name' => $value->name, 'measured' => false];
         }
 
         return $info;
     }
 
     /**
-     * @param array{size: null|int, mime: null|string, name: null|string} $info
-     * @param list<string>                                                $accept
+     * A `.ext` token holds when the name has that extension and, for a file
+     * measured from its content, when the detected type is one of that
+     * extension too (as Symfony's `File(extensions:)` requires): a script
+     * named `x.pdf` is not a PDF.
+     *
+     * @param array{size: null|int, mime: null|string, name: null|string, measured: bool} $info
+     * @param list<string>                                                                $accept
      */
     private static function accepted(array $info, array $accept): bool
     {
@@ -347,7 +356,7 @@ final class ServerConstraints
 
         foreach ($accept as $token) {
             if (str_starts_with($token, '.')) {
-                if ($extension !== '' && substr($token, 1) === $extension) {
+                if ($extension !== '' && substr($token, 1) === $extension && (!$info['measured'] || self::typeHasExtension($mime, $extension))) {
                     return true;
                 }
             } elseif ($mime !== null && (str_ends_with($token, '/*') ? str_starts_with($mime, substr($token, 0, -1)) : $mime === $token)) {
@@ -356,5 +365,10 @@ final class ServerConstraints
         }
 
         return false;
+    }
+
+    private static function typeHasExtension(?string $mime, string $extension): bool
+    {
+        return $mime !== null && in_array($extension, MimeTypes::getDefault()->getExtensions($mime), true);
     }
 }

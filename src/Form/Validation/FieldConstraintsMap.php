@@ -121,7 +121,7 @@ final class FieldConstraintsMap
 
     public static function pattern(string $pattern): WholeValuePattern
     {
-        return new WholeValuePattern(pattern: PatternCompiler::compile($pattern));
+        return new WholeValuePattern(PatternCompiler::compile($pattern), $pattern);
     }
 
     /**
