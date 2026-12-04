@@ -67,6 +67,16 @@ use Symfony\Component\Routing\RouteCollection;
 final readonly class RouteLoader implements RouteLoaderInterface
 {
     /**
+     * Controller attributes of Symfony 7.4/8.x that no listener of this kernel
+     * handles, by short name under {@see self::SYMFONY_ATTRIBUTE_NAMESPACE}.
+     * Some of them do not exist on every supported Symfony line, so they are
+     * compared by name and never loaded.
+     */
+    private const array UNSUPPORTED_ATTRIBUTES = ['RateLimit', 'Serialize', 'IsSignatureValid'];
+
+    private const string SYMFONY_ATTRIBUTE_NAMESPACE = 'Symfony\Component\HttpKernel\Attribute\\';
+
+    /**
      * @param null|string $env the route environment (`dev`, `test` or `prod`) matched against
      *                         `#[Route(env: ...)]`; null loads no route that declares `env`.
      *                         The host passes its own environment, resolved by its own
@@ -384,6 +394,7 @@ final readonly class RouteLoader implements RouteLoaderInterface
 
             $this->checkNotStatic($name, $action[0], $action[1]);
             $this->checkCacheExpressions($name, $action[0], $action[1]);
+            $this->checkUnsupportedAttributes($name, $action[0], $action[1]);
 
             $ids = $reader->middlewareIds($action[0], $action[1]);
             $declared = $route->getDefault(RouteMiddlewareStack::MIDDLEWARE_DEFAULT);
@@ -431,6 +442,42 @@ final readonly class RouteLoader implements RouteLoaderInterface
 
         if ($reflection->hasMethod($method) && $reflection->getMethod($method)->isStatic()) {
             throw new LogicException(sprintf('Route "%s": the action %s::%s() is static, and a static action would run without injection or the access gate; make it an instance method.', $route, $class, $method));
+        }
+    }
+
+    /**
+     * Symfony controller attributes that need a listener this kernel does not
+     * register do nothing, silently: a rate limit that never limits, a
+     * signature that is never checked. Refused at load instead. Names are
+     * compared as strings because the classes exist from Symfony 7.4 or 8.1
+     * only, and the attribute is never instantiated.
+     *
+     * @param class-string $class
+     *
+     * @throws LogicException
+     */
+    private function checkUnsupportedAttributes(string $route, string $class, string $method): void
+    {
+        $reflection = new ReflectionClass($class);
+        $attributes = $reflection->getAttributes();
+
+        if ($reflection->hasMethod($method)) {
+            array_push($attributes, ...$reflection->getMethod($method)->getAttributes());
+        }
+
+        foreach ($attributes as $attribute) {
+            $name = ltrim($attribute->getName(), '\\');
+            $short = substr($name, strlen(self::SYMFONY_ATTRIBUTE_NAMESPACE));
+
+            if (str_starts_with($name, self::SYMFONY_ATTRIBUTE_NAMESPACE) && in_array($short, self::UNSUPPORTED_ATTRIBUTES, true)) {
+                throw new LogicException(sprintf(
+                    'Route "%s": #[%s] on %s::%s() is not supported by this kernel, which registers no listener for it, so it would do nothing. Remove it, or use a route middleware (#[Middleware]) for the same rule.',
+                    $route,
+                    $name,
+                    $class,
+                    $method,
+                ));
+            }
         }
     }
 
