@@ -15,7 +15,9 @@ namespace Middag\Framework\Tests\Form;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Validation\PatternCompiler;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Form\Validation\WholeValuePattern;
 use Middag\Ui\Form\FieldMessage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -156,6 +158,109 @@ final class ViolationParamsTest extends TestCase
 
         self::assertArrayNotHasKey('file', $message->params);
         self::assertStringNotContainsString('/tmp/phpAbC123', (string) json_encode($message));
+    }
+
+    #[Test]
+    public function maskingNeverDamagesTheDigitsOfAConstant(): void
+    {
+        $violations = Validation::createValidator()->validate(1, new Assert\GreaterThan(10));
+        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+
+        self::assertSame('This value should be greater than 10.', $message->message);
+        self::assertSame('10', $message->params['compared_value']);
+    }
+
+    #[Test]
+    public function aRangeLimitReadFromAnotherFieldIsNeverEchoed(): void
+    {
+        $range = static fn (array $args): object => new class($args) {
+            public string $start = '4242';
+
+            public string $end = '9191';
+
+            #[Assert\Range(minPropertyPath: 'start', maxPropertyPath: 'end')]
+            public int $qty = 1;
+
+            public function __construct(array $args = [])
+            {
+                $this->qty = $args['qty'];
+            }
+        };
+
+        foreach ([1, 99999] as $qty) {
+            $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($range(['qty' => $qty]));
+            self::assertCount(1, $violations);
+            $message = (new ViolationMessages())->fieldMessage($violations[0]);
+            $json = (string) json_encode($message);
+
+            self::assertStringNotContainsString('4242', $json);
+            self::assertStringNotContainsString('9191', $json);
+            self::assertStringContainsString('start', $message->message);
+            self::assertStringContainsString('end', $message->message);
+            foreach (['min', 'max', 'limit'] as $name) {
+                self::assertArrayNotHasKey($name, $message->params);
+            }
+        }
+    }
+
+    #[Test]
+    public function aRangeLimitOfOneFieldNamesThatFieldOnly(): void
+    {
+        $form = new class {
+            public string $start = '4242';
+
+            #[Assert\Range(minPropertyPath: 'start', max: 5000)]
+            public int $qty = 1;
+        };
+        $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($form);
+        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+
+        self::assertStringNotContainsString('4242', (string) json_encode($message));
+        self::assertStringContainsString('start', $message->message);
+    }
+
+    #[Test]
+    public function aConstantRangeKeepsItsNumbers(): void
+    {
+        $violations = Validation::createValidator()->validate(9, new Assert\Range(min: 1, max: 5));
+        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+
+        self::assertSame('This value should be between 1 and 5.', $message->message);
+        self::assertSame(1, $message->params['min']);
+        self::assertSame(5, $message->params['max']);
+    }
+
+    #[Test]
+    public function aCustomMessageNeverRendersAPrivatePlaceholder(): void
+    {
+        $violation = new ConstraintViolation(
+            'Bad /tmp/phpAbC123',
+            'Bad {{ file }}',
+            ['{{ file }}' => '/tmp/phpAbC123'],
+            null,
+            'doc',
+            null,
+            null,
+            File::NOT_READABLE_ERROR,
+        );
+        $message = (new ViolationMessages())->fieldMessage($violation);
+        self::assertStringNotContainsString('/tmp/phpAbC123', $message->message);
+
+        $withValue = new ConstraintViolation('Bad hunter2-posted', 'Bad {{ value }}', ['{{ value }}' => 'hunter2-posted'], null, 'name', 'hunter2-posted');
+        self::assertStringNotContainsString('hunter2-posted', (new ViolationMessages())->fieldMessage($withValue)->message);
+    }
+
+    #[Test]
+    public function aCustomPatternMessageShowsTheFieldPatternNeverTheCompiledOne(): void
+    {
+        $constraint = new WholeValuePattern(PatternCompiler::compile('^[a-z]+$'), '^[a-z]+$');
+        $constraint->message = 'Use {{ pattern }}';
+
+        $violations = Validation::createValidator()->validate('ZZZ-no', $constraint);
+        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+
+        self::assertSame('Use ^[a-z]+$', $message->message);
+        self::assertStringNotContainsString('(*UTF)', (string) json_encode($message));
     }
 
     private function messageFor(object $field, string $value): FieldMessage

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Validation;
 
 use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Form\Validation\ViolationPrivacy;
 use Middag\Framework\Http\Request\AbstractFormRequest;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
@@ -72,14 +73,13 @@ final readonly class ValidationErrorBag
         }
 
         $params = $violation->getParameters();
-        $default = (string) $violation->getMessage();
+        $masks = ViolationPrivacy::masks($params, ViolationPrivacy::limitSide($violation->getCode()));
 
-        // A comparison against another field (`propertyPath`) interpolates that
-        // field's posted value; name the field instead of echoing the value.
-        if ($this->comparesToAnotherField($params)) {
-            $params = $this->withoutComparedValue($params);
-            $default = strtr($violation->getMessageTemplate(), array_filter($params, is_string(...)));
-        }
+        // A private value (the input, a temp path, another field's input, a
+        // limit read from another field) never reaches the text: the template
+        // renders with the masked params, naming the other field instead.
+        $default = ViolationPrivacy::render($violation->getMessageTemplate(), $params, $masks, $violation->getPlural())
+            ?? (string) $violation->getMessage();
 
         return new MessageWithDefault(
             $this->keyMap->keyFor($violation),
@@ -162,26 +162,6 @@ final readonly class ValidationErrorBag
         }
 
         return implode('.', $names);
-    }
-
-    /**
-     * @param array<string, mixed> $params
-     */
-    private function comparesToAnotherField(array $params): bool
-    {
-        return array_key_exists('{{ compared_value }}', $params) && array_key_exists('{{ compared_value_path }}', $params);
-    }
-
-    /**
-     * @param array<string, mixed> $params
-     *
-     * @return array<string, mixed>
-     */
-    private function withoutComparedValue(array $params): array
-    {
-        $params['{{ compared_value }}'] = $params['{{ compared_value_path }}'];
-
-        return $params;
     }
 
     /**

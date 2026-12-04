@@ -14,7 +14,6 @@ namespace Middag\Framework\Form\Validation;
 
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
-use Symfony\Component\Validator\Constraints\AbstractComparison;
 use Symfony\Component\Validator\Constraints\File;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 
@@ -72,14 +71,12 @@ final readonly class ViolationMessages
      * The placeholder values by name: delimiters stripped, plus `count` when
      * the message is pluralized.
      *
-     * The `value` placeholder (the posted input) is never carried, for any
-     * field: a password, a one-time code or a hidden field would otherwise
-     * travel back in a 422 body or a flash message. The message text is
-     * already resolved on the server and the ui does not translate, so the
-     * client has no use for the input. `file` (a server temp path) is never
-     * carried either, and neither is `compared_value` of a comparison against
-     * another property, which is another posted input (a password
-     * confirmation); the comparison against a constant keeps it.
+     * The private placeholders ({@see ViolationPrivacy}) are never carried, for
+     * any field: the posted `value`, an upload's temp `file`, a comparison
+     * against another property and a Range limit read from another property
+     * would otherwise travel back in a 422 body or a flash message. The message
+     * text is already resolved on the server and the ui does not translate, so
+     * the client has no use for them.
      *
      * @return array<string, mixed>
      */
@@ -87,13 +84,8 @@ final readonly class ViolationMessages
     {
         $params = [];
 
-        foreach ($violation->getParameters() as $name => $value) {
-            $name = trim((string) $name, '{}% ');
-
-            if (in_array($name, $this->privateNames($violation), true)) {
-                continue;
-            }
-
+        foreach (ViolationPrivacy::withoutPrivate($violation->getParameters(), $this->masks($violation)) as $name => $value) {
+            $name = ViolationPrivacy::name($name);
             $params[$name] = in_array($name, self::NUMERIC, true) ? $this->number($value) : $value;
         }
 
@@ -111,37 +103,30 @@ final readonly class ViolationMessages
     }
 
     /**
-     * The message text with the private values taken out of it.
+     * The message text with the private values taken out of it: rendered from
+     * the template with the masked params, so no digit of a real value is hit
+     * by accident.
      */
     private function message(ConstraintViolationInterface $violation): string
     {
-        $message = (string) $violation->getMessage();
+        $masks = $this->masks($violation);
+        $constraint = $violation->getConstraint();
 
-        foreach ($violation->getParameters() as $name => $value) {
-            if (in_array(trim((string) $name, '{}% '), $this->privateNames($violation), true) && is_scalar($value) && (string) $value !== '') {
-                $message = str_replace((string) $value, '…', $message);
-            }
+        // The compiled pattern is not the one the author wrote.
+        if ($constraint instanceof WholeValuePattern) {
+            $masks['pattern'] = $constraint->source;
         }
 
-        return $message;
+        return ViolationPrivacy::render($violation->getMessageTemplate(), $violation->getParameters(), $masks, $violation->getPlural())
+            ?? (string) $violation->getMessage();
     }
 
     /**
-     * Placeholder names that never leave the server.
-     *
-     * @return list<string>
+     * @return array<string, string>
      */
-    private function privateNames(ConstraintViolationInterface $violation): array
+    private function masks(ConstraintViolationInterface $violation): array
     {
-        $names = ['value', 'file'];
-        $constraint = $violation->getConstraint();
-
-        if ($constraint instanceof AbstractComparison && $constraint->propertyPath !== null) {
-            $names[] = 'compared_value';
-            $names[] = 'compared_value_type';
-        }
-
-        return $names;
+        return ViolationPrivacy::masks($violation->getParameters(), ViolationPrivacy::limitSide($violation->getCode()));
     }
 
     private function number(mixed $value): mixed

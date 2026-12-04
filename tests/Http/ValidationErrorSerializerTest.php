@@ -25,8 +25,10 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Validator\Constraints\EqualTo;
 use Symfony\Component\Validator\Constraints\GreaterThan;
 use Symfony\Component\Validator\Constraints\Length;
+use Symfony\Component\Validator\Constraints\Range;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -119,6 +121,64 @@ final class ValidationErrorSerializerTest extends TestCase
         self::assertStringNotContainsString('hunter2-posted', $flashed);
         self::assertStringNotContainsString('typo-confirmation', $body);
         self::assertStringNotContainsString('typo-confirmation', $flashed);
+    }
+
+    #[Test]
+    public function aRangeLimitReadFromAnotherFieldIsNeverOnTheWireNorInTheText(): void
+    {
+        foreach ([1, 99999] as $qty) {
+            $form = new class($qty) {
+                public string $start = '4242';
+
+                public string $end = '9191';
+
+                public function __construct(
+                    #[Range(minPropertyPath: 'start', maxPropertyPath: 'end')]
+                    public int $qty,
+                ) {}
+            };
+            $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($form);
+            self::assertCount(1, $violations);
+            $errors = (new ValidationErrorBag())->fromViolations($violations);
+            $serializer = ValidationErrorSerializer::standalone();
+            $out = $serializer->serialize($errors);
+
+            foreach ([(string) json_encode($out), (string) json_encode($serializer->formErrors($errors))] as $json) {
+                self::assertStringNotContainsString('4242', $json);
+                self::assertStringNotContainsString('9191', $json);
+            }
+
+            self::assertStringContainsString('start', $out['qty']['message']);
+            self::assertStringContainsString('end', $out['qty']['message']);
+            foreach (['min', 'max', 'limit'] as $name) {
+                self::assertArrayNotHasKey($name, $out['qty']['params']);
+            }
+        }
+    }
+
+    #[Test]
+    public function aConstantRangeKeepsItsNumbersOnTheWire(): void
+    {
+        $violations = Validation::createValidator()->validate(9, new Range(min: 1, max: 5));
+        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag())->fromViolations($violations));
+
+        self::assertSame('This value should be between 1 and 5.', $out['_']['message']);
+        self::assertSame('1', $out['_']['params']['min']);
+        self::assertSame('5', $out['_']['params']['max']);
+    }
+
+    #[Test]
+    public function aCustomMessageNeverRendersAPrivatePlaceholder(): void
+    {
+        $file = new ConstraintViolation('Bad /tmp/phpAbC123', 'Bad {{ file }}', ['{{ file }}' => '/tmp/phpAbC123'], null, 'doc', null);
+        $value = new ConstraintViolation('Bad hunter2-posted', 'Bad {{ value }}', ['{{ value }}' => 'hunter2-posted'], null, 'name', 'hunter2-posted');
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$file, $value]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        foreach ([(string) json_encode($serializer->serialize($errors)), (string) json_encode($serializer->formErrors($errors))] as $json) {
+            self::assertStringNotContainsString('phpAbC123', $json);
+            self::assertStringNotContainsString('hunter2-posted', $json);
+        }
     }
 
     #[Test]
