@@ -46,8 +46,10 @@ final class ControllerNotFoundTest extends TestCase
         self::assertIsArray($body);
         self::assertFalse($body['success'] ?? null);
         self::assertSame('not_found', $body['error'] ?? null);
-        // Symfony's own 404 text for this case, kept: it names the path only.
-        self::assertStringContainsString('Unable to find the controller for path "/nowhere"', (string) ($body['message'] ?? ''));
+        // Symfony's own text ("Unable to find the controller for path ...")
+        // describes framework internals: the client gets the status text, and
+        // the text stays in the log.
+        self::assertSame('Not Found', $body['message'] ?? null);
     }
 
     #[Test]

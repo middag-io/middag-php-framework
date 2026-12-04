@@ -21,6 +21,7 @@ use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Session\FlashBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\FallbackTranslator;
+use ReflectionClass;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -30,6 +31,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\HttpKernel\HttpKernel as SymfonyHttpKernel;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
@@ -190,9 +192,22 @@ final readonly class ExceptionRenderListener
         }
 
         $onPurpose = $origin instanceof MiddagException
-            || ($origin instanceof HttpException && !$origin->getPrevious() instanceof Throwable);
+            || ($origin instanceof HttpException && !$origin->getPrevious() instanceof Throwable && !$this->raisedBySymfonyKernel($origin));
 
         return $onPurpose && '' !== $origin->getMessage() ? $origin->getMessage() : $text;
+    }
+
+    /**
+     * Whether Symfony's http-kernel component threw the exception itself (a
+     * route with no controller, for example). Its text describes framework
+     * internals, so the client gets the status text and the text stays in the
+     * log, as for the router's own 404 and 405.
+     */
+    private function raisedBySymfonyKernel(Throwable $throwable): bool
+    {
+        $kernelFile = (new ReflectionClass(SymfonyHttpKernel::class))->getFileName();
+
+        return is_string($kernelFile) && str_starts_with($throwable->getFile(), dirname($kernelFile) . DIRECTORY_SEPARATOR);
     }
 
     /**
