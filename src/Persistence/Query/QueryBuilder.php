@@ -1193,7 +1193,7 @@ final class QueryBuilder implements QueryBuilderInterface
 
         $wrapped = $this->wrapPath($dialect, $matches[1]);
 
-        return isset($matches[2]) && $matches[2] !== ''
+        return isset($matches[2])
             ? $wrapped . ' AS ' . $dialect->quoteIdentifier($matches[2])
             : $wrapped;
     }
