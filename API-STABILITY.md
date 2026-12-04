@@ -159,6 +159,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Database\Attribute\Index`
 - `Middag\Framework\Database\Attribute\Key`
 - `Middag\Framework\Database\Attribute\Table`
+- `Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase`
 - `Middag\Framework\Database\Contract\ConnectionAdapterInterface`
 - `Middag\Framework\Database\Contract\ConnectionInterface`
 - `Middag\Framework\Database\Contract\RecordConnectionInterface`
@@ -169,6 +170,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Database\Enum\Capability`
 - `Middag\Framework\Database\MysqlSqlDialect`
 - `Middag\Framework\Database\PdoConnectionAdapter`
+- `Middag\Framework\Database\PostgresSqlDialect`
 - `Middag\Framework\Database\PrefixingSqlDialect`
 - `Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter`
 - `Middag\Framework\Database\Schema\MigrationRunner`
@@ -409,7 +411,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Persistence
 
 - `Middag\Framework\Persistence\Attribute\EntityType`
-- `Middag\Framework\Persistence\Contract\CastInterface`
+- `Middag\Framework\Persistence\Collection`
+- `Middag\Framework\Persistence\CollectionNormalizer`
+- `Middag\Framework\Persistence\Contract\CastsAttributes`
 - `Middag\Framework\Persistence\Contract\ConditionCompilerInterface`
 - `Middag\Framework\Persistence\Contract\ConnectionResolverInterface`
 - `Middag\Framework\Persistence\Contract\EntityInterface`
@@ -421,10 +425,22 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\Contract\ResultInterface`
 - `Middag\Framework\Persistence\Entity\DefaultEntityType`
 - `Middag\Framework\Persistence\Entity\EntityTypeRegistry`
+- `Middag\Framework\Persistence\Event\CancellableModelEvent`
+- `Middag\Framework\Persistence\Event\Created`
+- `Middag\Framework\Persistence\Event\Creating`
+- `Middag\Framework\Persistence\Event\Deleted`
+- `Middag\Framework\Persistence\Event\Deleting`
+- `Middag\Framework\Persistence\Event\ModelEvent`
+- `Middag\Framework\Persistence\Event\Retrieved`
+- `Middag\Framework\Persistence\Event\Saved`
+- `Middag\Framework\Persistence\Event\Saving`
+- `Middag\Framework\Persistence\Event\Updated`
+- `Middag\Framework\Persistence\Event\Updating`
 - `Middag\Framework\Persistence\Loader\EntityTypeRegistrar`
 - `Middag\Framework\Persistence\Mapper\AbstractMapper`
 - `Middag\Framework\Persistence\Model`
 - `Middag\Framework\Persistence\ModelQuery`
+- `Middag\Framework\Persistence\OwnsModelSlot`
 - `Middag\Framework\Persistence\Query\Expression`
 - `Middag\Framework\Persistence\Query\Page`
 - `Middag\Framework\Persistence\Query\QueryBuilder`
@@ -435,6 +451,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\Relation\HasOne`
 - `Middag\Framework\Persistence\Relation\Relation`
 - `Middag\Framework\Persistence\Repository\AbstractRepository`
+- `Middag\Framework\Persistence\Scope\Scope`
+- `Middag\Framework\Persistence\Scope\ScopedBy`
 - `Middag\Framework\Persistence\SingleConnectionResolver`
 
 ### Runtime
@@ -532,11 +550,75 @@ The framework produces validation errors in the `middag-io/ui` shapes
   details nor Symfony's `violations` list.
 - In the 422 body and in the flashed errors, a structured message is
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
-  JSON object when present.
+  JSON object when present. Param names have no delimiters (`limit`, `count`,
+  not `{{ limit }}` or `%count%`), and the posted `value` is never among them:
+  the message is already resolved on the server, and a posted password must not
+  reach a flash message or a 422 body.
 - A field error is keyed by the snake_case name the client sent. A nested or
   indexed path is written in dot notation, segment by segment: a violation on
   `[tags][1]` or `items[0].streetName` is keyed `tags.1` or
   `items.0.street_name`.
+
+## Request input and forms
+
+The decisions and their tests are in
+`docs/decisions/FW-019-argument-resolution-and-input.md`.
+
+- **DTOs** map through Symfony's `#[MapRequestPayload]`, `#[MapQueryString]`
+  and `#[MapUploadedFile]`; the body and the query string stay apart. A
+  `?string` from a form keeps `''`, and `?int`, `?float` and
+  `?DateTimeImmutable` from `''` are `null`. An out-of-format or impossible
+  calendar date is a field error.
+- **`AbstractFormRequest`** works like Laravel's `FormRequest`: query and body
+  are merged and the body wins; values are trimmed and then `''` becomes
+  `null`, in nested arrays too (`password`, `current_password`,
+  `password_confirmation` and the paths of `$trimExcept` are not trimmed);
+  uploaded files are not input; a malformed JSON body is a `JsonException`
+  (400). `validated()` returns only declared fields. Differences from Laravel:
+  the rules are Symfony constraints, access is `#[Auth]`, a failure is a 422 or
+  the Inertia error bag (no redirect back), and files stay outside the input.
+- **Validation** uses one `ValidatorInterface` from the container, for forms,
+  form requests and DTOs; a host replaces it by binding its own.
+- **Forms** enforce on the server: a posted value of a read-only field is
+  discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
+  `min`, `max` and `step` (server only: `middag-io/ui` rc.7 carries no date
+  hint); text length; and `pattern`, sent without delimiters and anchored by
+  the server as `/^(?:…)$/u`. A checkbox or switch absent from the input is
+  `false`.
+- **Routing:** a routed controller must be a registered service tagged
+  `controller.service_arguments`: add `#[AsController]`, implement
+  `ControllerInterface`, let service discovery find its `#[Route]`, or define
+  it in the service configuration. The route loader registers nothing and
+  refuses any other class with a `LogicException` that names it.
+
+## Persistence
+
+The decisions and their tests are in
+`docs/decisions/FW-013-repository-persistence-boundary.md` and
+`docs/decisions/FW-017-database-abstraction.md`.
+
+- **`QueryBuilder` is mutable**, like Laravel's query builder: a fluent call
+  changes the builder and returns it. Branch a shared base with `clone()`.
+  `get`, `first`, `count`, `exists`, `paginate`, `chunk`, `lazy`, `cursor` and
+  the aggregates leave the builder unchanged.
+- **Model events** use Laravel's names (`retrieved`, `creating`, `created`,
+  `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`); an `-ing`
+  event can be cancelled. `saveQuietly()` and `withoutEvents()` fire nothing,
+  and mass updates and deletes fire no event. There is no after-commit event.
+- **Scopes:** global and local, as in Laravel. Saving, updating or deleting an
+  instance by its key never applies a scope.
+- **Casts** implement Laravel's `CastsAttributes`; the native casts are `int`,
+  `float`, `bool`, `string`, `array`, `json`, `datetime`,
+  `immutable_datetime`, `date`, `timestamp` and backed enums.
+- **`Persistence\Collection`** is returned by `all()`, `get()` and to-many
+  relations; methods with Laravel's names behave like Laravel's. A model
+  serializes the same in `toArray()`, JSON, `jsonResponse()` and an Inertia
+  prop, with `$hidden` and `$visible` applied to every loaded relation.
+- **Process state:** a product's base Model keeps its connection, casts,
+  event dispatcher, global scopes, listeners and mute counter in its own slot
+  (`OwnsModelSlot`); setting a slot that is already occupied replaces it and
+  logs a warning. The container sets the slot's dispatcher before modules boot.
+- **Engines** proven in CI: SQLite, MySQL 8.4, MariaDB 11.8 and PostgreSQL 17.
 
 ## SQL identifiers
 
