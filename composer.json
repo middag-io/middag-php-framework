@@ -92,6 +92,9 @@
     "symfony/doctrine-messenger": "^7.4 || ^8.1",
     "symfony/expression-language": "^7.4 || ^8.1"
   },
+  "conflict": {
+    "webmozart/assert": "<1.11"
+  },
   "suggest": {
     "doctrine/dbal": "DbalSchemaBuilderAdapter — standalone schema/migrations via DBAL (^4.4.5)",
     "ext-curl": "Recommended transport extension for Symfony HttpClient in production.",
