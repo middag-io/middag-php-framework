@@ -14,10 +14,12 @@ namespace Middag\Framework\Tests\Bus\Worker\Fixture;
 
 use RuntimeException;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use Symfony\Component\Messenger\Exception\StopWorkerException;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 
 /**
  * Value `fail` throws a plain exception, `unrecoverable` an unrecoverable one,
+ * `stop` a `StopWorkerException` (the handler asks the worker to stop),
  * anything else is recorded in {@see self::$attempts}.
  *
  * @internal
@@ -34,6 +36,10 @@ final class WorkerJobHandler
 
         if ($job->value === 'fail') {
             throw new RuntimeException('handler down');
+        }
+
+        if ($job->value === 'stop') {
+            throw new StopWorkerException();
         }
 
         if ($job->value === 'unrecoverable') {

@@ -29,9 +29,11 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpKernel\DependencyInjection\ResettableServicePass;
 use Symfony\Component\HttpKernel\DependencyInjection\ServicesResetter;
 use Symfony\Component\Messenger\EventListener\AddErrorDetailsStampListener;
+use Symfony\Component\Messenger\EventListener\ResetMemoryUsageListener;
 use Symfony\Component\Messenger\EventListener\ResetServicesListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
+use Symfony\Component\Messenger\EventListener\StopWorkerOnCustomStopExceptionListener;
 use Symfony\Component\Messenger\Handler\RedispatchMessageHandler;
 use Symfony\Component\Messenger\Middleware\AddBusNameStampMiddleware;
 use Symfony\Component\Messenger\Middleware\AddDefaultStampsMiddleware;
@@ -60,7 +62,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *
  * It registers the middleware (abstract when they take arguments), the senders
  * and receiver locators, the retry strategy locator and the abstract strategy,
- * the retry and failure listeners, the transport factories, the routable bus,
+ * the retry, failure, stop-exception and memory-reset listeners, the transport factories, the routable bus,
  * the redispatch handler and the services resetter, then calls
  * {@see MessengerAutoconfiguration::register()}. The part that depends on the
  * configuration (buses, transports, routes) is
@@ -100,6 +102,10 @@ final class MessengerDefinitions
     public const string FAILURE_LISTENER = 'messenger.failure.send_failed_message_to_failure_transport_listener';
 
     public const string RESET_SERVICES_LISTENER = 'messenger.listener.reset_services';
+
+    public const string STOP_EXCEPTION_LISTENER = 'messenger.listener.stop_worker_on_stop_exception_listener';
+
+    public const string RESET_MEMORY_LISTENER = 'messenger.listener.reset_memory_usage';
 
     public const string SERVICES_RESETTER = 'services_resetter';
 
@@ -282,6 +288,13 @@ final class MessengerDefinitions
                 $logger,
                 new AbstractArgument('failure transports by name'),
             ])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        $container->register(self::STOP_EXCEPTION_LISTENER, StopWorkerOnCustomStopExceptionListener::class)
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // `memory_reset_peak_usage()` needs PHP 8.2, below the framework's PHP floor.
+        $container->register(self::RESET_MEMORY_LISTENER, ResetMemoryUsageListener::class)
             ->addTag(self::SUBSCRIBER_TAG);
     }
 

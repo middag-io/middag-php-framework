@@ -12,13 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Worker;
 
-use Composer\InstalledVersions;
 use Middag\Framework\Bus\Worker\StopWorkerWhenIdleListener;
 use Middag\Framework\Tests\Bus\Worker\Support\WorkerContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use ReflectionClass;
 use ReflectionProperty;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -68,13 +66,7 @@ final class StopWorkerWhenIdleListenerTest extends TestCase
     #[Test]
     public function theWorkerSkipsItsSleepAfterTheStop(): void
     {
-        // Symfony's own behaviour: after a stop on the idle event the worker skips its sleep. The messenger 7.4.0 Worker has no such check.
-        $source = (string) file_get_contents((new ReflectionClass(Worker::class))->getFileName());
-
-        if (preg_match('/WorkerRunningEvent\(\$this, true\)\);\s*if \(\$this->shouldStop\)/', $source) !== 1) {
-            self::markTestSkipped('The installed symfony/messenger Worker (' . InstalledVersions::getVersion('symfony/messenger') . ') sleeps after a stop requested on the idle event; only later 7.4.x and 8.x skip the sleep.');
-        }
-
+        // Symfony's own behaviour (symfony/messenger 7.4.10 and later, the floor): after a stop on the idle event the worker skips its sleep.
         $clock = new MockClock();
         $dispatcher = new EventDispatcher();
         $dispatcher->addSubscriber(new StopWorkerWhenIdleListener());

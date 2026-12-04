@@ -116,10 +116,13 @@ final class WorkerFactoryIsolationTest extends TestCase
         $snapshot = [];
 
         foreach ([WorkerRunningEvent::class, WorkerStoppedEvent::class, WorkerMessageFailedEvent::class] as $event) {
-            $snapshot[$event] = array_map(
+            $names = array_map(
                 static fn (callable $listener): string => is_array($listener) ? $listener[0]::class . '::' . $listener[1] : 'closure',
                 $dispatcher->getListeners($event),
             );
+            // A listener the factory detaches and restores (per-run state) may move among those of its own priority: compare the set.
+            sort($names);
+            $snapshot[$event] = $names;
         }
 
         return $snapshot;

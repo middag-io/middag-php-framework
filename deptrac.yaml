@@ -71,12 +71,6 @@ deptrac:
       collectors:
         - type: classLike
           value: ^Cron\\.*
-    # Composer's runtime API (`Composer\InstalledVersions`), shipped with every
-    # Composer autoloader; the worker factory reads the installed Messenger version.
-    - name: Composer
-      collectors:
-        - type: classLike
-          value: ^Composer\\.*
     - name: Host
       collectors:
         # Any Moodle / WordPress host namespace. Empty by construction today;
@@ -94,7 +88,6 @@ deptrac:
       - League
       - Sentry
       - Cron
-      - Composer
     ConformanceKit:
       - Framework
       - Symfony
@@ -112,5 +105,4 @@ deptrac:
     League: ~
     Sentry: ~
     Cron: ~
-    Composer: ~
     Host: ~

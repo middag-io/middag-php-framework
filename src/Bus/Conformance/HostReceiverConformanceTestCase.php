@@ -18,8 +18,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
-use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
-use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
  * The host receiver conformance kit (FW-008, Host contract, part 2): every
@@ -42,8 +41,8 @@ use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
  *   not yield it and does not stop the tick;
  * - removes the message from the host queue on `ack()` and on `reject()`.
  *
- * The retries are sent through the receiver itself, so the receiver object is
- * the host transport and implements {@see SenderInterface}. The hooks are the
+ * The retries are sent through the same object, so the hook returns the host
+ * transport, a {@see TransportInterface} (receiver and sender). The hooks are the
  * four factories of FW-008 plus {@see self::loggedMessages()}, which the
  * poison-row case needs to see what the receiver logged.
  *
@@ -157,10 +156,10 @@ abstract class HostReceiverConformanceTestCase extends TestCase
     }
 
     /**
-     * A receiver over an empty host queue. It is also the host transport that
-     * the retry listener sends to, so it implements {@see SenderInterface}.
+     * The host transport over an empty host queue: it yields the due rows and it
+     * is the sender the retry listener sends to, so it is a {@see TransportInterface}.
      */
-    abstract protected function createReceiver(): ReceiverInterface;
+    abstract protected function createReceiver(): TransportInterface;
 
     /**
      * Puts the envelope on the host queue, due after `$delayMs` milliseconds.
@@ -193,10 +192,8 @@ abstract class HostReceiverConformanceTestCase extends TestCase
         return 'host';
     }
 
-    private function tick(ReceiverInterface $receiver): ConformanceWiring
+    private function tick(TransportInterface $receiver): ConformanceWiring
     {
-        $this->assertInstanceOf(SenderInterface::class, $receiver, 'the receiver is the host transport: the retry listener sends through it');
-
         $wiring = ConformanceWiring::create($this->transportName(), $receiver);
         $wiring->factory->run(
             [$this->transportName() => $receiver],

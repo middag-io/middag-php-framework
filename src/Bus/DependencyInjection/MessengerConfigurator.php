@@ -274,13 +274,7 @@ final class MessengerConfigurator
             return new Reference($transport->retryStrategy);
         }
 
-        $retry = ($transport->retryStrategy ?? []) + [
-            'max_retries' => 3,
-            'delay' => 1000,
-            'multiplier' => 2,
-            'max_delay' => 0,
-            'jitter' => 0.1,
-        ];
+        $retry = ($transport->retryStrategy ?? []) + TransportOptions::RETRY_DEFAULTS;
 
         $serviceId = sprintf('messenger.retry.multiplier_retry_strategy.%s', $name);
         $definition = new ChildDefinition(MessengerDefinitions::ABSTRACT_RETRY_STRATEGY);

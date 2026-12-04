@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\DependencyInjection;
 
+use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
+
 /**
  * One transport of {@see MessengerOptions}.
  *
@@ -28,6 +30,19 @@ final readonly class TransportOptions
     public const string DEFAULT_SERIALIZER = 'messenger.default_serializer';
 
     /**
+     * FrameworkBundle's default of `framework.messenger.transports.*.retry_strategy`.
+     * Not `MultiplierRetryStrategy`'s own constructor defaults: its multiplier is 1.
+     * The configurator and the standalone runtime both read this one table.
+     */
+    public const array RETRY_DEFAULTS = [
+        'max_retries' => 3,
+        'delay' => 1000,
+        'multiplier' => 2,
+        'max_delay' => 0,
+        'jitter' => 0.1,
+    ];
+
+    /**
      * @param array<string, mixed>                                                                                       $options       transport options handed to the transport factory
      * @param null|array{max_retries?: int, delay?: int, multiplier?: float|int, max_delay?: int, jitter?: float}|string $retryStrategy a service id, or the options of the multiplier strategy
      */
@@ -38,4 +53,19 @@ final readonly class TransportOptions
         public array|string|null $retryStrategy = null,
         public ?string $failureTransport = null,
     ) {}
+
+    /**
+     * The strategy a transport without a configured one gets, equal to what the
+     * configurator registers for `retryStrategy: null`.
+     */
+    public static function defaultRetryStrategy(): MultiplierRetryStrategy
+    {
+        return new MultiplierRetryStrategy(
+            self::RETRY_DEFAULTS['max_retries'],
+            self::RETRY_DEFAULTS['delay'],
+            self::RETRY_DEFAULTS['multiplier'],
+            self::RETRY_DEFAULTS['max_delay'],
+            self::RETRY_DEFAULTS['jitter'],
+        );
+    }
 }

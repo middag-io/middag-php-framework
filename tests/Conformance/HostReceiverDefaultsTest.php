@@ -17,7 +17,7 @@ use Middag\Framework\Tests\Fixture\HostQueue\ArrayHostQueue;
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Messenger\Envelope;
-use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
  * The receiver kit run against the reference host queue of the framework
@@ -34,7 +34,7 @@ final class HostReceiverDefaultsTest extends HostReceiverConformanceTestCase
 
     private ?ArrayLogger $logger = null;
 
-    protected function createReceiver(): ReceiverInterface
+    protected function createReceiver(): TransportInterface
     {
         $this->logger = new ArrayLogger();
 

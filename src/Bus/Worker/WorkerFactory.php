@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Worker;
 
-use Composer\InstalledVersions;
 use LogicException;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
@@ -20,10 +19,12 @@ use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
+use Symfony\Component\Messenger\EventListener\ResetMemoryUsageListener;
+use Symfony\Component\Messenger\EventListener\StopWorkerOnCustomStopExceptionListener;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnFailureLimitListener;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnMemoryLimitListener;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnMessageLimitListener;
-use Symfony\Component\Messenger\EventListener\StopWorkerOnTimeLimitListener;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Messenger\Worker;
@@ -36,11 +37,17 @@ use Throwable;
  * Same `Worker`, same listeners, nothing added to its behaviour. The retry and
  * failure listeners are subscribed on the shared dispatcher by the definitions;
  * this factory adds, per run, the ones whose state belongs to one run (services
- * reset, limits, idle stop) and removes them again in a `finally`. Each call
- * builds a new `Worker`, because `stop()` is final for an instance.
+ * reset, limits, idle stop, stop on a `StopWorkerExceptionInterface`, memory
+ * reset) and removes them again in a `finally`. Each call builds a new `Worker`,
+ * because `stop()` is final for an instance.
  *
- * The time limit is Symfony's `StopWorkerOnTimeLimitListener` on 7.x and the
- * `time_limit` option of `Worker::run()` on 8.x, see {@see self::usesTimeLimitOption()}.
+ * The time limit is the `time_limit` option of `Worker::run()`, always passed
+ * (it exists since symfony/messenger 7.4.10, the floor of `composer.json`).
+ *
+ * `StopWorkerOnCustomStopExceptionListener` keeps its stop flag for good, so a
+ * copy already on the shared dispatcher (the container tags one with
+ * FrameworkBundle's id) is detached for the run and replaced by a new one: a
+ * stop in one run never stops the next.
  *
  * @api
  */
@@ -90,26 +97,28 @@ final readonly class WorkerFactory
 
         $worker = $this->create($receivers, $options);
         $listeners = $this->listeners($options);
-
-        foreach ($listeners as $listener) {
-            $this->dispatcher->addSubscriber($listener);
-        }
-
-        $restoreSignals = $options->signals === [] ? static function (): void {} : $this->installSignals($worker, $options->signals);
+        $detached = $this->detachSharedRunState();
+        $restoreSignals = static function (): void {};
 
         try {
-            $runOptions = $options->toRunOptions();
-
-            if (!$this->usesTimeLimitOption()) {
-                unset($runOptions['time_limit']);
+            foreach ($listeners as $listener) {
+                $this->dispatcher->addSubscriber($listener);
             }
 
-            $worker->run($runOptions);
+            if ($options->signals !== []) {
+                $restoreSignals = $this->installSignals($worker, $options->signals);
+            }
+
+            $worker->run($options->toRunOptions());
         } finally {
             $restoreSignals();
 
             foreach ($listeners as $listener) {
                 $this->dispatcher->removeSubscriber($listener);
+            }
+
+            foreach ($detached as $listener) {
+                $this->dispatcher->addSubscriber($listener);
             }
         }
     }
@@ -143,7 +152,7 @@ final readonly class WorkerFactory
      */
     private function listeners(WorkerRunOptions $options): array
     {
-        $listeners = [];
+        $listeners = [new StopWorkerOnCustomStopExceptionListener(), new ResetMemoryUsageListener()];
 
         if ($this->resetServicesListener instanceof EventSubscriberInterface) {
             $listeners[] = $this->resetServicesListener;
@@ -161,10 +170,6 @@ final readonly class WorkerFactory
             $listeners[] = new StopWorkerOnFailureLimitListener($options->failureLimit, $this->logger);
         }
 
-        if ($options->timeLimit !== null && !$this->usesTimeLimitOption()) {
-            $listeners[] = new StopWorkerOnTimeLimitListener($options->timeLimit, $this->logger);
-        }
-
         if ($options->stopWhenIdle) {
             $listeners[] = new StopWorkerWhenIdleListener();
         }
@@ -173,18 +178,31 @@ final readonly class WorkerFactory
     }
 
     /**
-     * Whether the time limit goes to `Worker::run()` as the `time_limit` option
-     * (Messenger 8.x) instead of `StopWorkerOnTimeLimitListener` (7.x).
+     * Removes the copies of the per-run-state listeners that the container put on
+     * the shared dispatcher, and returns them so the run restores them.
      *
-     * `Worker::run()` of 7.4.0 has no `time_limit` option and silently ignores
-     * it, so on 7.x the listener is the only way; the listener is deprecated on
-     * 8.1, where the option exists. An unknown version counts as 7.x.
+     * @return list<EventSubscriberInterface>
      */
-    private function usesTimeLimitOption(): bool
+    private function detachSharedRunState(): array
     {
-        $version = InstalledVersions::getVersion('symfony/messenger');
+        $shared = [];
 
-        return $version !== null && version_compare($version, '8.0.0.0', '>=');
+        foreach ($this->dispatcher->getListeners(WorkerRunningEvent::class) as $listener) {
+            $subscriber = is_array($listener) ? $listener[0] : null;
+
+            if (
+                ($subscriber instanceof StopWorkerOnCustomStopExceptionListener || $subscriber instanceof ResetMemoryUsageListener)
+                && !in_array($subscriber, $shared, true)
+            ) {
+                $shared[] = $subscriber;
+            }
+        }
+
+        foreach ($shared as $subscriber) {
+            $this->dispatcher->removeSubscriber($subscriber);
+        }
+
+        return $shared;
     }
 
     /**

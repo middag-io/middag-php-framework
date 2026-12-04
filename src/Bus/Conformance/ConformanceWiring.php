@@ -24,7 +24,7 @@ use Symfony\Component\Messenger\Handler\HandlerDescriptor;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
-use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
  * What {@see HostReceiverConformanceTestCase} runs a host receiver against: the
@@ -42,9 +42,9 @@ final readonly class ConformanceWiring
     ) {}
 
     /**
-     * @param SenderInterface $hostTransport the host transport the retry listener sends to, resolved under `$transportName`
+     * @param TransportInterface $hostTransport the host transport the retry listener sends to, resolved under `$transportName`
      */
-    public static function create(string $transportName, SenderInterface $hostTransport): self
+    public static function create(string $transportName, TransportInterface $hostTransport): self
     {
         $dispatcher = new EventDispatcher();
         $logger = new NullLogger();
@@ -52,7 +52,7 @@ final readonly class ConformanceWiring
         // Far enough away that a retried message is never due again within the tick under test.
         $retryStrategy = new MultiplierRetryStrategy(3, 600_000, 1, 0, 0.0);
 
-        $senders = new ServiceLocator([$transportName => static fn (): SenderInterface => $hostTransport]);
+        $senders = new ServiceLocator([$transportName => static fn (): TransportInterface => $hostTransport]);
 
         $dispatcher->addSubscriber(new AddErrorDetailsStampListener());
         $dispatcher->addSubscriber(new SendFailedMessageForRetryListener(

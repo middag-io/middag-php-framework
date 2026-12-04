@@ -132,8 +132,6 @@ final class MessengerDefinitionsParityTest extends TestCase
         'messenger.rate_limiter_locator',
         'messenger.listener.dispatch_pcntl_signal_listener',
         'messenger.listener.stop_worker_on_restart_signal_listener',
-        'messenger.listener.stop_worker_on_stop_exception_listener',
-        'messenger.listener.reset_memory_usage',
         'messenger.failure.release_deduplication_lock_on_failure_listener',
     ];
 

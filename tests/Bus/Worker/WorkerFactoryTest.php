@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Worker;
 
-use Composer\InstalledVersions;
 use LogicException;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
@@ -24,7 +23,6 @@ use Middag\Framework\Tests\Bus\Worker\Support\WorkerContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 
@@ -62,10 +60,7 @@ final class WorkerFactoryTest extends TestCase
     public function itStopsOnTheTimeLimit(): void
     {
         $container = WorkerContainer::build();
-        $version = InstalledVersions::getVersion('symfony/messenger');
-        $modern = $version !== null && version_compare($version, '8.0.0.0', '>=');
-        // 7.x: Symfony's listener reads the real clock; 8.x: the Worker reads the injected one.
-        $clock = $modern ? new MockClock() : new Clock();
+        $clock = new MockClock();
         $factory = new WorkerFactory(
             $container->get('event_dispatcher'),
             $container->get('messenger.bus.default'),
@@ -76,17 +71,10 @@ final class WorkerFactoryTest extends TestCase
 
         $factory->run(
             ['async' => WorkerContainer::async($container)],
-            new WorkerRunOptions(timeLimit: $modern ? 3 : 1, sleepMicroseconds: $modern ? 1_000_000 : 100_000),
+            new WorkerRunOptions(timeLimit: 3, sleepMicroseconds: 1_000_000),
         );
 
-        $elapsed = (float) $clock->now()->format('U.u') - $start;
-
-        if ($modern) {
-            self::assertEqualsWithDelta(3.0, $elapsed, 0.001);
-        } else {
-            self::assertGreaterThanOrEqual(1.0, $elapsed);
-            self::assertLessThan(5.0, $elapsed);
-        }
+        self::assertEqualsWithDelta(3.0, (float) $clock->now()->format('U.u') - $start, 0.001);
     }
 
     #[Test]

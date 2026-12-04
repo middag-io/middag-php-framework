@@ -49,17 +49,17 @@ $factory->run(
 | Option | Effect |
 |---|---|
 | `messageLimit`, `failureLimit`, `memoryLimit` | Symfony's own limit listeners |
-| `timeLimit` | Symfony's `StopWorkerOnTimeLimitListener` on 7.4, the `time_limit` option of `Worker::run()` on 8.x |
+| `timeLimit` | The `time_limit` option of `Worker::run()` (symfony/messenger 7.4.10 and later, the floor of `composer.json`) |
 | `stopWhenIdle` | `StopWorkerWhenIdleListener`: stop on the first idle round, no sleep |
 | `signals` | `pcntl` handlers that call `stop()`; empty (default) installs none and a non-empty list without `pcntl` throws |
 
-Retry and failure transport are Symfony's `SendFailedMessageForRetryListener` and `SendFailedMessageToFailureTransportListener`; the factory adds nothing to them.
+Retry and failure transport are Symfony's `SendFailedMessageForRetryListener` and `SendFailedMessageToFailureTransportListener`; the factory adds nothing to them. Every run also has Symfony's `StopWorkerOnCustomStopExceptionListener` (a handler that throws a `StopWorkerExceptionInterface` stops the worker) and `ResetMemoryUsageListener`, a new instance per run.
 
 ## Host receiver contract
 
 A host (Moodle task, Action Scheduler action) drains its own queue per tick: it passes a receiver over the host queue to `WorkerFactory::run()` with `stopWhenIdle: true`.
 
-- The receiver implements Symfony's `ReceiverInterface` and `SenderInterface` (retries are sent back through it) and does not yield a message whose delay has not passed.
+- The receiver is Symfony's `TransportInterface` (receiver and sender: retries are sent back through it; the kit hook is `createReceiver(): TransportInterface`) and does not yield a message whose delay has not passed.
 - A failure transport that is a `ListableReceiverInterface` is named in `MessengerOptions::$failureTransport`.
 - The task never rethrows, except when the retry or failure send fails (the original stays unacknowledged and is redelivered) or when the host cannot boot the product (it rethrows and logs one `critical` line).
 - An undecodable row is rejected by the receiver and logged; it must not stop the tick.

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Runtime;
 
+use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -29,7 +30,6 @@ use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTranspor
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
-use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
 use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -106,8 +106,8 @@ final class StandaloneRuntime
      * @param iterable<MiddlewareInterface>         $middleware       added between `failed_message_processing_middleware` and `send_message`
      * @param null|string                           $failureTransport name of the transport (one of `$transports`) that receives a message
      *                                                                whose retries are spent or that must not be retried
-     * @param array<string, RetryStrategyInterface> $retryStrategies  transport name => strategy; a transport not named gets Symfony's
-     *                                                                default `MultiplierRetryStrategy` (3 retries)
+     * @param array<string, RetryStrategyInterface> $retryStrategies  transport name => strategy; a transport not named gets FrameworkBundle's
+     *                                                                default (3 retries, 1000 ms, multiplier 2, jitter 0.1)
      */
     public function __construct(
         private readonly PDO $pdo,
@@ -222,7 +222,7 @@ final class StandaloneRuntime
         $strategies = [];
 
         foreach ($names as $name) {
-            $strategies[$name] = $this->retryStrategies[$name] ?? new MultiplierRetryStrategy();
+            $strategies[$name] = $this->retryStrategies[$name] ?? TransportOptions::defaultRetryStrategy();
         }
 
         $dispatcher->addSubscriber(new AddErrorDetailsStampListener());
