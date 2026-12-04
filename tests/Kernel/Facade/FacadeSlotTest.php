@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Kernel\Facade;
+
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\Manager\HookManager;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+
+/**
+ * One slot per facade base: two kernels bound to two slots do not collide, and
+ * a product moves HookFacade into its own slot.
+ *
+ * @internal
+ */
+#[CoversClass(AbstractFacade::class)]
+#[CoversClass(HookFacade::class)]
+final class FacadeSlotTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        $this->resetSlots();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->resetSlots();
+    }
+
+    #[Test]
+    public function twoSlotsResolveFromTheirOwnContainers(): void
+    {
+        [$default, $defaultHooks] = $this->kernel();
+        [$product, $productHooks] = $this->kernel();
+        AbstractFacade::setFacadeContainer($default);
+        ProductFacade::setFacadeContainer($product);
+
+        self::assertSame($defaultHooks, HookFacade::getFacadeRoot());
+        self::assertSame($productHooks, ProductHookFacade::getFacadeRoot());
+    }
+
+    #[Test]
+    public function aSwapInOneSlotDoesNotReachTheOther(): void
+    {
+        [$default, $defaultHooks] = $this->kernel();
+        [$product] = $this->kernel();
+        AbstractFacade::setFacadeContainer($default);
+        ProductFacade::setFacadeContainer($product);
+
+        $fake = new HookManager();
+        ProductHookFacade::swap($fake);
+
+        self::assertSame($fake, ProductHookFacade::getFacadeRoot());
+        self::assertSame($fake, $product->get(HookManagerInterface::class));
+        self::assertSame($defaultHooks, HookFacade::getFacadeRoot());
+        self::assertSame($defaultHooks, $default->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function clearResolvedInstancesClearsOnlyItsSlot(): void
+    {
+        [$default] = $this->kernel();
+        [$product] = $this->kernel();
+        AbstractFacade::setFacadeContainer($default);
+        ProductFacade::setFacadeContainer($product);
+
+        $defaultFake = new HookManager();
+        $productFake = new HookManager();
+        HookFacade::swap($defaultFake);
+        ProductHookFacade::swap($productFake);
+
+        ProductFacade::clearResolvedInstances();
+
+        self::assertNotSame($productFake, ProductHookFacade::getFacadeRoot());
+        self::assertSame($defaultFake, HookFacade::getFacadeRoot());
+        self::assertSame($defaultFake, $default->get(HookManagerInterface::class));
+    }
+
+    /**
+     * @return array{ContainerBuilder, object}
+     */
+    private function kernel(): array
+    {
+        $container = new ContainerBuilder();
+        $container->register(HookManagerInterface::class, HookManager::class);
+        FacadeSwapPass::register($container, [HookFacade::class]);
+        $container->compile();
+
+        return [$container, $container->get(HookManagerInterface::class)];
+    }
+
+    private function resetSlots(): void
+    {
+        foreach ([AbstractFacade::class, ProductFacade::class] as $slot) {
+            $slot::clearResolvedInstances();
+            $slot::setFacadeContainer(null);
+        }
+    }
+}
+
+/**
+ * @internal
+ */
+abstract class ProductFacade extends AbstractFacade
+{
+    protected static function facadeSlot(): string
+    {
+        return ProductFacade::class;
+    }
+}
+
+/**
+ * @internal
+ */
+final class ProductHookFacade extends HookFacade
+{
+    protected static function facadeSlot(): string
+    {
+        return ProductFacade::class;
+    }
+}

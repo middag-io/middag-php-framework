@@ -24,6 +24,10 @@ use Middag\Framework\Kernel\Contract\HookManagerInterface;
  * properties. Host adapters can go a step further and declare native global
  * helpers (e.g. WordPress `add_action()` in lib.php) that forward here.
  *
+ * It uses the default facade slot. A product with its own kernel moves it into
+ * its slot: `final class ProductHookFacade extends HookFacade { protected static
+ * function facadeSlot(): string { return ProductFacade::class; } }`.
+ *
  * @method static void    addFilter(string $tag, callable $function, int $priority = 10, int $args = 1)
  * @method static bool    removeFilter(string $tag, callable $function, int $priority = 10)
  * @method static mixed   applyFilters(string $tag, mixed $value, mixed ...$args)
@@ -39,7 +43,7 @@ use Middag\Framework\Kernel\Contract\HookManagerInterface;
  *
  * @api
  */
-final class HookFacade extends AbstractFacade
+class HookFacade extends AbstractFacade
 {
     public static function getFacadeAccessor(): string
     {

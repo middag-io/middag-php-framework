@@ -249,6 +249,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\SessionInterface`
 - `Middag\Framework\Http\Controller\AbstractApiController`
 - `Middag\Framework\Http\Controller\AbstractController`
+- `Middag\Framework\Http\Controller\ApiResponses`
 - `Middag\Framework\Http\DefaultExceptionRenderer`
 - `Middag\Framework\Http\FatalErrorHandler`
 - `Middag\Framework\Http\HttpClientFactory`
@@ -289,6 +290,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
 - `Middag\Framework\Kernel\Contract\FacadeInterface`
+- `Middag\Framework\Kernel\Container\HostVisibilityPass`
 - `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
 - `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface`
 - `Middag\Framework\Kernel\Contract\HookManagerInterface`
@@ -304,6 +306,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
 - `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
+- `Middag\Framework\Kernel\Facade\FacadeSwapPass`
 - `Middag\Framework\Kernel\Facade\HookFacade`
 - `Middag\Framework\Kernel\HostContext`
 - `Middag\Framework\Kernel\Loader\HookfileLoader`
@@ -465,6 +468,10 @@ The framework produces validation errors in the `middag-io/ui` shapes
   `FormErrors`.
 - `ShareFlashMiddleware` shares what `pullErrors()` returns as the `errors`
   prop, which matches the ui `SharedProps` `errors` slot in both cases.
+- The 422 body is the error envelope plus the field map:
+  `{success: false, error: 'validation_failed', message, errors}`. Each field
+  is keyed as below; this is the `middag-io/ui` shape, not RFC 9457 problem
+  details nor Symfony's `violations` list.
 - In the 422 body and in the flashed errors, a structured message is
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present.
@@ -751,11 +758,83 @@ a 500: an action that forgot its `return` fails instead of answering 200 with
 `{}`. The rule is the same with and without route middleware, for an action
 and for a route closure.
 
+## Controller base
+
+`Http\Controller\AbstractController` is the base the host adapters extend.
+
+- The helpers that share a name with Symfony's `AbstractController` share its
+  signature and behaviour: `redirect(string $url, int $status = 302)`,
+  `redirectToRoute(string $route, array $parameters = [], int $status = 302)`,
+  `generateUrl(string $route, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH)`
+  and `createNotFoundException(string $message = 'Not Found', ?Throwable $previous = null)`.
+  A route name with no route throws Symfony's `RouteNotFoundException`;
+  `generateUrl()` and `redirectToRoute()` throw a `LogicException` when no
+  `UrlGeneratorInterface` is subscribed. They never return an empty URL.
+- The base implements Symfony's `ServiceSubscriberInterface`, as Symfony's
+  `AbstractController`. `getSubscribedServices()` returns optional entries
+  keyed by class: `UrlGeneratorInterface`, `RequestStack` and the framework's
+  `FlashBag` (read by `flash()`, which throws a `LogicException` when no flash
+  bag is subscribed, as Symfony's `addFlash()` without a session). A subclass extends the list with
+  `array_merge(parent::getSubscribedServices(), [...])`. The helpers read only
+  subscribed ids.
+- `container()` is `final protected` and returns the container the helpers
+  read. Without a container it throws a `LogicException` saying the controller
+  was built outside the resolver and is not registered as a service
+  subscriber. A host base inherits `container()` and does not redeclare it.
+- The kernel upgrades a 301 or 302 to 303 only when it answers an Inertia
+  (`X-Inertia`) `POST`, `PUT`, `PATCH` or `DELETE`. Any other response keeps
+  its status: a write without `X-Inertia` that must be followed by a `GET`
+  passes `Response::HTTP_SEE_OTHER` to `redirectToRoute()` or `redirect()`.
+- `jsonResponse()`, `flash()` and `redirectBack()` keep their own names.
+  `render()` is not part of the base: each host adapter renders its own way.
+- `setContainer()` (`#[Required]`) only stores the container and returns the
+  previous one, as Symfony's; `ContainerAwareInterface::setContainer()` has
+  the same signature. `setRequest()` stores the
+  request the kernel dispatches and runs the `initializeRequest()` hook, which
+  fills `$params` and `$payload` from it; the controller never builds a
+  request from the PHP globals.
+- Host extension points: `preHandle()` (run by the kernel before every
+  action), `handle()` (the adapter's page flow, never called by the kernel),
+  and `initializeRequest()` (a subclass calls the parent).
+- `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate
+  to `InertiaAdapter`.
+- `Http\Controller\ApiResponses` is the trait with the API helpers:
+  `errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`
+  and `unauthorized()`. `AbstractApiController` uses it, and so can a host API
+  base that extends the host page base instead. A class that uses it extends
+  `AbstractController` and provides `jsonResponse()`.
+- `errorResponse()` writes the error envelope of [Error responses](#error-responses).
+  The `$debug` argument of `errorResponse()` reaches the body, as `debug`, only
+  for a 5xx answered while the kernel runs with debug on (`debug: true` given
+  to `HttpKernel` or `HttpKernelFactory::create()`), the rule the exception
+  renderer follows. Otherwise it is dropped.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and
 `DefaultExceptionRenderer` writes the body:
 
+- A JSON error has one envelope, `{success: false, error, message}`, whoever
+  writes it: `DefaultExceptionRenderer`, the 422 of a failed validation (which
+  adds `errors`) and `ApiResponses::errorResponse()`. The envelope is the
+  framework's own shape, not RFC 9457 problem details, and has no other code
+  field. `error` is a machine code from one table, the same for a
+  `MiddagException`, a Symfony HTTP exception, any other throwable and
+  `errorResponse()`:
+
+  | Status | `error` |
+  |---|---|
+  | any 5xx, a `MiddagException` and an untyped throwable included | `server_error` |
+  | 401 | `unauthorized` |
+  | 403 | `forbidden` |
+  | 404 | `not_found` |
+  | 405 | `method_not_allowed` |
+  | 422 | `validation_failed` |
+  | any other 4xx | `http_error` |
+  | reserved for the CSRF check | `csrf_token_mismatch` |
+
+  `csrf_token_mismatch` is reserved for the CSRF check; no status maps to it.
+  `ApiErrorResponseKernelTest` tests each line of the table.
 - Below 500, the response carries the exception's message: a
   `MiddagException`'s own message, or the message of a Symfony HTTP exception
   (its status text when that message is empty).
@@ -865,6 +944,76 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
   everything else is truthy.
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
   empty.
+
+## Container
+
+`Kernel\ContainerFactory::build()` and `getContainer()` are typed with
+Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
+
+- The container is compiled on every boot and is not dumped to a cache file;
+  services registered public stay public.
+- The object returned today is a compiled `ContainerBuilder`, but that is not
+  part of the promise: do not call builder-only methods (definitions, tags,
+  compiler passes) on it. A later release may return a dumped container.
+- The graph is configured in `BootstrapInterface::configure()`, which receives
+  the `ContainerBuilder` before compilation.
+
+## Facades
+
+`Kernel\Facade\AbstractFacade` follows Laravel's
+`Illuminate\Support\Facades\Facade`. It forwards static calls to the
+service its `getFacadeAccessor()` names, resolved from the container of its
+slot.
+
+- A method the service does not declare as public (missing, protected or
+  private) is handed to the service's `__call()` when it has one; otherwise
+  the call throws a `BadMethodCallException`, never a visibility `Error`.
+- The resolved instance is cached per facade class. A facade opts out by
+  redeclaring `protected static bool $cached = false;`, as in Laravel; there
+  is no global switch.
+- `swap($instance)` works as Laravel's: the facade returns the instance, and
+  when the slot has a container every later resolution of the accessor id
+  returns it too (an access by id, a host entry, a service locator entry, a
+  service built after the swap that receives the accessor). An object built
+  before the swap keeps the instance it received. A shared service first
+  built while the swap is active keeps the swapped instance for the life of
+  the container. A swap of an accessor that is not registered is a
+  `LogicException`, and an instance that is not of the accessor's class or
+  interface is an `InvalidArgumentException`. With no container in the slot,
+  `swap()` only fills the facade.
+- `clearResolvedInstance(?string $name = null)` drops the cached instance and
+  the swap of that accessor (the facade's own when `$name` is null): the
+  accessor returns the original from then on, but consumers built meanwhile
+  keep what they received. `clearResolvedInstances()` does the same for every
+  accessor the slot resolved or swapped.
+- `Kernel\Facade\FacadeSwapPass` makes the accessors swappable: register it
+  with `FacadeSwapPass::register($builder, $facades)` on every
+  `ContainerBuilder` that backs facades, before the compile.
+  `ContainerFactory::build()` does it with `HookFacade`; a host that builds its
+  own container calls it too. The accessors are the facades given to it and
+  the definitions tagged `middag.facade_accessor`. An accessor that is a
+  definition moves, with its tags, to the private id
+  `.middag.facade.inner.<id>`, and the accessor id becomes an alias to it,
+  decorated by the swap. A synthetic accessor fails the compile. The pass
+  makes nothing public: `register()` also adds
+  `Kernel\Container\HostVisibilityPass`, which publishes the accessors and
+  the ids tagged `middag.host_entry`. In `TYPE_BEFORE_OPTIMIZATION` the order
+  is module passes (0), `FacadeSwapPass` (-8), `HostVisibilityPass` (-16),
+  then the services resetter (-32); a pass after `FacadeSwapPass` reads an
+  accessor with `findDefinition()`.
+- A consumer collected by tag (an iterator or a locator of a tag) is not
+  reached by a swap: only the accessor id is.
+- `Container::reset()` drops the swaps of that container. Whoever calls it
+  also calls `clearResolvedInstances()` on each slot bound to it;
+  `ContainerFactory::reset()` does both.
+- The container and the instance cache are kept per slot, keyed by
+  `facadeSlot()`. The default slot is `AbstractFacade::class`. A product with
+  its own kernel declares an abstract facade base whose `facadeSlot()` returns
+  its own class, calls `ProductFacade::setFacadeContainer($container)` at
+  boot, and moves `HookFacade` into its slot with
+  `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
+  `clearResolvedInstances()` followed by `setFacadeContainer(null)` resets a
+  slot.
 
 ## In-memory transport
 

@@ -31,12 +31,14 @@ final class HookFacadeTest extends TestCase
 {
     protected function setUp(): void
     {
-        AbstractFacade::reset();
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
     }
 
     protected function tearDown(): void
     {
-        AbstractFacade::reset();
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
     }
 
     public function testStaticCallsForwardToTheContainerResolvedInstance(): void
@@ -101,27 +103,6 @@ final class HookFacadeTest extends TestCase
 
         self::assertSame(HookFacade::getFacadeRoot(), HookFacade::getFacadeRoot());
         self::assertSame(1, $container->gets, 'cached facade resolves the container exactly once');
-    }
-
-    public function testDisableCacheResolvesFreshEveryCall(): void
-    {
-        $container = $this->countingContainer(static fn (): HookManager => new HookManager());
-        AbstractFacade::setFacadeContainer($container);
-        AbstractFacade::disableCache();
-
-        self::assertNotSame(HookFacade::getFacadeRoot(), HookFacade::getFacadeRoot());
-        self::assertSame(2, $container->gets, 'cache-off resolves the container on every call');
-    }
-
-    public function testEnableCacheRestoresMemoisation(): void
-    {
-        $container = $this->countingContainer(static fn (): HookManager => new HookManager());
-        AbstractFacade::setFacadeContainer($container);
-        AbstractFacade::disableCache();
-        AbstractFacade::enableCache();
-
-        self::assertSame(HookFacade::getFacadeRoot(), HookFacade::getFacadeRoot());
-        self::assertSame(1, $container->gets);
     }
 
     public function testClearResolvedInstanceForcesReResolution(): void

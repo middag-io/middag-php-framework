@@ -160,7 +160,7 @@ final class StandaloneKernelTest extends TestCase
 
         $this->assertSame(404, $response->getStatusCode());
         $this->assertSame(
-            ['success' => false, 'error' => 'framework_error', 'message' => 'Ticket 9 not found'],
+            ['success' => false, 'error' => 'not_found', 'message' => 'Ticket 9 not found'],
             json_decode((string) $response->getContent(), true),
         );
     }

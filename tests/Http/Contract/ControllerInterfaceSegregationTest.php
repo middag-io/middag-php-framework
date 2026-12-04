@@ -72,9 +72,12 @@ final class ControllerInterfaceSegregationTest extends TestCase
         $containerOnly = new class implements ContainerAwareInterface {
             public ?PsrContainer $container = null;
 
-            public function setContainer(PsrContainer $container): void
+            public function setContainer(PsrContainer $container): ?PsrContainer
             {
+                $previous = $this->container;
                 $this->container = $container;
+
+                return $previous;
             }
         };
 

@@ -14,6 +14,7 @@ namespace Middag\Framework\Http;
 
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -109,11 +110,7 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
      */
     private function renderJson(Throwable $throwable, int $statusCode, string $errorCode, string $message): JsonResponse
     {
-        $body = [
-            'success' => false,
-            'error' => $errorCode,
-            'message' => $message,
-        ];
+        $body = ErrorEnvelope::body($errorCode, $message);
 
         if ($this->debugEnabled() && $statusCode >= Response::HTTP_INTERNAL_SERVER_ERROR) {
             $body['debug'] = [
