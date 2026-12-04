@@ -369,6 +369,8 @@ final class ServerConstraints
 
     private static function typeHasExtension(?string $mime, string $extension): bool
     {
-        return $mime !== null && in_array($extension, MimeTypes::getDefault()->getExtensions($mime), true);
+        // Symfony's File(extensions:) rule: the detected type must be one of
+        // the types the extension stands for.
+        return $mime !== null && in_array($mime, MimeTypes::getDefault()->getMimeTypes($extension), true);
     }
 }
