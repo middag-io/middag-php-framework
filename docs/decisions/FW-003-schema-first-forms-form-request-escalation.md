@@ -2,50 +2,114 @@
 title: 'Validation declared as data'
 status: accepted
 date: 2026-04-13
-last-updated: 2026-11-04
+last-updated: 2026-12-04
 lang: en
 domains: [framework, forms]
 deciders: [leadership]
-decision: 'A form schema or validated DTO is the single source of render and validation; FormRequest is an optional escalation.'
-related: [FW-002, FW-004, FW-010]
-supersedes: []
-superseded_by: null
+decision: 'A form schema, or a DTO whose properties carry #[Field] and Symfony constraints and which is mapped by #[MapRequestPayload] or #[MapQueryString], is the single source of render and validation; AbstractFormRequest is an optional escalation; mapped DTOs and form requests fail through one error shape.'
+related: [FW-002, FW-004, FW-010, FW-019, FW-021]
 enforced_by:
   mdgstan: []
-  docs: []
+  docs: [docs-middag-dev:docs/framework/reference/form-lifecycle-and-validation.md]
 ---
 
 # FW-003: Validation declared as data
 
 ## Context
 
-Fields used to be declared once for the UI and again for validation, and nothing tied the two together. A REST endpoint that accepted the same payload could not share the rules. Page clients and API clients also received validation errors in different shapes.
+A field declared twice, once for the UI and once for validation, has nothing that ties the two together. A REST endpoint that accepts the same payload cannot share the rules. Page clients and API clients get validation errors in different shapes.
 
-## Considered Options
+Three ways to declare input exist in the framework, and a developer needs to know which one is the default:
 
-1. Validation written per form, wherever the developer puts it.
-2. A mandatory request-validation class for every form.
-3. Conditional field behaviour as procedural callbacks that each renderer evaluates.
-4. A declared schema (a form's schema, or a DTO marked as validated) as the single source of rendering and validation. A request-validation class is an optional escalation. Every style fails with one error shape (HTTP 422) through one parameter-resolver chain. ← chosen
+| Way | What it is | Use |
+|---|---|---|
+| Schema | `AbstractForm::schema()` returns the fields of a form; options, conditions and entity pickers are part of it | pages with a rendered form |
+| Mapped DTO | a class with `#[Field]` properties and Symfony constraints, received by the action as `#[MapRequestPayload]` or `#[MapQueryString]` | forms and API endpoints with flat or typed input |
+| Form request | `AbstractFormRequest` with a `rules()` method | rules that a property cannot carry |
 
 ## Decision
 
-The declared schema is the single source of rendering and validation. It is either a form's schema or a DTO marked `#[ValidatedDto]`. A FormRequest is an optional escalation for cross-field rules, rules that need the database, or rules shared with a REST endpoint. It is never the default path. Every validation style fails by throwing the framework's validation exception (status 422) carrying the same field-level error map, and is resolved through the controller-parameter resolver chain. How that failure reaches each kind of client is in the reference. Conditional field behaviour is schema data, not code.
+### One declaration, two readers
 
-## Consequences
+- A form's schema, or a DTO's `#[Field]` properties, is the single source of rendering and validation. The renderer reads the field shape. `FormValidator` reads the same declaration and enforces it. Nothing declares a field a second time.
+- A DTO is a plain class. The action receives it through Symfony's `#[MapRequestPayload]` (body), `#[MapQueryString]` (query) or `#[MapUploadedFile]` (upload). The framework has no DTO attribute of its own. Reading, serialization, names, dates and empty strings are in FW-019.
+- `FieldSchemaReader` turns the `#[Field]` properties of a DTO into the same `FieldInterface[]` that `schema()` returns. A field name is the `#[SerializedName]` of the property when it has one, and the snake_case property name otherwise. `#[MapRequestPayload]` reads the same names, so a DTO has one wire name in its form and in its API.
+- Server-side rules are Symfony constraints (`#[Assert\*]`) on the property:
+  - `FormValidator` enforces the constraints that validate the bare value, on the value converted to the field type (`'42'` becomes `42` for an int field);
+  - constraints that need the object (`Callback` naming a method, `Expression`, a `propertyPath` comparison) run when the validator validates the mapped DTO. They do not run for a form built from the same class.
+- A field is optional unless it says otherwise. `#[Field(required: true)]` or a `NotBlank` constraint makes it required, and a custom `NotBlank` replaces the default one with its own message.
+- Conditional field behaviour (visible, hidden, required, disabled and loading conditions) is schema data read by every renderer and by `ConditionEvaluator`. It is never a callback that a renderer evaluates.
 
-- (+) The UI and validation cannot drift, because only one declaration exists.
-- (+) Page clients and API clients receive the same field-level error map, whatever the validation style.
-- (+) Every renderer reads conditional behaviour from the same data.
-- (−) Pairing a FormRequest with a form is a convention of the controller signature. The two resolvers are independent and the framework does not enforce the pairing.
-- (−) Nothing checks automatically that a schema rule and a FormRequest rule for the same field agree.
+### The form lifecycle
 
-## Enforcement
+- `FormValueResolver` (FW-019) gives the action a new form for each resolution. On a method that is not safe it hydrates the form from the request payload and validates it. On a safe method it returns the empty form.
+- A form never throws for invalid input. It keeps `errors()` (structured `FieldMessage` values) and `isSubmittedAndValid()` in its state. The controller chooses between rendering it again and failing.
+- `validated()` returns only the declared fields. A display field, a static field or an undeclared key posted by a client is not part of it.
 
-| Decision clause | Verification | State |
+### FormRequest is an escalation
+
+- `AbstractFormRequest` exists for cross-field rules, rules that need the database, and rules shared with a REST endpoint. It is never the default path. It is a service, so it can take dependencies (FW-019).
+- It follows Laravel's `FormRequest` for its input: query and body, the body wins, whitespace trimmed, `''` read as `null`. The four differences from Laravel are in FW-019.
+- Pairing a form request with a form is a convention of the controller signature. The two resolvers are independent. The framework does not enforce the pairing, and nothing checks that a schema rule and a form request rule for the same field agree.
+
+### One error shape
+
+- A mapped DTO and a form request fail with the framework's validation exception, carrying a field-level error map of structured messages. The kernel renders it in two ways (FW-010, FW-019):
+  - a JSON or XHR client gets HTTP 422 with `{success, error: 'validation_failed', message, errors}`;
+  - a browser or Inertia client with a session gets the errors stored in `FlashedErrors` (FW-021) and and a redirect back with status 303. The bag name comes from the `X-Inertia-Error-Bag` request header.
+- The 422 body and the stored errors carry the same messages (`Middag\Framework\Http\Validation\ValidationErrorBag`, FW-019).
+- A form carries its errors in its state (above). A controller that fails a submission throws the same exception with a field map of messages (strings or translatable messages), and the same two renderings apply.
+
+## Symfony/Laravel reference
+
+Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `laravel/framework` v13.45.0. Every line was opened in both trees. FW-019 lists the resolver and serializer lines.
+
+| Behaviour | 7.4 | 8.1 |
 |---|---|---|
-| Form lifecycle: hydrate and validate from the schema | tests `tests/Form/AbstractFormTest.php`, `tests/Http/Resolver/FormResolverTest.php` | coded |
-| A validated DTO is hydrated and validated before the action | test `tests/Http/Resolver/ValidatedDtoResolverTest.php` | coded |
-| One error shape with HTTP 422 | tests `tests/Http/ValidationErrorSerializerTest.php`, `tests/Exception/ExceptionHierarchyTest.php` | coded |
-| FormRequest is an escalation, never the default | review | planned |
-| Lifecycle, field and rule catalog, escalation rules | doc `docs-middag-dev:docs/framework/reference/form-lifecycle-and-validation.md` | coded |
+| A mapped DTO is validated with the Symfony validator, and a failure is an `HttpException` with a `ValidationFailedException` | `http-kernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php` `:125-164` | `:131-180` |
+| The status of that failure is an attribute argument (422 for a payload) | `http-kernel/Attribute/MapRequestPayload.php` `:42` | `:45` |
+| Attribute mapping of constraints on properties | `validator/ValidatorBuilder.php` `:212` (`enableAttributeMapping()`) | `:213` |
+| `Assert\Collection`: required and extra fields | `validator/Constraints/Collection.php` `:47-55`; `CollectionValidator.php` `:60`, `:70` | `Collection.php` `:45-53`; `CollectionValidator.php` `:60`, `:70` |
+| Laravel form request: `validated()`, authorization, failure with redirect | `Illuminate/Foundation/Http/FormRequest.php` `:393-396`, `:348-355`, `:315-322`; `Illuminate/Validation/ValidatesWhenResolvedTrait.php` `:17-29` | |
+| Laravel input: body wins over query | `Illuminate/Http/Concerns/InteractsWithInput.php` `:142-147` | |
+
+## Deliberate exceptions
+
+- **Symfony Form is not used.** The form engine is the framework's own, so one declaration serves the renderer (FW-004) and the validator, and the same class is an API DTO. It differs from Symfony Form on purpose: a field is optional by default, a submission is a flat or JSON payload on any unsafe method, CSRF is checked once for every unsafe request (FW-021), and field names are snake_case. FW-019 gives the reasons.
+- **A form does not throw.** Symfony's `#[MapRequestPayload]` and Laravel's `FormRequest` fail the request. A form keeps its errors so a page can render it again with the user's input. The shared error shape applies to the other two ways.
+- **Constraints that need the object run only for a mapped DTO.** A form validates field by field, so it cannot run them.
+- **The framework does not check that a schema rule and a form request rule agree.** The pairing is the controller author's choice, and a check would need the form request to declare which form it belongs to.
+- **`AbstractFormRequest` is Laravel's name with Symfony constraints.** The differences are in FW-019.
+
+## Tests that prove it
+
+| Clause | Test | State |
+|---|---|---|
+| A form hydrates, validates and exposes only its declared fields | `tests/Form/AbstractFormTest` | coded |
+| `FormValidator` enforces required, length, pattern and custom constraints; a field is optional by default; `NotBlank` makes it required | `tests/Form/FormValidatorTest` | coded |
+| `FieldSchemaReader` builds the schema from `#[Field]` properties and the validator enforces their constraints | `tests/Form/FieldSchemaReaderTest` | coded |
+| `FieldSchemaReader` names a field by `#[SerializedName]`, then snake_case, and `#[MapRequestPayload]` reads the same name | `tests/Form/FieldSchemaReaderTest` (`serializedName`) | planned |
+| A constraint that needs the object runs for a mapped DTO and is left out of the form | `tests/Form/FieldSchemaReaderTest` | coded |
+| A mapped DTO is validated before the action and a failure is the shared error | `tests/Http/ArgumentResolver/RequestPayloadMappingTest` | planned |
+| One error shape: 422 body, or flash and 303; same messages in both | `tests/Http/EventListener/ValidationFailedListenerTest`, `tests/Http/Validation/ValidationErrorBagTest` | planned |
+| An invalid form stays in its state and does not throw | `tests/Http/FormSubmissionKernelTest` | coded |
+| A form request validates through `rules()` and throws the validation exception | `tests/Http/Request/AbstractFormRequestTest` | coded |
+| A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | planned |
+| Conditional behaviour is schema data | `tests/Form/ConditionEvaluatorTest` | coded |
+| The lifecycle, field catalog and escalation rules are documented | `docs-middag-dev:docs/framework/reference/form-lifecycle-and-validation.md` | coded |
+
+## Consumer impact
+
+- **middag-io/moodle:**
+  - plugin controllers receive DTOs as `#[MapRequestPayload]` or `#[MapQueryString]` arguments and declare rules as property constraints;
+  - a form request is used where a rule needs Moodle data (a capability, a course record);
+  - a moodleform post is not a form of this engine. A DTO read from one follows the empty-string treatment in FW-019.
+- **middag-io/wordpress:**
+  - admin and REST controllers use the same attributes, form requests and forms, because both kernels resolve arguments through the Symfony resolver (FW-019);
+  - the adapter builds the request with `wp_unslash` applied, so a DTO and a form request read the text the user typed.
+- **Demo:**
+  - `domain/` declares one DTO with `#[Field]` and constraints and uses it as a page form and as a JSON endpoint on every target;
+  - a rule that needs the repository lives in a form request.
+- **Boilerplates:**
+  - both ship one DTO with `#[Field]`, one form action and one form request action;
+  - date properties carry `#[Context]` with the format (FW-019).

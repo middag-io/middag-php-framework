@@ -1,0 +1,280 @@
+---
+title: 'Infrastructure services over Symfony contracts: hasher, mail, HTTP client, cache, translation, HMAC'
+status: accepted
+date: 2026-12-04
+last-updated: 2026-12-04
+lang: en
+domains: [framework, security, infrastructure, ports]
+deciders: [leadership]
+decision: 'Password hashing, mail, HTTP, cache and translation use the contracts of the Symfony components; hosts supply only a transport, a destination guard, a cache adapter or a translator behind those contracts; the HMAC verifier stays a small own primitive and gains a verifyFresh() that binds the timestamp to the signed payload.'
+related: [FW-008, FW-011, FW-015, FW-016, FW-022, FW-024, FW-025]
+enforced_by:
+  mdgstan: []
+  docs: [docs-middag-dev:docs/framework/reference/bridge-contracts.md]
+---
+
+# FW-023: Infrastructure services over Symfony contracts
+
+## Context
+
+Six infrastructure services sit behind ports the framework declares for itself. Each port copies a Symfony name or a Symfony shape and drops part of its behaviour:
+
+- **Password hasher.** The framework has its own `PasswordHasherInterface` and its own `NativePasswordHasher` (the same short name as Symfony's class). The interface already copies Symfony's shape: `verify($hashedPassword, $plainPassword)`, `#[\SensitiveParameter]`, a 4096-byte limit and `needsRehash()`. What the own class lacks is the pre-hash: it calls `password_hash($plain, PASSWORD_DEFAULT)` directly, and bcrypt reads at most 72 bytes and stops at a NUL byte, so two long passwords with the same first 72 bytes verify as equal. Two types for one job also give a host two places to look.
+- **Mail.** `MailerInterface`, `Mail`, `Address`, `Attachment` and `NullMailer` mirror `symfony/mailer` and `symfony/mime` without an envelope, IDN and RFC 2047 encoding, signing, events or a DSN. A standalone product cannot move to SMTP or an API without new code. The real limits are in the hosts: Moodle's `email_to_user()` takes user objects, has no Cc/Bcc and one attachment; WordPress's `wp_mail()` has its own signature.
+- **HTTP client.** The framework builds a PSR-18 client over Symfony's HTTP client, with no destination guard. A host adapter that wraps `wp_remote_request` or a Guzzle-shaped API returns `null` on failure and decodes 4xx/5xx without throwing. A guard that checks a destination once and lets the client resolve DNS again has a DNS rebinding hole. A retry policy class copies what `RetryableHttpClient` does.
+- **Cache.** The default is a PSR-16 cache over `ArrayAdapter`, a cache that never hits across requests. Each host re-implements PSR-16 by hand: Moodle ignores TTL; WordPress keeps a generation counter to clear a group.
+- **Translation.** `TranslatorInterface` has the name of Symfony's contract with another method (`get($key, $component, $params)`). A `@internal` bridge exists only to map it back. A host also has to answer "does this string exist?", which Symfony's contract does not ask: Moodle returns `[[key]]` for a missing string, and the validation serializer must know when to fall back to the default text.
+- **HMAC.** `HmacSignatureVerifier::verify()` and `isFresh()` are two separate calls. A caller that forgets `isFresh()` has no replay protection. A caller that passes a timestamp from a header that is not inside the signed material has none either, because a replayed request only changes the header. Several providers send no timestamp at all (GitHub `X-Hub-Signature-256`, Jira).
+
+A Symfony name must mean Symfony behaviour. Where the framework needs different behaviour, the class gets its own name and the difference is written down here.
+
+## Decision
+
+### Dependencies
+
+`composer.json` `require` gains `symfony/password-hasher`, `symfony/mailer`, `symfony/mime`, `symfony/event-dispatcher` and `symfony/translation`, each `^7.4 || ^8.1`, and `egulias/email-validator` `^4.0`. `symfony/mailer` requires `egulias/email-validator`, `psr/event-dispatcher` and `symfony/event-dispatcher` (its own `require`, not `suggest`; `symfony/mime` lists it only as a dev dependency), so the framework lists them itself instead of relying on the transitive pull. Today the framework requires only `symfony/event-dispatcher-contracts` and `symfony/translation-contracts`; the full packages replace that gap. `symfony/mime` brings the intl and mbstring polyfills. These weigh on hosts that embed `vendor/`; they are accepted, and FW-011 covers the prefixing and collision rules. The 8.1 line of these packages needs PHP 8.4.1 or higher, the 7.4 line PHP 8.2 or higher, so the framework's own `php` constraint decides which line a host gets; the clauses below hold on both lines. `symfony/cache`, `symfony/http-client` and `symfony/translation-contracts` are already required. Nothing else is added: `symfony/webhook` is not used (see Deliberate exceptions).
+
+Own classes that mirror these components do not exist: no hasher interface or hasher, no `Mail*` value objects, no `NullMailer`, no `RetryPolicy`, no `FallbackTranslator`, no `SymfonyTranslatorAdapter`, no framework translator interface with `get()`. The own `Middag\Framework\Security\NativePasswordHasher` and `Middag\Framework\Http\Retry\RetryPolicy` are removed.
+
+### Password hasher
+
+- The port is `Symfony\Component\PasswordHasher\PasswordHasherInterface`. The standalone default is `Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher` with its own defaults (bcrypt, cost 13; the framework's own class used `PASSWORD_DEFAULT` instead). The framework wires it under the interface alias and under the class name as service id.
+- The vendor class already pre-hashes. For bcrypt, when the password is longer than 72 bytes or contains a NUL byte, `hash()` and `verify()` both apply `base64_encode(hash('sha512', $password, true))` first (`NativePasswordHasher.php:80-81` and `:95-96`, identical in 7.4 and 8.1). The framework adds no code for this and does not wrap the hasher. A test proves the behaviour on both versions, so a later change in the vendor shows up in CI.
+- `PasswordHasherInterface::MAX_PASSWORD_LENGTH` is 4096 bytes. `hash()` throws `InvalidPasswordException` above it and `verify()` returns false. Every framework form and DTO that accepts a password declares `#[Assert\Length(max: PasswordHasherInterface::MAX_PASSWORD_LENGTH)]`, so a long input is a 422 and not an exception.
+- Authenticators call `needsRehash()` after a successful `verify()` and store the new hash when it returns true.
+- A host with its own credential store implements the same Symfony interface in its adapter, only when a real use case exists. `MigratingPasswordHasher` (a final Symfony class) is the documented way to move hashes from a host algorithm to the native one. The framework ships neither.
+- Argument order is Symfony's: `verify($hashedPassword, $plainPassword)` (the same order the framework's contract already has). The "Coming from Laravel" page says Laravel's `check($value, $hashedValue)` has the order reversed.
+
+### Mail
+
+- The port is `Symfony\Component\Mailer\MailerInterface`. The message is `Symfony\Component\Mime\Email`. The framework binds `Symfony\Component\Mailer\Mailer` over a `TransportInterface`. The `Mailer` receives the `event_dispatcher` service (FW-007 registrar) when bound and `null` otherwise, and receives the Messenger bus only when the product wants queued mail (FW-008).
+- **Standalone default:** `Transport::fromDsn('null://null', $dispatcher, null, $logger)`, so mail is dropped without an error. A product sets a real DSN in the `mailerDsn` option of the standalone composition (FW-025). The framework does not read mail credentials from the environment.
+- **Host transport.** A host delivers by implementing `TransportInterface`. The framework ships `Middag\Framework\Mail\Transport\AbstractHostTransport extends AbstractTransport` with a `final protected doSend(SentMessage $sent): void`:
+  1. `$sent->getOriginalMessage()` must be an `Email`. Any other `RawMessage` throws `Symfony\Component\Mailer\Exception\TransportException` naming the class, before anything is sent. (Symfony's `Envelope::create()` already refuses a bare `RawMessage` with no explicit envelope, `Envelope.php:36-41`; a `RawMessage` subclass or an explicit envelope reaches the transport, so the transport checks too.)
+  2. `$sent->getEnvelope()->getRecipients()` must all be in `acceptedRecipients(Email $email): list<Address>`. For an `Email`, Symfony derives the envelope recipients from the To, Cc and Bcc headers (`DelayedEnvelope.php:60-69`), so a Bcc header counts. The default accepted list is To plus Cc. A host overrides it with what it can deliver. Any envelope recipient outside that list (a Bcc given only through the envelope, an address added by a listener) throws `TransportException` naming the address. Nothing is sent and nothing is partly sent.
+  3. Then it calls `abstract protected function deliver(Email $email, Envelope $envelope): void`.
+  The host's `deliver()` throws `TransportException` for anything else the host cannot do (Moodle: Cc/Bcc, more than one attachment, attachment outside dataroot or tempdir, inline `cid` images; WordPress: its own list). Failure is always explicit, never a silent drop.
+- Mail events (`MessageEvent`, `SentMessageEvent`, `FailedMessageEvent`) come from `AbstractTransport::send()` (`AbstractTransport.php:75`, `:92`, `:98`, same in 7.4 and 8.1) and need no framework code.
+
+### HTTP client
+
+- **Contract.** `Symfony\Contracts\HttpClient\HttpClientInterface`. PSR-18 is derived: `HttpClientFactory::createPsr18(HttpClientInterface $client): Psr18Client` returns `new Psr18Client($client)`. `HttpClientFactory::create(array $options = [], ?string $baseUri = null, ?RetryStrategyInterface $retry = null, int $maxRetries = 3): HttpClientInterface` builds the standalone stack. Domain code type-hints `HttpClientInterface` (or `Psr\Http\Client\ClientInterface`); it never type-hints a framework class.
+- **Failure rules are Symfony's.** A transport failure or a refused destination throws `TransportExceptionInterface`. A 4xx or 5xx status throws when the content or status is read, unless `getContent(false)` is used. No adapter returns `null` or a decoded error body.
+- **Standalone default stack**, outermost first: `RetryableHttpClient` (only when a strategy is given) over `NoPrivateNetworkHttpClient` over `HttpClient::create($options)`. The guard sits inside the retry decorator, so every retry attempt passes the guard again. The standalone composition does not set a proxy; with a proxy, the proxy resolves the host itself and must block private destinations on its own (the Symfony class says so in its docblock).
+- **Retry.** `RetryableHttpClient` with a `RetryStrategyInterface` is the one retry mechanism; the framework has no retry policy class. The default strategy is Symfony's `GenericRetryStrategy` with `DEFAULT_RETRY_STATUS_CODES`: 423, 425, 429, 502 and 503 retry for any method; transport errors, 500, 504, 507 and 510 retry for idempotent methods only. Delay 1000 ms, multiplier 2.0, jitter 0.1. A product passes its own `GenericRetryStrategy` for a cap (`maxDelayMs`) or other codes. A `Retry-After` header wins over the strategy delay (`RetryableHttpClient.php:158` and `:178`), as the server knows its own limit. A POST is not retried on a transport error, 500 or 504 by default.
+- **Host decorator.** A host guards destinations with `Middag\Framework\Http\Client\GuardedHttpClient` (`@api`, `final`, implements `HttpClientInterface` and `ResetInterface`), configured with a host `DestinationGuardInterface`:
+
+  ```php
+  interface DestinationGuardInterface
+  {
+      /** @throws TransportExceptionInterface when the destination is refused */
+      public function pin(string $host, string $url): string;          // the IP the request must connect to
+
+      /** @throws TransportExceptionInterface */
+      public function assertConnected(string $ip, string $url): void;  // the IP curl actually used
+  }
+  ```
+
+  The guard throws `Symfony\Component\HttpClient\Exception\TransportException` or a host exception that implements `TransportExceptionInterface` (Moodle: a typed `MoodleTransportException`; WordPress: `TransportException`), as `NoPrivateNetworkHttpClient` throws its own `TransportException`, so callers catch one interface.
+
+  `GuardedHttpClient` owns the one redirect loop of the framework's host decorators:
+  - it calls the inner client with `max_redirects` set to 0 and follows redirects itself through `AsyncResponse` and `AsyncContext::replaceRequest()`, so it can inspect every hop;
+  - before the first request and before every followed redirect it calls `pin($host, $url)` and sets `$options['resolve'][$host] = $ip`, so the connection goes to the address that was checked and DNS is not resolved a second time (a DNS rebinding attacker gets one answer, the one that was checked). The `resolve` option is part of the contract (`HttpClientInterface.php:65-66`, "SHOULD replace DNS resolution"), and the conformance test proves the transport honours it;
+  - it calls `assertConnected()` from `on_progress` when `primary_ip` appears or changes, as Symfony's class does;
+  - it drops `Authorization` and `Cookie` headers and credentials options when a redirect leaves the original scheme, host and port, and turns POST into GET on 301, 302 and 303;
+  - the host guard decides what "refused" means (Moodle: proxy settings with `proxybypass` and `curl_security_helper` plus the plugin helpers; WordPress: `wp_http_validate_url()`, which consults `http_request_host_is_external`, plus `WP_HTTP_BLOCK_EXTERNAL` and `WP_ACCESSIBLE_HOSTS`).
+  A host that writes its own decorator instead of using `GuardedHttpClient` must pass the same conformance test and states why.
+- **Own loop, reviewed each MAJOR.** Symfony's redirect loop is not an extension point. In 8.1 it is `Symfony\Component\HttpClient\Internal\FollowRedirectsTrait`, marked `@internal` (`FollowRedirectsTrait.php:23`), used by `NoPrivateNetworkHttpClient`. In 7.4 that trait does not exist: the same loop is written inside `NoPrivateNetworkHttpClient::request()` (`:126-195`). `GuardedHttpClient` therefore copies the behaviour and uses only public API (`AsyncResponse`, `AsyncContext`, `AsyncDecoratorTrait`, the contracts). A test fails when the installed `symfony/http-client` major is not in the list of reviewed majors kept next to the class (now 7 and 8); raising the list is a code review of the redirect loop against the new vendor code.
+- **WordPress specifics.** The WordPress host client is Symfony's HTTP client, guarded as above, with these settings:
+  - `cafile` points to the bundle WordPress ships (`wp-includes/certificates/ca-bundle.crt`), and `verify_peer`/`verify_host` follow the `https_ssl_verify` filter, so shared hosting with a stale system CA still works;
+  - mutual TLS uses the native options `local_cert`, `local_pk` and `passphrase`;
+  - the filters `pre_http_request`, `http_request_args` and `http_response` do not fire, and a plugin test suite uses `Symfony\Component\HttpClient\MockHttpClient` instead (a deliberate exception below).
+- **Moodle specifics.** The Moodle HTTP client is `GuardedHttpClient` with a Moodle guard; it has no Guzzle-shaped surface. The proxy (`$CFG->proxyhost`, `proxybypass`) goes in through the client options.
+
+### Cache
+
+- The port is `Psr\SimpleCache\CacheInterface` (PSR-16) and `Symfony\Contracts\Cache\CacheInterface` (`get($key, $callback)` with stampede protection), both served from one bound `Symfony\Component\Cache\Adapter\AdapterInterface`, service id `cache.app`.
+  - `cache.app` is the adapter the product or host binds. When it already implements the Contracts `CacheInterface` (every `AbstractAdapter` does), it is aliased to both interfaces directly. Otherwise it is wrapped in `ProxyAdapter`, which implements both.
+  - PSR-16 is `new Psr16Cache($pool)` over `cache.app`.
+- **Standalone default:** `FilesystemAdapter`, namespace `middag` (a product overrides it), directory `<cache directory>/pools/app` when the kernel has a cache directory and `sys_get_temp_dir().'/middag-cache'` otherwise. The `test` environment binds `ArrayAdapter` so tests never write to disk. `ArrayAdapter` is never the dev or prod default, because it cannot hit across requests.
+- **Host adapters.** A host binds its own adapter before the framework default (`$container->has('cache.app')`). It extends `Symfony\Component\Cache\Adapter\AbstractAdapter` and implements `doFetch`, `doHave`, `doDelete`, `doClear` and `doSave(array $values, int $lifetime)` (`AbstractAdapterTrait.php:56-87`). The constructor is `protected`, so the host class declares its own public one. Rules for every host adapter:
+  - **TTL is honoured per item.** `doSave` receives `$lifetime` and the adapter stores the expiry with the value and checks it in `doFetch`/`doHave`. An adapter that ignores TTL fails the conformance test.
+  - **Clearing a namespace uses `enableVersioning()`** (`AbstractAdapterTrait.php:276`) when the backend cannot clear by prefix: `clear()` then bumps a namespace version and old keys are never read again.
+  - **Moodle:** `MoodleMucAdapter` takes `component` and `area` in its constructor. MUC areas are declared in the consuming plugin's `db/caches.php`, and a library cannot declare them. With no area, the adapter throws at construction; it never falls back to memory. The boilerplate ships the `db/caches.php` definition. An admin may configure the area to expire entries sooner than the item TTL; the adapter documents this as its one exception.
+  - **WordPress:** one adapter chooses its backend when it is built. When `wp_using_ext_object_cache()` is true it uses `wp_cache_*`. When false (no persistent object cache, the common case) it uses transients, which carry native expiry and live in the options table. `wp_cache_*` without a drop-in lives only for one request, so it is never used alone. The choice is documented and tested for both backends.
+
+### Translation
+
+- **Port:** `Symfony\Contracts\Translation\TranslatorInterface` (`trans(string $id, array $parameters, ?string $domain, ?string $locale)` and `getLocale()`). The Symfony `domain` is the host component (Moodle component, WordPress text domain). The framework passes this translator straight to the Validator (`ValidatorBuilder::setTranslator()` takes the Contracts type) and to every `TranslatableInterface::trans()`.
+- **Existence check.** A second, small, own-named interface:
+
+  ```php
+  interface TranslationProbeInterface
+  {
+      public function has(string $id, ?string $domain = null, ?string $locale = null): bool;
+  }
+  ```
+
+  `has()` is true only when the host catalogue holds a string for the id that differs from the id itself. A translator that cannot tell returns false. The validation error serializer asks `TranslationProbeInterface` first and uses the message's default text when the answer is false or when the translator does not implement the probe.
+- **Standalone default:** Symfony's `Symfony\Component\Translation\Translator`. The framework builds it with the locale `en`, fallback locales `['en']`, an `XliffFileLoader` under the `xlf` format, and one resource per file of `<symfony/validator>/Resources/translations/validators.<locale>.xlf` in domain `validators`. A product adds its own resources with a definition in `config/services.php` or a module's `build()` (FW-025 keeps translation resources out of the closed options). The standalone probe is `Middag\Framework\Translation\CatalogueTranslationProbe`, which holds the translator as a `TranslatorBagInterface` and returns `$bag->getCatalogue($locale)->has($id, $domain ?? 'messages')` (`MessageCatalogue::has()` also looks in the fallback catalogue).
+- **Host translators** implement the Contracts interface and `TranslationProbeInterface`. For an id the host catalogue does not have, they format the id with `Symfony\Contracts\Translation\TranslatorTrait` (pipe plural by `%count%`, literal placeholders), because the Validator passes message templates as ids and `{{ value }}` placeholders. The host maps `$parameters` to its own format (Moodle `$a`, WordPress `sprintf`).
+- **Locale.** The host translator honours `$locale`:
+  - Moodle: `get_string_manager()->get_string($id, $component, $a, $locale)` when `$locale` is set. `get_string()` has no `$lang` argument (its fourth parameter is `$lazyload`), so it is called only when `$locale` is null.
+  - WordPress: `switch_to_locale()` around the lookup, restored afterwards.
+- **`ViolationKeyMap`** stays `@api`. It maps a violation to a short dotted key in the `validators` domain (`validation.not_blank`). Hosts bind it: Moodle string ids accept only identifier characters, so the Validator's English templates cannot be ids. The key is also the message id the client sees on the wire. The standalone translator does not use the map to translate: it resolves the Validator's own templates, and the dotted keys only reach the wire and the probe (an app that wants server-side catalogues by dotted key adds them to `validators`).
+- **`TranslatableMessage`.** The Symfony-named class is Symfony's: `Symfony\Component\Translation\TranslatableMessage` (constructor `$message, $parameters, $domain`; getters `getMessage()`, `getParameters()`, `getDomain()`). The framework's own value object that carries an English fallback is renamed `Middag\Framework\Translation\MessageWithDefault` (`key`, `domain`, `params`, `defaultMessage`, `JsonSerializable`, implements `TranslatableInterface`). Validation error maps accept `string|TranslatableInterface`. The serializer reads a Symfony `TranslatableMessage` through its getters and uses the id as fallback text when no default exists. The ui package's `Translatable` is unchanged.
+
+### HMAC signature verifier
+
+The class keeps its own name, `HmacSignatureVerifier`, and is the verification primitive for webhook-style providers. `verify()`, `isFresh()` and `computeSignature()` stay unchanged. `SignatureVerifierInterface` gains one method:
+
+```php
+/**
+ * @param callable(int $timestamp, string $body): string $buildPayload builds the exact string the provider signed
+ */
+public function verifyFresh(
+    string $secret,
+    string $body,
+    string $expectedSignature,
+    int $timestamp,
+    int $toleranceSeconds,
+    callable $buildPayload,
+): bool;
+```
+
+- `verifyFresh()` computes `$payload = $buildPayload($timestamp, $body)`, then checks the signature of that payload in constant time, then `isFresh($timestamp, $toleranceSeconds)`. The timestamp that is tested for freshness is the one that went into the signed string, so a replayer who changes the header breaks the signature.
+- A payload that does not contain the decimal form of `$timestamp` returns false: a builder that ignores the timestamp can never pass. The method never throws on attacker-controlled input.
+- It sits next to `verify()` and does not stand in for it. Providers without a timestamp (GitHub `X-Hub-Signature-256`, Jira) use `verify()` only. For them the only replay protection is idempotency on the provider's event id. The docs say so, with a recipe over the Contracts `CacheInterface`: `$cache->get('webhook.'.$eventId, fn () => $handle())` runs the handler once per id inside the cache lifetime.
+- The documented builders: Stripe `fn (int $t, string $b) => "$t.$b"`; Slack `fn ($t, $b) => "v0:$t:$b"`; HubSpot v3 a closure that captures the method and URI and returns `$method.$uri.$b.$t`. The framework ships none of them as classes.
+
+## Symfony/Laravel reference
+
+Paths are relative to each package root. 7.4 = the 7.4 line, 8.1 = the 8.1 line. "Same" means identical text at the same line in both.
+
+| Name used | Package, 7.4 / 8.1 | 7.4 file:line | 8.1 file:line | Laravel | Difference 7.4 vs 8.1 |
+|---|---|---|---|---|---|
+| `PasswordHasherInterface`, `MAX_PASSWORD_LENGTH`, `verify()` order | `symfony/password-hasher` v7.4.25 / v8.1.0 | `PasswordHasherInterface.php:25`, `:32`, `:37`, `:42` | same | `Illuminate\Contracts\Hashing\Hasher::check($value, $hashedValue)`, `Contracts/Hashing/Hasher.php:32` (plain first) | none |
+| `NativePasswordHasher`: bcrypt default, sha512 pre-hash in `hash()` and `verify()` | same | `Hasher/NativePasswordHasher.php:28`, `:80-81`, `:95-96` | same | none (no pre-hash) | none |
+| Length check | same | `Hasher/CheckPasswordLengthTrait.php:21` | same | none | none |
+| `MigratingPasswordHasher` | same | `Hasher/MigratingPasswordHasher.php:25` | same | none | none |
+| `MailerInterface::send(RawMessage, ?Envelope)` | `symfony/mailer` v7.4.24 / v8.1.12 | `MailerInterface.php:29` | same | `Illuminate\Contracts\Mail\Mailer::send`, `Contracts/Mail/Mailer.php:48` | none |
+| `Mailer` with optional bus and dispatcher | same | `Mailer.php:26-35` | same | none | none |
+| `TransportInterface`, `AbstractTransport::send()`, `doSend()`, events dispatched | same | `Transport/TransportInterface.php:32`, `Transport/AbstractTransport.php:61`, `:64`, `:75`, `:92`, `:98`, `:106` | same | none | none |
+| `Envelope::create()` refuses a bare `RawMessage` | same | `Envelope.php:36-41` | same | none | none |
+| Envelope recipients derived from headers | same | `DelayedEnvelope.php:60`, `:69`; `Envelope.php:84` | same | none | none |
+| `SentMessage::getOriginalMessage()`, `getEnvelope()` | same | `SentMessage.php:56`, `:61` | same | none | none |
+| `null://` transport | same | `Transport/NullTransportFactory.php:23-24`, `Transport/NullTransport.php:23` | same | none | none |
+| `Transport::fromDsn()` | same | `Transport.php:79` | same | none | none |
+| `Email::getTo()`, `getCc()`, `getBcc()` | `symfony/mime` v7.4.24 / v8.1.12 | `Email.php:181`, `:205`, `:229` | same | none | none |
+| Mailer requires `egulias/email-validator`, `symfony/event-dispatcher` | `symfony/mailer` | `composer.json:20-24` (`symfony/mime ^7.2\|^8.0`) | `composer.json:20-24` (`symfony/mime ^7.4\|^8.0`) | none | mime floor is 7.4 on the 8.1 line; the 8.1 line of mailer, mime, http-client, password-hasher, cache, translation and validator needs PHP `>=8.4.1`, the 7.4 line `>=8.2` (`composer.json` `require.php`) |
+| `HttpClientInterface::request()`, option `resolve` ("SHOULD replace DNS resolution") | `symfony/http-client-contracts` v3.8.1 / v3.8.1 | `HttpClientInterface.php:113`, `:65-66` | same | none | none |
+| `resolve` option normalised | `symfony/http-client` v7.4.25 / v8.1.13 | `HttpClientTrait.php:224-233` | `HttpClientTrait.php:225-234` | none | one line shift |
+| `NoPrivateNetworkHttpClient`: class, constructor | same | `NoPrivateNetworkHttpClient.php:34`, `:51` (`$client, $subnets`) | `NoPrivateNetworkHttpClient.php:30`, `:52` (`$client, $subnets, $allowList`) | none | 8.1 adds `$allowList`; 7.4 has none |
+| Host check and `resolve` pin on the first hop | same | `NoPrivateNetworkHttpClient.php:108-109`, `dnsResolve` `:229-262` | `NoPrivateNetworkHttpClient.php:106-107`, `dnsResolve` `:146-179` | none | none in behaviour |
+| `primary_ip` check from `on_progress` | same | `NoPrivateNetworkHttpClient.php:116-121` | `NoPrivateNetworkHttpClient.php:116-119` | none | none |
+| Per-hop check and `resolve` pin on redirect | same | `NoPrivateNetworkHttpClient.php:126-195`, check at `:160-161`, `replaceRequest` at `:187` | `Internal/FollowRedirectsTrait.php:34`, `onRedirect` at `:87`, `replaceRequest` at `:113`; called from `NoPrivateNetworkHttpClient.php:124` | none | **7.4: no trait, loop inline in `request()`. 8.1: `Internal\FollowRedirectsTrait`, `@internal` (`:23`).** |
+| `Psr18Client` | same | `Psr18Client.php:51`, `:58`, `:92` | same | none | none |
+| `RetryableHttpClient`, `Retry-After` wins | same | `RetryableHttpClient.php:32`, `:43`, `:158`, `:178` | same | `Illuminate\Http\Client\PendingRequest::retry()`, `Http/Client/PendingRequest.php:672` | none |
+| `GenericRetryStrategy` defaults | same | `Retry/GenericRetryStrategy.php:26-37`, `:46`, `:70`, `:93` | same | none | none |
+| `AdapterInterface` | `symfony/cache` v7.4.25 / v8.1.13 | `Adapter/AdapterInterface.php:25` | same | `Illuminate\Contracts\Cache\Repository` extends PSR-16, `Contracts/Cache/Repository.php:8` | none |
+| `AbstractAdapter`, protected constructor | same | `Adapter/AbstractAdapter.php:27`, `:39` | same | none | none |
+| `doFetch`, `doHave`, `doClear`, `doDelete`, `doSave`; `@internal` trait; `enableVersioning()` | same | `Traits/AbstractAdapterTrait.php:56-87`, `:22`, `:276` | same | none | none |
+| `FilesystemAdapter` | same | `Adapter/FilesystemAdapter.php:19`, `:23` | same | none | none |
+| `ArrayAdapter` | same | `Adapter/ArrayAdapter.php:31` | `Adapter/ArrayAdapter.php:32` | none | one line shift |
+| `ProxyAdapter` (Contracts `CacheInterface` over a plain pool) | same | `Adapter/ProxyAdapter.php:27` | same | none | none |
+| `Psr16Cache` | same | `Psr16Cache.php:28`, `:36` | same | none | none |
+| Contracts `CacheInterface::get()` | `symfony/cache-contracts` v3.8.1 / v3.8.1 | `CacheInterface.php:22`, `:47` | same | none | none |
+| `TranslatorInterface::trans()`, `getLocale()` | `symfony/translation-contracts` v3.8.1 / v3.8.1 | `TranslatorInterface.php:64`, `:69` | same | `Illuminate\Contracts\Translation\Translator::get`, `Contracts/Translation/Translator.php:15` (no `has()`) | none |
+| `TranslatorTrait::trans()` | same | `TranslatorTrait.php:38` | same | none | none |
+| `Translator`, `getCatalogue()`, `addLoader()`, `addResource()`, `setFallbackLocales()` | `symfony/translation` v7.4.24 / v8.1.12 | `Translator.php:34`, `:228`, `:99`, `:112`, `:146` | `Translator.php:34`, `:226`, `:100`, `:113`, `:147` | `Illuminate\Translation\Translator::has()`, `Translation/Translator.php:117` | line shifts only |
+| `TranslatorBagInterface`, `MessageCatalogueInterface::has()`, `MessageCatalogue::has()` | same | `TranslatorBagInterface.php:19`, `:28`; `MessageCatalogueInterface.php:57`; `MessageCatalogue.php:86` | same | none | none |
+| `TranslatableMessage` | same | `TranslatableMessage.php:20`, `:22`, `:39`, `:44`, `:49`, `:54` | `TranslatableMessage.php:20`, `:22`, `:29`, `:34`, `:39`, `:44` | none | getters sit earlier in 8.1 because 7.4 still carries a deprecated `__toString()` (`:29-37`) that 8.1 dropped; the framework never calls it |
+| Validator translator and domain | `symfony/validator` v7.4.25 / v8.1.13 | `ValidatorBuilder.php:294`, `:310`; `Resources/translations/validators.en.xlf` | `ValidatorBuilder.php:295`, `:311`; same resource | none | one line shift |
+| Signed expiry inside the signed material | `symfony/http-foundation` v7.4.25 / v8.1.13 | `UriSigner.php:60`, hash check `:191`, expiry `:195-203` | `UriSigner.php:60`, hash check `:181`, expiry `:185-193` | `Illuminate\Routing\UrlGenerator::hasCorrectSignature()` `Routing/UrlGenerator.php:461`; `signatureHasNotExpired()` `:507` | same behaviour, lines shift |
+
+Laravel is `laravel/framework` v13.45.0 (`src/Illuminate`). `UriSigner` and Laravel's signed URLs are the model for `verifyFresh()`: the expiry is part of the signed string, so changing it breaks the signature.
+
+## Deliberate exceptions
+
+| Exception | Reason |
+|---|---|
+| `HmacSignatureVerifier` is an own class with no Symfony equivalent. `symfony/webhook` is not used. | `symfony/webhook` parses an `HttpFoundation` request into a `RemoteEvent` with Symfony's own signature header, and needs one parser per provider and a Messenger consumer. The need here is a primitive that checks a provider's HMAC over a string and does not read a request. The primitive is a few lines of `hash_hmac` and `hash_equals`, and does not age with Symfony. |
+| `verifyFresh()` takes a callable and does not stand in for `verify()`. | A plain payload string cannot prove that the timestamp is inside it; a callable that receives the timestamp can. Providers without a timestamp cannot use `verifyFresh()`, so `verify()` stays. |
+| `TranslationProbeInterface` is an own interface for `has()`. `TranslatorBagInterface` was evaluated and discarded. | `TranslatorBagInterface::getCatalogue()` must return a `MessageCatalogueInterface`, and the host catalogue is not enumerable at a reasonable cost (Moodle looks strings up one by one in language packs; WordPress has no catalogue object). The standalone `Translator` is a `TranslatorBagInterface`, and the standalone probe delegates to it. |
+| `ViolationKeyMap` gives short dotted keys in the `validators` domain. | Moodle string ids accept only identifier characters, so the Validator's English templates cannot be ids. The key is also a stable message id for the client. |
+| `MessageWithDefault` is an own class and Symfony's `TranslatableMessage` is not used for validation errors that need a fallback. | Symfony's `TranslatableMessage` has no fallback text. The wire always carries a human string, even when no catalogue has the key. |
+| `GuardedHttpClient` has its own redirect loop. | Symfony's loop is `@internal` in 8.1 and absent as a trait in 7.4. A decorator for hosts needs the per-hop hook and the `resolve` pin, and must not depend on an `@internal` class. The loop is reviewed at each MAJOR of `symfony/http-client` (test below). |
+| The standalone composition does not expose `NoPrivateNetworkHttpClient`'s `$allowList`. | The argument exists only from 8.1, and the supported range starts at 7.4. A product that needs to reach one internal host uses a host guard. |
+| Host mail transports refuse what the host cannot do (Moodle: Cc/Bcc, more than one attachment, attachments outside dataroot or tempdir, `cid` images). | Moodle's `email_to_user()` takes user objects and has those limits. A silent drop of a recipient or attachment is worse than a thrown `TransportException`. |
+| Host cache adapters extend `AbstractAdapter`, whose abstract methods live in an `@internal` trait. | `doFetch`, `doHave`, `doClear`, `doDelete` and `doSave` are the only way Symfony and third parties write a backend. The conformance test runs against both vendor lines, so a change shows up in CI. |
+| The Moodle cache area can expire entries sooner than the item TTL. | The admin sets the MUC area's expiry. The adapter documents it as its one exception. |
+| The WordPress HTTP client does not fire `pre_http_request`, `http_request_args` or `http_response`. | The client is Symfony's, not `WP_Http`. A client built on `WP_Http` would keep those filters but lose streaming and concurrency, and would hide the guard and the `resolve` pin behind a host API. That option was evaluated and discarded. Tests use `MockHttpClient`. |
+
+## Tests that prove it
+
+Every row runs on the 7.4 and 8.1 CI jobs. The kit classes live in `src/` `Conformance` namespaces (FW-024) that host repositories extend, and `tests/Conformance/*DefaultsTest` proves each one on the framework's own implementation.
+
+| Clause | Test | State |
+|---|---|---|
+| The hasher port is Symfony's interface; the default is Symfony's `NativePasswordHasher`; the framework has no hasher type | tests/Security/PasswordHasherBindingTest | planned |
+| bcrypt pre-hash: a password over 72 bytes and a password with NUL verify only against themselves, in `hash()` and `verify()` | tests/Security/BcryptPrehashTest | planned |
+| Input over 4096 bytes: `hash()` throws `InvalidPasswordException`, `verify()` is false, a DTO password field gives 422 | tests/Security/PasswordLengthLimitTest | planned |
+| Authenticators call `needsRehash()` after a successful verify | tests/Security/PasswordRehashOnLoginTest | planned |
+| Required packages (including `egulias/email-validator` `^4.0`) are in `composer.json` `require`, the Symfony ones with `^7.4 \|\| ^8.1` | tests/Tooling/RequiredPackagesTest | planned |
+| The default mailer is `Mailer` over `null://null` and `send()` does not throw | tests/Mail/StandaloneNullTransportTest | planned |
+| A host transport refuses a `RawMessage` that is not an `Email` before sending | tests/Mail/HostTransportRejectsRawMessageTest | planned |
+| A host transport refuses an envelope recipient outside `acceptedRecipients()` and sends nothing | tests/Mail/HostTransportRejectsUnsupportedRecipientsTest | planned |
+| Mail transport conformance for hosts (refusal rules, events fired, no silent drop) | `Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase`, run by tests/Conformance/MailTransportDefaultsTest | planned |
+| `HttpClientInterface` is the contract and `createPsr18()` derives a `Psr18Client` | tests/Http/Client/HttpClientFactoryContractTest | planned |
+| The standalone default blocks private destinations, on the first request and on a redirect hop | tests/Http/Client/StandaloneDefaultBlocksPrivateNetworkTest | planned |
+| A blocked destination and a transport failure throw `TransportExceptionInterface`; 4xx/5xx throws at `getContent()` | tests/Http/Client/FailureRulesAreSymfonyRulesTest | planned |
+| `GuardedHttpClient` pins the checked IP through `resolve` on the first request and on every redirect hop (a guard that answers differently the second time does not change the connection) | tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest | planned |
+| `GuardedHttpClient` drops `Authorization` and `Cookie` on a cross-origin redirect and turns POST into GET on 301, 302, 303 | tests/Http/Client/GuardedHttpClientRedirectSemanticsTest | planned |
+| `GuardedHttpClient` calls `assertConnected()` for `primary_ip` | tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest | planned |
+| The installed `symfony/http-client` major is in the reviewed list kept next to `GuardedHttpClient` | tests/Http/Client/ReviewedVendorMajorTest | planned |
+| Destination guard conformance for hosts (SSRF ranges, `resolve` honoured by the transport, rebinding) | `Middag\Framework\Http\Client\Conformance\HttpClientDecoratorConformanceTestCase`, run by tests/Conformance/HttpClientDecoratorDefaultsTest | planned |
+| Every retry attempt passes the guard again; `Retry-After` wins over the strategy delay; POST is not retried on 500, 504 or a transport error by default | tests/Http/Client/RetryThroughGuardTest | planned |
+| `cache.app` serves PSR-16 and Contracts `CacheInterface`; a pool without Contracts support is wrapped in `ProxyAdapter`; `test` binds `ArrayAdapter`, other environments `FilesystemAdapter` | tests/Cache/CacheBindingTest | planned |
+| Host cache adapter conformance (TTL per item, clear by `enableVersioning()`, Contracts `get()` callback runs once) | `Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase`, run by tests/Conformance/CacheAdapterDefaultsTest | planned |
+| An adapter built with no area, where an area is required, throws and does not fall back to memory (the `createMisconfigured()` clause of `CacheAdapterConformanceTestCase`) | tests/Conformance/CacheAdapterDefaultsTest | planned |
+| The bound translator is the Contracts interface and the Validator uses it | tests/Translation/TranslatorBindingTest | planned |
+| The standalone `Translator` loads the Validator catalogues and falls back to `en` | tests/Translation/StandaloneTranslatorTest | planned |
+| `CatalogueTranslationProbe` is true for a defined id and false for a missing id and for an echoed id | tests/Translation/CatalogueTranslationProbeTest | planned |
+| Host translator conformance (`trans()` with locale, plural by `%count%`, placeholders, `has()`, `getLocale()`) | `Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase`, run by tests/Conformance/TranslatorDefaultsTest | planned |
+| `ValidationErrorBag` uses the default text when `has()` is false or the translator has no probe | tests/Http/Validation/ValidationErrorBagFallbackTest | planned |
+| `MessageWithDefault` serializes to `key`, `domain`, `params`, `defaultMessage` and works with `TranslatableInterface::trans()` | tests/Translation/MessageWithDefaultTest | planned |
+| `ViolationKeyMap` derives a short key and refines Length, Range and Count by error code | tests/Translation/Resolver/ViolationKeyMapTest | coded |
+| `verify()`, `isFresh()`, `computeSignature()` and both encodings behave as specified | tests/Security/HmacSignatureVerifierTest | coded |
+| `verifyFresh()` binds the timestamp to the signature: an altered header, a stale timestamp, a future timestamp, and a builder that ignores the timestamp all return false | tests/Security/HmacVerifyFreshTest | planned |
+| Stripe, Slack and HubSpot v3 builders verify against published vectors through `verifyFresh()` | tests/Security/HmacProviderVectorsTest | planned |
+| The documented event-id recipe runs a handler once per id | tests/Security/WebhookEventIdIdempotencyTest | planned |
+
+## Consumer impact
+
+**middag-io/moodle**
+
+- `MoodleMailTransport` extends `AbstractHostTransport`. `acceptedRecipients()` returns what `email_to_user()` can deliver; `deliver()` throws `TransportException` for Cc/Bcc, more than one attachment, attachments outside dataroot or tempdir, and `cid` images.
+- The HTTP client is `GuardedHttpClient` with a Moodle `DestinationGuardInterface`; the Guzzle-shaped adapter and its `null`-on-failure behaviour do not exist. The guard calls `curl_security_helper` and the plugin helpers on every hop, honours `proxybypass`, and returns the IP to pin.
+- `MoodleMucAdapter` is the cache adapter; there is no hand-written PSR-16 class. It takes `component` and `area`, honours item TTL, and throws when no area is given.
+- `MoodleTranslator` implements the Contracts interface and `TranslationProbeInterface`. It calls `get_string_manager()->get_string($id, $component, $a, $locale)` when a locale is passed and `get_string()` otherwise. It binds `ViolationKeyMap`. `string_exists()` answers `has()`.
+- No Moodle hasher is shipped. The hasher is Symfony's.
+- The Moodle repository extends the kit tests for transport, guard, cache adapter and translator.
+
+**middag-io/wordpress**
+
+- `WpMailTransport` extends `AbstractHostTransport` over `wp_mail()`.
+- The HTTP client is Symfony's with a WordPress guard: `wp_http_validate_url()`, `WP_HTTP_BLOCK_EXTERNAL`, `WP_ACCESSIBLE_HOSTS`, `cafile` from the WordPress bundle, `https_ssl_verify` honoured, mutual TLS by `local_cert`/`local_pk`/`passphrase`. The docs say the `WP_Http` filters do not fire and point to `MockHttpClient`.
+- The cache adapter uses `wp_cache_*` with a persistent object cache and transients without one, clears by `enableVersioning()`, and is tested on both backends.
+- `WpTranslator` implements the Contracts interface (`switch_to_locale()` for `$locale`) and `TranslationProbeInterface`, and binds `ViolationKeyMap`.
+- The product composition (FW-025 and FW-022) binds these services before the framework defaults.
+
+**Demo**
+
+- Uses the standalone defaults: Symfony hasher, `null://null` mail, `NoPrivateNetworkHttpClient`, `FilesystemAdapter`, Symfony `Translator` with the Validator catalogues. The login and install commands call the Symfony hasher with `verify($hashedPassword, $plainPassword)` and `needsRehash()`. The `domain/` code type-hints Symfony contracts only, so it runs unchanged in the three targets.
+- A webhook endpoint example shows `verifyFresh()` with a Stripe-style builder and the event-id recipe for a provider without a timestamp.
+
+**Boilerplates**
+
+- The Moodle boilerplate ships `db/caches.php` with the area that `MoodleMucAdapter` uses, and binds the Moodle transport, guard, cache adapter and translator.
+- The WordPress boilerplate binds the WordPress transport, guard, cache adapter and translator.
+- Both list the new Composer requirements and keep the Symfony names in their examples; neither declares a mailer, hasher, HTTP, cache or translation interface of its own.

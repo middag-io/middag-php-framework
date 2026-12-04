@@ -1,49 +1,359 @@
 ---
-title: 'Build on Symfony and PSR; public contracts are PSR or framework-owned'
+title: 'HTTP kernel on Symfony HttpKernel with kernel.* events; PSR-15 as an optional edge'
 status: accepted
 date: 2026-05-20
-last-updated: 2026-11-04
+last-updated: 2026-12-04
 lang: en
 domains: [framework, http]
 deciders: [leadership]
-decision: 'Symfony, PSR and Monolog stay inside; public boundaries expose only PSR types and framework-owned types.'
-related: [FW-002, FW-011]
-supersedes: []
-superseded_by: null
+decision: 'The kernel is Symfony HttpKernel assembled by the framework factory; own behaviour is listeners and value resolvers; the order is access gate, route middleware, then arguments; #[Middleware] has two phases over events; PSR-15 is an optional edge class; hosts enter and emit through HttpFoundation.'
+related: [FW-002, FW-006, FW-007, FW-010, FW-012, FW-015, FW-019, FW-020, FW-021, FW-022, FW-024, FW-025]
 enforced_by:
   mdgstan: []
-  docs: [docs-middag-dev:docs/framework/explanation/architecture.md]
+  docs: [docs-middag-dev:docs/framework/reference/psr15-bridge-and-middleware.md]
 ---
 
-# FW-001: Build on Symfony and PSR; public contracts are PSR or framework-owned
+# FW-001: HTTP kernel on Symfony HttpKernel with kernel.* events; PSR-15 as an optional edge
 
 ## Context
 
-The framework needs HTTP handling, dependency injection, a message bus and logging. Writing them from scratch adds code to maintain and bugs to fix. Reusing a vendor library directly can also leak that vendor's types into every consumer's domain code, so a consumer ends up coupled to the vendor.
+Every product on the framework (standalone runtime, Moodle plugin, WordPress plugin) turns a request into a response through one kernel. The kernel has five jobs: match the route, decide access, run per-route middleware, resolve action arguments, and finish the response.
 
-## Considered Options
+The framework does these jobs with its own dispatch code. That code copies what Symfony's `HttpKernel` already does, and the copy has costs:
 
-1. Write the HTTP kernel, container, bus and logger from scratch.
-2. Expose the vendor types directly: Symfony HttpKernel/HttpFoundation as the public kernel contract, and Symfony attributes and transports imported by consumer code.
-3. Build on Symfony, PSR and Monolog internally, and expose at the public boundaries only PSR types (PSR-15/PSR-7 for HTTP) and framework-owned types. Where a consumer would otherwise import a vendor type, the framework ships its own shadow type that reuses the vendor machinery. ← chosen
+- **Name clash.** `Middag\Framework\Http\HttpKernel` has the short name of Symfony's class and a different contract (PSR-7 in, PSR-7 out). So do `Contract\HttpKernelInterface` and Symfony's interface.
+- **Silent gaps.** `#[MapRequestPayload]`, `#[MapQueryString]` and `#[MapUploadedFile]` act through `kernel.controller_arguments`, and the framework dispatches none, so the kernel refuses them with a `LogicException`. `#[WithHttpStatus]` and `#[WithLogLevel]` act on `kernel.exception`, and the framework dispatches none, so they have no effect. `#[Cache]` is partial: `etag`, `lastModified` and `if` are refused.
+- **Three argument chains.** The kernel has its own chain, the WordPress REST kernel has another, and route closures have a third. None of them is Symfony's `ValueResolverInterface`.
+- **Aging.** Each Symfony minor can change the semantics that were copied. `#[Cache]` already runs on other events and priorities in 8.x than in 7.4 (see `#[Cache]`).
+- **PSR-7 round trips.** The Moodle kernel builds a PSR-7 request from globals only to convert it back. The standalone kernel does the same. A PSR-7 response cannot stream, so `StreamedResponse` and `BinaryFileResponse` are buffered.
+- **Access guarantee.** Route middleware must run before arguments are resolved. If it does not, an uncoercible route value answers 404, a DTO answers field errors and services are built for a caller the middleware would refuse. Any change of kernel must keep this order.
+- **Standalone protection.** The standalone kernel sits behind a PSR-15 pipeline (start session, share flash, verify CSRF). Removing the kernel without an equivalent would remove sessions and CSRF protection.
+
+The supported Symfony range is 7.4 to 8.x. Where 7.4 and 8.1 differ, this record says so.
 
 ## Decision
 
-Symfony, PSR and Monolog are implementation details of the framework. The public HTTP boundary is PSR-15 over PSR-7 messages. Where consumer code would otherwise import a vendor type, the framework defines its own type and keeps the vendor machinery underneath it. Examples are the framework's own lazy-service marker and its Doctrine messenger transport, which is a `final` subclass with an empty body. The list of shadows and the bridge mechanics live in the reference.
+### Core: Symfony HttpKernel with `kernel.*` events
 
-## Consequences
+- The kernel is `Symfony\Component\HttpKernel\HttpKernel`. The framework does not subclass it and does not ship a class named `HttpKernel` or `HttpKernelInterface`. Consumers type against `Symfony\Component\HttpKernel\HttpKernelInterface`.
+- `Middag\Framework\Http\HttpKernelFactory::register(ContainerBuilder $container): void` registers the kernel services. It mirrors FrameworkBundle's wiring and reads the `kernel.debug` parameter:
 
-- (+) Proven libraries do the heavy lifting, so the framework carries less code of its own.
-- (+) A consumer's domain and its adapters compile against PSR and framework types, not against a vendor's object model.
-- (−) The framework carries a large vendor dependency set. Being host-agnostic does not make it vendor-free.
-- (−) The PSR boundary covers the kernel's entry and exit. Controller code still uses Symfony's routing attribute and HttpFoundation responses.
-- (−) Each shadow type is one more type that must be kept aligned with its vendor original.
+  | Service id | Class | Notes |
+  |---|---|---|
+  | `http_kernel` | `HttpKernel` | public through tag `middag.host_entry` (FW-022); alias `HttpKernelInterface`; constructed with `handleAllThrowables: true` |
+  | `request_stack` | `RequestStack` | alias `RequestStack` |
+  | `controller_resolver` | `Middag\Framework\Http\Controller\LocatorControllerResolver` | see Controller resolution |
+  | `argument_metadata_factory`, `argument_resolver` | `ArgumentMetadataFactory`, `ArgumentResolver` | registered by `FrameworkDefaults::register()`; the resolver list, its tags and its priorities (Symfony's plus the framework's own) are fixed by FW-019, and `ControllerArgumentValueResolverPass` builds it. `http_kernel` takes the `argument_resolver` service |
+  | `router_listener` | `RouterListener` | matcher is the framework `RedirectingUrlMatcher`; `RequestContext` shared with the URL generator |
+  | `exception_listener` | `ErrorListener` | `controller: null`, so it maps status and logs but renders nothing (FW-010) |
+  | `response_listener` | `ResponseListener` | calls `Response::prepare()` |
+  | `controller.cache_attribute_listener` | `CacheAttributeListener` | see `#[Cache]` |
+  | `kernel.controller_attributes_listener` | `ControllerAttributesListener` | registered only when the class exists (8.x), with `ControllerAttributesListenerPass` |
 
-## Enforcement
+- `KernelPasses::register()` (FW-022) adds the passes this needs: `Middag\Framework\Kernel\Container\ControllerLocatorPass` (`TYPE_BEFORE_OPTIMIZATION`; it builds the locator `middag.controller_locator` of every service tagged `controller.service_arguments`, which `LocatorControllerResolver` reads), `RegisterControllerArgumentLocatorsPass` and `ControllerArgumentValueResolverPass` (both `TYPE_BEFORE_OPTIMIZATION`, FW-019), `RemoveEmptyControllerArgumentLocatorsPass` (`TYPE_BEFORE_REMOVING`) and, on 8.x, `ControllerAttributesListenerPass` (`TYPE_BEFORE_REMOVING`). The same call adds `AccessConfigurationPass` (priority 0, FW-020), `ReservedListenerPriorityPass` (below), and `MessageRoutingPass` and `RecurringCommandPass` (FW-008). The event registrar of FW-007 adds `AddEventAliasesPass` and `RegisterListenersPass`.
+- The factory calls `class_exists(ControllerAttributesListener::class)` with autoload on, before the compile. `CacheAttributeListener::getSubscribedEvents()` tests the same class with autoload off. Without the early call it would subscribe to the 7.4 events on an 8.x install. The listener set is fixed at compile time and is the same in the dumped container.
+- `RequestExceptionInterface` becomes 400. `HttpKernel::handle()` wraps it in `BadRequestHttpException` before the `$catch` test, so it holds with `catch: false` too. The framework adds no `catch (Throwable)` of its own. Invalid host, malformed JSON body, invalid method override and the controller-not-allowed error are all 400 this way. The framework's own request exceptions implement the interface.
+- `handleAllThrowables: true`. A `\Error` in a controller goes through `kernel.exception` and renders as a 500 envelope. With Symfony's default (`false`) it would escape the kernel in both 7.4 and 8.1.
+- The request type is honoured. A sub-request runs the same listeners as a main request. The access gate and the route middleware never skip on `$type`.
+- `HttpKernel::terminate($request, $response)` dispatches `kernel.terminate`. Every entry point calls it after the response is emitted (see Host entry and emission).
+- No class under `src/` calls `Request::createFromGlobals()`. The entry point builds the request once. A controller receives it from the kernel.
 
-| Decision clause | Verification | State |
+### Event map
+
+Listeners that are not Symfony's carry framework names. A higher number runs first.
+
+| Event | Priority | Listener | Job |
+|---|---|---|---|
+| `kernel.request` | 256 | `ValidateRequestListener` (FW-025) | trusted hosts and trusted proxies |
+| `kernel.request` | 252 | `Middag\Framework\Http\EventListener\RateLimitListener` (FW-025) | throttling before CORS, session, router and access |
+| `kernel.request` | 250 | `Middag\Framework\Http\EventListener\CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication |
+| `kernel.request` | 128 | `Middag\Framework\Http\Session\RequestSessionListener` (FW-021) | starts the session before anything reads it |
+| `kernel.request` | 120 | `Middag\Framework\Http\Session\FlashShareListener` (FW-021) | shares flash messages |
+| `kernel.request` | 32 | `RouterListener` | match, `_route`, `_controller`, 404, 405 with `Allow` |
+| `kernel.controller` | 128 | `RouteAccessListener` (FW-020) | the gate: login, capability, CSRF |
+| `kernel.controller` | 118 | `CsrfTokenShareListener` (FW-021, FW-025) | shares the token after the gate accepted |
+| `kernel.controller` | 64 | `Middag\Framework\Http\EventListener\RouteMiddlewareListener::before` | route middleware, first phase |
+| `kernel.controller` | 40 | `Middag\Framework\Http\EventListener\ControllerLifecycleListener` | `setRequest()` and, for `RequestHandlingInterface` controllers, `preHandle()` |
+| `kernel.controller` | 63 and below | adapter listeners | extension point |
+| `kernel.controller` | -10000 | `ControllerAttributesListener` (8.x) | dispatches per-attribute events |
+| `kernel.controller_arguments` | 10 (7.4 `#[Cache]`) | `CacheAttributeListener::onKernelControllerArguments` | 304 before the payload is validated |
+| `kernel.controller_arguments` | -10000 (8.x) | `ControllerAttributesListener::beforeController` | dispatches the attribute events; `#[Cache]` computes its 304 here |
+| `kernel.controller_arguments` | 0 in 7.4, -10100 in 8.1 | `RequestPayloadValueResolver` | deserializes and validates `#[Map*]` (FW-019) |
+| `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON |
+| `kernel.response` | 10000 (8.x) | `ControllerAttributesListener::afterController` | dispatches the attribute events in reverse order; `#[Cache]` applies its headers here |
+| `kernel.response` | 64 | `RouteMiddlewareListener::after` | route middleware, second phase |
+| `kernel.response` | 20 | `Middag\Framework\Http\EventListener\InertiaResponseListener` | `Vary: X-Inertia`; 303 for unsafe-method redirects on Inertia requests |
+| `kernel.response` | 0 | `CorsListener::onResponse` | CORS headers, error responses included; order-independent with `ResponseListener` below |
+| `kernel.response` | 0 | `ResponseListener` | `Response::prepare()` |
+| `kernel.response` | -10 (7.4 `#[Cache]`) | `CacheAttributeListener::onKernelResponse` | cache headers |
+| `kernel.response` | -100 | `XsrfCookieListener` (FW-021) | token cookie, authenticator composition only |
+| `kernel.response` | -128 | `ErrorListener::removeCspHeader` | Symfony's, drops the CSP header of the debug error page |
+| `kernel.response` | -200 | `Middag\Framework\Http\EventListener\SecurityHeadersListener` (FW-025) | fixed headers on every response |
+| `kernel.response` | -1000 | session Cache-Control listener (FW-021) | private on a response that used the session |
+| `kernel.response` | -1001 | `SaveSessionListener` (FW-021) | saves the session, standalone composition only |
+| `kernel.exception` | 64 | `WrappedExceptionUnwrapListener` (FW-010) | unwrap Messenger wrappers |
+| `kernel.exception` | 62 | `ValidationFailedListener` (FW-019) | turn a failed `#[Map*]` into the validation answer, after the unwrap and above `ErrorListener` |
+| `kernel.exception` | 0 | `ErrorListener::logKernelException` | status mapping and log level (FW-010) |
+| `kernel.exception` | -64 | `ExceptionRenderListener` (FW-010) | envelope, problem+json or host page |
+| `kernel.exception` | -128 | `ErrorListener::onKernelException` | no-op, its controller is `null` |
+| `kernel.terminate` | -1024 | `Middag\Framework\Kernel\EventListener\HttpResetServicesListener` (FW-016) | calls `services_resetter->reset()` after every other terminate listener; never registered in a worker (FW-008) |
+
+The two `kernel.response` listeners at priority 0 do not depend on each other: `CorsListener::onResponse` only adds `Access-Control-*` and `Vary`, and `Response::prepare()` does not read them.
+
+`CorsListener::onRequest` runs before the router, so it finds the policy itself: it matches the path with the `Access-Control-Request-Method` through the same matcher and reads the `#[Cors]` attribute of the matched controller. A route without `#[Cors]` gets no preflight answer.
+
+`kernel.controller_arguments` has no listener of the framework. A 304 from `#[Cache]` runs at 10 (7.4) or -10000 (8.1), which is before the payload resolver (0 in 7.4, -10100 in 8.1). A validation error never replaces a cache hit. `#[Cache]` headers on the response are applied at -10 in 7.4 and at 10000 in 8.1, so on 8.x a route middleware `after()` (64) and the CORS listener see the cache headers already set.
+
+### Order: gate, then route middleware, then arguments
+
+- Order is fixed: access gate (priority 128), route middleware first phase (64), controller lifecycle (40), argument resolution, controller call.
+- It holds because both listeners run on `kernel.controller`, and `HttpKernel` resolves arguments after that event and before `kernel.controller_arguments`.
+- A listener on `kernel.controller` cannot return a response. A refusing listener calls `Middag\Framework\Http\EventListener\RefuseController::apply(ControllerEvent $event, Response $response): void`. It does two things:
+  - `$event->setController(static fn (): Response => $response)`, so the argument resolver reads a closure with no parameters and the original action's arguments are never resolved. No attributes are passed, so Symfony recomputes them from the closure (none). The grouped-by-class shape of 7.4 and the flat list of 8.1 never come into play;
+  - `$event->stopPropagation()`, so later `kernel.controller` listeners do not run.
+- A listener may also refuse by throwing an `HttpExceptionInterface`. Both ways reach the same renderer.
+- The route middleware cannot wrap the controller on `kernel.controller_arguments`. By then argument resolution has run, and the three bad outcomes in the Context are back.
+- Adapters do not get a way to reorder this. See the reserved range below.
+
+### Route middleware: two phases over events
+
+`Middag\Framework\Http\Contract\RouteMiddlewareInterface` has two methods. The `process($request, callable $next)` onion does not exist.
+
+```php
+interface RouteMiddlewareInterface
+{
+    /** Runs on kernel.controller, after the gate and before arguments. A Response refuses the request. */
+    public function before(Request $request): ?Response;
+
+    /** Runs on kernel.response. Returns the same Response or a replacement. */
+    public function after(Request $request, Response $response): Response;
+}
+```
+
+`Middag\Framework\Http\Middleware\AbstractRouteMiddleware` implements both methods as no-ops, so a middleware overrides only what it needs.
+
+- **Declaration.** `#[Middleware(Foo::class, Bar::class)]` keeps its shape: class-strings, repeatable, on classes and methods. The accumulation rules stay: class level from the root ancestor down, then method level, traits included, the same class runs once at its outermost position, interfaces are refused. `RouteMiddlewareStack` collects the list.
+- **Resolution.** Each class is resolved from the locator `middag.route_middleware_locator` that `Middag\Framework\Kernel\Container\RouteMiddlewareLocatorPass` builds from the services tagged `middag.route_middleware` (FW-022). `RouteMiddlewareInterface` is autoconfigured with the tag. There is no zero-argument `new` fallback.
+- **Load-time check.** The route loader checks every `#[Middleware]` entry. A class that does not exist, does not implement the interface, or is not in the locator throws a `LogicException` that names the route and the class. The failure is at boot, not on the first request.
+- **First phase.** `RouteMiddlewareListener::before` (priority 64) calls `before()` outermost first. The first non-null `Response` refuses through `RefuseController` and stops the loop. The instances whose `before()` ran are stored in the request attribute `_middag_route_middleware`.
+- **Second phase.** `RouteMiddlewareListener::after` (priority 64 on `kernel.response`) reads that attribute and calls `after()` on those instances, innermost first. A middleware that refused does not get `after()`. The outer ones do, on the refusal response. That is what an onion would do.
+- **Same request object.** `before()` receives the request the arguments are resolved from. A change made there reaches the action's arguments.
+- **No exception catching.** A middleware cannot catch an exception from the action. To translate one, write a `kernel.exception` listener. `after()` sees the rendered error response, because `kernel.response` also runs for responses made from exceptions.
+
+### Controller resolution
+
+- `Middag\Framework\Http\Controller\LocatorControllerResolver extends Symfony\Component\HttpKernel\Controller\ContainerControllerResolver`. That is the pattern FrameworkBundle uses for its own `ControllerResolver`.
+- The injected container is not the full container. It is a service locator, built by a compiler pass, of every service tagged `controller.service_arguments`. Controller classes are autoconfigured with that tag (`ControllerInterface` and `#[AsController]`).
+- `instantiateController(string $class)` does two things beyond the parent:
+  - a class that is not in the locator throws a `LogicException` that tells the developer to register it as a service. The parent would run `new $class()`, which skips injection and `setContainer()`;
+  - an `AbstractController` with no container set throws a `LogicException`, as in FrameworkBundle's resolver (FW-022, Controller bases).
+- Route closures are kept. `_controller` may be a `Closure`, and `ControllerResolver::getController()` returns it as is.
+- A resolver written from scratch needs written proof that this class does not meet a requirement. None is known.
+
+### Controller result
+
+`ControllerResultListener` on `kernel.view` turns a controller result into a response:
+
+- an `array`, a `JsonSerializable` or a plain object becomes a `JsonResponse`;
+- `null`, a scalar or a string is not handled. `HttpKernel` then throws `ControllerDoesNotReturnResponseException`, which is a `LogicException`. A forgotten `return` is a loud error.
+
+### `#[Cache]`
+
+- `#[Cache]` is Symfony's `Symfony\Component\HttpKernel\Attribute\Cache`, applied by `CacheAttributeListener`. The framework has no cache-header code of its own.
+- `symfony/expression-language` stays in `suggest`. The suggestion text names both uses: route conditions and `#[Cache]` expressions.
+- The route loader checks each `#[Cache]` it meets. If `etag`, `lastModified` or `if` is a string (or an `Expression` on 8.x) and `ExpressionLanguage` is not installed, it throws a `LogicException` that names the route, the option and `composer require symfony/expression-language`. A `Closure` or a `DateTimeInterface` (8.x) needs no package and passes. Symfony itself fails only when the first request evaluates the expression.
+- 7.4 and 8.1 differ and the framework follows each:
+  - `if` and closure or `Expression` values exist only in 8.x. On 7.4 the attribute constructor rejects them, and that error is Symfony's;
+  - the attribute is repeatable only in 8.x. The documentation does not repeat it;
+  - 7.4 applies it on `kernel.controller_arguments` (10) and `kernel.response` (-10). 8.x applies it through attribute events dispatched by `ControllerAttributesListener`: `kernel.controller_arguments.<Cache>` from `kernel.controller_arguments` at -10000, and `kernel.response.<Cache>` from `kernel.response` at 10000, in reverse attribute order.
+- The access gate runs before `#[Cache]`, so an unauthenticated caller cannot get a 304 from a conditional header.
+
+### Extension point for adapters (`@api`)
+
+An adapter extends the kernel only through Symfony's own tags. It does not subclass or reimplement the kernel and does not call the dispatcher directly.
+
+| Need | Tag or attribute | Rules |
 |---|---|---|
-| The public kernel contract extends the PSR-15 request handler | test `tests/Kernel/HttpKernelTest.php` | coded |
-| The framework depends only on ui, Symfony, PSR, Monolog and a fixed set of vendors | deptrac `deptrac.yaml` with `--fail-on-uncovered`, run by `composer check:portability` | coded |
-| Shadow types, the PSR-7/HttpFoundation bridge and the middleware catalog | doc `docs-middag-dev:docs/framework/reference/psr15-bridge-and-middleware.md` | coded |
-| Vendor dependency set and its rationale | doc `docs-middag-dev:docs/framework/explanation/architecture.md` (What Pillar 1 actually depends on) | coded |
+| React to a kernel event | `kernel.event_listener` (`event`, `method`, `priority`) or `kernel.event_subscriber`; `#[AsEventListener]` and `EventSubscriberInterface` are autoconfigured (FW-007) | `RegisterListenersPass` reads them |
+| Resolve an action argument | `controller.argument_value_resolver` with `priority` and optional `name`; `controller.targeted_value_resolver` for `#[ValueResolver]` | adapter priority is above -50 (the service resolver) so the adapter sees an argument before the service lookup |
+| Contribute route middleware | `middag.route_middleware` (FW-022) | resolved through the locator |
+
+Reserved range: a listener that is not in the `Middag\Framework\` namespace must not use priority 64 or above on `kernel.controller`. `Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass` fails the compile with the service id and the priority. The pass is registered in `PassConfig::TYPE_BEFORE_REMOVING` at priority -10, after `AddEventAliasesPass` (FW-007), and resolves event names through `KernelEvents::ALIASES`, so a listener typed on `ControllerEvent` is read as `kernel.controller`. It reads `kernel.event_listener` tags and the `getSubscribedEvents()` of tagged subscribers. An adapter that needs to act before the gate implements the authenticator or capability port (FW-020) instead.
+
+### PSR-15 edge (optional)
+
+- `Middag\Framework\Http\Psr15\Psr15RequestHandler implements Psr\Http\Server\RequestHandlerInterface`. It converts the PSR-7 request to HttpFoundation, calls `HttpKernelInterface::handle()` with the main request type and `catch: true`, and converts the response back.
+- It exists for one case: a product that composes PSR-15 middleware around the kernel. The product composes its own PSR-15 middleware around `Psr15RequestHandler`. No host entry point goes through it.
+- A PSR-7 response cannot stream. `StreamedResponse` and `BinaryFileResponse` reach the PSR-7 edge buffered. The documentation says so and points streaming code to the HttpFoundation entry.
+- `Psr15RequestHandler` does not call `terminate()`. The code that emits owns it.
+
+### Host entry and emission
+
+- Hosts enter at HttpFoundation: `Request` in, `Response` out.
+- `Middag\Framework\Http\Contract\ResponseEmitterInterface` has one method, `emit(Response $response): void`. The framework default, `Middag\Framework\Http\SapiResponseEmitter`, calls `$response->send()`.
+- A host ships its own emitter when the host has already sent headers or owns the end of the request. A host emitter follows these rules, which the conformance kit of FW-024 checks:
+  - **Header replace policy (host exception).** The first value of each header name is sent with `replace = true` and the later values with `replace = false`. `Set-Cookie` is always appended. Symfony's `sendHeaders()` replaces only `Content-Type`, so a header the host already sent (cache control, for example) would be sent twice.
+  - **Body.** It calls `$response->sendContent()`. It never casts the body to a string. `StreamedResponse` and `BinaryFileResponse` stream.
+  - **End of request.** It does not call `fastcgi_finish_request()` or `flush()`. `Response::send()` does, and the host owns the end of the request.
+  - **Headers already sent.** It skips status and headers, still emits the body, and writes a warning to the injected logger.
+- The entry code is: build the `Request`, `handle()`, `emit()`, then `terminate($request, $response)`.
+- Host signatures that change:
+
+  | Host | Signature after this decision |
+  |---|---|
+  | Moodle `Kernel::handle(?string $baseUrl = null): void` | builds the HttpFoundation request, calls the shared kernel, emits through the host emitter, calls `terminate()` |
+  | Moodle `Kernel::handleReturning(?string $baseUrl = null)` | returns `Symfony\Component\HttpFoundation\Response`; the PSR-7 return type and the PSR-7 factory built from globals are gone |
+  | Moodle `Kernel::handleRequest(...)` | takes `Symfony\Component\HttpFoundation\Request` and returns `Response` |
+  | Moodle private response emission | replaced by the host's `ResponseEmitterInterface` implementation |
+  | WordPress `WpRestKernel::handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response` | keeps the WordPress types at its edge; it builds an HttpFoundation request, calls the shared kernel and converts the `Response` to `WP_REST_Response`; its own argument resolution, middleware chain and invocation are removed |
+  | WordPress `WpRestKernel::authorize(...): true\|WP_Error` | stays as the `permission_callback` adapter; it calls the single access decision function of FW-020, so the callback and the gate cannot disagree |
+  | WordPress `WpHttpKernel` | does not extend a framework kernel class; the platform checks move to the authenticator, capability and CSRF ports (FW-020, FW-021); the entry takes and returns HttpFoundation types |
+  | WordPress `PhpSapiEmitter` and its `status/header/redirect/write/terminate` interface | implement the framework `ResponseEmitterInterface` |
+
+- The host builds the `Request` with its base path and trusted proxies. The kernel has no base path option.
+
+### The standalone runtime has no kernel class of its own and no PSR-15 pipeline
+
+- The standalone runtime uses Symfony's `HttpKernel` directly, with `emit()` and `terminate()`.
+- Sessions and CSRF run as listeners (FW-021, FW-025), so the standalone runtime has no `StandaloneKernel` and no PSR-15 pipeline in front of the kernel. `tests/Http/Session/SessionCsrfListenerParityTest` (FW-021) proves the listener composition holds the guarantees below.
+- The test proves, with the standalone composition and no PSR-15 middleware:
+  - the session starts before the gate reads it, and hardened cookie options reach the storage;
+  - an unsafe method with no valid token is refused with 403 and `error=csrf_token_mismatch`, for form and JSON requests;
+  - a valid token, a safe method and an opted-out route pass;
+  - flash data survives exactly one redirect;
+  - a response that used the session is private;
+  - a route that requires login with no authenticator fails closed: 401, and the action never runs.
+
+### Vendor types in public code
+
+- The public boundary is not PSR-only. Symfony HttpFoundation (`Request`, `Response`, `Cookie`), HttpKernel and Routing attributes (`#[Route]`, `#[AsController]`, `#[MapRequestPayload]`, `#[MapQueryString]`, `#[MapUploadedFile]`, `#[Cache]`, `#[WithHttpStatus]`, `#[WithLogLevel]`) are public API of the framework in the 7.4 to 8.x range.
+- Domain and controller code may use the attributes of `symfony/dependency-injection`: `#[Autowire]`, `#[AsAlias]`, `#[Exclude]`, `#[When]`, `#[Lazy]`, `#[Target]`, `#[AsTaggedItem]`, `#[AutoconfigureTag]`. This is the reason the framework has no `#[Lazy]` of its own (FW-022).
+- PSR interfaces stay where PSR is the contract: PSR-3 logging, PSR-14 events, PSR-15 and PSR-7 at the optional edge, PSR-16 cache, PSR-18 HTTP client.
+- A vendor class marked `@internal` is never used in framework public signatures. The set of allowed vendor packages stays closed and is checked by deptrac (`composer check:portability`).
+
+### Dependencies
+
+- `symfony/event-dispatcher` and `symfony/routing` are `require` entries of their own, not only transitive ones. `symfony/http-kernel` stays `^7.4 || ^8.1`.
+- `symfony/psr-http-message-bridge` and `nyholm/psr7` serve only the optional edge and the hosts that accept PSR-7.
+
+## Symfony/Laravel reference
+
+Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25, `event-dispatcher` v7.4.17, `dependency-injection` v7.4.25, `routing` v7.4.24, `framework-bundle` v7.4.24, `expression-language` v7.4.25) and Symfony 8.1 (`http-kernel` v8.1.13, `http-foundation` v8.1.13, `event-dispatcher` v8.1.5, `dependency-injection` v8.1.13, `routing` v8.1.12, `framework-bundle` v8.1.12, `expression-language` v8.1.13). Laravel is `laravel/framework` v13.45.0. Every line below was opened in each tree. A "same" in a column means the line is the same in 7.4 and 8.1.
+
+| Behaviour | Symfony 7.4 | Symfony 8.1 |
+|---|---|---|
+| `HttpKernel::handle()`: `\Error` escapes unless `handleAllThrowables`; `RequestExceptionInterface` becomes `BadRequestHttpException` before the `$catch` test | `http-kernel` `HttpKernel.php:64`, `:79-84` | `HttpKernel.php:67`, `:82-87` |
+| `handleRaw()` order: request, controller, arguments, controller_arguments, view, response | `HttpKernel.php:167-217`, `filterResponse()` `:224-233` | `HttpKernel.php:170-222`, `filterResponse()` `:229-238` (passes controller metadata) |
+| A response set on `kernel.request` skips the controller; `kernel.controller` has no response channel | `HttpKernel.php:170-175`; `Event/RequestEvent.php:40` | `HttpKernel.php:173-178`; `Event/RequestEvent.php:40` |
+| `ControllerEvent::setController()`; `$attributes` is grouped by class | `Event/ControllerEvent.php:54-79`, `getAttributes()` `:88` | `Event/ControllerEvent.php:58-90` (flat list; grouped is deprecated, `:61-69`), `getAttributes()` `:99` |
+| Argument resolution reads the replaced controller's reflector | `HttpKernel.php:187`; `Event/ControllerEvent.php:70-76` | `HttpKernel.php:191`; `Event/ControllerEvent.php:83-87` |
+| No-response error is a `LogicException` | `HttpKernel.php:212`; `Exception/ControllerDoesNotReturnResponseException.php:17` | `HttpKernel.php:217`; same file `:17` |
+| `terminate()` dispatches `kernel.terminate` | `HttpKernel.php:111-115` | `HttpKernel.php:114-118` |
+| Request type constants | `HttpKernelInterface.php:24-25` | same |
+| Request exceptions that mean 400 | `http-foundation` `Exception/RequestExceptionInterface.php:19`; `BadRequestException.php:17`; `JsonException.php:19`; `SuspiciousOperationException.php:18` | same |
+| Controller resolver extends the container resolver; `has()`/`get()` then `new` | `Controller/ContainerControllerResolver.php:26-42`; `Controller/ControllerResolver.php:150-152` | same |
+| FrameworkBundle extends `ContainerControllerResolver` and checks the container | `framework-bundle` `Controller/ControllerResolver.php:23-36` | same |
+| `_controller` as a `Closure` or an object is returned as is | `Controller/ControllerResolver.php:82-88` | same |
+| Argument resolver constructor and the default list | `Controller/ArgumentResolver.php:41-48`, `:131-140` | same |
+| Resolver tags, priorities and names in FrameworkBundle | `framework-bundle` `Resources/config/web.php:53-105` | `web.php:56-115` (adds `RequestHeaderValueResolver`) |
+| `ControllerArgumentValueResolverPass` needs `argument_resolver`, reads tags and `kernel.debug` | `DependencyInjection/ControllerArgumentValueResolverPass.php:35-65` | same |
+| Controller locator: tag, `setPublic(true)`, locator per action | `DependencyInjection/RegisterControllerArgumentLocatorsPass.php:54-56`, `:219` | same |
+| `ServiceValueResolver` reads the locator by `_controller` | `Controller/ArgumentResolver/ServiceValueResolver.php:33-56` | same |
+| Kernel service wiring (`http_kernel`, `request_stack`) | `framework-bundle` `Resources/config/services.php:88-106` | `services.php:44-62` |
+| Listener wiring (`response_listener`, `exception_listener`, cache listener) | `web.php:110`, `:141`, `:152` | `web.php:117`, `:148`, `:166`; `kernel.controller_attributes_listener` `:159` |
+| `router_listener` | `routing.php:196` | `routing.php:188` |
+| Pass registration | `FrameworkBundle.php:143-150`, `:161-162`, `:190` | `FrameworkBundle.php:171-172`, `:177`, `:196` |
+| `RouterListener` at priority 32; 404 and 405 mapping | `EventListener/RouterListener.php:113`, `:180-191`, `:209` | same |
+| `MethodNotAllowedHttpException` sets `Allow` | `Exception/MethodNotAllowedHttpException.php:24` | same |
+| `ErrorListener`: constructor, status mapping, null controller does nothing, priorities | `EventListener/ErrorListener.php:39-45`, `:48-73`, `:77-80`, `:150-158` | same |
+| `ResponseListener` calls `prepare()` | `EventListener/ResponseListener.php:56`, `:59-62`; `http-foundation` `Response.php:244` | `ResponseListener.php:56`, `:59-62`; `Response.php:250` |
+| `RegisterListenersPass`: tags and default priority | `event-dispatcher` `DependencyInjection/RegisterListenersPass.php:65`, `:88`, `:127` | `RegisterListenersPass.php:84`, `:107`, `:146` |
+| `CacheAttributeListener` applies the attribute | `EventListener/CacheAttributeListener.php:41-46`, `:51-92`, `:95-122`, `:193-198` | `CacheAttributeListener.php:33-36`, `:38-68`, `:116-129` (`class_exists(..., false)` `:118`) |
+| `#[Cache]` expressions need `ExpressionLanguage` at first use | `CacheAttributeListener.php:67-73`, `:207-212` | `CacheAttributeListener.php:138`, `:152`, `:158`, `:281-286` |
+| `#[Cache]` options and repeatability | `Attribute/Cache.php:23-26`, `lastModified` `:76`, `etag` `:86` (strings only) | `Attribute/Cache.php:26` (repeatable), `lastModified` `:86`, `etag` `:98`, `if` `:140` |
+| Attribute events and their priorities | not available | `EventListener/ControllerAttributesListener.php:32-42`, `:78-94` (reverse order), `:115-124` (controller and arguments -10000, response, view, exception 10000); `DependencyInjection/ControllerAttributesListenerPass.php:23-34` |
+| 304 from `#[Cache]` replaces the controller | `CacheAttributeListener.php:77-80` | `CacheAttributeListener.php:163-166` |
+| `RequestPayloadValueResolver` subscribes to `kernel.controller_arguments` | `Controller/ArgumentResolver/RequestPayloadValueResolver.php:48`, `:197` (priority 0) | `RequestPayloadValueResolver.php:53`, `:216` (priority -10100) |
+| `Response::send()` flushes and finishes the request | `http-foundation` `Response.php:400-416` | `Response.php:405-421` |
+| `sendHeaders()` replaces only `Content-Type`; `Set-Cookie` appends | `Response.php:344`, `:354`, `:364` | `Response.php:349`, `:359`, `:369` |
+| `sendContent()` and streaming | `Response.php:386`; `StreamedResponse.php:113`; `BinaryFileResponse.php:315`; `EventStreamResponse.php:37` | `Response.php:391`; `StreamedResponse.php:113`; `BinaryFileResponse.php:320`; `EventStreamResponse.php:37` |
+| DI attributes allowed in domain code | `dependency-injection` `Attribute/Autowire.php:25`, `Lazy.php:15`, `Exclude.php:20`, `Target.php:23`, `AsTaggedItem.php:20`, `AutoconfigureTag.php:20` | same |
+| Laravel: route middleware onion runs before the controller resolves its parameters | `Illuminate/Routing/Router.php:824-835`; `Routing/ControllerDispatcher.php:38-59`; `Pipeline/Pipeline.php:128-150` | not applicable |
+| Laravel: global middleware onion (analogue of the PSR-15 edge) | `Illuminate/Foundation/Http/Kernel.php:164-172` | not applicable |
+| Laravel: controller `#[Middleware]` name | `Illuminate/Routing/Attributes/Controllers/Middleware.php:8-21` | not applicable |
+| Laravel: result to response conversion (analogue of the view listener) | `Illuminate/Routing/Router.php:933-956` | not applicable |
+| Laravel: cache headers as middleware (no attribute) | `Illuminate/Http/Middleware/SetCacheHeaders.php:50` | not applicable |
+
+`symfony/psr-http-message-bridge` is not in the checked trees. The PSR-15 edge has no Symfony counterpart, and its conversion behaviour is the bridge's own.
+
+## Deliberate exceptions
+
+| Exception | Reason |
+|---|---|
+| `#[Middleware]` runs in two phases, not as Laravel's onion with `$next`, and it takes only class-strings (no `only`, `except` or closures). | An onion that owns the call to the controller must resolve the arguments itself and re-dispatch `kernel.controller_arguments`. That re-implements `HttpKernel::handleRaw()`. It also hides the arguments from the listeners that read them, such as the payload resolver. Two phases on `kernel.controller` and `kernel.response` use the official extension points and keep middleware ahead of argument resolution. Laravel's `only`/`except` are covered by choosing the class or the method that carries the attribute. |
+| The `LocatorControllerResolver` refuses a class that is not a registered service. | `ContainerControllerResolver` falls back to `new $class()`. That skips constructor injection and `setContainer()`, and it needs the full container to be public. |
+| `HttpKernel` is built with `handleAllThrowables: true`. | The default (`false`) lets a `\Error` escape the kernel. Every error must reach the renderer and the log. |
+| Host emitters replace the first value of each header. | Moodle and WordPress send their own headers before the plugin runs. Symfony's `sendHeaders()` appends every header except `Content-Type`, which would duplicate them. |
+| Host emitters do not call `fastcgi_finish_request()` or `flush()`. | `Response::send()` does both. The host runs code after the plugin and owns the end of the request. |
+| Inertia listeners (303 promotion, `Vary: X-Inertia`) have no Symfony equivalent. | The Inertia protocol needs a 303 after an unsafe method and a `Vary` on every response, errors included. They are named listeners, not kernel code. |
+| WordPress keeps `WP_Error` for authorization and `WP_REST_Response` at its edge. | WordPress REST requires a `permission_callback` result and a REST response type. The shared kernel does the work in between. |
+| `RouteMiddlewareInterface::after()` cannot catch an exception. | An exception is a `kernel.exception` concern. Catching it in a middleware would need the onion rejected above. |
+| The framework does not use `framework-bundle`. | It copies the bundle's service wiring (`HttpKernelFactory`) and keeps the ids, tags and priorities. Hosts do not run a Symfony application kernel. |
+| Reserved priority range on `kernel.controller`. | The gate and the route middleware must not be reordered by an adapter listener. FW-020 fixes the gate at 128; this record fixes the middleware at 64. Symfony allows any priority. The pass makes the order a compile-time guarantee. |
+| `kernel.controller_arguments` has no framework listener, and `#[Cache]` outranks payload validation in both versions. | A 304 must not be replaced by a validation error. This is the order Symfony's own priorities give. |
+
+## Tests that prove it
+
+| Clause | Test | State |
+|---|---|---|
+| The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest | planned |
+| No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | planned |
+| `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | planned |
+| `RequestExceptionInterface` is a 400: invalid host, malformed JSON, invalid method override; 404 and 405 with `Allow` | tests/Http/KernelRequestErrorMappingTest | coded |
+| Route matching, trailing-slash and scheme redirects, request context | tests/Http/KernelRouterParityTest | coded |
+| A sub-request runs the gate and the route middleware | tests/Http/KernelSubRequestTest | planned |
+| `terminate()` dispatches `kernel.terminate` after the response is emitted | tests/Http/KernelTerminateTest | planned |
+| Order gate, route middleware, arguments: a refusing middleware leaves an uncoercible route value, a DTO and a service argument untouched | tests/Http/KernelListenerOrderTest | planned |
+| A gate refusal stops the middleware and the lifecycle listener | tests/Http/KernelListenerOrderTest | planned |
+| `RefuseController` replaces the controller, clears its attributes on 7.4 and 8.1, stops propagation and skips argument resolution | tests/Http/EventListener/RefuseControllerTest | planned |
+| Two-phase contract: `before` outermost first, `after` innermost first, outer `after` on a refusal, `after` on error responses, request changes reach arguments | tests/Http/EventListener/RouteMiddlewareListenerTest | planned |
+| `#[Middleware]` accumulation along ancestors and traits, single run per class, interface refused | tests/Http/Routing/RouteMiddlewareStackTest | coded |
+| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest | planned |
+| Adapter listeners at priority 64 or above on `kernel.controller` fail the compile | tests/Http/DependencyInjection/ReservedListenerPriorityPassTest | planned |
+| Adapter listener, subscriber and value resolver tags take effect, with priority | tests/Http/KernelExtensionPointsTest | planned |
+| The controller resolver uses the locator, refuses an unregistered class, checks the container of controller bases, accepts route closures | tests/Http/Controller/LocatorControllerResolverTest | planned |
+| Array, `JsonSerializable` and plain object become JSON; `null` and scalars are a `LogicException` | tests/Http/KernelControllerReturnTest | coded |
+| `#[Cache]` applies etag, last-modified, `if` and 304 on 7.4 and 8.1 | tests/Http/CacheAttributeWiringTest | planned |
+| `#[Cache]` with an expression and no `symfony/expression-language` fails at route load with a clear message | tests/Http/CacheExpressionRequirementTest | planned |
+| `Vary: X-Inertia` on every response, error responses included | tests/Http/KernelVaryTest | coded |
+| CORS preflight with the route policy before authentication; CORS and cache headers on error responses | tests/Http/KernelResponseFinalizationTest | coded |
+| The PSR-15 handler converts both ways and does not call `terminate()` | tests/Http/Psr15/Psr15RequestHandlerTest | planned |
+| The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | planned |
+| Host emitter rules: first-value replace, `Set-Cookie` append, `sendContent()`, no finish-request, headers already sent (kit `Http\Conformance\ResponseEmitterConformanceTestCase` in `src/Http/Conformance`, FW-024) | tests/Conformance/ResponseEmitterDefaultsTest | planned |
+| `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/ResponseStreamingTest | planned |
+| The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | planned |
+| No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | planned |
+| A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | planned |
+| The vendor dependency set stays closed | `deptrac.yaml` run by `composer check:portability` | coded |
+
+## Consumer impact
+
+**middag-io/moodle**
+- Entry points take and return HttpFoundation: `handleReturning()` returns `Response`, `handleRequest()` takes `Request`, and the PSR-7 factory built from globals goes away (table in Host entry and emission).
+- The Moodle adapter ships its own `ResponseEmitterInterface` implementation with the first-value replace policy and `sendContent()`, and calls `terminate()`.
+- The Moodle gate becomes the authenticator and capability ports of FW-020. It is not a kernel subclass or a lifecycle override. Moodle code that registers kernel behaviour does it with `kernel.event_listener`, `kernel.event_subscriber` and `controller.argument_value_resolver` tags, and keeps listeners on `kernel.controller` below priority 64.
+- Route middleware written against `process($request, $next)` is rewritten as `before()` and `after()`.
+
+**middag-io/wordpress**
+- `WpRestKernel` and `WpHttpKernel` stop owning argument resolution, the middleware chain and the invocation. They convert at the edge and call the shared kernel (table in Host entry and emission).
+- `permission_callback` keeps returning `true|WP_Error` from the single access decision function, so it cannot disagree with the gate.
+- The adapter's own emitter interface is replaced by the framework's, with the same host replace policy.
+- Each product that runs its own kernel in the process registers listeners on its own container. Priority 64 and above on `kernel.controller` is reserved here too.
+
+**Demo**
+- The standalone shell enters through Symfony's `HttpKernel`, `emit()` and `terminate()`. It has no `StandaloneKernel` and no PSR-15 session or CSRF middleware. `domain/` uses `#[Middleware]`, `#[Cache]`, `#[MapRequestPayload]` and Symfony DI attributes with no host class.
+- The same domain code runs on all three shells. The end-to-end suite (permission denied, CSRF 403, queue, scheduled task) is the proof that the listener composition holds the guarantees listed in the standalone clause.
+
+**Boilerplates**
+- The Moodle and WordPress boilerplates show the entry code (build request, `handle()`, `emit()`, `terminate()`), one `#[Middleware]` class with both phases, and an adapter listener tag below priority 64.
+- A boilerplate that needs `#[Cache]` with an expression lists `symfony/expression-language` in `require`. The route loader reports a missing package at boot.

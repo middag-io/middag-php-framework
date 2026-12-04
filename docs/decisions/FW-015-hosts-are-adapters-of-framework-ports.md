@@ -2,56 +2,130 @@
 title: 'Hosts are ADAPTERS of framework ports'
 status: accepted
 date: 2026-11-04
-last-updated: 2026-11-04
+last-updated: 2026-12-04
 lang: en
 domains: [framework, adapters, portability]
 deciders: [leadership]
-decision: 'Hosts enter only via adapters implementing framework ports; each port has an OSS default and identity is injected.'
-related: [FW-011, FW-016, FW-017, FW-014, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002, middag-php-wordpress:WP-003]
-supersedes: []
-superseded_by: null
+decision: 'Hosts enter only through adapters that implement framework ports (a Symfony contract where one fits); every port has an OSS default or is bound by the host; the consumer owns the composition root and injects identity; defaults carry no product name.'
+related: [FW-011, FW-014, FW-016, FW-017, FW-022, FW-023, FW-024, FW-025, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002, middag-php-wordpress:WP-003]
 enforced_by:
   mdgstan: []
-  docs: [docs-middag-dev:docs/framework/reference/bridge-contracts.md, docs-middag-dev:docs/framework/reference/bootstrap-contracts.md]
+  docs: [docs-middag-dev:docs/framework/reference/bridge-contracts.md]
 ---
 
 # FW-015: Hosts are ADAPTERS of framework ports
 
 ## Context
 
-The same domain code has to run inside Moodle, inside WordPress and on a plain PHP host. Each host has its own database API, users and capabilities, configuration, translation, mail, file storage, log destination and error reporting. The domain must not see any of them, and more than one product may share a host process. The question is how a host enters the code.
+The same domain code has to run inside Moodle, inside WordPress and on a plain PHP host. Each host has its own database API, users and capabilities, configuration, translation, mail, file storage, session, log destination and error reporting. The domain must not see any of them, and more than one product may share a host process. The question is how a host enters the code.
 
-## Considered Options
+The options that fail:
 
-1. A `framework/moodle/` subtree inside the framework, with a whitelist of host calls it may make.
-2. Host calls spread through framework and domain code behind runtime checks.
-3. Adapters that also carry product infrastructure and product wiring.
-4. Defaults that carry the product's own identity, such as MIDDAG names and prefixes.
-5. Hosts enter only through separate adapters that implement framework ports. Each port has an OSS default, so the framework runs standalone. The consumer owns the composition root, and identity is injected at runtime with neutral defaults. ← chosen
+- a `framework/moodle/` subtree inside the framework, with a whitelist of host calls it may make;
+- host calls spread through framework and domain code behind runtime checks;
+- adapters that also carry product infrastructure and product wiring;
+- defaults that carry a product's own identity, such as its names and prefixes.
+
+The decision below avoids all four.
 
 ## Decision
 
-Every host capability the framework needs is a port: an interface the framework defines. A host enters only through a separate OSS adapter package that implements those ports. The framework has no adapter directory and never names a host namespace. Every port has a working OSS default, so the same code runs standalone with no adapter. The consumer, a product plugin or an application, owns the composition root and decides what to bind. Adapters supply implementations, not product wiring. Component identity (name, version, paths, prefixes) is injected by the consumer at runtime, and framework and adapter defaults stay neutral. Logging and observability are ports like any other.
+### Ports and adapters
 
-## Consequences
+- Every host capability the framework needs is a **port**: an interface the framework defines, or a Symfony contract when one does the job (mail transport, translator, cache adapter, HTTP client, session storage, password hasher).
+- A host enters only through a separate OSS adapter package that implements those ports. The framework has no adapter directory and never names a host namespace or calls a host function.
+- Every port has a working OSS default, so the same code runs standalone with no adapter, or it is bound by the host and says so. A port that needs a host by nature (a transaction manager over the host database) has no default, and the framework works without it.
+- Adapters supply implementations, not product wiring. An adapter never imports proprietary code.
+- When a Symfony contract is the port, the adapter promise falls on the part a host writes: the mail **transport**, the **translator**, the cache **adapter**, the HTTP client **decorator** and the session **storage**. The framework builds the rest (the `Mailer`, the PSR-16 view of the cache, the PSR-18 client) from them.
+- The five port classes (A to E), what each promises and which types are `@experimental` are in FW-024. The kit that proves an adapter implements a port is in FW-024 too.
 
-- (+) Domain code is tested without booting a host.
-- (+) Anyone can write an adapter for another host against the same ports.
-- (+) A standalone product needs no host at all.
-- (−) A new host capability touches three places: the port, its OSS default and each adapter.
-- (−) Adapters trail the framework and may pin different minors of it.
-- (−) Some host entry points cannot receive injected services, which forces the static exception in FW-016.
-- (−) Neutral defaults mean every consumer has to configure its own identity.
-- (−) The fallback error-log logger still defaults its channel to `middag` (`src/Logging/ErrorLogFallbackLogger.php:38`).
+### Composition root and identity
 
-## Enforcement
+- The consumer, a product plugin or an application, owns the composition root and decides what to bind. The host-facing libraries ship no composition root. `Middag\Framework\Runtime\StandaloneApp` is the one standalone composition, with closed options (FW-025), and it is optional.
+- Component identity (name, version, base path, prefixes) reaches the libraries only through `HostComponentContextInterface`, injected by the consumer. The process-wide `HostContext` slot is for static host entry points that cannot receive a service, and no library reads it (FW-016). It models one component per process, which holds for Moodle and not for WordPress, so a WordPress product injects its own context and never reads the slot.
+- Framework and adapter defaults stay neutral. A default may carry only a name the framework owns: the reserved `_middag_` prefix of its internal keys (session, request attributes, schema table) and the environment variable `MIDDAG_ENV`. It never carries the name of a consumer product, a plugin, a customer or a brand. Where a default needs a name, it is `app`, or a framework-neutral word (`core`, `system`, `framework`). The fallback error-log logger's channel is `app`.
 
-| Decision clause | Verification | State |
+### Logging and observability
+
+Logging and observability are ports like any other. Each has an OSS default and none is required of an adapter:
+
+| Port | OSS default |
+|---|---|
+| `ActorResolverInterface` | `NullActorResolver` |
+| `OriginResolverInterface` | `NullOriginResolver` |
+| `SecretRedactorInterface` | `DefaultSecretRedactor` |
+| `ErrorReporterInterface` | `NullErrorReporter` (`SentryErrorReporter` when the consumer installs `sentry/sentry`) |
+| `ProfileCollectorInterface` | `ProfileCollector` |
+| PSR-3 `LoggerInterface` | in `StandaloneApp`, the logger chain of FW-025 (Monolog error-log logger, then `RedactingLogger`, then `FailSafeLogger` for the kernel `ErrorListener`, FW-010); outside `StandaloneApp`, `LoggerFactory` (a rotating file per module and channel) and `ErrorLogFallbackLogger` when nothing is bound |
+
+An adapter may override any of them (Moodle supplies its actor and origin resolvers). The framework never reads a log path, a channel name or a DSN from a host global.
+
+### The portability gate
+
+`composer check:portability` runs two checks, and `composer check` includes it:
+
+- a deptrac `Host` layer collects every Moodle and WordPress namespace, and no layer may depend on it;
+- `bin/portability-scan.php` scans `src/` for host globals, host functions, absolute paths and `require`/`include`.
+
+The floor is zero violations on both, with no allowlist.
+
+### Costs accepted
+
+- A new host capability touches three places: the port, its OSS default and each adapter.
+- Adapters trail the framework and may pin different minors of it.
+- Some host entry points cannot receive injected services, which forces the bounded static exception in FW-016.
+- Neutral defaults mean every consumer configures its own identity.
+
+## Symfony/Laravel reference
+
+Packages and versions (7.4 / 8.1): `symfony/mailer` v7.4.24 / v8.1.12, `symfony/http-foundation` v7.4.25 / v8.1.13, `symfony/translation-contracts` v3.8.1 on both, `symfony/http-client` v7.4.25 / v8.1.13, `symfony/cache` v7.4.25 / v8.1.13. A path with one number is the same line on both.
+
+| Behaviour | Reference (7.4 / 8.1) | Differs |
 |---|---|---|
-| No adapter directory and no host namespace in `src/` | test `tests/Architecture/NoHostAdapterDirectoryTest.php`; deptrac `Host` layer in `composer check:portability` | coded |
-| Every port has an OSS default; port-by-host matrix | doc `docs-middag-dev:docs/framework/reference/bridge-contracts.md` | coded |
-| Bootstrap contracts an adapter implements | doc `docs-middag-dev:docs/framework/reference/bootstrap-contracts.md` | coded |
-| The framework runs standalone | tests `tests/Runtime/StandaloneRuntimeTest.php`, `tests/Http/StandaloneKernelTest.php` | coded |
-| Standalone runtime reference | doc `docs-middag-dev:docs/framework/reference/standalone-runtime.md` | planned |
-| Logging and observability ports | doc `docs-middag-dev:docs/framework/reference/logging-and-observability.md` | planned |
-| No product-named default in `src/` | guard test | planned |
+| The mail port a host implements is the transport; the sender is built from it | mailer `Transport/TransportInterface.php:27`, `:32`; `Mailer.php:26`, `:35` | none |
+| The translation port is the Contracts interface | translation-contracts `TranslatorInterface.php:19`, `:64`, `:69` | none |
+| The cache port is the pool; a host writes the adapter | cache `Adapter/AdapterInterface.php:25`; `Adapter/AbstractAdapter.php:27`, `:39` | none |
+| The HTTP client port is the contract; a host writes a decorator | http-client `NoPrivateNetworkHttpClient.php` 7.4 `:34`, 8.1 `:30` (the Symfony decorator as the model) | line shift only |
+| The session port is the storage; a host with its own session extends the PHP bridge | http-foundation `Session/Storage/SessionStorageInterface.php:22`; `PhpBridgeSessionStorage.php:21`, `:33` | none |
+
+No Laravel name is used in this record. The per-port reasoning and the rest of the references are in FW-023 and FW-024.
+
+## Deliberate exceptions
+
+- **The framework keeps its own interfaces for host concepts no Symfony contract covers.** `ConnectionAdapterInterface`, `SqlDialectInterface`, `FilesystemInterface`, `ConfigResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface`, `HostComponentContextInterface` and `BootstrapInterface` have no Symfony equivalent. Inventing one would not help a host.
+- **`HostContext` is a process-wide slot.** Static host entry points (a Moodle `lib.php` callback, a hook callback) cannot receive a service. FW-016 bounds it, and the WordPress rule above keeps it out of shared processes.
+- **`_middag_` keys and `MIDDAG_ENV` are allowed names.** The framework's internal keys need a reserved prefix that cannot clash with a host key. The prefix names the framework, not a product, and the guard test holds the list closed.
+- **Two classes of port have no OSS default.** Host-side ports that cannot work without the host (transaction manager, component name resolver) are left unbound, and the framework does not call them unless a consumer binds them.
+- **Adapters stay in other repositories.** An `Adapter/` directory in the framework would dissolve the boundary, even for a standalone one. The standalone runtime is host-free and lives in `Runtime/`.
+
+## Tests that prove it
+
+| Clause | Test | State |
+|---|---|---|
+| No adapter directory in `src/` | `tests/Architecture/NoHostAdapterDirectoryTest` (`thereIsNoAdapterDirectoryInSrc`) | coded |
+| No source file names a host namespace | `tests/Architecture/NoHostAdapterDirectoryTest` (`noSourceFileReferencesAHostNamespace`) | coded |
+| No host layer dependency, no host global or function | deptrac `Host` layer and `bin/portability-scan.php`, both in `composer check:portability` | coded |
+| The framework runs standalone: a command goes through the bus with no adapter | `tests/Runtime/StandaloneRuntimeTest` | coded |
+| The standalone runtime resolves the OSS default of every class A and class C port with no adapter bound | `tests/Runtime/StandaloneRuntimeDefaultsTest` | planned |
+| Every class A and class C port has a default binding, and every other port is on the closed host-bound list | `tests/Architecture/PortDefaultsTest` | planned |
+| Each logging and observability port resolves to its OSS default, and an adapter's binding replaces it | `tests/Logging/LoggingPortsDefaultsTest` | planned |
+| No product-named default in `src/`: a string-literal default that holds `middag` (any case) is outside the closed list of `_middag_` keys and `MIDDAG_ENV`; the fallback logger channel is `app` | `tests/Architecture/NoProductIdentityDefaultTest` | planned |
+| Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | planned |
+| Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | planned |
+| Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | planned |
+
+## Consumer impact
+
+- **middag-io/moodle:**
+  - implements the class A ports it has a host answer for, and the host ports of class B, through the Symfony contracts where the table above names one (mail transport, translator, cache adapter, HTTP decorator, session storage);
+  - injects component identity through `HostComponentContextInterface` and does not rely on `HostContext` outside host entry points;
+  - sets no product name in any default.
+- **middag-io/wordpress:**
+  - the same, with one `HostComponentContextInterface` per product, never the process-wide slot, because several products share a process;
+  - its adapter defaults carry no product prefix.
+- **Demo:**
+  - `domain/` depends on ports and Symfony contracts only;
+  - each target binds its own adapter, and the standalone target binds none.
+- **Boilerplates:**
+  - bind identity from the product's own constants in the composition root;
+  - a default that names the product is the product's to set, in its own code.
