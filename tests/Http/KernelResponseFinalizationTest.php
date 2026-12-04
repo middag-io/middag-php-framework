@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Http\Session\ArraySession;
@@ -24,6 +25,7 @@ use Middag\Framework\Tests\Http\Fixture\RedirectMiddleware;
 use Middag\Framework\Tests\Http\Fixture\RefusedCachedController;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
+use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -327,11 +329,13 @@ final class KernelResponseFinalizationTest extends TestCase
             [FinalizedResponseController::class, GatedController::class, RefusedCachedController::class],
             [GroupMiddleware::class, RedirectMiddleware::class],
             static function (ContainerBuilder $container) use ($authenticator): void {
-                if ($authenticator instanceof AuthenticatorInterface) {
-                    $container->register(AuthenticatorInterface::class, StubAuthenticator::class)
-                        ->setArguments([$authenticator->check()])
-                        ->setPublic(true);
-                }
+                // The boot check refuses a gated fixture without a port: the
+                // kernel is composed the way a host composes it, with both bound.
+                $container->register(AuthenticatorInterface::class, StubAuthenticator::class)
+                    ->setArguments([$authenticator?->check() ?? true])
+                    ->setPublic(true);
+                $container->register(CapabilityCheckerInterface::class, StubCapabilityChecker::class)
+                    ->setPublic(true);
             },
         );
 

@@ -45,8 +45,10 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * | `LoginRequired`, no authenticator bound | 401 for every client, never a redirect |
  * | `CapabilityDenied` | {@see MiddagAuthorizationException} (403) |
  *
- * A redirect answers through {@see RefuseController}, so the arguments of the
- * refused action are never resolved. A path-style login path (`/login`) is
+ * Every refusal, a redirect or a 401/403 exception, answers through
+ * {@see RefuseController}, so the arguments of the refused action are never
+ * resolved and the exception is raised when the replacement controller runs,
+ * not from this listener. A path-style login path (`/login`) is
  * relative to the application entry point and gets the request's base URL; a
  * value with a scheme and host is used as given. The gate applies to
  * sub-requests too.
@@ -87,26 +89,29 @@ final readonly class RouteAccessListener
                 return;
 
             case AccessOutcome::CapabilityDenied:
-                throw new MiddagAuthorizationException('Access denied.');
+                RefuseController::fail($event, new MiddagAuthorizationException('Access denied.'));
+
+                return;
 
             case AccessOutcome::LoginRequired:
                 $this->refuseLogin($event, $request);
         }
     }
 
-    /**
-     * @throws MiddagAuthenticationException
-     */
     private function refuseLogin(ControllerEvent $event, Request $request): void
     {
         if (!$this->authenticator instanceof AuthenticatorInterface) {
-            throw new MiddagAuthenticationException('Authentication required.', $this->challenge);
+            RefuseController::fail($event, new MiddagAuthenticationException('Authentication required.', $this->challenge));
+
+            return;
         }
 
         $inertia = $request->headers->has('X-Inertia');
 
         if (!$inertia && ExpectsJson::check($request)) {
-            throw new MiddagAuthenticationException('Authentication required.', $this->challenge);
+            RefuseController::fail($event, new MiddagAuthenticationException('Authentication required.', $this->challenge));
+
+            return;
         }
 
         if ($request->hasSession()) {

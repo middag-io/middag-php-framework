@@ -121,6 +121,15 @@ final class RouteAccessOrderTest extends TestCase
         self::assertSame(['capability:admin:everything', 'middleware:before', 'service:construct', 'action'], self::$log);
     }
 
+    #[Test]
+    public function theControllerIsBuiltBeforeTheGate(): void
+    {
+        $response = $this->dispatch(new SessionAuthenticator(new ArraySession()), ConstructedFirstController::class);
+
+        self::assertSame(401, $response->getStatusCode());
+        self::assertSame(['controller:construct'], self::$log, 'a refused request still builds the controller, and nothing after it runs');
+    }
+
     /**
      * @param class-string $controller
      */
@@ -140,6 +149,9 @@ final class RouteAccessOrderTest extends TestCase
             [$controller],
             services: [AccessOrderMiddleware::class, AccessOrderService::class],
             instances: $instances,
+            // The test that binds no authenticator has the runtime refusal of
+            // the missing port as its subject, which the boot check refuses first.
+            accessBootCheck: $authenticator instanceof AuthenticatorInterface,
         );
 
         return $kernel->handle(new ServerRequest('GET', '/gated', ['Accept' => 'application/json']));
@@ -212,6 +224,27 @@ final class CapabilityOrderController extends AbstractController
     public static array $granted = [];
 
     public function show(AccessOrderService $service): JsonResponse
+    {
+        RouteAccessOrderTest::$log[] = 'action';
+
+        return new JsonResponse(['ok' => true]);
+    }
+}
+
+/**
+ * Logs its construction, which the kernel does before the gate decides.
+ *
+ * @internal
+ */
+#[Auth]
+final class ConstructedFirstController extends AbstractController
+{
+    public function __construct()
+    {
+        RouteAccessOrderTest::$log[] = 'controller:construct';
+    }
+
+    public function show(): JsonResponse
     {
         RouteAccessOrderTest::$log[] = 'action';
 

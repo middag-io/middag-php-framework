@@ -126,7 +126,7 @@ final class AccessConfigurationPassTest extends TestCase
     public function aHandSetGateDefaultThatDisagreesFails(): void
     {
         $container = $this->container(PlainActionController::class, authenticator: true);
-        $container->setDefinition(HttpKernelFactory::ACCESS_GATE_ID, new Definition('stdClass', [null, null, AccessDefault::Public]));
+        $container->setDefinition(HttpKernelFactory::ACCESS_GATE_ID, new Definition('stdClass', ['$authenticator' => null, '$capabilities' => null, '$default' => AccessDefault::Public]));
 
         $this->expectException(LogicException::class);
 
@@ -139,11 +139,63 @@ final class AccessConfigurationPassTest extends TestCase
         $with = new ContainerBuilder();
         $with->register(AuthenticatorInterface::class, StubAuthenticator::class);
         HttpKernelFactory::register($with);
-        self::assertSame(AccessDefault::RequireLogin, $with->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArgument(2));
+        self::assertSame(AccessDefault::RequireLogin, $with->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArgument('$default'));
 
         $without = new ContainerBuilder();
         HttpKernelFactory::register($without);
-        self::assertSame(AccessDefault::Public, $without->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArgument(2));
+        self::assertSame(AccessDefault::Public, $without->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArgument('$default'));
+    }
+
+    #[Test]
+    public function anAuthenticatorBoundAfterTheRegistrationIsSeenByTheGateAndTheCommand(): void
+    {
+        $container = new ContainerBuilder();
+        HttpKernelFactory::register($container);
+
+        $gate = $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID);
+        self::assertSame(AccessDefault::Public, $gate->getArgument('$default'), 'nothing was bound at the registration');
+
+        $container->register(AuthenticatorInterface::class, StubAuthenticator::class);
+        (new AccessConfigurationPass())->process($container);
+
+        self::assertSame(AccessDefault::RequireLogin, $gate->getArgument('$default'));
+
+        if ($container->hasDefinition(HttpKernelFactory::ROUTES_ACCESS_COMMAND_ID)) {
+            self::assertTrue($container->getDefinition(HttpKernelFactory::ROUTES_ACCESS_COMMAND_ID)->getArgument('$authenticatorBound'));
+        }
+    }
+
+    #[Test]
+    public function theGateIsRegisteredWithNamedArgumentsSoANewOneCannotShiftTheDefault(): void
+    {
+        $container = new ContainerBuilder();
+        HttpKernelFactory::register($container);
+
+        self::assertSame(['$authenticator', '$capabilities', '$default', '$logger'], array_keys($container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArguments()));
+    }
+
+    #[Test]
+    public function theChallengeIsAParameterReadAtTheCompileNotAtTheRegistration(): void
+    {
+        $container = new ContainerBuilder();
+        HttpKernelFactory::register($container);
+
+        self::assertSame('Session', $container->getParameter('middag.auth_challenge'));
+        self::assertSame('%middag.auth_challenge%', $container->getDefinition('middag.listener.route_access')->getArgument(3));
+
+        $container->setParameter('middag.auth_challenge', 'Bearer');
+        self::assertSame('Bearer', $container->getParameterBag()->resolveValue('%middag.auth_challenge%'));
+    }
+
+    #[Test]
+    public function aTaggedInvokableThatDeclaresAuthFailsTheBootWithoutAnAuthenticator(): void
+    {
+        $container = $this->container(InvokableGuarded::class);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/' . preg_quote(InvokableGuarded::class . '::__invoke()', '/') . '/');
+
+        (new AccessConfigurationPass())->process($container);
     }
 
     #[Test]
@@ -184,4 +236,13 @@ final class OptOutOnly
 {
     #[Auth(login: false)]
     public function act(): void {}
+}
+
+/**
+ * @internal
+ */
+#[Auth]
+final class InvokableGuarded
+{
+    public function __invoke(): void {}
 }

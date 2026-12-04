@@ -130,6 +130,23 @@ final class RouteAccessListenerTest extends TestCase
     }
 
     #[Test]
+    public function aBrowserRefusalSavesTheTargetPathWhenTheRequestHasASession(): void
+    {
+        $session = new Session(new MockArraySessionStorage());
+        $request = Request::create('/login-action?tab=2', 'GET');
+        $request->setSession($session);
+
+        $response = $this->harness('login', new StubAuthenticator(false))->handleRequest($request);
+
+        self::assertSame(303, $response->getStatusCode());
+        self::assertSame('/login-action?tab=2', $session->get(TargetPath::KEY), 'the refused page is saved under the documented key');
+
+        // A request without a session is still refused, and nothing is saved.
+        $bare = $this->harness('login', new StubAuthenticator(false))->handleRequest(Request::create('/login-action', 'GET'));
+        self::assertSame(303, $bare->getStatusCode());
+    }
+
+    #[Test]
     public function aLoginUrlWithASchemeAndHostIsUsedAsGiven(): void
     {
         $response = $this->send('login', authenticator: new StubAuthenticator(false, 'https://moodle.example/login/index.php'));
@@ -164,7 +181,7 @@ final class RouteAccessListenerTest extends TestCase
     #[Test]
     public function aMissingCheckerAndAThrowingCheckerAreA403NeverA200OrA500(): void
     {
-        $missing = $this->send('capability', authenticator: new StubAuthenticator(true), headers: ['Accept' => 'application/json']);
+        $missing = $this->send('capability', authenticator: new StubAuthenticator(true), headers: ['Accept' => 'application/json'], withoutChecker: true);
         self::assertSame(403, $missing->getStatusCode());
 
         $throwing = new class implements CapabilityCheckerInterface {
@@ -217,7 +234,7 @@ final class RouteAccessListenerTest extends TestCase
         $gate = $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID);
         $listener = $container->getDefinition('middag.listener.route_access');
 
-        foreach ([$gate->getArgument(0), $gate->getArgument(1), $listener->getArgument(2)] as $argument) {
+        foreach ([$gate->getArgument('$authenticator'), $gate->getArgument('$capabilities'), $listener->getArgument(2)] as $argument) {
             self::assertInstanceOf(Reference::class, $argument);
             self::assertSame(ContainerBuilder::NULL_ON_INVALID_REFERENCE, $argument->getInvalidBehavior());
         }
@@ -227,7 +244,7 @@ final class RouteAccessListenerTest extends TestCase
      * @param array<string, string>                  $headers
      * @param null|callable(ContainerBuilder): mixed $configure
      */
-    private function send(string $action, ?AuthenticatorInterface $authenticator = null, ?CapabilityCheckerInterface $checker = null, array $headers = [], ?callable $configure = null): ResponseInterface
+    private function send(string $action, ?AuthenticatorInterface $authenticator = null, ?CapabilityCheckerInterface $checker = null, array $headers = [], ?callable $configure = null, bool $withoutChecker = false): ResponseInterface
     {
         $request = new ServerRequest('GET', '/' . $action . '-action');
 
@@ -235,13 +252,13 @@ final class RouteAccessListenerTest extends TestCase
             $request = $request->withHeader($name, $value);
         }
 
-        return $this->harness($action, $authenticator, $checker, $configure)->handle($request);
+        return $this->harness($action, $authenticator, $checker, $configure, $withoutChecker)->handle($request);
     }
 
     /**
      * @param null|callable(ContainerBuilder): mixed $configure
      */
-    private function harness(string $action, ?AuthenticatorInterface $authenticator = null, ?CapabilityCheckerInterface $checker = null, ?callable $configure = null): KernelHarness
+    private function harness(string $action, ?AuthenticatorInterface $authenticator = null, ?CapabilityCheckerInterface $checker = null, ?callable $configure = null, bool $withoutChecker = false): KernelHarness
     {
         $harness = KernelHarness::create()
             ->controller(AccessMatrixController::class)
@@ -253,6 +270,15 @@ final class RouteAccessListenerTest extends TestCase
 
         if ($checker instanceof CapabilityCheckerInterface) {
             $harness->service(CapabilityCheckerInterface::class, $checker);
+        } elseif (!$withoutChecker) {
+            $harness->service(CapabilityCheckerInterface::class, new StubCapabilityChecker());
+        }
+
+        // A test that binds no authenticator, or asks for no checker, has the
+        // runtime refusal of the missing port as its subject: the boot check,
+        // which refuses that composition, is off for it.
+        if (!$authenticator instanceof AuthenticatorInterface || $withoutChecker) {
+            $harness->withoutAccessBootCheck();
         }
 
         if (null !== $configure) {

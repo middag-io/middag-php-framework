@@ -58,6 +58,8 @@ final class AccessDefaultMatrixTest extends TestCase
 
         if ($authenticatorBound) {
             $harness->service(AuthenticatorInterface::class, new StubAuthenticator(self::ANONYMOUS !== $caller));
+        } else {
+            $harness->withoutAccessBootCheck();
         }
 
         // The host binds its checker either way; it grants the capability to the last caller only.

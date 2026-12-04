@@ -65,7 +65,7 @@ final readonly class ContainerKernel
         array $services = [],
         array $instances = [],
         ?ContainerBuilder $container = null,
-        bool $accessBootCheck = false,
+        bool $accessBootCheck = true,
     ): self {
         $routes ??= new RouteCollection();
         $context = new RequestContext();

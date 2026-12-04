@@ -38,8 +38,7 @@ final class BootFailsOnUnverifiedAuthTest extends TestCase
     public function theBootThrowsAndNamesTheRouteAndTheClass(): void
     {
         $harness = KernelHarness::create()
-            ->controller(RoutedGuardedController::class)
-            ->withAccessBootCheck();
+            ->controller(RoutedGuardedController::class);
 
         try {
             $harness->build();
@@ -59,7 +58,6 @@ final class BootFailsOnUnverifiedAuthTest extends TestCase
     {
         $harness = KernelHarness::create()
             ->controller(RoutedGuardedController::class)
-            ->withAccessBootCheck()
             ->service(AuthenticatorInterface::class, new StubAuthenticator(true))
             ->service(CapabilityCheckerInterface::class, new StubCapabilityChecker());
 

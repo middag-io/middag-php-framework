@@ -344,8 +344,9 @@ final class HttpKernelTest extends TestCase
         $routes->add('open', new Route('/open', ['_controller' => [AuthPolicyController::class, 'open']]));
 
         // A logged-out caller, no capability checker: the class-level #[Auth]
-        // would refuse both, the opt-out on the action wins.
-        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => new SessionAuthenticator(new ArraySession())])
+        // would refuse both, the opt-out on the action wins. The missing checker
+        // is the point of the test, so the boot check, which refuses it, is off.
+        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => new SessionAuthenticator(new ArraySession())], accessBootCheck: false)
             ->handle(new ServerRequest('GET', '/open'));
 
         self::assertSame(200, $response->getStatusCode());
@@ -358,7 +359,9 @@ final class HttpKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('plain-auth', new Route('/plain-auth', ['_controller' => [GatedController::class, 'plain']]));
 
-        $response = $this->kernel($routes, [GatedController::class])->handle(new ServerRequest('GET', '/plain-auth'));
+        // No authenticator is bound while the fixture declares #[Auth] on another
+        // action: the runtime answer is the subject, so the boot check is off.
+        $response = $this->kernel($routes, [GatedController::class], accessBootCheck: false)->handle(new ServerRequest('GET', '/plain-auth'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('plain', (string) $response->getBody());
@@ -430,9 +433,9 @@ final class HttpKernelTest extends TestCase
      * @param list<class-string>    $services    route middleware services
      * @param array<string, object> $instances   prebuilt services (authenticator, renderer)
      */
-    private function kernel(RouteCollection $routes, array $controllers = [], array $services = [], array $instances = []): ContainerKernel
+    private function kernel(RouteCollection $routes, array $controllers = [], array $services = [], array $instances = [], bool $accessBootCheck = true): ContainerKernel
     {
-        return ContainerKernel::build($routes, $controllers, services: $services, instances: $instances);
+        return ContainerKernel::build($routes, $controllers, services: $services, instances: $instances, accessBootCheck: $accessBootCheck);
     }
 
     private function loggedIn(): SessionAuthenticator

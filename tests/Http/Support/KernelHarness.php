@@ -58,7 +58,7 @@ final class KernelHarness
 
     private ?ContainerBuilder $container = null;
 
-    private bool $accessBootCheck = false;
+    private bool $accessBootCheck = true;
 
     /** @var list<Closure(ContainerBuilder): void> */
     private array $configurators = [];
@@ -117,12 +117,13 @@ final class KernelHarness
     }
 
     /**
-     * Keeps the boot check of the access declarations, which a harness build
-     * leaves out by default so a test can reach the runtime refusal.
+     * Leaves out the boot check of the access declarations, which a harness
+     * build keeps by default. Only a test whose subject is the runtime refusal
+     * of a missing port opts out, and it names that in the test.
      */
-    public function withAccessBootCheck(): self
+    public function withoutAccessBootCheck(): self
     {
-        $this->accessBootCheck = true;
+        $this->accessBootCheck = false;
 
         return $this;
     }

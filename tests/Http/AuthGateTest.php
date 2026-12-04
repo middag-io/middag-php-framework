@@ -126,6 +126,10 @@ final class AuthGateTest extends TestCase
 
         if ($authenticator instanceof AuthenticatorInterface) {
             $harness->authenticator($authenticator);
+        } else {
+            // The subject of the test that passes none is the runtime refusal
+            // of a missing authenticator, which the boot check would refuse first.
+            $harness->withoutAccessBootCheck();
         }
 
         $request = new ServerRequest('GET', '/' . $action);

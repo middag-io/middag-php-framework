@@ -58,6 +58,9 @@ final class AccessConfigurationPass implements CompilerPassInterface
     /** The parameter with which a composition states the access default. */
     public const string DEFAULT_PARAMETER = 'middag.access_default';
 
+    /** Marks the gate whose default the factory derived, so the pass derives it again. */
+    public const string DERIVED_DEFAULT_TAG = 'middag.access_default.derived';
+
     private const string CONTROLLER_TAG = 'controller.service_arguments';
 
     public function process(ContainerBuilder $container): void
@@ -66,6 +69,7 @@ final class AccessConfigurationPass implements CompilerPassInterface
         $checker = $container->has(CapabilityCheckerInterface::class);
 
         $this->checkDefault($container, $authenticator);
+        $this->bindDerivedValues($container, $authenticator);
 
         $reader = new AccessRequirementReader();
 
@@ -143,15 +147,41 @@ final class AccessConfigurationPass implements CompilerPassInterface
             return null;
         }
 
-        $argument = $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArguments()[2] ?? null;
+        $gate = $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID);
+
+        // The factory derives its value and this pass derives it again, so only
+        // a value that someone set by hand can disagree.
+        if ($gate->hasTag(self::DERIVED_DEFAULT_TAG)) {
+            return null;
+        }
+
+        $argument = $gate->getArguments()['$default'] ?? null;
 
         return $argument instanceof AccessDefault ? $argument : null;
+    }
+
+    /**
+     * The gate and the console command are registered before every port is
+     * known. Derive their values again from the container as it is when this
+     * pass runs, so a port bound after the registration is seen.
+     */
+    private function bindDerivedValues(ContainerBuilder $container, bool $authenticator): void
+    {
+        if ($container->hasDefinition(HttpKernelFactory::ACCESS_GATE_ID)) {
+            $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)
+                ->setArgument('$default', AccessDefault::forAuthenticator($authenticator));
+        }
+
+        if ($container->hasDefinition(HttpKernelFactory::ROUTES_ACCESS_COMMAND_ID)) {
+            $container->getDefinition(HttpKernelFactory::ROUTES_ACCESS_COMMAND_ID)
+                ->setArgument('$authenticatorBound', $authenticator);
+        }
     }
 
     private function isNotAnAction(ReflectionMethod $method): bool
     {
         return $method->isConstructor()
-            || str_starts_with($method->getName(), '__')
+            || ('__invoke' !== $method->getName() && str_starts_with($method->getName(), '__'))
             || AbstractController::class === $method->getDeclaringClass()->getName();
     }
 

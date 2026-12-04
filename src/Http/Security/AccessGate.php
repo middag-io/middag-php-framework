@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Security;
 
+use LogicException;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -34,6 +35,11 @@ use Throwable;
  * this function with the session and CSRF listeners (FW-021); until then CSRF is
  * enforced where it was, by the standalone CSRF middleware.
  *
+ * The default must agree with the authenticator, so a gate assembled by hand
+ * cannot leave the routes that declare nothing open while a login exists, nor
+ * demand a login that nothing can check: the constructor refuses any other pair
+ * with a `LogicException`.
+ *
  * Every target calls this function: the kernel listener, the conformance kit,
  * and a host entry that runs outside the HTTP kernel. No other code calls the
  * authenticator or the capability checker to decide access.
@@ -47,7 +53,17 @@ final readonly class AccessGate
         private ?CapabilityCheckerInterface $capabilities,
         private AccessDefault $default,
         private ?LoggerInterface $logger = null,
-    ) {}
+    ) {
+        $bound = $authenticator instanceof AuthenticatorInterface;
+
+        if ($bound && AccessDefault::Public === $default) {
+            throw new LogicException(sprintf('The access default is Public but an %s is bound, so every route without #[Auth] would stay open; use AccessDefault::RequireLogin.', AuthenticatorInterface::class));
+        }
+
+        if (!$bound && AccessDefault::RequireLogin === $default) {
+            throw new LogicException(sprintf('The access default is RequireLogin but no %s is bound, so it cannot be enforced; bind an authenticator or use AccessDefault::Public.', AuthenticatorInterface::class));
+        }
+    }
 
     public function decide(AccessRequirements $requirements, Request $request): AccessOutcome
     {

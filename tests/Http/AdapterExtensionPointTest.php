@@ -19,6 +19,7 @@ use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
+use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -99,6 +100,7 @@ final class AdapterExtensionPointTest extends TestCase
             ->controller(AdapterProbe::class)
             ->route('plain_query', '/plain-query', [AdapterProbe::class, 'plainQuery'], ['GET'])
             ->route('targeted', '/targeted', [AdapterProbe::class, 'targeted'], ['GET'])
+            ->authenticator(new StubAuthenticator(true))
             ->build(static function (ContainerBuilder $container): void {
                 $container->register(MagicTargetedResolver::class, MagicTargetedResolver::class)
                     ->setAutoconfigured(true);

@@ -21,6 +21,7 @@ use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Controller\LocatorControllerResolver;
+use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\ControllerResultListener;
 use Middag\Framework\Http\EventListener\CorsListener;
@@ -134,6 +135,9 @@ final readonly class HttpKernelFactory
 
     /** The id of the access gate, the one function that decides login and capability. */
     public const string ACCESS_GATE_ID = 'middag.access_gate';
+
+    /** The id of the `middag:routes:access` command, when `symfony/console` is installed. */
+    public const string ROUTES_ACCESS_COMMAND_ID = 'middag.command.routes_access';
 
     /** The id of the reader of `#[Auth]`, the only code that reads it. */
     public const string ACCESS_READER_ID = 'middag.access_requirement_reader';
@@ -339,13 +343,17 @@ final readonly class HttpKernelFactory
             new Reference(ControllerLocatorPass::LOCATOR_ID),
             '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
         ]);
+        if (!$container->hasParameter('middag.auth_challenge')) {
+            $container->setParameter('middag.auth_challenge', 'Session');
+        }
+
         self::registerAccess($container);
 
         self::listener($container, 'middag.listener.route_access', RouteAccessListener::class, [
             new Reference(self::ACCESS_GATE_ID),
             new Reference(self::ACCESS_READER_ID),
             new Reference(AuthenticatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            $container->hasParameter('middag.auth_challenge') ? '%middag.auth_challenge%' : 'Session',
+            '%middag.auth_challenge%',
             new Reference(self::ERROR_LOGGER_ID),
         ]);
         self::listener($container, 'middag.listener.route_middleware', RouteMiddlewareListener::class, [
@@ -380,8 +388,11 @@ final readonly class HttpKernelFactory
      * alive through the compile, so an authenticator that nothing else injects
      * is not dropped and the gate is never missing it by accident. The default
      * is derived from the authenticator (bound: login required, else public)
-     * unless the composition sets `middag.access_default`; the access
-     * configuration pass fails the boot for a pair that disagrees.
+     * unless the composition sets `middag.access_default`; the value given here
+     * is the one at registration time, and the access configuration pass
+     * derives it again from the container it compiles, so an authenticator
+     * bound after this call is still seen. The pass also fails the boot for a
+     * pair that disagrees.
      */
     private static function registerAccess(ContainerBuilder $container): void
     {
@@ -390,11 +401,12 @@ final readonly class HttpKernelFactory
         $container->register(self::ACCESS_READER_ID, AccessRequirementReader::class);
         $container->register(self::ACCESS_GATE_ID, AccessGate::class)
             ->setArguments([
-                $optional(AuthenticatorInterface::class),
-                $optional(CapabilityCheckerInterface::class),
-                AccessDefault::forAuthenticator($container->has(AuthenticatorInterface::class)),
-                new Reference(self::ERROR_LOGGER_ID),
-            ]);
+                '$authenticator' => $optional(AuthenticatorInterface::class),
+                '$capabilities' => $optional(CapabilityCheckerInterface::class),
+                '$default' => AccessDefault::forAuthenticator($container->has(AuthenticatorInterface::class)),
+                '$logger' => new Reference(self::ERROR_LOGGER_ID),
+            ])
+            ->addTag(AccessConfigurationPass::DERIVED_DEFAULT_TAG);
     }
 
     /**
@@ -408,11 +420,11 @@ final readonly class HttpKernelFactory
             return;
         }
 
-        $container->register('middag.command.routes_access', RoutesAccessCommand::class)
+        $container->register(self::ROUTES_ACCESS_COMMAND_ID, RoutesAccessCommand::class)
             ->setArguments([
                 new Reference(RouteCollection::class),
                 new Reference(self::ACCESS_READER_ID),
-                $container->has(AuthenticatorInterface::class),
+                '$authenticatorBound' => $container->has(AuthenticatorInterface::class),
             ])
             ->addTag('console.command', ['command' => 'middag:routes:access'])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);

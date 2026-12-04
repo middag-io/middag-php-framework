@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Security;
 
+use LogicException;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -114,7 +115,8 @@ final class AccessGateTest extends TestCase
     public function theDefaultDecidesOnlyWhatNothingDeclared(AccessDefault $default, bool $loggedIn, AccessSource $source, AccessOutcome $expected): void
     {
         $requirements = AccessSource::OptOut === $source ? AccessRequirements::optOut() : AccessRequirements::undeclared();
-        $gate = new AccessGate(new StubAuthenticator($loggedIn), null, $default);
+        // The default agrees with the authenticator: Public means none is bound.
+        $gate = new AccessGate(AccessDefault::Public === $default ? null : new StubAuthenticator($loggedIn), null, $default);
 
         self::assertSame($expected, $gate->decide($requirements, Request::create('/')));
     }
@@ -131,6 +133,43 @@ final class AccessGateTest extends TestCase
         yield 'undeclared, public, anonymous' => [AccessDefault::Public, false, AccessSource::Undeclared, AccessOutcome::Granted];
 
         yield 'opt-out, require login, anonymous' => [AccessDefault::RequireLogin, false, AccessSource::OptOut, AccessOutcome::Granted];
+    }
+
+    #[Test]
+    public function everyRequirementGoesToTheCheckerAndAllMustPass(): void
+    {
+        $checker = new StubCapabilityChecker(['a', 'b']);
+        $gate = new AccessGate(new StubAuthenticator(true), $checker, AccessDefault::RequireLogin);
+
+        self::assertSame(AccessOutcome::Granted, $gate->decide($this->declared('a', 'b'), Request::create('/')));
+        self::assertSame(['a', 'b'], $checker->asked, 'each requirement is asked of the checker');
+
+        $checker = new StubCapabilityChecker(['a']);
+        $gate = new AccessGate(new StubAuthenticator(true), $checker, AccessDefault::RequireLogin);
+
+        self::assertSame(AccessOutcome::CapabilityDenied, $gate->decide($this->declared('a', 'b'), Request::create('/')), 'one refused requirement refuses the route');
+    }
+
+    #[Test]
+    public function aDisagreeingPairIsRefusedAtConstruction(): void
+    {
+        try {
+            new AccessGate(new StubAuthenticator(true), null, AccessDefault::Public);
+            self::fail('Public with an authenticator must be refused: every route without #[Auth] would stay open.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('Public', $logicException->getMessage());
+        }
+
+        try {
+            new AccessGate(null, null, AccessDefault::RequireLogin);
+            self::fail('RequireLogin without an authenticator must be refused.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('RequireLogin', $logicException->getMessage());
+        }
+
+        // The two pairs that agree are built.
+        self::assertTrue((new AccessGate(new StubAuthenticator(true), null, AccessDefault::RequireLogin))->hasAuthenticator());
+        self::assertFalse((new AccessGate(null, null, AccessDefault::Public))->hasAuthenticator());
     }
 
     private function declared(string ...$keys): AccessRequirements

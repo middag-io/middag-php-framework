@@ -73,7 +73,6 @@ final class PrivateAuthenticatorTest extends TestCase
         return KernelHarness::create()
             ->controller(AccessMatrixController::class)
             ->route($action, '/' . $action, [AccessMatrixController::class, $action])
-            ->withAccessBootCheck()
             ->configure(static function (ContainerBuilder $container) use ($authenticated, $grants): void {
                 $container->register(AuthenticatorInterface::class, StubAuthenticator::class)
                     ->setArguments([$authenticated])

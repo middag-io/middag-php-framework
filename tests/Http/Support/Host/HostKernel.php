@@ -61,7 +61,7 @@ final readonly class HostKernel
         ?Closure $configure = null,
         bool $debug = false,
         ?ContainerBuilder $container = null,
-        bool $accessBootCheck = false,
+        bool $accessBootCheck = true,
     ): self {
         $container ??= new ContainerBuilder();
         $container->setParameter('kernel.debug', $debug);

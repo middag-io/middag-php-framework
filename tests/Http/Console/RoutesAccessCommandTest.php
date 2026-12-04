@@ -131,7 +131,7 @@ final class RoutesAccessCommandTest extends TestCase
 
         self::assertSame(RoutesAccessCommand::class, $definition->getClass());
         self::assertSame([['command' => 'middag:routes:access']], $definition->getTag('console.command'));
-        self::assertTrue($definition->getArgument(2), 'the command knows an authenticator is bound');
+        self::assertTrue($definition->getArgument('$authenticatorBound'), 'the command knows an authenticator is bound');
     }
 
     private function tester(bool $authenticatorBound): CommandTester

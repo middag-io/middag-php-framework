@@ -13,15 +13,15 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Support;
 
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
-use ReflectionProperty;
-use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * Lets a test build the kernel without the access boot check, to exercise what
  * the gate does at runtime when a port is missing: the boot check refuses such
- * a container, so the runtime answer is reachable only without it. The
- * pass keeps its priority: only its entry is removed.
+ * a container, so the runtime answer is reachable only without it. The harness
+ * keeps the check by default; a test that needs the runtime path opts out
+ * explicitly and says why.
  *
  * @internal
  */
@@ -32,17 +32,10 @@ final class AccessBootCheck
     public static function remove(ContainerBuilder $container): void
     {
         $config = $container->getCompilerPassConfig();
-        $property = new ReflectionProperty(PassConfig::class, 'beforeOptimizationPasses');
-        $passes = $property->getValue($config);
 
-        foreach ($passes as $priority => $list) {
-            foreach ($list as $index => $pass) {
-                if ($pass instanceof AccessConfigurationPass) {
-                    unset($passes[$priority][$index]);
-                }
-            }
-        }
-
-        $property->setValue($config, $passes);
+        $config->setBeforeOptimizationPasses(array_values(array_filter(
+            $config->getBeforeOptimizationPasses(),
+            static fn (CompilerPassInterface $pass): bool => !$pass instanceof AccessConfigurationPass,
+        )));
     }
 }

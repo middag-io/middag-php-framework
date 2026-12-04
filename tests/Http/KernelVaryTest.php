@@ -13,15 +13,20 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
+use Middag\Framework\Tests\Http\Support\StubAuthenticator;
+use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\Cache;
 use Symfony\Component\Routing\Route;
@@ -105,7 +110,14 @@ final class KernelVaryTest extends TestCase
             $request = $request->withHeader('Origin', $origin);
         }
 
-        return ContainerKernel::build($routes, [GatedController::class, VaryProbe::class])->handle($request);
+        return ContainerKernel::build(
+            $routes,
+            [GatedController::class, VaryProbe::class],
+            static function (ContainerBuilder $container): void {
+                $container->register(AuthenticatorInterface::class, StubAuthenticator::class)->setArguments([true])->setPublic(true);
+                $container->register(CapabilityCheckerInterface::class, StubCapabilityChecker::class)->setPublic(true);
+            },
+        )->handle($request);
     }
 }
 
