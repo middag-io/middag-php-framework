@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Request;
 
 use Middag\Framework\Http\Request\ValidationErrorBag;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +38,7 @@ final class ValidationErrorBagTest extends TestCase
 
         self::assertArrayHasKey('agent_id', $errors);
         $message = $errors['agent_id'];
-        self::assertInstanceOf(TranslatableMessage::class, $message);
+        self::assertInstanceOf(MessageWithDefault::class, $message);
         self::assertSame('validation.type', $message->key);
         self::assertSame('validators', $message->domain);
         self::assertArrayHasKey('type', $message->params);          // braces stripped from '{{ type }}'
@@ -51,8 +51,8 @@ final class ValidationErrorBagTest extends TestCase
         $bag = new ValidationErrorBag();
         $errors = [];
 
-        $bag->add($errors, 'title', new TranslatableMessage('validation.not_blank', 'validators'));
-        $bag->add($errors, 'title', new TranslatableMessage('validation.length.too_short', 'validators'));
+        $bag->add($errors, 'title', new MessageWithDefault('validation.not_blank', 'validators'));
+        $bag->add($errors, 'title', new MessageWithDefault('validation.length.too_short', 'validators'));
 
         self::assertIsArray($errors['title']);
         self::assertCount(2, $errors['title']);

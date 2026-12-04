@@ -148,7 +148,7 @@ final class AccessDecisionSingleSourceTest extends TestCase
             $offenders[] = $relative;
         }
 
-        self::assertSame([], $offenders, 'only AccessGate decides access with ->check() and ->isGranted()');
+        self::assertSame([], $offenders, 'only AccessGate decides access with ->check(), ->isGranted() and ->isRequestValid()');
     }
 
     #[Test]

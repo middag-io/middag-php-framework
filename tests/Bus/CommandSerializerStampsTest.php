@@ -1,0 +1,234 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Bus;
+
+use DateTimeImmutable;
+use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\ErrorHandler\Exception\FlattenException;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Stamp\BusNameStamp;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
+use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
+use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
+
+/**
+ * The closed stamp list of FW-008 (Serialization): the stamps that the
+ * official retry and failure listeners add survive a serialized transport,
+ * with the types they were written with.
+ *
+ * @internal
+ */
+#[CoversClass(CommandSerializer::class)]
+final class CommandSerializerStampsTest extends TestCase
+{
+    private CommandSerializer $serializer;
+
+    protected function setUp(): void
+    {
+        $this->serializer = new CommandSerializer();
+    }
+
+    #[Test]
+    public function everyStampOfTheListIsWrittenUnderItsAlias(): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [
+            new RedeliveryStamp(1),
+            new DelayStamp(1000),
+            new ErrorDetailsStamp(RuntimeException::class, 1, 'down'),
+            new SentToFailureTransportStamp('async'),
+            new TransportNamesStamp(['async']),
+            new BusNameStamp('messenger.bus.default'),
+            new UserContextStamp(7),
+            new HandledStamp('result', 'Handler::__invoke'),
+        ]));
+
+        self::assertSame([
+            'type',
+            'X-Message-Stamp-redelivery',
+            'X-Message-Stamp-delay',
+            'X-Message-Stamp-error-details',
+            'X-Message-Stamp-sent-to-failure-transport',
+            'X-Message-Stamp-transport-names',
+            'X-Message-Stamp-bus-name',
+            'X-Message-Stamp-user-context',
+            'X-Message-Stamp-handled',
+        ], array_keys($encoded['headers']));
+    }
+
+    #[Test]
+    public function theRetryStampsRoundTrip(): void
+    {
+        $redeliveredAt = new DateTimeImmutable('2026-01-15T10:30:00+00:00');
+
+        $decoded = $this->roundTrip(new RedeliveryStamp(3, $redeliveredAt), new DelayStamp(4000));
+
+        $redelivery = $decoded->last(RedeliveryStamp::class);
+        self::assertInstanceOf(RedeliveryStamp::class, $redelivery);
+        self::assertSame(3, $redelivery->getRetryCount());
+        self::assertSame($redeliveredAt->format(DATE_ATOM), $redelivery->getRedeliveredAt()->format(DATE_ATOM));
+
+        $delay = $decoded->last(DelayStamp::class);
+        self::assertInstanceOf(DelayStamp::class, $delay);
+        self::assertSame(4000, $delay->getDelay());
+    }
+
+    #[Test]
+    public function theFailureStampsRoundTrip(): void
+    {
+        $decoded = $this->roundTrip(
+            new ErrorDetailsStamp(RuntimeException::class, 42, 'the handler is down'),
+            new SentToFailureTransportStamp('async'),
+        );
+
+        $details = $decoded->last(ErrorDetailsStamp::class);
+        self::assertInstanceOf(ErrorDetailsStamp::class, $details);
+        self::assertSame(RuntimeException::class, $details->getExceptionClass());
+        self::assertSame(42, $details->getExceptionCode());
+        self::assertSame('the handler is down', $details->getExceptionMessage());
+
+        self::assertSame('async', $decoded->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName());
+    }
+
+    #[Test]
+    public function theRoutingStampsRoundTrip(): void
+    {
+        $decoded = $this->roundTrip(
+            new TransportNamesStamp(['async', 'audit']),
+            new BusNameStamp('messenger.bus.default'),
+        );
+
+        self::assertSame(['async', 'audit'], $decoded->last(TransportNamesStamp::class)?->getTransportNames());
+        self::assertSame('messenger.bus.default', $decoded->last(BusNameStamp::class)?->getBusName());
+    }
+
+    #[Test]
+    public function intAndStringIdsKeepTheTypeTheyWereWrittenWith(): void
+    {
+        foreach ([1, '1', 0, '0', 'E_FAIL'] as $code) {
+            $details = $this->roundTrip(new ErrorDetailsStamp(RuntimeException::class, $code, 'm'))->last(ErrorDetailsStamp::class);
+            self::assertSame($code, $details?->getExceptionCode());
+        }
+
+        foreach ([1, '1', null, '0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44'] as $userId) {
+            $stamp = $this->roundTrip(new UserContextStamp($userId))->last(UserContextStamp::class);
+            self::assertSame($userId, $stamp?->getUserId());
+        }
+    }
+
+    #[Test]
+    public function errorDetailsCarryNoTrace(): void
+    {
+        $exception = new RuntimeException('secret path in /var/www/app/src/Handler.php', 3);
+        $stamp = new ErrorDetailsStamp(RuntimeException::class, 3, $exception->getMessage(), FlattenException::createFromThrowable($exception));
+
+        self::assertNotNull($stamp->getFlattenException());
+
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [$stamp]));
+        $header = $encoded['headers']['X-Message-Stamp-error-details'];
+
+        self::assertStringNotContainsString('trace', $header);
+        self::assertStringNotContainsString('Handler.php:', $header);
+        self::assertSame(['exceptionClass', 'exceptionCode', 'exceptionMessage'], array_keys(json_decode($header, true)[0]));
+
+        $decoded = $this->serializer->decode($encoded)->last(ErrorDetailsStamp::class);
+
+        self::assertNull($decoded?->getFlattenException());
+    }
+
+    #[Test]
+    public function handledKeepsTheHandlerNameAndNotTheResult(): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [
+            new HandledStamp('a result that must stay in the process', 'App\Handler::__invoke'),
+            new HandledStamp(['other'], 'App\Other::__invoke'),
+        ]));
+
+        self::assertStringNotContainsString('a result', $encoded['headers']['X-Message-Stamp-handled']);
+
+        $handled = $this->serializer->decode($encoded)->all(HandledStamp::class);
+
+        self::assertCount(2, $handled);
+        self::assertSame('App\Handler::__invoke', $handled[0]->getHandlerName());
+        self::assertSame('App\Other::__invoke', $handled[1]->getHandlerName());
+        self::assertNull($handled[0]->getResult());
+        self::assertNull($handled[1]->getResult());
+    }
+
+    #[Test]
+    public function aStampWithAFieldOfTheWrongTypeIsAnUndecodableRow(): void
+    {
+        $bad = [
+            'redelivery' => '[{"retryCount":"3"}]',
+            'delay' => '[{"delay":-1}]',
+            'error-details' => '[{"exceptionClass":"X","exceptionCode":[1],"exceptionMessage":"m"}]',
+            'sent-to-failure-transport' => '[{"originalReceiverName":""}]',
+            'transport-names' => '[{"transportNames":"async"}]',
+            'bus-name' => '[{"busName":null}]',
+            'handled' => '[{"handlerName":7}]',
+        ];
+
+        foreach ($bad as $alias => $header) {
+            try {
+                $this->serializer->decode([
+                    'headers' => ['type' => RecordCommand::class, 'X-Message-Stamp-' . $alias => $header],
+                    'body' => '{"value":"x"}',
+                ]);
+                self::fail('The stamp ' . $alias . ' with a bad field must not decode.');
+            } catch (MessageDecodingFailedException $e) {
+                self::assertStringContainsString('stamp headers', $e->getMessage());
+            }
+        }
+    }
+
+    #[Test]
+    public function aNegativeDelayFromDelayUntilInThePastRoundTripsAsZero(): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [new DelayStamp(-3_600_000)]));
+        $decoded = $this->serializer->decode($encoded);
+
+        $delay = $decoded->last(DelayStamp::class);
+        self::assertInstanceOf(DelayStamp::class, $delay);
+        self::assertSame(0, $delay->getDelay());
+    }
+
+    #[Test]
+    public function aCraftedNonIntegerOrNegativeDelayHeaderIsStillRefused(): void
+    {
+        foreach (['[{"delay":"1000"}]', '[{"delay":1.5}]', '[{"delay":null}]', '[{"delay":-3600000}]', '[{}]'] as $header) {
+            try {
+                $this->serializer->decode([
+                    'headers' => ['type' => RecordCommand::class, 'X-Message-Stamp-delay' => $header],
+                    'body' => '{"value":"x"}',
+                ]);
+                self::fail('The delay header ' . $header . ' must not decode.');
+            } catch (MessageDecodingFailedException $e) {
+                self::assertStringContainsString('stamp headers', $e->getMessage());
+            }
+        }
+    }
+
+    private function roundTrip(object ...$stamps): Envelope
+    {
+        return $this->serializer->decode($this->serializer->encode(new Envelope(new RecordCommand('x'), $stamps)));
+    }
+}

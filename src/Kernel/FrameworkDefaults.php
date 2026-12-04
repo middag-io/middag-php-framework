@@ -12,16 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel;
 
-use Middag\Framework\Bus\Command\CommandWorker;
-use Middag\Framework\Bus\Contract\MessageBusInterface;
-use Middag\Framework\Bus\Contract\ScheduleReaderInterface;
-use Middag\Framework\Bus\MessageBus;
-use Middag\Framework\Bus\MessageBusFactory;
-use Middag\Framework\Bus\Schedule\CronFieldMatcher;
-use Middag\Framework\Bus\Schedule\ScheduleReader;
-use Middag\Framework\Bus\Schedule\ScheduleRunner;
-use Middag\Framework\Bus\Transport\InMemoryTransport;
-use Middag\Framework\Bus\Transport\TransportLocator;
+use Middag\Framework\Bus\DependencyInjection\MessengerServices;
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\FormValidator;
@@ -29,6 +21,7 @@ use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
+use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
@@ -40,22 +33,28 @@ use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
+use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
+use Middag\Framework\Translation\StandaloneTranslator;
 use Psr\Clock\ClockInterface;
+use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
 use Psr\Log\LoggerInterface;
-use Psr\SimpleCache\CacheInterface;
 use ReflectionClass;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
-use Symfony\Component\Cache\Psr16Cache;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Reference;
-use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
+use Symfony\Component\Mailer\Mailer;
+use Symfony\Component\Mailer\MailerInterface;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
+use Symfony\Component\PasswordHasher\PasswordHasherInterface;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * The framework's default bindings: clock, cache, form pipeline, message bus
@@ -95,11 +94,8 @@ final class FrameworkDefaults
                 ->setPublic(true);
         }
 
-        if (!$container->has(CacheInterface::class)) {
-            $container->register(CacheInterface::class, Psr16Cache::class)
-                ->setArguments([new Definition(ArrayAdapter::class)])
-                ->setPublic(true);
-        }
+        self::registerCacheDefaults($container);
+        self::registerInfrastructureDefaults($container);
 
         self::registerClockAlias($container);
         self::registerFormDefaults($container);
@@ -110,6 +106,75 @@ final class FrameworkDefaults
         self::tagHostEntries($container);
 
         return $container->has(HookManagerInterface::class) ? [HookFacade::class] : [];
+    }
+
+    /**
+     * Bind `cache.app` and its PSR-16 and Contracts views (FW-023). The kernel
+     * cache directory and environment come from the `kernel.cache_dir` and
+     * `kernel.environment` parameters when the host sets them.
+     */
+    private static function registerCacheDefaults(ContainerBuilder $container): void
+    {
+        $directory = $container->hasParameter('kernel.cache_dir') ? $container->getParameter('kernel.cache_dir') : null;
+        $environment = $container->hasParameter('kernel.environment') ? $container->getParameter('kernel.environment') : 'prod';
+
+        CacheBindings::register(
+            $container,
+            \is_string($directory) ? $directory : null,
+            \is_string($environment) ? $environment : 'prod',
+        );
+    }
+
+    /**
+     * Bind the Symfony contracts for the password hasher, mail, HTTP client
+     * and translation (FW-023). Each binding is guarded: a host binding wins.
+     */
+    private static function registerInfrastructureDefaults(ContainerBuilder $container): void
+    {
+        if (!$container->has(PasswordHasherInterface::class)) {
+            $container->register(NativePasswordHasher::class, NativePasswordHasher::class)
+                ->setPublic(true);
+            $container->setAlias(PasswordHasherInterface::class, NativePasswordHasher::class)
+                ->setPublic(true);
+        }
+
+        // The standalone mailer drops mail over null://null; a host binds its
+        // own TransportInterface (an AbstractHostTransport subclass).
+        if (!$container->has(TransportInterface::class)) {
+            $container->register(TransportInterface::class, TransportInterface::class)
+                ->setFactory([MailerFactory::class, 'transport'])
+                ->setArguments([
+                    MailerFactory::DEFAULT_DSN,
+                    new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                    new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                ])
+                ->setPublic(true);
+        }
+
+        if (!$container->has(MailerInterface::class)) {
+            $container->register(MailerInterface::class, Mailer::class)
+                ->setArguments([
+                    new Reference(TransportInterface::class),
+                    null,
+                    new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                ])
+                ->setPublic(true);
+        }
+
+        if (!$container->has(HttpClientInterface::class)) {
+            $container->register(HttpClientInterface::class, HttpClientInterface::class)
+                ->setFactory([HttpClientFactory::class, 'create'])
+                ->setPublic(true);
+        }
+
+        if (!$container->has(Psr18ClientInterface::class)) {
+            $container->register(Psr18ClientInterface::class, Psr18ClientInterface::class)
+                ->setFactory([HttpClientFactory::class, 'createPsr18'])
+                ->setArguments([new Reference(HttpClientInterface::class)])
+                ->setPublic(true);
+        }
+
+        StandaloneTranslator::register($container);
     }
 
     /**
@@ -237,86 +302,15 @@ final class FrameworkDefaults
      * Register the framework's default command/message bus so a standalone app
      * gets a working {@see MessageBusInterface} with no hand-wiring.
      *
-     * One bus, two paths: a message with no `#[AsMessage]` is handled inline at
-     * dispatch; a message marked `#[AsMessage('async')]` is routed to the
-     * `async` transport and drained later by {@see CommandWorker}. Routing uses
-     * an EMPTY-map Symfony {@see SendersLocator}, which falls back to reading
-     * `#[AsMessage]` off the message class — so the attribute, not config,
-     * decides. Handlers resolve by convention ({Command}Handler) against the
-     * container itself.
-     *
-     * Every binding is guarded, so an adapter that registers its own bus,
-     * transport or senders wins. Rebind {@see InMemoryTransport} (or the
-     * {@see TransportLocator} `async` alias) to a durable transport
-     * (Doctrine/AMQP/Redis) for cross-process async.
+     * One bus, `messenger.bus.default`, assembled by definitions that mirror
+     * FrameworkBundle ({@see MessengerServices}): a message with no route is
+     * handled inline. A product that wants transports calls
+     * `MessengerDefinitions::register()` and `MessengerConfigurator::configure()`
+     * itself, before this method; every step is guarded, so it wins.
      */
     private static function registerBusDefaults(ContainerBuilder $container): void
     {
-        if (!$container->has(InMemoryTransport::class)) {
-            $container->register(InMemoryTransport::class, InMemoryTransport::class)
-                ->setPublic(true);
-        }
-
-        if (!$container->has(TransportLocator::class)) {
-            $container->register(TransportLocator::class, TransportLocator::class)
-                ->setArguments([['async' => new Reference(InMemoryTransport::class)]])
-                ->setPublic(true);
-        }
-
-        if (!$container->has(SendersLocator::class)) {
-            $container->register(SendersLocator::class, SendersLocator::class)
-                ->setArguments([[], new Reference(TransportLocator::class)])
-                ->setPublic(true);
-        }
-
-        if (!$container->has(MessageBusFactory::class)) {
-            $container->register(MessageBusFactory::class, MessageBusFactory::class)
-                ->setPublic(true);
-        }
-
-        if (!$container->has(MessageBusInterface::class)) {
-            $container->register(MessageBusInterface::class, MessageBus::class)
-                ->setFactory([new Reference(MessageBusFactory::class), 'create'])
-                ->setArguments([
-                    new Reference('service_container'),
-                    new Reference(SendersLocator::class),
-                ])
-                ->setPublic(true);
-        }
-
-        if (!$container->has(CommandWorker::class)) {
-            $container->register(CommandWorker::class, CommandWorker::class)
-                ->setArguments([
-                    new Reference(InMemoryTransport::class),
-                    new Reference(MessageBusInterface::class),
-                ])
-                ->setPublic(true);
-        }
-
-        // Standalone scheduler: a runner that fires due #[Schedule] commands
-        // through the bus on each minute tick (driven by an OS/host cron line).
-        if (!$container->has(CronFieldMatcher::class)) {
-            $container->register(CronFieldMatcher::class, CronFieldMatcher::class)
-                ->setPublic(true);
-        }
-
-        if (!$container->has(ScheduleReaderInterface::class)) {
-            $container->register(ScheduleReader::class, ScheduleReader::class)
-                ->setPublic(true);
-            $container->setAlias(ScheduleReaderInterface::class, ScheduleReader::class)
-                ->setPublic(true);
-        }
-
-        if (!$container->has(ScheduleRunner::class)) {
-            $container->register(ScheduleRunner::class, ScheduleRunner::class)
-                ->setArguments([
-                    new Reference(MessageBusInterface::class),
-                    new Reference(ScheduleReaderInterface::class),
-                    new Reference(CronFieldMatcher::class),
-                    new Reference(ClockInterface::class),
-                ])
-                ->setPublic(true);
-        }
+        MessengerServices::register($container);
     }
 
     /**

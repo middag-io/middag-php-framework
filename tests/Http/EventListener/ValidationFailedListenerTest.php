@@ -19,7 +19,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\SerializedNameDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -74,7 +74,7 @@ final class ValidationFailedListenerTest extends TestCase
         self::assertSame($original, $converted->getPrevious());
         self::assertSame(422, $converted->getStatusCode());
         self::assertSame(['price', 'full_name'], array_keys($converted->errors()));
-        self::assertInstanceOf(TranslatableMessage::class, $converted->errors()['price']);
+        self::assertInstanceOf(MessageWithDefault::class, $converted->errors()['price']);
         self::assertIsArray($converted->errors()['full_name']);
         self::assertCount(2, $converted->errors()['full_name']);
     }

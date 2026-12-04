@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Logging;
 
-use Middag\Framework\Bus\Attribute\Schedule;
+use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Contract\CommandInterface;
 use Middag\Framework\Logging\CleanLogsCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -40,15 +40,16 @@ final class CleanLogsCommandTest extends TestCase
         self::assertEquals($command, CleanLogsCommand::fromPayload([]));
     }
 
-    public function testCarriesScheduleAttribute(): void
+    public function testCarriesRecurringCommandAttribute(): void
     {
         $attributes = (new ReflectionClass(CleanLogsCommand::class))
-            ->getAttributes(Schedule::class);
+            ->getAttributes(RecurringCommand::class);
 
         self::assertCount(1, $attributes);
 
-        $schedule = $attributes[0]->newInstance();
-        self::assertSame('0', $schedule->minute);
-        self::assertSame('4', $schedule->hour);
+        $recurring = $attributes[0]->newInstance();
+        self::assertSame('0 4 * * *', $recurring->cron);
+        self::assertNull($recurring->every);
+        self::assertSame('default', $recurring->schedule);
     }
 }

@@ -18,7 +18,7 @@ use Middag\Framework\Form\Field\IntField;
 use Middag\Framework\Form\Field\TextField;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\FieldConstraints;
 use Middag\Ui\Form\FieldDefinition;
@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Required-ness is read from the typed FieldConstraints (ui 0.5.0); attribute
@@ -181,13 +182,18 @@ final class FormValidatorTest extends TestCase
     #[Test]
     public function violationMessagesAreRoutedThroughTheTranslator(): void
     {
-        $translator = new class implements TranslatorInterface {
-            public function get(string $key, string $component = '', array $params = []): string
+        $translator = new class implements TranslatorInterface, TranslationProbeInterface {
+            public function trans(?string $id, array $parameters = [], ?string $domain = null, ?string $locale = null): string
             {
-                return $key;
+                return (string) $id;
             }
 
-            public function has(string $key, string $component = ''): bool
+            public function getLocale(): string
+            {
+                return 'en';
+            }
+
+            public function has(string $id, ?string $domain = null, ?string $locale = null): bool
             {
                 return false;
             }

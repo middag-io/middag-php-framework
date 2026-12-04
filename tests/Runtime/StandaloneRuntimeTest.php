@@ -12,8 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Runtime;
 
-use Middag\Framework\Bus\Command\CommandWorker;
-use Middag\Framework\Bus\Transport\InMemoryTransport;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Runtime\ServiceMap;
 use Middag\Framework\Runtime\StandaloneRuntime;
@@ -25,13 +23,17 @@ use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Messenger\Worker;
 
 /**
  * The host-free runtime.
  *
- * A real PDO (SQLite in memory), a real bus and a real worker — nothing here is
- * a double, because the claim under test is "a MIDDAG product boots and drains
- * work on a plain PHP host", and a mock cannot be evidence of that.
+ * A real PDO (SQLite in memory), a real bus and a real Symfony `Worker` — nothing
+ * here is a double, because the claim under test is "a MIDDAG product boots and
+ * drains work on a plain PHP host", and a mock cannot be evidence of that.
  *
  * @internal
  */
@@ -72,9 +74,8 @@ final class StandaloneRuntimeTest extends TestCase
 
         self::assertSame([], RecordCommandHandler::$handled, 'A routed command must not run at dispatch time.');
 
-        $processed = $kernel->worker('async')->drain();
+        $this->drain($kernel, ['async']);
 
-        self::assertSame(1, $processed);
         self::assertSame(['queued'], RecordCommandHandler::$handled);
         self::assertSame([], $transport->get(), 'The worker must ack what it handled.');
     }
@@ -105,9 +106,10 @@ final class StandaloneRuntimeTest extends TestCase
         $kernel->bus()->dispatch(new AsyncRoutedCommand('queued'));
 
         self::assertSame([], AsyncRoutedCommandHandler::$handled, '#[AsMessage] routes the command, as in Symfony.');
-        self::assertCount(1, iterator_to_array($transport->get()));
+        self::assertCount(1, $transport->get());
 
-        self::assertSame(1, $kernel->worker('async')->drain());
+        $this->drain($kernel, ['async']);
+
         self::assertSame(['queued'], AsyncRoutedCommandHandler::$handled);
     }
 
@@ -123,8 +125,8 @@ final class StandaloneRuntimeTest extends TestCase
 
         $kernel->bus()->dispatch(new AsyncRoutedCommand('mapped'));
 
-        self::assertSame([], iterator_to_array($async->get()));
-        self::assertCount(1, iterator_to_array($low->get()));
+        self::assertSame([], $async->get());
+        self::assertCount(1, $low->get());
     }
 
     #[Test]
@@ -146,7 +148,7 @@ final class StandaloneRuntimeTest extends TestCase
         $kernel->bus()->dispatch(new RecordCommand('inline'));
 
         self::assertSame(['inline'], RecordCommandHandler::$handled);
-        self::assertSame([], iterator_to_array($transport->get()));
+        self::assertSame([], $transport->get());
     }
 
     /**
@@ -180,7 +182,17 @@ final class StandaloneRuntimeTest extends TestCase
     }
 
     #[Test]
-    public function theWorkerDrainsEveryNamedTransportInOnePass(): void
+    public function theTransportsAreExposedByNameForAWorker(): void
+    {
+        $async = new InMemoryTransport();
+        $kernel = $this->kernel(transports: ['async' => $async]);
+
+        self::assertSame($async, $kernel->transports()->get('async'));
+        self::assertFalse($kernel->transports()->has('low'));
+    }
+
+    #[Test]
+    public function aWorkerDrainsEveryNamedTransportInOnePass(): void
     {
         $kernel = $this->kernel(
             transports: ['async' => new InMemoryTransport(), 'low' => new InMemoryTransport()],
@@ -189,11 +201,33 @@ final class StandaloneRuntimeTest extends TestCase
 
         $kernel->bus()->dispatch(new RecordCommand('both'));
 
-        $worker = $kernel->worker('async', ['low']);
+        $this->drain($kernel, ['async', 'low']);
 
-        self::assertInstanceOf(CommandWorker::class, $worker);
-        self::assertSame(2, $worker->drain(), 'A command routed to two transports is one message on each.');
-        self::assertSame(['both', 'both'], RecordCommandHandler::$handled);
+        self::assertSame(['both', 'both'], RecordCommandHandler::$handled, 'A command routed to two transports is one message on each.');
+    }
+
+    /**
+     * Runs a Symfony `Worker` over the named transports until a round finds
+     * nothing; the stop-when-idle listener is this test's own.
+     *
+     * @param list<string> $names
+     */
+    private function drain(StandaloneRuntime $kernel, array $names): void
+    {
+        $receivers = [];
+
+        foreach ($names as $name) {
+            $receivers[$name] = $kernel->transports()->get($name);
+        }
+
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(WorkerRunningEvent::class, static function (WorkerRunningEvent $event): void {
+            if ($event->isWorkerIdle()) {
+                $event->getWorker()->stop();
+            }
+        });
+
+        (new Worker($receivers, $kernel->bus(), $dispatcher))->run(['sleep' => 0]);
     }
 
     /**
@@ -204,13 +238,13 @@ final class StandaloneRuntimeTest extends TestCase
     {
         return new StandaloneRuntime(
             pdo: $this->pdo(),
-            // Convention resolution: {Command}Handler.
-            services: new ServiceMap([
-                RecordCommand::class . 'Handler' => static fn (): RecordCommandHandler => new RecordCommandHandler(),
-                AsyncRoutedCommand::class . 'Handler' => static fn (): AsyncRoutedCommandHandler => new AsyncRoutedCommandHandler(),
-            ]),
+            services: new ServiceMap(),
             transports: $transports,
             routes: $routes,
+            handlers: [
+                RecordCommand::class => [new RecordCommandHandler()],
+                AsyncRoutedCommand::class => [new AsyncRoutedCommandHandler()],
+            ],
         );
     }
 

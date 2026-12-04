@@ -17,7 +17,7 @@ use DateTimeImmutable;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Tests\Http\Fixture\MappedTicketDto;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -103,7 +103,7 @@ final class MapRequestPayloadScalarsTest extends TestCase
             'customer_id' => 5,
         ])->errors()['priority'];
 
-        self::assertInstanceOf(TranslatableMessage::class, $priority);
+        self::assertInstanceOf(MessageWithDefault::class, $priority);
         self::assertSame('validators', $priority->domain);
         self::assertStringStartsWith('validation.', $priority->key);
     }
@@ -117,10 +117,10 @@ final class MapRequestPayloadScalarsTest extends TestCase
             'customer_id' => 'not-a-number',
         ])->errors()['customer_id'];
 
-        // The field may carry a single TranslatableMessage or a list when additional
+        // The field may carry a single MessageWithDefault or a list when additional
         // constraint violations fire on the same field (e.g. NotNull after type error).
         $first = is_array($raw) ? $raw[0] : $raw;
-        self::assertInstanceOf(TranslatableMessage::class, $first);
+        self::assertInstanceOf(MessageWithDefault::class, $first);
         self::assertSame('validation.invalid_type', $first->key);  // was hardcoded 'This value is not valid.'
         self::assertSame('This value is not valid.', $first->defaultMessage);
     }

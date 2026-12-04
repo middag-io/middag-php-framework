@@ -7,6 +7,7 @@ Moved to the hub: [framework overview](https://docs.middag.dev/framework/explana
 | Page | Content |
 |---|---|
 | [Request lifecycle](request-lifecycle.md) | The kernel events in order and where each piece of the framework runs |
+| [Running the worker](worker.md) | Messenger worker on the standalone composition, `WorkerFactory` for host ticks, and the host receiver contract |
 
 ## Decision records
 

@@ -12,61 +12,67 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus;
 
-use Middag\Framework\Bus\Command\CommandWorker;
-use Middag\Framework\Bus\Command\ConventionHandlersLocator;
-use Middag\Framework\Bus\Contract\MessageBusInterface;
-use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
-use Psr\Container\ContainerInterface;
+use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Handler\HandlersLocatorInterface;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\AddBusNameStampMiddleware;
+use Symfony\Component\Messenger\Middleware\AddDefaultStampsMiddleware;
+use Symfony\Component\Messenger\Middleware\DispatchAfterCurrentBusMiddleware;
+use Symfony\Component\Messenger\Middleware\FailedMessageProcessingMiddleware;
 use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
+use Symfony\Component\Messenger\Middleware\RejectRedeliveredMessageMiddleware;
 use Symfony\Component\Messenger\Middleware\SendMessageMiddleware;
 use Symfony\Component\Messenger\Transport\Sender\SendersLocatorInterface;
 
 /**
- * Assembles the default MIDDAG {@see MessageBus} with the standard middleware
- * stack — batteries-included, zero-config sync out of the box.
+ * The default middleware stack of {@see MessengerConfigurator}, assembled in
+ * plain PHP for code that has no compiled container (a script, a test).
  *
- * With no {@see SendersLocatorInterface} every message is handled synchronously
- * (only {@see HandleMessageMiddleware} runs). Pass a senders locator to route
- * message types to transports: {@see SendMessageMiddleware} then sends matched
- * messages to their transport (async) instead of handling inline, and
- * {@see CommandWorker} drains them later.
+ * The stack is the one FrameworkBundle builds, in Symfony's order, minus the
+ * middleware that need a container service (`decode_failed_message_middleware`
+ * needs the serializer locator). The compiled container never calls this
+ * factory: it builds the same stack from the `messenger.middleware.*`
+ * definitions.
  *
- * Handlers resolve through {@see ConventionHandlersLocator} by default; pass a
- * custom {@see HandlersLocatorInterface} to use explicit maps instead.
- *
- * Pass `$middleware` to prepend cross-cutting middleware ahead of the
- * send/handle stack — e.g. {@see ProfilingMiddleware} to give the profiler a
- * `bus` timeline. Prepended middleware run first, so they wrap both routing
- * and handling.
+ * Without senders the `SendMessageMiddleware` is left out and every message is
+ * handled inline. With senders it receives `$dispatcher`, so the send events
+ * reach the shared dispatcher as they do under FrameworkBundle.
  *
  * @api
  */
 final readonly class MessageBusFactory
 {
+    /** The bus name the plain stack stamps, the id of the default bus in a container. */
+    public const string BUS_NAME = 'messenger.bus.default';
+
     /**
-     * @param iterable<MiddlewareInterface> $middleware prepended ahead of send/handle
+     * @param iterable<MiddlewareInterface> $middleware added between `failed_message_processing_middleware` and `send_message`, where an adapter's middleware sits in a container
      */
     public function create(
-        ContainerInterface $handlerContainer,
+        HandlersLocatorInterface $handlers,
         ?SendersLocatorInterface $senders = null,
-        ?HandlersLocatorInterface $handlers = null,
+        ?EventDispatcherInterface $dispatcher = null,
         iterable $middleware = [],
-    ): MessageBusInterface {
-        $stack = [];
+    ): MessageBus {
+        $stack = [
+            new AddDefaultStampsMiddleware(),
+            new AddBusNameStampMiddleware(self::BUS_NAME),
+            new RejectRedeliveredMessageMiddleware(),
+            new DispatchAfterCurrentBusMiddleware(),
+            new FailedMessageProcessingMiddleware(),
+        ];
 
         foreach ($middleware as $mw) {
             $stack[] = $mw;
         }
 
         if ($senders instanceof SendersLocatorInterface) {
-            $stack[] = new SendMessageMiddleware($senders);
+            $stack[] = new SendMessageMiddleware($senders, $dispatcher);
         }
 
-        $stack[] = new HandleMessageMiddleware(
-            $handlers ?? new ConventionHandlersLocator($handlerContainer),
-        );
+        $stack[] = new HandleMessageMiddleware($handlers);
 
         return new MessageBus($stack);
     }

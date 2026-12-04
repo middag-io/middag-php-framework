@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Kernel;
 
 use DateTimeImmutable;
-use Middag\Framework\Bus\Contract\MessageBusInterface;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
@@ -35,6 +34,7 @@ use Psr\SimpleCache\CacheInterface;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
  * The framework's default bindings: present and public until the container
@@ -53,13 +53,14 @@ final class FrameworkDefaultsTest extends TestCase
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
 
-        foreach ([ClockInterface::class, CacheInterface::class, FormValidatorInterface::class, MessageBusInterface::class, EntityTypeRegistryInterface::class, LoggerFactory::class] as $id) {
+        foreach ([ClockInterface::class, CacheInterface::class, FormValidatorInterface::class, MessageBusInterface::class, 'messenger.bus.default', EntityTypeRegistryInterface::class, LoggerFactory::class] as $id) {
             self::assertTrue($container->has($id), $id);
         }
 
+        KernelPasses::register($container);
         $container->compile();
 
-        self::assertInstanceOf(MessageBusInterface::class, $container->get(MessageBusInterface::class));
+        self::assertInstanceOf(MessageBusInterface::class, $container->get('messenger.bus.default'), 'the bus is a host entry: the visibility pass publishes it');
         self::assertInstanceOf(FormValidatorInterface::class, $container->get(FormValidatorInterface::class));
     }
 

@@ -22,14 +22,14 @@ deptrac:
               value: ^Middag\\Framework\\.*
           must_not:
             - type: classLike
-              value: ^Middag\\Framework\\Http\\(Security|Session)\\Conformance\\.*
-    # The conformance kits (access, session) ship in src/ and extend PHPUnit's
+              value: ^Middag\\Framework\\(Http\\(Security|Session|Client)|Bus|Mail|Cache|Translation)\\Conformance\\.*
+    # The conformance kits (access, session, bus, mail, http client, cache, translation) ship in src/ and extend PHPUnit's
     # TestCase; they are the one place the package may name PHPUnit, and nothing
     # else may name a kit.
     - name: ConformanceKit
       collectors:
         - type: classLike
-          value: ^Middag\\Framework\\Http\\(Security|Session)\\Conformance\\.*
+          value: ^Middag\\Framework\\(Http\\(Security|Session|Client)|Bus|Mail|Cache|Translation)\\Conformance\\.*
     - name: PhpUnit
       collectors:
         - type: classLike
@@ -66,6 +66,11 @@ deptrac:
       collectors:
         - type: classLike
           value: ^Sentry\\.*
+    # dragonmantank/cron-expression, a required package (FW-008, Scheduler).
+    - name: Cron
+      collectors:
+        - type: classLike
+          value: ^Cron\\.*
     - name: Host
       collectors:
         # Any Moodle / WordPress host namespace. Empty by construction today;
@@ -82,6 +87,7 @@ deptrac:
       - Doctrine
       - League
       - Sentry
+      - Cron
     ConformanceKit:
       - Framework
       - Symfony
@@ -98,4 +104,5 @@ deptrac:
     Doctrine: ~
     League: ~
     Sentry: ~
+    Cron: ~
     Host: ~

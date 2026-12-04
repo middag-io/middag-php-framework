@@ -72,8 +72,6 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
         'Http/DependencyInjection/CsrfServices.php',
     ];
 
-    private const string ANONYMOUS_VERIFIER = '/\bnew\s+class\b[^{;]*?\b(?:implements|extends)\b[^{;]*?(?<![\w])(?:CsrfTokenVerifierInterface|AbstractCsrfTokenVerifier|SymfonyCsrfTokenVerifier)(?![\w])/';
-
     private const string TEST_REFERENCE = '/(?<![\w])(?:StubCsrfVerifier|Middag\\\Framework\\\Tests\\\|Tests\\\Http\\\Support)/';
 
     private const string BINDING = '/\b(?:setAlias|register|setDefinition)\s*\(\s*(?:\\\?(?:[A-Za-z_]\w*\\\)*)?CsrfTokenVerifierInterface::class/';
@@ -94,7 +92,7 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
     #[Test]
     public function noAnonymousVerifierExistsInSrc(): void
     {
-        self::assertSame([], $this->filesMatching($this->srcRoot(), self::ANONYMOUS_VERIFIER));
+        self::assertSame([], $this->anonymousVerifiers($this->srcRoot()));
     }
 
     #[Test]
@@ -155,14 +153,15 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
 
         try {
             file_put_contents($root . '/Http/Clean.php', "<?php\nnamespace Fixture;\n// implements CsrfTokenVerifierInterface and StubCsrfVerifier\nfinal class Clean {}\n");
-            self::assertSame([], $this->filesMatching($root, self::ANONYMOUS_VERIFIER));
+            self::assertSame([], $this->anonymousVerifiers($root));
             self::assertSame([], $this->referencesToTests($root));
 
             file_put_contents($root . '/Http/Anonymous.php', "<?php\nreturn new class implements \\Middag\\Framework\\Http\\Security\\CsrfTokenVerifierInterface {};\n");
+            file_put_contents($root . '/Http/Aliased.php', "<?php\nuse Middag\\Framework\\Http\\Security\\AbstractCsrfTokenVerifier as Base;\nreturn new class extends Base {};\n");
             file_put_contents($root . '/Http/Uses.php', "<?php\nuse Middag\\Framework\\Tests\\Http\\Support\\StubCsrfVerifier;\n");
             file_put_contents($root . '/Http/Binds.php', "<?php\n\$c->setAlias(CsrfTokenVerifierInterface::class, 'x');\n");
 
-            self::assertSame(['Http/Anonymous.php'], $this->filesMatching($root, self::ANONYMOUS_VERIFIER));
+            self::assertSame(['Http/Aliased.php', 'Http/Anonymous.php'], $this->anonymousVerifiers($root));
             self::assertSame(['Http/Uses.php'], $this->referencesToTests($root));
             self::assertSame(['Http/Binds.php'], $this->binders($root));
         } finally {
@@ -259,6 +258,35 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
     /**
      * @return list<string>
      */
+    /**
+     * Files with an anonymous class that implements the port or extends a
+     * verifier, by its own name or by a `use ... as` alias of it.
+     *
+     * @return list<string>
+     */
+    private function anonymousVerifiers(string $root): array
+    {
+        $found = [];
+
+        foreach ($this->sources($root) as $relative => $code) {
+            $names = ['CsrfTokenVerifierInterface', 'AbstractCsrfTokenVerifier', 'SymfonyCsrfTokenVerifier'];
+
+            if (preg_match_all('/\buse\s+[\w\\\]*\\\(?:CsrfTokenVerifierInterface|AbstractCsrfTokenVerifier|SymfonyCsrfTokenVerifier)\s+as\s+(\w+)\s*;/', $code, $aliases) > 0) {
+                $names = [...$names, ...$aliases[1]];
+            }
+
+            $pattern = '/\bnew\s+class\b[^{;]*?\b(?:implements|extends)\b[^{;]*?(?<![\w])(?:' . implode('|', array_map(static fn (string $n): string => preg_quote($n, '/'), $names)) . ')(?![\w])/';
+
+            if (1 === preg_match($pattern, $code)) {
+                $found[] = $relative;
+            }
+        }
+
+        sort($found);
+
+        return $found;
+    }
+
     private function filesMatching(string $root, string $pattern): array
     {
         $found = [];

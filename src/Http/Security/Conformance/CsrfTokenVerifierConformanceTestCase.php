@@ -111,8 +111,12 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
         $token = $this->verifier()->getToken($request, Csrf::DEFAULT_ID);
         $this->assertNotSame('', $token);
 
-        // A character in the middle: the trailing one of a base64 value may hold only padding bits.
-        $at = intdiv(strlen($token), 2);
+        // A character that carries the value: the first one after the last dot
+        // when the token has dot-separated parts (Symfony's masked token is
+        // "prefix.key.value" and ignores the prefix), else one in the middle.
+        // Never the trailing character, which may hold only base64 padding bits.
+        $dot = strrpos($token, '.');
+        $at = false !== $dot && $dot + 1 < strlen($token) - 1 ? $dot + 1 : intdiv(strlen($token), 2);
         $this->signWith($request, substr_replace($token, 'A' === $token[$at] ? 'B' : 'A', $at, 1));
 
         $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));

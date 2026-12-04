@@ -15,7 +15,6 @@ namespace Middag\Framework\Http;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Response\ErrorEnvelope;
-use Middag\Framework\Translation\FallbackTranslator;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -69,7 +68,7 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
         private ?bool $debug = null,
         ?ValidationErrorSerializer $serializer = null,
     ) {
-        $this->serializer = $serializer ?? new ValidationErrorSerializer(new FallbackTranslator());
+        $this->serializer = $serializer ?? ValidationErrorSerializer::standalone();
     }
 
     /**

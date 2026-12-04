@@ -14,8 +14,6 @@ namespace Middag\Framework\Form;
 
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Http\Request\ValidationErrorBag;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
-use Middag\Framework\Translation\SymfonyTranslatorAdapter;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -27,6 +25,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Validates form values against a schema of fields using the Symfony Validator.
@@ -256,7 +255,7 @@ final readonly class FormValidator implements FormValidatorInterface
         }
 
         return Validation::createValidatorBuilder()
-            ->setTranslator(new SymfonyTranslatorAdapter($this->translator))
+            ->setTranslator($this->translator)
             ->setTranslationDomain('validators')
             ->getValidator();
     }

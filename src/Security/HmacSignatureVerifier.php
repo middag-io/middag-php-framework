@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\Framework\Security\Enum\SignatureEncoding;
 use Psr\Clock\ClockInterface;
+use SensitiveParameter;
 use Symfony\Component\Clock\NativeClock;
 
 /**
@@ -48,7 +49,7 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
         $this->clock = $clock ?? new NativeClock();
     }
 
-    public function computeSignature(string $secret, string $payload): string
+    public function computeSignature(#[SensitiveParameter] string $secret, string $payload): string
     {
         $binary = $this->encoding === SignatureEncoding::Base64;
         $digest = hash_hmac($this->algorithm, $payload, $secret, $binary);
@@ -56,8 +57,17 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
         return $binary ? base64_encode($digest) : $digest;
     }
 
-    public function verify(string $secret, string $payload, string $expectedSignature): bool
+    /**
+     * An empty secret is a misconfiguration, not a key: `hash_hmac()` accepts an
+     * empty key, so anyone could forge a signature for it. It is refused with
+     * `false` (the bool contract of the interface; nothing is thrown).
+     */
+    public function verify(#[SensitiveParameter] string $secret, string $payload, string $expectedSignature): bool
     {
+        if ('' === $secret) {
+            return false;
+        }
+
         return hash_equals($this->computeSignature($secret, $payload), $expectedSignature);
     }
 
@@ -66,5 +76,40 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
         $now = $this->clock->now()->getTimestamp();
 
         return abs($now - $timestamp) <= $toleranceSeconds;
+    }
+
+    /**
+     * Returns false for an empty secret (see {@see self::verify()}).
+     */
+    public function verifyFresh(
+        #[SensitiveParameter]
+        string $secret,
+        string $body,
+        string $expectedSignature,
+        int $timestamp,
+        int $toleranceSeconds,
+        callable $buildPayload,
+    ): bool {
+        $payload = $buildPayload($timestamp, $body);
+
+        // A callable can ignore its docblock, so the return type is checked at runtime.
+        // @phpstan-ignore function.alreadyNarrowedType
+        if (!is_string($payload)) {
+            return false;
+        }
+
+        // Binding guard: the payload must change when the timestamp changes,
+        // otherwise the timestamp is not part of the signed material.
+        $other = $timestamp < PHP_INT_MAX ? $timestamp + 1 : $timestamp - 1;
+
+        if ($buildPayload($other, $body) === $payload) {
+            return false;
+        }
+
+        if (!$this->verify($secret, $payload, $expectedSignature)) {
+            return false;
+        }
+
+        return $this->isFresh($timestamp, $toleranceSeconds);
     }
 }
