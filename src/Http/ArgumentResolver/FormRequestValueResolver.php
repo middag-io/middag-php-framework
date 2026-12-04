@@ -58,10 +58,7 @@ final readonly class FormRequestValueResolver implements ValueResolverInterface
         $formRequest = $this->locator->get($type);
         assert($formRequest instanceof FormRequestInterface);
 
-        if (method_exists($formRequest, 'initialize')) {
-            $formRequest->initialize($request);
-        }
-
+        $formRequest->initialize($request);
         $formRequest->validate();
 
         return [$formRequest];

@@ -72,7 +72,7 @@ A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR car
 
 - **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and catching an `@api` type keep working across MINOR and PATCH releases.
 - **Implementing and extending bind both sides.** For an `@api` interface, or an `@api` class that is not `final`, a new method or a new parameter on an overridable method (even an optional one) is a **MAJOR** change. A new optional parameter is a MINOR change only on a `final` class, its constructor included.
-- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
+- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\DefaultExceptionRenderer`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
 - **Adapter wrappers are a second tier.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), the classes that wrap a host API are not extension points: they are not for subclassing, and their signatures may change in a MINOR when the host changes. Each adapter names its own extension points in its `API-STABILITY.md`.
 - **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
@@ -221,7 +221,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Attribute\Auth`
 - `Middag\Framework\Http\Attribute\Cors`
 - `Middag\Framework\Http\Attribute\Middleware`
-- `Middag\Framework\Http\Attribute\ValidatedDto`
 - `Middag\Framework\Http\Auth\CapabilityReference`
 - `Middag\Framework\Http\Auth\CapabilityRequirement`
 - `Middag\Framework\Http\Auth\DeclarationScope`
@@ -237,11 +236,11 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\DeferrableInterface`
 - `Middag\Framework\Http\Contract\ExceptionRendererInterface`
 - `Middag\Framework\Http\Contract\FormRequestInterface`
-- `Middag\Framework\Http\Contract\HttpKernelInterface`
 - `Middag\Framework\Http\Contract\IgnoreFirstLoadInterface`
 - `Middag\Framework\Http\Contract\MergeableInterface`
 - `Middag\Framework\Http\Contract\PublicRouteAwareInterface`
 - `Middag\Framework\Http\Contract\RequestHandlingInterface`
+- `Middag\Framework\Http\Contract\ResponseEmitterInterface`
 - `Middag\Framework\Http\Contract\RouteLoaderInterface`
 - `Middag\Framework\Http\Contract\RetryPolicyInterface`
 - `Middag\Framework\Http\Contract\RouteMiddlewareInterface`
@@ -252,7 +251,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\DefaultExceptionRenderer`
 - `Middag\Framework\Http\FatalErrorHandler`
 - `Middag\Framework\Http\HttpClientFactory`
-- `Middag\Framework\Http\HttpKernel`
 - `Middag\Framework\Http\HttpKernelFactory`
 - `Middag\Framework\Http\Inertia\DeferProp`
 - `Middag\Framework\Http\Inertia\InertiaAdapter`
@@ -262,20 +260,41 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
+- `Middag\Framework\Http\Middleware\AbstractRouteMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
 - `Middag\Framework\Http\Middleware\ShareFlashMiddleware`
 - `Middag\Framework\Http\Middleware\StartSessionMiddleware`
 - `Middag\Framework\Http\Middleware\VerifyCsrfMiddleware`
 - `Middag\Framework\Http\Request\AbstractFormRequest`
+- `Middag\Framework\Http\Request\ExpectsJson`
 - `Middag\Framework\Http\Retry\RetryPolicy`
+- `Middag\Framework\Http\Routing\ActionAttributeReader`
 - `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
+- `Middag\Framework\Http\SapiResponseEmitter`
 - `Middag\Framework\Http\Security\CsrfTokenManager`
 - `Middag\Framework\Http\Session\ArraySession`
 - `Middag\Framework\Http\Session\FlashBag`
 - `Middag\Framework\Http\Session\NativeSession`
 - `Middag\Framework\Http\StandaloneKernel`
+- `Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\FormValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\InertiaValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\UnresolvableClosureArgumentValueResolver`
+- `Middag\Framework\Http\EventListener\ControllerLifecycleListener`
+- `Middag\Framework\Http\EventListener\ControllerResultListener`
+- `Middag\Framework\Http\EventListener\CorsListener`
+- `Middag\Framework\Http\EventListener\DebugMarkListener`
+- `Middag\Framework\Http\EventListener\ExceptionRenderListener`
+- `Middag\Framework\Http\EventListener\InertiaResponseListener`
+- `Middag\Framework\Http\EventListener\RefuseController`
+- `Middag\Framework\Http\EventListener\RouteAccessListener`
+- `Middag\Framework\Http\EventListener\RouteMiddlewareListener`
+- `Middag\Framework\Http\EventListener\ValidationFailedListener`
+- `Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener`
+- `Middag\Framework\Http\Psr15\Psr15RequestHandler`
 
 ### Kernel
 
@@ -325,6 +344,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Logging\Contract\SecretRedactorInterface`
 - `Middag\Framework\Logging\Enum\LogLevel`
 - `Middag\Framework\Logging\ErrorLogFallbackLogger`
+- `Middag\Framework\Logging\FailSafeLogger`
 - `Middag\Framework\Logging\Formatter\MiddagLineFormatter`
 - `Middag\Framework\Logging\Handler\RotatingStreamHandler`
 - `Middag\Framework\Logging\LoggerFactory`
@@ -332,6 +352,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Logging\NullOriginResolver`
 - `Middag\Framework\Logging\Processor\ActorOriginProcessor`
 - `Middag\Framework\Logging\Processor\RedactionProcessor`
+- `Middag\Framework\Logging\RedactingLogger`
 - `Middag\Framework\Logging\Redactor\DefaultSecretRedactor`
 
 ### Mail

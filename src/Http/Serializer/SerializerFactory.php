@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Serializer;
 
 use Middag\Framework\Http\Inertia\InertiaResponse;
-use Middag\Framework\Http\Request\DtoHydrator;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
 use Symfony\Component\Serializer\Encoder\DecoderInterface;
 use Symfony\Component\Serializer\Encoder\EncoderInterface;
@@ -35,7 +34,7 @@ use Symfony\Component\Serializer\Serializer;
 
 /**
  * Builds the serializer the HTTP layer uses to turn request input into DTOs
- * ({@see DtoHydrator}) and objects into Inertia props ({@see InertiaResponse}).
+ * (`#[MapRequestPayload]`) and objects into Inertia props ({@see InertiaResponse}).
  *
  * It is wired the way a Symfony application wires its `serializer` service:
  *

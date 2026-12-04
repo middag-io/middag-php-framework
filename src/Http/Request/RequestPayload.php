@@ -14,16 +14,14 @@ namespace Middag\Framework\Http\Request;
 
 use JsonException;
 use Middag\Framework\Exception\MiddagDomainException;
-use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Extracts the merged input payload from a request (query + body + JSON).
  *
- * The single source of truth for "what counts as request input", shared by
- * {@see AbstractFormRequest} (array + `Assert\Collection` validation) and
- * {@see ValidatedDtoResolver} (typed-DTO
- * hydration), so both validation styles read identical input.
+ * What counts as input of an {@see AbstractFormRequest} (array +
+ * `Assert\Collection` validation). A typed DTO is read by Symfony's
+ * `#[MapRequestPayload]`, which does not use this class.
  *
  * A body declared as `application/json` is decoded strictly: malformed JSON
  * raises a {@see MiddagDomainException} (HTTP 400) instead of being silently

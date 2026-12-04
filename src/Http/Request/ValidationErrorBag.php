@@ -26,7 +26,7 @@ use Symfony\Component\Validator\ConstraintViolationListInterface;
  * {@see MiddagValidationException}: each entry is a
  * {@see TranslatableMessage} (or a list when a field has several errors).
  *
- * Shared by {@see AbstractFormRequest} and {@see DtoHydrator} so both produce an
+ * Used by {@see AbstractFormRequest} and the payload validation answer so both produce an
  * identical shape; field names are normalised to the snake_case key the client
  * sent.
  *

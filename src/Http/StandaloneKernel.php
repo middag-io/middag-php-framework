@@ -12,29 +12,47 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http;
 
-use Middag\Framework\Http\Contract\HttpKernelInterface;
-use Middag\Framework\Http\Response\ThrowableResponseMapper;
+use Middag\Framework\Http\Request\ExpectsJson;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Psr\Http\Server\RequestHandlerInterface;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\Request as SfRequest;
 use Symfony\Component\HttpFoundation\Response as SfResponse;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\HttpKernelInterface as SfHttpKernelInterface;
 use Throwable;
 
 /**
- * Standalone kernel — Symfony HttpKernel adapter over any PSR-15 handler.
+ * Standalone kernel: a Symfony `HttpKernelInterface` over a PSR-15 pipeline.
  *
- * Bridges the Symfony HttpKernel lifecycle (HttpKernelInterface) to a PSR-15
- * RequestHandler. Use for deployment without Moodle or WordPress: CLI workers,
- * microservices, API-only containers.
+ * It exists for the standalone composition that still keeps its session, flash
+ * and CSRF steps in PSR-15 middleware in front of the framework's kernel. The
+ * pipeline ends in a {@see Psr15RequestHandler} over Symfony's `HttpKernel`:
  *
- * `$inner` is any PSR-15 {@see RequestHandlerInterface} — the framework's
- * {@see HttpKernelInterface} satisfies it, and
- * so does a PSR-15 middleware dispatcher, letting callers compose
- * StartSession/ShareFlash/VerifyCsrf in front of the kernel without a shim.
+ * ```php
+ * $kernel = $container->get(HttpKernelInterface::class); // Symfony's HttpKernel
+ * $pipeline = new MiddlewareDispatcher(
+ *     new Psr15RequestHandler($kernel),
+ *     new StartSessionMiddleware(...),
+ *     new ShareFlashMiddleware(...),
+ *     new VerifyCsrfMiddleware(...),
+ * );
+ * (new StandaloneKernel($pipeline))->handle($request)->send(); // $request: built by the entry point
+ * ```
+ *
+ * The failures of the request itself are the inner kernel's business: its
+ * `ErrorListener` logs them once and its renderer answers. This class answers
+ * only a throwable that escapes the pipeline (one thrown by a PSR-15
+ * middleware in front of the kernel), and logs a 5xx of those, because no
+ * `ErrorListener` saw it.
+ *
+ * It leaves with the PSR-15 pipeline: the standalone composition moves
+ * sessions and CSRF to kernel listeners and enters at Symfony's `HttpKernel`.
  *
  * @api
  */
@@ -58,26 +76,22 @@ final readonly class StandaloneKernel implements SfHttpKernelInterface
     /**
      * Handle a Symfony HttpFoundation Request and return an HttpFoundation Response.
      *
-     * Converts: SfRequest → PSR-7 ServerRequest → PSR-7 Response → SfResponse.
-     * The returned response is prepared for the request
+     * Converts: SfRequest to PSR-7 ServerRequest, through the pipeline, PSR-7
+     * Response to SfResponse. The returned response is prepared for the request
      * ({@see SfResponse::prepare()}, UTF-8 charset by default), as Symfony's
      * ResponseListener does, an error response included: a HEAD request gets
      * no body.
      *
-     * A throwable that escapes the inner handler (one thrown by a PSR-15
-     * middleware in front of the kernel, say) is mapped as {@see HttpKernel}
-     * maps it: a typed MiddagException or a Symfony HTTP exception keeps its
+     * A throwable that escapes the pipeline is answered as the kernel answers a
+     * failure: a typed MiddagException or a Symfony HTTP exception keeps its
      * status (and headers), a request exception is a 400, anything else a 500,
      * rendered by {@see DefaultExceptionRenderer} with this kernel's debug flag
-     * (JSON for a client that asks for it). A 5xx is logged to the PHP error
-     * log through {@see ErrorLogFallbackLogger}.
+     * (JSON for a client that asks for it). A 5xx is logged to the PHP error log
+     * through {@see ErrorLogFallbackLogger}.
      *
      * With `$catch` false nothing is caught, as in Symfony's HttpKernel: the
-     * throwable propagates, from the inner {@see HttpKernel} too (a request
-     * exception as a BadRequestHttpException, a routing failure as a
-     * NotFoundHttpException or MethodNotAllowedHttpException). `$type` has no
-     * effect: the inner handler is a PSR-15 pipeline with no kernel events, so
-     * a sub-request runs exactly as a main request.
+     * throwable propagates (a request exception as a BadRequestHttpException).
+     * `$type` has no effect: a sub-request runs exactly as a main request.
      */
     public function handle(SfRequest $request, int $type = self::MAIN_REQUEST, bool $catch = true): SfResponse
     {
@@ -96,26 +110,58 @@ final readonly class StandaloneKernel implements SfHttpKernelInterface
     private function respond(SfRequest $request, bool $catch): SfResponse
     {
         try {
-            $psrRequest = $this->toPsr->createRequest($request);
-
-            if (!$catch) {
-                $psrRequest = $psrRequest->withAttribute(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE, true);
-            }
-
-            $psrResponse = $this->inner->handle($psrRequest);
+            $psrResponse = $this->inner->handle($this->toPsr->createRequest($request));
 
             return $this->toFoundation->createResponse($psrResponse);
         } catch (Throwable $throwable) {
-            if (!$catch) {
-                throw ThrowableResponseMapper::escaping($throwable);
+            if ($throwable instanceof RequestExceptionInterface) {
+                $throwable = new BadRequestHttpException($throwable->getMessage(), $throwable);
             }
 
-            return ThrowableResponseMapper::map(
-                ThrowableResponseMapper::unwrap($throwable),
-                $request,
-                ThrowableResponseMapper::isJsonRequest($request),
-                new DefaultExceptionRenderer($this->debug, new ErrorLogFallbackLogger()),
-            );
+            if (!$catch) {
+                throw $throwable;
+            }
+
+            return $this->answer($throwable, $request);
         }
+    }
+
+    private function answer(Throwable $throwable, SfRequest $request): SfResponse
+    {
+        $status = $throwable instanceof HttpExceptionInterface ? $throwable->getStatusCode() : SfResponse::HTTP_INTERNAL_SERVER_ERROR;
+
+        if ($status < SfResponse::HTTP_BAD_REQUEST) {
+            $status = SfResponse::HTTP_INTERNAL_SERVER_ERROR;
+        }
+
+        if ($status >= SfResponse::HTTP_INTERNAL_SERVER_ERROR) {
+            (new ErrorLogFallbackLogger())->error('Unhandled exception rendered as {status}: {message}', [
+                'exception' => $throwable,
+                'status' => $status,
+                'message' => $throwable->getMessage(),
+            ]);
+        }
+
+        // A 4xx shows its message only for an exception thrown on purpose (a
+        // typed one, or an HTTP exception with no previous): any other message
+        // may echo client input.
+        $message = $status < SfResponse::HTTP_INTERNAL_SERVER_ERROR && '' !== $throwable->getMessage() && !$throwable->getPrevious() instanceof Throwable
+            ? $throwable->getMessage()
+            : (SfResponse::$statusTexts[$status] ?? 'Error');
+
+        $response = (new DefaultExceptionRenderer($this->debug))->render(
+            $throwable,
+            $request,
+            $status,
+            ErrorEnvelope::errorCode($status),
+            SfResponse::HTTP_INTERNAL_SERVER_ERROR === $status ? 'Server Error' : $message,
+            ExpectsJson::check($request),
+        );
+
+        if ($throwable instanceof HttpExceptionInterface) {
+            $response->headers->add($throwable->getHeaders());
+        }
+
+        return $response;
     }
 }

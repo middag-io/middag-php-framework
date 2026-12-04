@@ -43,7 +43,7 @@ use Symfony\Component\Validator\Constraints\When;
  * `#[Assert\NotBlank]` also marks the field required. Constraints that need the
  * object or class (a `Callback` naming a method, `Expression`, `When`, a
  * comparison with a `propertyPath`) are left out of the field: the form
- * validator sees the submitted value alone, and `#[ValidatedDto]` still
+ * validator sees the submitted value alone, and `#[MapRequestPayload]` still
  * applies them to the hydrated object.
  * Results are cached per class, so reflection runs once.
  *
@@ -141,7 +141,7 @@ final class FieldSchemaReader
     /**
      * The constraint as one that validates the bare value, or null when it
      * needs the object or class it is declared on: the form validator checks
-     * the submitted value alone, so those stay with `#[ValidatedDto]`, which
+     * the submitted value alone, so those stay with `#[MapRequestPayload]`, which
      * validates the hydrated object. That is a `Callback` naming a method, an
      * `Expression` or `When`, a comparison or `Range` reading another
      * property (`propertyPath`), and a composite holding one of these. A

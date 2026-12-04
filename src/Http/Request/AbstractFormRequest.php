@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Request;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagDomainException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\FormRequestInterface;
@@ -25,8 +26,8 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * Base form request validated with the Symfony Validator.
  *
  * Subclasses declare `rules()` returning a map of field => Symfony constraint(s).
- * `FormRequestResolver` instantiates the subclass and calls `validate()` before
- * the controller action runs; failure throws `MiddagValidationException`
+ * `FormRequestValueResolver` fetches the subclass service, calls `initialize()` with
+ * the dispatched request and then `validate()` before the controller action runs; failure throws `MiddagValidationException`
  * (HTTP 422) carrying a `field => message(s)` error map.
  *
  * Input is validated as an `Assert\Collection`: each declared field must be
@@ -49,12 +50,16 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 abstract class AbstractFormRequest implements FormRequestInterface
 {
+    protected ?Request $request = null;
+
     /** @var array<string, mixed> */
     private array $validatedData = [];
 
-    public function __construct(
-        protected readonly Request $request,
-    ) {}
+    public function initialize(Request $request): void
+    {
+        $this->request = $request;
+        $this->validatedData = [];
+    }
 
     /**
      * Define validation constraints for this request.
@@ -109,6 +114,10 @@ abstract class AbstractFormRequest implements FormRequestInterface
      */
     public function input(): array
     {
+        if (!$this->request instanceof Request) {
+            throw new LogicException(sprintf('Form request "%s" has no request: initialize() runs before validate().', static::class));
+        }
+
         return RequestPayload::extract($this->request);
     }
 
