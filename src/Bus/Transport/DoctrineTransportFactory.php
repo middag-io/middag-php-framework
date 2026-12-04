@@ -15,74 +15,52 @@ namespace Middag\Framework\Bus\Transport;
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use InvalidArgumentException;
-use Middag\Framework\Bus\Command\CommandSerializer;
-use Middag\Framework\Bus\Command\CommandWorker;
-use Middag\Framework\Bus\Contract\TransportInterface;
-use Middag\Framework\Runtime\StandaloneRuntime;
+use SensitiveParameter;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\PostgreSqlConnection;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 use Throwable;
 
 /**
- * A durable, cross-process transport for a **standalone** PHP host, over
- * `symfony/doctrine-messenger`.
+ * Symfony's {@see TransportFactoryInterface} for the `doctrine://` DSN
+ * (`doctrine://default?table_name=queue`), over the container's single DBAL
+ * connection.
  *
- * Thin plumbing on purpose — the same kind of thin that already justifies
- * {@see InMemoryTransport} living in OSS: it holds no product know-how, it just
- * hands the bridge a DBAL connection and a serializer.
+ * The bridge's own factory needs a `Doctrine\Persistence\ConnectionRegistry`,
+ * and `doctrine/persistence` is only a dev requirement of the bridge. A
+ * standalone host has one database connection, shared with the domain tables,
+ * so this factory takes that connection and builds the bridge's own
+ * {@see DoctrineTransport} (a {@see PostgreSqlConnection} on PostgreSQL unless
+ * `use_notify` is false) with the serializer it is given. The only connection
+ * name the DSN accepts is `default`.
  *
- * ## Standalone only, and that is a product rule
+ * The framework does not wrap the transport: it is the bridge's, and
+ * `messenger_messages` holds a row only while the message is in flight (a pipe,
+ * not a ledger).
  *
- * Under Moodle or WordPress this transport is the WRONG answer even though it
- * works, for three reasons that do not apply standalone: it opens a SECOND
- * connection to the same database (doubling connections per process, which
- * matters on RDS), it creates a table OUTSIDE `install.xml`/`dbDelta` (so
- * backup, restore and uninstall never see it), and it does not apply
- * `$CFG->prefix` (so two Moodle installs in one schema collide). Enforcing that
- * is the HOST's job, not this class's: the framework is host-agnostic by
- * definition and has no way to know what it is running under. A host
- * adapter or a downstream package that knows the host refuses the alias there.
+ * Under Moodle or WordPress this transport is the wrong answer even though it
+ * works: it needs a second connection, a table outside `install.xml`/`dbDelta`
+ * and it ignores `$CFG->prefix`. A host adapter refuses `doctrine://` there.
  *
- * ## `messenger_messages` is a pipe, not a ledger
+ * It is registered with the tag `messenger.transport_factory` only when
+ * `doctrine/dbal` and `symfony/doctrine-messenger` are installed
+ * ({@see self::missingReason()} names the missing package).
  *
- * The table is the TRANSPORT: a row exists while a message is in flight and
- * disappears when it is acked. It is not, and must not become, a permanent job
- * record, which is a separate, auditable store. Unifying
- * them would mean rewriting Symfony's transport, and then it would no longer be
- * Symfony's transport, which is the entire reason this factory exists.
- *
- * `auto_setup` is left ON by default: a standalone install has no guaranteed
- * migration tool, so the transport creating its own table on first use is the
- * only thing that reliably works.
- *
- * ## Polling versus notification
- *
- * On PostgreSQL the bridge uses `LISTEN/NOTIFY` and wakes almost immediately;
- * on every other engine it polls at roughly one second. That is a documented
- * characteristic of the transport, not a defect, and it is why this factory
- * picks {@see PostgreSqlConnection} when the platform is PostgreSQL — the same
- * choice the bridge's own factory makes.
- *
- * Footnote for Aurora PostgreSQL: `NOTIFY` does not cross instances, so a
- * notification issued on the writer never reaches a session on a reader.
- * Irrelevant here, because a worker claims a row and therefore connects to the
- * writer.
- *
- * ## Optional dependency, never a `require`
- *
- * `doctrine/dbal` and `symfony/doctrine-messenger` are `suggest` (plus
- * `require-dev`, so this factory is tested against the real bridge rather than
- * a mock). {@see self::missingReason()} is the runtime check a host calls to
- * degrade with a warning instead of fataling.
+ * @implements TransportFactoryInterface<DoctrineTransport>
  *
  * @api
  */
-final readonly class DoctrineTransportFactory
+final readonly class DoctrineTransportFactory implements TransportFactoryInterface
 {
-    /** Transport alias this factory answers to. */
-    public const string ALIAS = 'doctrine';
+    /** The DSN scheme this factory answers to. */
+    public const string SCHEME = 'doctrine://';
+
+    /** The only connection name the DSN accepts. */
+    public const string CONNECTION_NAME = 'default';
 
     /** Bridge's own default; named here so a host can show it. */
     public const string DEFAULT_TABLE = 'messenger_messages';
@@ -91,10 +69,13 @@ final readonly class DoctrineTransportFactory
 
     public const string DBAL_PACKAGE = 'doctrine/dbal';
 
-    public function __construct(private SerializerInterface $serializer = new CommandSerializer()) {}
+    /**
+     * @param null|DbalConnection $connection the container's single DBAL connection; null makes `createTransport()` throw
+     */
+    public function __construct(private ?DbalConnection $connection = null) {}
 
     /**
-     * Why the `doctrine` alias cannot be built here, or `null` when it can.
+     * Why the `doctrine://` DSN cannot be built here, or `null` when it can.
      *
      * User-facing: the sentence is what a host prints when it degrades.
      */
@@ -116,78 +97,57 @@ final readonly class DoctrineTransportFactory
         return self::missingReason() === null;
     }
 
-    public function supports(string $alias): bool
-    {
-        return $alias === self::ALIAS;
-    }
-
     /**
-     * Build the transport.
+     * @param array<string, mixed> $options `use_notify` (default true, PostgreSQL only) plus the bridge's own options
      *
-     * The DBAL connection arrives in `$config` rather than being created here:
-     * a standalone host that also runs {@see StandaloneRuntime} has exactly ONE
-     * database connection, and the whole objection to Doctrine-under-Moodle is
-     * about opening a second one. Handing the same connection in (and taking
-     * its native PDO for the kernel) is what keeps that honest — and it is what
-     * lets an in-memory SQLite integration suite see one database instead of
-     * two.
-     *
-     * @param array<string, mixed> $config
-     *                                     - `connection` (required): a `Doctrine\DBAL\Connection`
-     *                                     - `table_name`: defaults to {@see self::DEFAULT_TABLE}
-     *                                     - `queue_name`: defaults to `default`
-     *                                     - `redeliver_timeout`: seconds a claimed row may sit before another worker may take it
-     *                                     - `auto_setup`: defaults to true — see the class docblock
-     *                                     - `use_notify`: defaults to true; PostgreSQL only
-     *
-     * @throws InvalidArgumentException when the optional packages are absent, or `connection` is missing/of the wrong type
+     * @throws InvalidArgumentException when the optional packages are absent or the DSN names a connection other than `default`
+     * @throws TransportException       when no DBAL connection was given to the factory
      */
-    public function create(string $alias, array $config): TransportInterface
+    public function createTransport(#[SensitiveParameter] string $dsn, #[SensitiveParameter] array $options, SerializerInterface $serializer): TransportInterface
     {
         $missing = self::missingReason();
 
         if ($missing !== null) {
-            throw new InvalidArgumentException(sprintf('The "%s" transport is unavailable: %s.', self::ALIAS, $missing));
+            throw new InvalidArgumentException(sprintf('The "%s" transport is unavailable: %s.', self::SCHEME, $missing));
         }
 
-        $connection = $config['connection'] ?? null;
+        if (!$this->connection instanceof DbalConnection) {
+            throw new TransportException(sprintf('The "%s" transport needs the container\'s %s, and none is bound.', self::SCHEME, DbalConnection::class));
+        }
 
-        if (!$connection instanceof DbalConnection) {
+        $useNotify = ($options['use_notify'] ?? true) !== false;
+        unset($options['transport_name'], $options['use_notify']);
+
+        $configuration = PostgreSqlConnection::buildConfiguration($dsn, $options);
+
+        if ($configuration['connection'] !== self::CONNECTION_NAME) {
             throw new InvalidArgumentException(sprintf(
-                'The "%s" transport needs a %s in $config["connection"], got %s.',
-                self::ALIAS,
-                DbalConnection::class,
-                get_debug_type($connection),
+                'The "%s" transport has one connection, named "%s"; the DSN names "%s".',
+                self::SCHEME,
+                self::CONNECTION_NAME,
+                (string) $configuration['connection'],
             ));
         }
 
-        $configuration = [
-            'table_name' => (string) ($config['table_name'] ?? self::DEFAULT_TABLE),
-            'queue_name' => (string) ($config['queue_name'] ?? 'default'),
-            'redeliver_timeout' => (int) ($config['redeliver_timeout'] ?? 3600),
-            'auto_setup' => (bool) ($config['auto_setup'] ?? true),
-        ];
+        $bridge = $useNotify && $this->isPostgreSql($this->connection)
+            ? new PostgreSqlConnection($configuration, $this->connection)
+            : new Connection($configuration, $this->connection);
 
-        $bridge = $this->usesNotify($config, $connection)
-            ? new PostgreSqlConnection($configuration, $connection)
-            : new Connection($configuration, $connection);
-
-        return new MiddagDoctrineTransport($bridge, $this->serializer);
+        return new DoctrineTransport($bridge, $serializer);
     }
 
     /**
-     * @param array<string, mixed> $config
+     * @param array<string, mixed> $options
      */
-    private function usesNotify(array $config, DbalConnection $connection): bool
+    public function supports(#[SensitiveParameter] string $dsn, #[SensitiveParameter] array $options): bool
     {
-        if (($config['use_notify'] ?? true) === false) {
-            return false;
-        }
+        return str_starts_with($dsn, self::SCHEME);
+    }
 
+    private function isPostgreSql(DbalConnection $connection): bool
+    {
         // A platform lookup can open the connection, and a host that merely
-        // wants to know whether the alias is buildable must not be broken by an
-        // unreachable database at this point — the caller ({@see CommandWorker}
-        // or the host's resolver) is the one that decides what a failure means.
+        // builds the transport must not break on an unreachable database here.
         try {
             return $connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
         } catch (Throwable) {

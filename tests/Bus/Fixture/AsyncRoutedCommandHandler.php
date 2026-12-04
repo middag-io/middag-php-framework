@@ -12,11 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Fixture;
 
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+
 /**
  * Handler for {@see AsyncRoutedCommand}; records handled values for assertions.
  *
  * @internal
  */
+#[AsMessageHandler]
 final class AsyncRoutedCommandHandler
 {
     /** @var list<string> */

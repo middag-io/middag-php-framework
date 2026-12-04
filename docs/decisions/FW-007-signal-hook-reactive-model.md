@@ -204,7 +204,7 @@ Where 7.4 and 8.1 differ, and what the registrar does:
 | `resolve()` fails loudly and names the registrar | `tests/Kernel/Event/KernelDispatchTest` (`withoutTheRegistrarDispatchFailsNamingIt`) | implemented |
 | A listener exception reaches the caller unchanged | `tests/Kernel/Event/KernelDispatchTest` (`aListenerExceptionReachesTheCallerUnwrapped`) | implemented |
 | `SignalDispatcherInterface` does not exist | `tests/Kernel/Event/SignalDispatcherAbsentTest` | implemented |
-| Messenger and Worker events go through the shared dispatcher | `tests/Bus/MessengerEventsSharedDispatcherTest` | planned |
+| Messenger and Worker events go through the shared dispatcher | `tests/Bus/MessengerEventsSharedDispatcherTest` | implemented |
 | The framework implements no `HostEventBridgeInterface` | `tests/Kernel/Event/HostEventBridgeContractTest` | implemented |
 | Lower priority first, default 10, registration order inside a priority, every callback runs | `tests/Kernel/Manager/HookManagerGrammarTest` | implemented |
 | Lower priority first for filters | `tests/Kernel/Manager/HookManagerTest` (`testApplyFiltersRunsLowerPriorityFirst`) | coded |

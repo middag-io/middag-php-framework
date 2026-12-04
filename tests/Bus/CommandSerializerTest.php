@@ -28,6 +28,7 @@ use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\BusNameStamp;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\SentStamp;
 use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
 
 /**
@@ -243,28 +244,29 @@ final class CommandSerializerTest extends TestCase
         $decoded = $this->serializer->decode([
             'headers' => [
                 'type' => RecordCommand::class,
-                'X-Message-Stamp-delay' => '[{"delay":5000}]',
+                'X-Message-Stamp-sent' => '[{"senderClass":"x"}]',
                 'X-Message-Stamp-' . DelayStamp::class => '[{"delay":5000}]',
             ],
             'body' => '{"value":"payload-x"}',
         ]);
 
         self::assertCount(0, $decoded->all(DelayStamp::class));
+        self::assertCount(0, $decoded->all(SentStamp::class));
     }
 
     public function testEncodeDiscardsNonWhitelistedStampsSilently(): void
     {
         $envelope = new Envelope(new RecordCommand('payload-x'), [
-            new DelayStamp(5000),
+            new SentStamp('Some\Sender'),
         ]);
 
         $encoded = $this->serializer->encode($envelope);
 
-        self::assertArrayNotHasKey('X-Message-Stamp-' . DelayStamp::class, $encoded['headers']);
+        self::assertSame(['type' => RecordCommand::class], $encoded['headers']);
 
         $decoded = $this->serializer->decode($encoded);
 
-        self::assertCount(0, $decoded->all(DelayStamp::class));
+        self::assertCount(0, $decoded->all(SentStamp::class));
     }
 
     public function testEncodeDecodeRoundTripWithoutStampsStaysUnaffected(): void

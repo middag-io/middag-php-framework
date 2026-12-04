@@ -12,6 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Container;
 
+use Middag\Framework\Bus\DependencyInjection\MessageRoutingPass;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
+use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
@@ -21,6 +25,8 @@ use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\DependencyInjection\RemoveEmptyControllerArgumentLocatorsPass;
+use Symfony\Component\Messenger\DependencyInjection\MessengerPass;
+use Symfony\Component\Scheduler\DependencyInjection\AddScheduleMessengerPass;
 
 /**
  * Adds the framework's compiler passes and the event dispatcher to any
@@ -59,7 +65,14 @@ final class KernelPasses
         // every guarded service the host bound first wins.
         HttpKernelFactory::register($container);
         self::registerHttpPasses($container);
+        self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);
+
+        // The worker factory reads the shared dispatcher and the default bus, so it
+        // is bound once both exist; a container with no messenger bus has no worker.
+        if ($container->has('messenger.default_bus')) {
+            WorkerServices::register($container);
+        }
     }
 
     /**
@@ -93,5 +106,30 @@ final class KernelPasses
         }
 
         $container->addCompilerPass(new ReservedListenerPriorityPass(), PassConfig::TYPE_BEFORE_REMOVING, -10);
+    }
+
+    /**
+     * The passes of FW-008. Symfony's `AddScheduleMessengerPass` runs first, as
+     * under FrameworkBundle, because it registers the schedule receivers that
+     * `MessengerPass` reads; `MessengerPass` does nothing for a container with no
+     * `messenger.bus` tag and no `messenger.receiver_locator`, so adding it to
+     * every container is harmless. {@see MessageRoutingPass} runs at priority 10,
+     * below Symfony's autoconfiguration (100), so it sees the `messenger.message`
+     * tags, and above the passes at 0. Symfony's `ResettableServicePass`
+     * (priority -32, the one FrameworkBundle uses on 7.4 and ServicesBundle on
+     * 8.1) fills `services_resetter` with the `kernel.reset` services.
+     */
+    private static function registerMessengerPasses(ContainerBuilder $container): void
+    {
+        $container->addCompilerPass(new MessageRoutingPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, MessageRoutingPass::PRIORITY);
+        RecurringCommandPass::register($container);
+        $container->addCompilerPass(new AddScheduleMessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $container->addCompilerPass(new MessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+
+        $resettable = MessengerDefinitions::resettableServicePassClass();
+
+        if ($resettable !== null) {
+            $container->addCompilerPass(new $resettable(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -32);
+        }
     }
 }

@@ -12,11 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Fixture;
 
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+
 /**
  * Handler for {@see RecordCommand}; records handled values for assertions.
  *
  * @internal
  */
+#[AsMessageHandler]
 final class RecordCommandHandler
 {
     /** @var list<string> */
