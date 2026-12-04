@@ -911,6 +911,28 @@ final class QueryBuilderTest extends TestCase
         self::assertSame(1, count($having->get()));
     }
 
+    public function testUnionPartsWithOrderOrLimitAreWrappedAndTheUnionKeepsItsOwnOrderAndLimit(): void
+    {
+        $part = QueryBuilder::for('b')->orderBy('y', 'desc')->limit(2);
+        $sql = QueryBuilder::for('a')->union($part)->orderBy('x')->limit(5)->toSql();
+
+        self::assertSame(
+            'SELECT * FROM "a" UNION SELECT * FROM (SELECT * FROM "b" ORDER BY "y" desc LIMIT 2) AS "union_part_1" ORDER BY "x" asc LIMIT 5',
+            $sql,
+        );
+    }
+
+    public function testUnionRunsWithPartLimitsFirstAndCount(): void
+    {
+        $oldest = QueryBuilder::for('users')->select('name')->where('active', 1)->orderBy('age', 'desc')->limit(1);
+        $union = $this->seededUsers()->select('name')->where('active', 0)->union($oldest);
+
+        self::assertSame(['Ada', 'Grace'], array_column($union->clone()->orderBy('name')->get(), 'name'));
+        self::assertSame('Ada', $union->clone()->orderBy('name')->first()['name'] ?? null);
+        self::assertSame(2, $union->count());
+        self::assertSame(2, $union->clone()->paginate(1, 1)->total());
+    }
+
     private function seededUsers(): QueryBuilder
     {
         $pdo = new PDO('sqlite::memory:');

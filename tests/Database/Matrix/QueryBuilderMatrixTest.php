@@ -233,6 +233,19 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
+    public function aUnionWithOrderedAndLimitedPartsRunsOnEveryEngine(): void
+    {
+        $this->seed(4);
+
+        $top = $this->people()->select('name')->orderBy('age', 'desc')->limit(1);
+        $union = $this->people()->select('name')->where('age', 10)->union($top);
+
+        self::assertSame(['p1', 'p4'], array_column($union->clone()->orderBy('name')->get(), 'name'));
+        self::assertSame('p4', $union->clone()->orderBy('name', 'desc')->first()['name'] ?? null);
+        self::assertSame(2, $union->count());
+    }
+
+    #[Test]
     public function updateAndDeleteReportAffectedRows(): void
     {
         $this->seed(3);
