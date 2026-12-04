@@ -147,7 +147,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             $stmt = $this->pdo->prepare($sql);
             $this->bindAndExecute($stmt, $record);
 
-            return $this->lastInsertId($this->quotePath($table));
+            return $this->lastInsertId($this->quotePath($table), $record);
         } catch (PDOException $pdoException) {
             throw new MiddagPersistenceException('SQL insert failed: ' . $pdoException->getMessage(), 0, $pdoException);
         }
@@ -250,9 +250,13 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
      *
      * PostgreSQL's lastInsertId() reads lastval(), which raises (and aborts an
      * open transaction) when the session never used a sequence, so the table's
-     * own serial sequence is looked up first.
+     * own serial sequence is looked up first. When the record wrote that
+     * column itself, the sequence was not advanced (currval() would raise),
+     * so the written value is the key.
+     *
+     * @param array<string, mixed> $record
      */
-    private function lastInsertId(string $table): int
+    private function lastInsertId(string $table, array $record = []): int
     {
         if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'pgsql') {
             return (int) $this->pdo->lastInsertId();
@@ -262,16 +266,26 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         // whatever the column is called; the primary-key column wins when
         // several columns own a sequence. No row when the table has none.
         $stmt = $this->pdo->prepare(
-            'SELECT pg_get_serial_sequence(CAST(:table AS text), a.attname) AS sequence FROM pg_attribute a'
+            'SELECT pg_get_serial_sequence(CAST(:table AS text), a.attname) AS sequence, a.attname AS name FROM pg_attribute a'
             . ' LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)'
             . ' WHERE a.attrelid = CAST(CAST(:table AS text) AS regclass) AND a.attnum > 0 AND NOT a.attisdropped'
             . ' AND pg_get_serial_sequence(CAST(:table AS text), a.attname) IS NOT NULL'
             . ' ORDER BY (i.indrelid IS NOT NULL) DESC, a.attnum LIMIT 1',
         );
         $this->bindAndExecute($stmt, ['table' => $table]);
-        $sequence = $stmt->fetchColumn();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        return is_string($sequence) ? (int) $this->pdo->lastInsertId($sequence) : 0;
+        if (!is_array($row) || !is_string($row['sequence'] ?? null)) {
+            return 0;
+        }
+
+        $name = $row['name'] ?? null;
+
+        if (is_string($name) && isset($record[$name]) && is_numeric($record[$name])) {
+            return (int) $record[$name];
+        }
+
+        return (int) $this->pdo->lastInsertId($row['sequence']);
     }
 
     /**

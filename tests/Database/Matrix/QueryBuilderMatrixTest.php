@@ -147,6 +147,29 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
+    public function aRecordInsertThatWritesItsOwnKeyReturnsItWithoutAbortingTheTransaction(): void
+    {
+        if (MatrixConnection::driver() !== 'pgsql') {
+            self::markTestSkipped('Serial key lookup is PostgreSQL specific.');
+        }
+
+        $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_books');
+        $this->connection->execute('CREATE TABLE middag_matrix_books (book_id SERIAL PRIMARY KEY, title VARCHAR(20) NOT NULL)');
+
+        // A new session: the table's sequence was never advanced in it.
+        $fresh = new PdoConnectionAdapter(MatrixConnection::pdo(), new PostgresSqlDialect());
+
+        try {
+            $fresh->transaction(static function () use ($fresh): void {
+                self::assertSame(7, $fresh->insert('middag_matrix_books', ['book_id' => 7, 'title' => 'a']));
+                self::assertSame(1, QueryBuilder::on($fresh, 'middag_matrix_books')->count());
+            });
+        } finally {
+            $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_books');
+        }
+    }
+
+    #[Test]
     public function reservedWordsAndMixedCaseNamesAreQuotedAndReachable(): void
     {
         $q = static fn (string $name): string => MatrixConnection::driver() === 'mysql' ? '`' . $name . '`' : '"' . $name . '"';
