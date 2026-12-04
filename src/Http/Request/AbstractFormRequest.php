@@ -266,7 +266,10 @@ abstract class AbstractFormRequest implements FormRequestInterface
 
     /**
      * Only one branch applies at run time, so the keys of every branch that
-     * declares a collection stay; a branch that declares none adds nothing.
+     * declares a collection stay, merged deeply: a key declared by several
+     * branches carries the union of their nested declarations, and a key one
+     * branch declares without a nested collection comes back as is. A branch
+     * that declares no collection adds nothing.
      *
      * @param array<array-key, mixed>  $value
      * @param array<array<Constraint>> $branches
@@ -281,11 +284,34 @@ abstract class AbstractFormRequest implements FormRequestInterface
             $result = $this->narrowedBy($value, $branch);
 
             if (null !== $result) {
-                $union = ($union ?? []) + $result;
+                $union = null === $union ? $result : $this->deepUnion($union, $result);
             }
         }
 
         return $union;
+    }
+
+    /**
+     * Deep union of two narrowings of the same value. Both are subsets of that
+     * value, so a key present on both sides is either the same scalar or arrays
+     * whose union is taken recursively.
+     *
+     * @param array<array-key, mixed> $left
+     * @param array<array-key, mixed> $right
+     *
+     * @return array<array-key, mixed>
+     */
+    private function deepUnion(array $left, array $right): array
+    {
+        foreach ($right as $key => $value) {
+            if (!array_key_exists($key, $left)) {
+                $left[$key] = $value;
+            } elseif (is_array($left[$key]) && is_array($value)) {
+                $left[$key] = $this->deepUnion($left[$key], $value);
+            }
+        }
+
+        return $left;
     }
 
     /**
