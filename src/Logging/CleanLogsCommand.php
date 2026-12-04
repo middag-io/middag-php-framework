@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Logging;
 
-use Middag\Framework\Bus\Attribute\Schedule;
+use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Contract\CommandInterface;
 
 /**
@@ -22,7 +22,7 @@ use Middag\Framework\Bus\Contract\CommandInterface;
  *
  * @api
  */
-#[Schedule(minute: '0', hour: '4', day: '*', month: '*', dayOfWeek: '*')]
+#[RecurringCommand(cron: '0 4 * * *')]
 final readonly class CleanLogsCommand implements CommandInterface
 {
     /**

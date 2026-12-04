@@ -10,18 +10,16 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Bus\Schedule\Fixture;
+namespace Middag\Framework\Tests\Bus\Fixture\Recurring;
 
-use Middag\Framework\Bus\Attribute\Schedule;
-use Middag\Framework\Bus\Contract\CommandInterface;
+use LogicException;
 
 /**
- * Scheduled command marked disabled — the reader must skip it.
+ * Payload methods of the recurring command fixtures.
  *
  * @internal
  */
-#[Schedule(disabled: true)]
-final readonly class DisabledScheduledCommand implements CommandInterface
+trait PayloadlessCommand
 {
     /**
      * @return array<string, mixed>
@@ -36,6 +34,6 @@ final readonly class DisabledScheduledCommand implements CommandInterface
      */
     public static function fromPayload(array $payload): static
     {
-        return new self();
+        throw new LogicException('The recurring command fixtures are never rebuilt from a payload.');
     }
 }
