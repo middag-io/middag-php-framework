@@ -132,7 +132,10 @@ final class InputNormalizer
 
         $int = (int) $value;
 
-        return (string) $int === ($match[1] === '-' ? '-' : '') . $match[2] ? $int : null;
+        // A zero has no sign: `-0` is the integer 0, as `(int) '-0'` reads it.
+        $sign = $match[1] === '-' && $int !== 0 ? '-' : '';
+
+        return (string) $int === $sign . $match[2] ? $int : null;
     }
 
     /**

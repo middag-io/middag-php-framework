@@ -112,6 +112,8 @@ final class InputNormalizerTest extends TestCase
         yield 'int, negative' => [FieldType::Int, '-7', -7];
 
         yield 'int, plus and leading zeros' => [FieldType::Int, '+007', 7];
+        yield 'int, negative zero' => [FieldType::Int, '-0', 0];
+        yield 'int, negative zeros' => [FieldType::Int, '-000', 0];
 
         yield 'int, not an integer' => [FieldType::Int, '4.5', '4.5'];
 
