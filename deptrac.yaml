@@ -71,6 +71,12 @@ deptrac:
       collectors:
         - type: classLike
           value: ^Cron\\.*
+    # phpdocumentor/reflection-docblock, a required package: the docblock types
+    # of the request serializer (FW-019).
+    - name: PhpDocumentor
+      collectors:
+        - type: classLike
+          value: ^phpDocumentor\\.*
     - name: Host
       collectors:
         # Any Moodle / WordPress host namespace. Empty by construction today;
@@ -88,6 +94,7 @@ deptrac:
       - League
       - Sentry
       - Cron
+      - PhpDocumentor
     ConformanceKit:
       - Framework
       - Symfony
@@ -105,4 +112,5 @@ deptrac:
     League: ~
     Sentry: ~
     Cron: ~
+    PhpDocumentor: ~
     Host: ~
