@@ -75,12 +75,12 @@ Difference between 7.4 and 8.1: none in behaviour. `createTable()` moves five li
 |---|---|---|
 | PDO default for the connection seam, failures wrapped in `MiddagPersistenceException` | tests/Database/PdoConnectionAdapterTest | coded |
 | Pluggable dialects, including the prefixing decorator | tests/Database/StandardSqlDialectTest, tests/Database/MysqlSqlDialectTest, tests/Database/PrefixingSqlDialectTest | coded |
-| The PostgreSQL dialect quotes, limits, locks and upserts in PostgreSQL syntax | tests/Database/PostgresSqlDialectTest | planned |
-| `PdoConnectionAdapter` selects the dialect from `PDO::ATTR_DRIVER_NAME` and an explicit dialect wins | tests/Database/PdoConnectionAdapterDialectSelectionTest | planned |
+| The PostgreSQL dialect quotes, limits, locks and upserts in PostgreSQL syntax | tests/Database/PostgresSqlDialectTest | coded |
+| `PdoConnectionAdapter` selects the dialect from `PDO::ATTR_DRIVER_NAME` and an explicit dialect wins | tests/Database/PdoConnectionAdapterDialectSelectionTest | coded |
 | Attribute-described schema | tests/Database/Schema/SchemaAttributeReaderTest, tests/Database/Schema/SchemaBuilderTest | coded |
 | Schema builders turn descriptors into DDL | tests/Database/Schema/MysqlSchemaBuilderAdapterTest, tests/Database/Schema/SqliteSchemaBuilderAdapterTest, tests/Database/Schema/DbalSchemaBuilderAdapterTest | coded |
 | Install is idempotent; upgrade is additive and tracks the version | tests/Database/Schema/MigrationRunnerTest, tests/Database/Schema/MysqlMigrationRunnerTest | coded |
-| Forward-only: `MigrationRunner` has no down, rollback or downgrade method, and `upgrade()` never calls `dropTable()`, `dropColumn()` or `dropIndex()` | tests/Database/Schema/MigrationRunnerForwardOnlyTest | planned |
+| Forward-only: `MigrationRunner` has no down, rollback or downgrade method, and `upgrade()` never calls `dropTable()`, `dropColumn()` or `dropIndex()` | tests/Database/Schema/MigrationRunnerForwardOnlyTest | coded |
 
 ## Consumer impact
 
