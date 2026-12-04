@@ -21,8 +21,9 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * It follows Laravel's request input, with one scope difference: Laravel runs
  * `TrimStrings` and `ConvertEmptyStringsToNull` as global middleware, here they
- * run on this input only, so `#[MapRequestPayload]`, `#[MapQueryString]` and the
- * form engine are not affected (FW-019).
+ * run on this input only, so `#[MapRequestPayload]` and `#[MapQueryString]` are
+ * not affected (FW-019). The form engine does not read this input: it normalizes
+ * its own payload (`InputNormalizer`, trimming with {@see StringTrimmer} too).
  *
  * - **Merge.** The body wins on a key in both, as in Laravel's
  *   `$this->getInputSource()->all() + $this->query->all()`
