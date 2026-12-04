@@ -37,7 +37,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * {@see self::after()} runs on `kernel.response` (priority 64), error
  * responses included, reads that attribute and calls `after()` innermost first.
  * A middleware that refused does not get `after()`; the outer ones do, on the
- * refusal response, as an onion would.
+ * refusal response, as an onion would. An `after()` that throws turns the
+ * response into an error response, and the outer ones get `after()` on it.
  *
  * The chain of a route is the `_middleware` route default (less
  * `_without_middleware`), then the `#[Middleware]` attributes of the action's
@@ -96,11 +97,21 @@ final readonly class RouteMiddlewareListener
             return;
         }
 
-        // The phase runs once for this request, even if a listener re-dispatches.
-        $request->attributes->remove(self::ATTRIBUTE);
         $response = $event->getResponse();
 
-        foreach (array_reverse($ran) as $middleware) {
+        // Innermost first. Each instance leaves the attribute as its `after()`
+        // starts, so the phase runs once per instance, even if a listener
+        // re-dispatches; and if an `after()` throws, the `kernel.response` of
+        // the error response still runs the outer ones that are left.
+        while ([] !== $ran) {
+            $middleware = array_pop($ran);
+
+            if ([] === $ran) {
+                $request->attributes->remove(self::ATTRIBUTE);
+            } else {
+                $request->attributes->set(self::ATTRIBUTE, $ran);
+            }
+
             if ($middleware instanceof RouteMiddlewareInterface) {
                 $response = $middleware->after($request, $response);
             }

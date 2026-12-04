@@ -24,6 +24,7 @@ use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\Request;
@@ -109,6 +110,36 @@ final class RouteMiddlewareOrderTest extends TestCase
 
         self::assertSame(404, $response->getStatusCode());
         self::assertContains('after:one', $this->log->getArrayCopy());
+    }
+
+    #[Test]
+    public function anAfterThatThrowsLeavesTheOuterOnesTheirAfterOnTheErrorResponse(): void
+    {
+        $outer = $this->middleware('outer');
+        $log = $this->log;
+        $throwing = new class($log) extends AbstractRouteMiddleware {
+            /**
+             * @param ArrayObject<int, string> $log
+             */
+            public function __construct(private readonly ArrayObject $log) {}
+
+            public function after(Request $request, Response $response): Response
+            {
+                $this->log->append('after:throwing');
+
+                throw new RuntimeException('after failed');
+            }
+        };
+        $inner = $this->middleware('inner');
+
+        $response = $this->dispatch(['outer' => $outer, 'throwing' => $throwing, 'inner' => $inner]);
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame(
+            ['after:inner', 'after:throwing', 'after:outer'],
+            array_values(array_filter($this->log->getArrayCopy(), static fn (string $entry): bool => str_starts_with($entry, 'after:'))),
+            'each after() runs once; the outer one runs on the error response',
+        );
     }
 
     #[Test]
