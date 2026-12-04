@@ -165,6 +165,27 @@ final class CorsListenerTest extends TestCase
     }
 
     #[Test]
+    public function aWildcardPolicyEchoesAStarOnTheActualResponse(): void
+    {
+        $response = $this->actual($this->builder(), '/api/wild', 'https://client.example.test');
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
+        self::assertFalse($response->headers->has('Access-Control-Allow-Credentials'));
+    }
+
+    #[Test]
+    public function aRequestWithoutAnOriginGetsNoCorsHeadersFromAnOriginList(): void
+    {
+        $request = Request::create('/api/ok', 'GET', server: ['HTTP_ACCEPT' => 'application/json']);
+        $response = $this->builder()->build()->handle($request, HttpKernelInterface::MAIN_REQUEST, true);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
+        self::assertFalse($response->headers->has('Access-Control-Allow-Methods'));
+    }
+
+    #[Test]
     public function errorResponsesCarryTheHeadersToo(): void
     {
         foreach (['/api/unauthorized' => 401, '/api/invalid' => 422, '/api/broken' => 500] as $path => $status) {
@@ -210,6 +231,12 @@ final class CorsListenerTest extends TestCase
                 return new Response('ok');
             }
 
+            #[Cors]
+            public function wild(): Response
+            {
+                return new Response('wild');
+            }
+
             #[Cors(origins: ['https://app.example.test'])]
             public function unauthorized(): never
             {
@@ -236,6 +263,7 @@ final class CorsListenerTest extends TestCase
             'bare' => ['/api/bare', ['GET']],
             'plain' => ['/api/plain', ['GET']],
             'ok' => ['/api/ok', ['GET']],
+            'wild' => ['/api/wild', ['GET']],
             'unauthorized' => ['/api/unauthorized', ['GET']],
             'invalid' => ['/api/invalid', ['GET']],
             'broken' => ['/api/broken', ['GET']],
