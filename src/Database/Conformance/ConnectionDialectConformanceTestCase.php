@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Database\Conformance;
+
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Enum\Capability;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+/**
+ * The connection and dialect conformance kit (FW-017, FW-024): every host that
+ * implements {@see ConnectionAdapterInterface} (Moodle DML, `$wpdb`, PDO)
+ * extends this class in its own test suite and returns its adapter.
+ *
+ * It asserts what the persistence layer relies on: `execute()`, `fetch()` and
+ * `fetchAll()` with bound parameters; `transaction()` commits, and rolls back
+ * and rethrows the same `Throwable`; `supports()` answers a boolean for every
+ * capability and never claims a row lock or an upsert its dialect cannot write;
+ * and the dialect's `inClause()`, `limitOffset()` and `upsertClause()` build SQL
+ * that runs against the connection. The kit creates and drops one scratch table
+ * through `dialect()->table()`.
+ *
+ * @api
+ */
+abstract class ConnectionDialectConformanceTestCase extends TestCase
+{
+    private const string TABLE = 'middag_kit_items';
+
+    private ?ConnectionAdapterInterface $connection = null;
+
+    protected function setUp(): void
+    {
+        $this->connection = $this->createConnection();
+        $this->connection->execute('DROP TABLE IF EXISTS ' . $this->table());
+        $this->connection->execute(
+            'CREATE TABLE ' . $this->table() . ' (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(50) NOT NULL)',
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        $this->connection?->execute('DROP TABLE IF EXISTS ' . $this->table());
+        $this->connection = null;
+    }
+
+    #[Test]
+    final public function executeFetchAndFetchAllBindParameters(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+
+        $this->assertSame(1, $connection->execute("INSERT INTO {$table} (id, name) VALUES (:id, :name)", ['id' => 1, 'name' => 'one']));
+        $this->assertSame(1, $connection->execute("INSERT INTO {$table} (id, name) VALUES (?, ?)", [2, "t'wo; --"]));
+
+        $row = $connection->fetch("SELECT id, name FROM {$table} WHERE id = :id", ['id' => 2]);
+        $this->assertNotNull($row);
+        $this->assertSame("t'wo; --", $row['name']);
+        $this->assertNull($connection->fetch("SELECT id FROM {$table} WHERE id = :id", ['id' => 99]));
+
+        $rows = $connection->fetchAll("SELECT id FROM {$table} WHERE id >= ? ORDER BY id", [1]);
+        $this->assertSame([1, 2], array_map(static fn (array $r): int => (int) $r['id'], $rows));
+        $this->assertSame([], $connection->fetchAll("SELECT id FROM {$table} WHERE id > ?", [99]));
+    }
+
+    #[Test]
+    final public function transactionCommitsAndReturnsTheResult(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+
+        $result = $connection->transaction(static function (ConnectionAdapterInterface $c) use ($table): string {
+            $c->execute("INSERT INTO {$table} (id, name) VALUES (1, 'committed')");
+
+            return 'done';
+        });
+
+        $this->assertSame('done', $result);
+        $this->assertSame(1, $this->rowCount());
+    }
+
+    #[Test]
+    final public function transactionRollsBackAndRethrowsTheSameThrowable(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $failure = new RuntimeException('boom');
+
+        try {
+            $connection->transaction(static function (ConnectionAdapterInterface $c) use ($table, $failure): never {
+                $c->execute("INSERT INTO {$table} (id, name) VALUES (1, 'rolled back')");
+
+                throw $failure;
+            });
+            $this->fail('transaction() swallowed the exception.');
+        } catch (RuntimeException $runtimeException) {
+            $this->assertSame($failure, $runtimeException);
+        }
+
+        $this->assertSame(0, $this->rowCount());
+    }
+
+    #[Test]
+    final public function supportsAnswersForEveryCapabilityAndNeverOverClaims(): void
+    {
+        $connection = $this->connection();
+
+        foreach (Capability::cases() as $capability) {
+            // Must answer, never throw, for every case the enum has.
+            $connection->supports($capability);
+            $this->addToAssertionCount(1);
+        }
+
+        if ($connection->supports(Capability::RowLock)) {
+            $this->assertNotSame('', $connection->dialect()->lockClause('update'), 'RowLock is claimed but the dialect writes no lock clause.');
+        }
+
+        if ($connection->supports(Capability::Upsert)) {
+            $this->assertNotSame('', $connection->dialect()->upsertClause(['id'], ['name']), 'Upsert is claimed but the dialect writes no clause.');
+        }
+    }
+
+    #[Test]
+    final public function theDialectQuotesTheTableAndBuildsAnInClauseThatRuns(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+
+        foreach ([1, 2, 3, 4] as $id) {
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (?, ?)", [$id, 'n' . $id]);
+        }
+
+        [$sql, $params] = $connection->dialect()->inClause([2, 4]);
+        $rows = $connection->fetchAll("SELECT id FROM {$table} WHERE id {$sql} ORDER BY id", $params);
+        $this->assertSame([2, 4], array_map(static fn (array $r): int => (int) $r['id'], $rows));
+
+        [$sql, $params] = $connection->dialect()->inClause([]);
+        $this->assertSame([], $connection->fetchAll("SELECT id FROM {$table} WHERE id {$sql}", $params));
+    }
+
+    #[Test]
+    final public function theDialectBuildsLimitAndOffsetThatRun(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $dialect = $connection->dialect();
+
+        foreach ([1, 2, 3, 4, 5] as $id) {
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (?, ?)", [$id, 'n' . $id]);
+        }
+
+        $ids = fn (?int $limit, ?int $offset): array => array_map(
+            static fn (array $r): int => (int) $r['id'],
+            $connection->fetchAll("SELECT id FROM {$table} ORDER BY id" . $dialect->limitOffset($limit, $offset)),
+        );
+
+        $this->assertSame([1, 2], $ids(2, null));
+        $this->assertSame([2, 3], $ids(2, 1));
+        $this->assertSame([4, 5], $ids(null, 3), 'offset without a limit');
+        $this->assertSame([1, 2, 3, 4, 5], $ids(null, null));
+    }
+
+    #[Test]
+    final public function theDialectBuildsAnUpsertThatInsertsThenUpdates(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $dialect = $connection->dialect();
+
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'first')" . $dialect->upsertClause(['id'], ['name']));
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'second')" . $dialect->upsertClause(['id'], ['name']));
+
+        $row = $connection->fetch("SELECT name FROM {$table} WHERE id = 1");
+        $this->assertNotNull($row);
+        $this->assertSame('second', $row['name']);
+        $this->assertSame(1, $this->rowCount());
+
+        // An upsert with nothing to update keeps the stored row.
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'third')" . $dialect->upsertClause(['id'], []));
+        $row = $connection->fetch("SELECT name FROM {$table} WHERE id = 1");
+        $this->assertNotNull($row);
+        $this->assertSame('second', $row['name']);
+    }
+
+    /**
+     * A new connection adapter over a database the kit may create a scratch table in.
+     */
+    abstract protected function createConnection(): ConnectionAdapterInterface;
+
+    private function connection(): ConnectionAdapterInterface
+    {
+        return $this->connection ?? throw new RuntimeException('The connection is created in setUp().');
+    }
+
+    private function table(): string
+    {
+        return $this->connection?->dialect()->table(self::TABLE) ?? self::TABLE;
+    }
+
+    private function rowCount(): int
+    {
+        $row = $this->connection()->fetch('SELECT COUNT(*) AS c FROM ' . $this->table());
+
+        return (int) ($row['c'] ?? -1);
+    }
+}

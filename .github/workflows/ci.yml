@@ -165,6 +165,123 @@ jobs:
           expect-majors: symfony/dependency-injection:7, symfony/http-kernel:7
           audit-blocking-severities: critical, high
 
+  # Opt-in gate of the database matrix below. The matrix needs a service
+  # container per engine, so it does not run on every pull request: it runs
+  # when the pull request carries the `db-matrix` label (read on the next push
+  # after the label is added), or changes a path of the persistence or database
+  # layer, and always on a push to main, the weekly schedule and a manual run.
+  # The diff is read in a shell step from environment variables, never from an
+  # expression written into the script.
+  db-matrix-gate:
+    name: database matrix gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether the database matrix runs
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          run=true
+          if [ "$EVENT" = "pull_request" ]; then
+            run=false
+            if printf '%s' "$LABELS" | grep -q '"db-matrix"'; then
+              run=true
+            elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" \
+              | grep -Eq '^(src/Persistence/|src/Database/|tests/Persistence/|tests/Database/)'; then
+              run=true
+            fi
+          fi
+          echo "run=${run}" >> "$GITHUB_OUTPUT"
+          echo "database matrix runs: ${run}"
+
+  # The Database and Persistence suites against a real server (FW-017: no
+  # engine counts as supported without a job here). One service container per
+  # engine: MySQL 8.4, MariaDB 11.8 and PostgreSQL 17. The tests read the DSN
+  # from MIDDAG_TEST_DSN, MIDDAG_TEST_USER and MIDDAG_TEST_PASSWORD (they skip
+  # when it is absent, as in the jobs above); the matrix tests under
+  # tests/Database/Matrix run the connection kit, the query builder and the
+  # schema runner on the server, and the rest of the two folders runs on
+  # SQLite as always. The composite installs and audits; the test script is
+  # left empty and PHPUnit runs in the next step.
+  db-matrix:
+    name: database (${{ matrix.name }})
+    needs: db-matrix-gate
+    if: needs.db-matrix-gate.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MySQL 8.4
+            image: mysql:8.4
+            port: 3306
+            dsn: mysql:host=127.0.0.1;port=3306;dbname=middag_test
+            user: root
+            health: --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pmiddag" --health-interval=5s --health-timeout=5s --health-retries=20
+          - name: MariaDB 11.8
+            image: mariadb:11.8
+            port: 3306
+            dsn: mysql:host=127.0.0.1;port=3306;dbname=middag_test
+            user: root
+            health: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=20
+          - name: PostgreSQL 17
+            image: postgres:17
+            port: 5432
+            dsn: pgsql:host=127.0.0.1;port=5432;dbname=middag_test
+            user: postgres
+            health: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=20
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: middag
+          MYSQL_DATABASE: middag_test
+          MARIADB_ROOT_PASSWORD: middag
+          MARIADB_DATABASE: middag_test
+          POSTGRES_PASSWORD: middag
+          POSTGRES_DB: middag_test
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+        options: ${{ matrix.health }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the library
+        uses: middag-io/actions/php-library-check@php-library-check-v1
+        with:
+          php-version: "8.3"
+          php-extensions: curl, intl, mbstring, pdo, pdo_sqlite, sqlite3, pdo_mysql, pdo_pgsql
+          static-checks: "false"
+          test-script: ""
+          audit-blocking-severities: critical, high
+
+      - name: Run the Database and Persistence suites on ${{ matrix.name }}
+        env:
+          MIDDAG_TEST_DSN: ${{ matrix.dsn }}
+          MIDDAG_TEST_USER: ${{ matrix.user }}
+          MIDDAG_TEST_PASSWORD: middag
+        run: vendor/bin/phpunit tests/Database tests/Persistence tests/Conformance/ConnectionDialectDefaultsTest.php
+
   # One stable check name for the branch rules: it fails if any job above
   # failed or was cancelled, so the rules do not list each PHP version of the
   # matrix. A skipped job does not fail it.
