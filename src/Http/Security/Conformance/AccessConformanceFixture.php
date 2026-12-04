@@ -56,6 +56,17 @@ abstract class AccessConformanceFixture extends TestCase
     abstract protected function actAsAnonymous(): void;
 
     /**
+     * Make the current caller the host's guest user, when the host has one.
+     * A guest is not authenticated: the kit asserts it. The default is the
+     * anonymous caller; a host with a real guest account overrides it to log
+     * that account in.
+     */
+    protected function actAsGuest(): void
+    {
+        $this->actAsAnonymous();
+    }
+
+    /**
      * Make the current caller the user `$id`, granted exactly the given capability keys
      * in the system scope.
      *

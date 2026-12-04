@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Auth;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\SessionInterface;
 use Middag\Framework\Http\Session\ArraySession;
@@ -33,6 +34,20 @@ final class SessionAuthenticatorTest extends TestCase
         $this->assertFalse($auth->check());
         $this->assertNull($auth->id());
         $this->assertNull($auth->user());
+    }
+
+    #[Test]
+    public function anEmptyUserIdIsRefusedAndNothingIsSaved(): void
+    {
+        $auth = new SessionAuthenticator(new ArraySession());
+
+        try {
+            $auth->login('');
+            self::fail('an empty id must be refused');
+        } catch (InvalidArgumentException) {
+            self::assertFalse($auth->check());
+            self::assertNull($auth->user());
+        }
     }
 
     #[Test]

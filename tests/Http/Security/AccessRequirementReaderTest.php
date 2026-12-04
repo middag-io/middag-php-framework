@@ -16,8 +16,11 @@ use Closure;
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
 use Middag\Framework\Tests\Http\AuthResolutionTest;
+use Middag\Framework\Tests\Http\Fixture\AccessReview\ClosureFactory;
+use Middag\Framework\Tests\Http\Fixture\AccessReview\ContradictoryParent;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -64,6 +67,79 @@ final class AccessRequirementReaderTest extends TestCase
 
         self::assertSame(AccessSource::OptOut, $reader->forCallable($public)->source);
         self::assertSame(AccessSource::Undeclared, $reader->forCallable($plain)->source, 'an anonymous closure declares nothing, so the default decides');
+    }
+
+    #[Test]
+    public function anOptOutNextToAProtectingDeclarationIsRefused(): void
+    {
+        $reader = new AccessRequirementReader();
+
+        $closure = #[Auth(capabilities: ['x'])] #[Auth(login: false)] static fn (): null => null;
+        $method = new class {
+            #[Auth(capabilities: ['x'])]
+            #[Auth(login: false)]
+            public function act(): void {}
+        };
+        $class = new #[Auth(capabilities: ['x'])] #[Auth(login: false)] class {
+            public function act(): void {}
+        };
+        $loginOnly = new class {
+            #[Auth]
+            #[Auth(login: false)]
+            public function act(): void {}
+        };
+
+        foreach ([
+            'closure' => static fn (): AccessRequirements => $reader->forCallable($closure),
+            'method' => static fn (): AccessRequirements => $reader->forAction($method, 'act'),
+            'class' => static fn (): AccessRequirements => $reader->forAction($class, 'act'),
+            'a bare login next to an opt-out' => static fn (): AccessRequirements => $reader->forAction($loginOnly, 'act'),
+            'first-class callable of the method' => static fn (): AccessRequirements => $reader->forCallable($method->act(...)),
+        ] as $case => $read) {
+            try {
+                $read();
+                self::fail($case . ' must be refused');
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString('login: false', $logicException->getMessage(), $case);
+            }
+        }
+    }
+
+    #[Test]
+    public function aSingleOptOutThatDeclaresACapabilityIsRefused(): void
+    {
+        $reader = new AccessRequirementReader();
+        $closure = #[Auth(login: false, capabilities: ['x'])] static fn (): null => null;
+
+        $this->expectException(LogicException::class);
+
+        $reader->forCallable($closure);
+    }
+
+    #[Test]
+    public function anOptOutNextToAProtectingDeclarationOnAnAncestorIsRefusedToo(): void
+    {
+        $child = new class extends ContradictoryParent {};
+
+        $this->expectException(LogicException::class);
+
+        (new AccessRequirementReader())->forAction($child, 'act');
+    }
+
+    #[Test]
+    public function anAnonymousClosureInsideAProtectedClassReadsOnlyItsOwnAttributes(): void
+    {
+        $closure = (new ClosureFactory())->anonymous();
+
+        self::assertSame(AccessSource::Undeclared, (new AccessRequirementReader())->forCallable($closure)->source, 'it inherits nothing from the class it was written in');
+    }
+
+    #[Test]
+    public function aNamedFunctionIsReadFromItsOwnAttributes(): void
+    {
+        require_once __DIR__ . '/../Fixture/AccessReview/functions.php';
+
+        self::assertSame(AccessSource::Undeclared, (new AccessRequirementReader())->forCallable('Middag\Framework\Tests\Http\Fixture\AccessReview\plainFunction')->source);
     }
 
     #[Test]

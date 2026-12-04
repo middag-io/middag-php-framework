@@ -23,6 +23,7 @@ use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionFunction;
 use ReflectionFunctionAbstract;
+use ReflectionMethod;
 
 /**
  * The only code that reads `#[Auth]` (FW-020, The requirement reader).
@@ -39,11 +40,15 @@ use ReflectionFunctionAbstract;
  * - **Join.** Declarations are joined, never overridden: login is required if
  *   any declaration requires it, and the capability requirements are the union
  *   of all of them, each with the scope of the declaration that brought it.
+ * - A target that carries an opt-out and a protecting declaration (two
+ *   `#[Auth]` on the method, the class or the closure, one `login: false`) is
+ *   refused with a `LogicException`: the protection would be dropped silently.
  * - `#[Auth]` on an interface is refused with a `LogicException`.
  *
  * Any callable the route resolves is read. A callable of a controller action is
- * read as that action; an anonymous closure, or a function, is read from its own
- * attributes only. No handler needs an interface to be gated.
+ * read as that action, a static one through the class it was called on; an
+ * anonymous closure, or a function, is read from its own attributes only. No
+ * handler needs an interface to be gated.
  *
  * @api
  */
@@ -57,7 +62,7 @@ final readonly class AccessRequirementReader
     }
 
     /**
-     * @throws LogicException when an implemented interface declares #[Auth]
+     * @throws LogicException when an implemented interface declares #[Auth], or a target mixes an opt-out with a protecting declaration
      */
     public function forCallable(mixed $controller, ?ReflectionFunctionAbstract $reflector = null): AccessRequirements
     {
@@ -75,7 +80,7 @@ final readonly class AccessRequirementReader
             $function = $reflector instanceof ReflectionFunction ? $reflector : new ReflectionFunction($controller);
             $action = $this->closureAction($function);
 
-            return null === $action ? $this->fromAttributes($function->getAttributes(Auth::class)) : $this->forAction($action[0], $action[1]);
+            return null === $action ? $this->fromAttributes($function->getAttributes(Auth::class), 'closure') : $this->forAction($action[0], $action[1]);
         }
 
         if (is_object($controller) && method_exists($controller, '__invoke')) {
@@ -83,14 +88,14 @@ final readonly class AccessRequirementReader
         }
 
         if (is_string($controller) && function_exists($controller)) {
-            return $this->fromAttributes((new ReflectionFunction($controller))->getAttributes(Auth::class));
+            return $this->fromAttributes((new ReflectionFunction($controller))->getAttributes(Auth::class), sprintf('function %s()', $controller));
         }
 
         throw new LogicException(sprintf('The access of a %s handler cannot be read; route a controller action, an invokable or a closure.', get_debug_type($controller)));
     }
 
     /**
-     * @throws LogicException when an implemented interface declares #[Auth]
+     * @throws LogicException when an implemented interface declares #[Auth], or a target mixes an opt-out with a protecting declaration
      */
     public function forAction(object|string $controller, string $method): AccessRequirements
     {
@@ -99,6 +104,12 @@ final readonly class AccessRequirementReader
         $class = new ReflectionClass($controller);
         $methods = $this->path->methodPrototypes($class, $method);
         $methodProtects = false;
+
+        // Every target is checked first, so no opt-out returns before a
+        // contradiction further up the path is seen.
+        foreach ([...$methods, ...$this->path->classLineage($class)] as $declaration) {
+            $this->refuseMixedTarget($declaration->getAttributes(Auth::class), $this->describe($declaration));
+        }
 
         foreach ($methods as $declaration) {
             foreach ($declaration->getAttributes(Auth::class) as $attribute) {
@@ -139,8 +150,10 @@ final readonly class AccessRequirementReader
      *
      * @param list<ReflectionAttribute<Auth>> $attributes
      */
-    private function fromAttributes(array $attributes): AccessRequirements
+    private function fromAttributes(array $attributes, string $target): AccessRequirements
     {
+        $this->refuseMixedTarget($attributes, $target);
+
         $protecting = [];
 
         foreach ($attributes as $attribute) {
@@ -152,6 +165,40 @@ final readonly class AccessRequirementReader
         }
 
         return [] === $protecting ? AccessRequirements::undeclared() : $this->join($protecting);
+    }
+
+    /**
+     * One target that opts out and also protects is a contradiction, and the
+     * opt-out would win silently: refuse it.
+     *
+     * @param list<ReflectionAttribute<Auth>> $attributes the #[Auth] of one target
+     */
+    private function refuseMixedTarget(array $attributes, string $target): void
+    {
+        $optsOut = false;
+        $protects = false;
+
+        foreach ($attributes as $attribute) {
+            if ($attribute->newInstance()->login) {
+                $protects = true;
+            } else {
+                $optsOut = true;
+            }
+        }
+
+        if ($optsOut && $protects) {
+            throw new LogicException(sprintf('%s declares #[Auth(login: false)] next to an #[Auth] that protects it; declare one or the other.', $target));
+        }
+    }
+
+    /**
+     * @param ReflectionClass<object>|ReflectionMethod $declaration
+     */
+    private function describe(ReflectionClass|ReflectionMethod $declaration): string
+    {
+        return $declaration instanceof ReflectionMethod
+            ? sprintf('%s::%s()', $declaration->getDeclaringClass()->getName(), $declaration->getName())
+            : $declaration->getName();
     }
 
     /**
@@ -204,20 +251,21 @@ final readonly class AccessRequirementReader
      */
     private function closureAction(ReflectionFunction $function): ?array
     {
-        $name = $function->getName();
-
-        // An anonymous closure is "{closure}" (PHP 8.3, namespaced as
-        // "Ns\{closure}") or "{closure:file:line}" (PHP 8.4 on).
-        if (str_contains($name, '{closure')) {
+        if ($function->isAnonymous()) {
             return null;
         }
 
+        $name = $function->getName();
         $bound = $function->getClosureThis();
-        $scope = $function->getClosureScopeClass();
 
         if (is_object($bound)) {
             return [$bound, $name];
         }
+
+        // A static action reached through a subclass is read through that
+        // subclass (the class it was called on), not through the class that
+        // declares the method: the subclass carries its own #[Auth].
+        $scope = $function->getClosureCalledClass() ?? $function->getClosureScopeClass();
 
         if ($scope instanceof ReflectionClass) {
             return [$scope->getName(), $name];

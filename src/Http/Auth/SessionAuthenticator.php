@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Auth;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\SessionInterface;
 
@@ -39,8 +40,15 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
         private string $loginPath = '/login',
     ) {}
 
+    /**
+     * @throws InvalidArgumentException when the id is an empty string
+     */
     public function login(int|string $userId, array $attributes = []): void
     {
+        if ('' === $userId) {
+            throw new InvalidArgumentException('The user id of a login cannot be an empty string.');
+        }
+
         // Rotate the session id before persisting the identity to defeat
         // session fixation: any id fixed by an attacker pre-login must not
         // carry over into the authenticated session.

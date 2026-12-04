@@ -43,13 +43,13 @@ final class AuthTest extends TestCase
     public function constructorWithCustomValues(): void
     {
         $auth = new Auth(
-            login: false,
+            login: true,
             capabilities: ['mod/helico:manage', 'mod/helico:view'],
             context: 'module',
             instanceId: 42,
         );
 
-        $this->assertFalse($auth->login);
+        $this->assertTrue($auth->login);
         $this->assertSame(['mod/helico:manage', 'mod/helico:view'], $auth->capabilities);
         $this->assertSame('module', $auth->context);
         $this->assertSame(42, $auth->instanceId);

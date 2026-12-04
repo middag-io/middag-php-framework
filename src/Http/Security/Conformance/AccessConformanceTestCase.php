@@ -42,6 +42,17 @@ abstract class AccessConformanceTestCase extends AccessInvariantConformanceTestC
     }
 
     #[Test]
+    final public function aGuestUserIsNotAuthenticated(): void
+    {
+        $this->actAsGuest();
+
+        $this->assertFalse($this->authenticator()->check(), 'a guest is not an authenticated user');
+        $this->assertNull($this->authenticator()->id());
+        $this->assertSame(AccessOutcome::LoginRequired, $this->decide($this->declared($this->requirement('known.capability'))));
+        $this->assertSame(AccessOutcome::LoginRequired, $this->decide(AccessRequirements::undeclared()));
+    }
+
+    #[Test]
     final public function anAuthenticatedCallerWithoutTheCapabilityIsDenied(): void
     {
         $this->actAsUser(1, ['another.capability']);

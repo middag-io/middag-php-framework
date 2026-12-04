@@ -92,8 +92,8 @@ final readonly class ActionAttributeReader
      *   shape Symfony's resolver returns for a static action) read as they are;
      * - a named closure bound to a controller (a first-class callable of one of
      *   its actions, `__call` included) stands for `[controller, action]`;
-     * - a closure that declares `#[Middleware]` is refused: the declaration
-     *   would be silently ignored;
+     * - a closure, or a function routed by name, that declares `#[Middleware]`
+     *   is refused: the declaration would be silently ignored;
      * - a named closure of a controller class (static actions,
      *   `__callStatic`) is refused: it has no instance to read.
      *
@@ -121,6 +121,12 @@ final readonly class ActionAttributeReader
             return [$controller, '__invoke'];
         }
 
+        // A named function routed by its name has no path the middleware
+        // listener can read either: refuse a #[Middleware] on it as on a closure.
+        if (is_string($controller) && function_exists($controller) && [] !== (new ReflectionFunction($controller))->getAttributes(Middleware::class)) {
+            throw new LogicException(sprintf('The function %s() declares #[Middleware], which is read only on a controller action; declare the middleware on a controller action or in the route defaults.', $controller));
+        }
+
         return null;
     }
 
@@ -132,8 +138,8 @@ final readonly class ActionAttributeReader
         $function = new ReflectionFunction($closure);
         $name = $function->getName();
         $bound = $function->getClosureThis();
-        $scope = $function->getClosureScopeClass();
-        $named = !str_contains($name, '{closure') || $this->answersName($bound, $scope, $name);
+        $scope = $function->getClosureCalledClass() ?? $function->getClosureScopeClass();
+        $named = !$function->isAnonymous();
 
         // A named closure bound to a controller is one of its actions.
         if ($named && $bound instanceof ControllerInterface) {
@@ -143,7 +149,7 @@ final readonly class ActionAttributeReader
         // A closure is not on a path the middleware listener can read, so a
         // #[Middleware] declared on one would be silently ignored: refuse it.
         if ([] !== $function->getAttributes(Middleware::class)) {
-            throw new LogicException('A closure handler declares #[Middleware], but closures are not gated; protect the route with middleware.');
+            throw new LogicException('A closure handler declares #[Middleware], which is read only on a controller action; declare the middleware on a controller action or in the route defaults.');
         }
 
         // A named closure of a controller class (a static action, `__callStatic`)
@@ -158,20 +164,5 @@ final readonly class ActionAttributeReader
         }
 
         return null;
-    }
-
-    /**
-     * Whether the closure's bound object or scope answers `$name` itself, by a
-     * real method or by `__call`/`__callStatic` (so a "{closure}" name is not
-     * proof of an anonymous function).
-     *
-     * @param null|ReflectionClass<object> $scope
-     */
-    private function answersName(?object $bound, ?ReflectionClass $scope, string $name): bool
-    {
-        $class = is_object($bound) ? new ReflectionClass($bound) : $scope;
-
-        return $class instanceof ReflectionClass
-            && ($class->hasMethod($name) || $class->hasMethod('__call') || $class->hasMethod('__callStatic'));
     }
 }

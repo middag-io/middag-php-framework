@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Architecture;
 
 use Middag\Framework\Http\Security\AccessGate;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -21,15 +22,20 @@ use RecursiveIteratorIterator;
 use ReflectionClass;
 
 /**
- * Only the access gate calls the authenticator and the capability checker to
- * decide access: no other class under `src/` calls `check()` on a variable typed
- * as `AuthenticatorInterface`, or `isGranted()` on one typed as
- * `CapabilityCheckerInterface`. A second place that decides would be a second
- * order of checks.
+ * Only the access gate decides access with the authenticator and the capability
+ * checker. Two rules, neither of which depends on how the code is written:
  *
- * The scan reads the tokens of each file: it finds the variables, properties
- * and promoted constructor parameters declared with the port type, then looks
- * for a call of the deciding method on any of them.
+ * - **A closed list of files may name the ports.** A file under `src/` that
+ *   mentions `AuthenticatorInterface`, `CapabilityCheckerInterface` or one of
+ *   their standalone implementations (an import, a class-string, a type, in any
+ *   spelling) and is not on the list fails. A new file joins the list by review.
+ * - **No other file calls the deciding methods by name.** Outside the gate, the
+ *   standalone checker (which answers from the authenticator it is built on) and
+ *   the conformance kit, no `->check(` or `->isGranted(` appears under `src/`.
+ *
+ * A second place that decides would be a second order of checks.
+ *
+ * The scan reads the tokens of each file, comments and string literals left out.
  *
  * @internal
  */
@@ -37,71 +43,132 @@ use ReflectionClass;
 final class AccessDecisionSingleSourceTest extends TestCase
 {
     /**
-     * Port implementations that answer a capability from the state of the
-     * authenticator they are built on. They are the checker, not a second place
-     * that decides access: the gate still asks them, and only it.
+     * Every file allowed to name the ports: the two contracts, the gate and its
+     * callers that bind or hand the ports over, the standalone implementations
+     * and what reads the authenticator's identity, and the conformance kit.
      */
-    private const array PORT_IMPLEMENTATIONS = [
+    private const array MAY_NAME_THE_PORTS = [
+        'Http/Auth/SessionAuthenticator.php',
         'Http/Auth/SessionCapabilityChecker.php',
+        'Http/Auth/SessionUserContextResolver.php',
+        'Http/Contract/AuthenticatorInterface.php',
+        'Http/Contract/CapabilityCheckerInterface.php',
+        'Http/DependencyInjection/AccessConfigurationPass.php',
+        'Http/EventListener/RouteAccessListener.php',
+        'Http/HttpKernelFactory.php',
+        'Http/Security/AccessGate.php',
+        'Http/Security/Conformance/AccessConformanceFixture.php',
+        'Http/Security/Conformance/AccessConformanceTestCase.php',
+        'Http/Security/Conformance/UnknownCapabilityDeniesConformanceTestCase.php',
     ];
 
+    /**
+     * Files that call the deciding methods: the gate, the standalone checker
+     * (it answers a capability from the state of the authenticator it is built
+     * on, and only the gate asks it) and the conformance kit, which asserts the
+     * state of the host's own port and decides no request.
+     */
+    private const array MAY_CALL_THE_DECIDING_METHODS = [
+        'Http/Auth/SessionCapabilityChecker.php',
+        'Http/Security/AccessGate.php',
+    ];
+
+    private const string PORT_TOKEN = '/(?<![\w])(?:AuthenticatorInterface|CapabilityCheckerInterface|SessionAuthenticator|SessionCapabilityChecker)(?![\w])/';
+
+    private const string DECIDING_CALL = '/->\s*(?:check|isGranted)\s*\(/';
+
     #[Test]
-    public function onlyTheGateCallsTheAuthenticatorAndTheCapabilityChecker(): void
+    public function onlyTheListedFilesNameThePorts(): void
     {
-        $root = dirname(__DIR__, 2) . '/src';
-        $gate = 'Http/Security/AccessGate.php';
         $offenders = [];
 
-        self::assertFileExists($root . '/' . $gate);
+        foreach ($this->sources() as $relative => $code) {
+            if (1 === preg_match(self::PORT_TOKEN, $code) && !in_array($relative, self::MAY_NAME_THE_PORTS, true)) {
+                $offenders[] = $relative;
+            }
+        }
+
+        self::assertSame([], $offenders, 'a file that names the authenticator or the capability checker must be on the list, or go through AccessGate');
+    }
+
+    #[Test]
+    public function onlyTheGateTheStandaloneCheckerAndTheKitCallTheDecidingMethods(): void
+    {
+        $offenders = [];
+
+        foreach ($this->sources() as $relative => $code) {
+            if (1 !== preg_match(self::DECIDING_CALL, $code)) {
+                continue;
+            }
+
+            if (in_array($relative, self::MAY_CALL_THE_DECIDING_METHODS, true) || str_starts_with($relative, 'Http/Security/Conformance/')) {
+                continue;
+            }
+
+            $offenders[] = $relative;
+        }
+
+        self::assertSame([], $offenders, 'only AccessGate decides access with ->check() and ->isGranted()');
+    }
+
+    #[Test]
+    public function theListsPointAtFilesThatExist(): void
+    {
+        $root = dirname(__DIR__, 2) . '/src/';
+
+        foreach ([...self::MAY_NAME_THE_PORTS, ...self::MAY_CALL_THE_DECIDING_METHODS] as $relative) {
+            self::assertFileExists($root . $relative);
+        }
+
         self::assertSame('AccessGate', (new ReflectionClass(AccessGate::class))->getShortName());
+    }
+
+    #[Test]
+    #[DataProvider('provideSecondSources')]
+    public function theScansSeeASecondSourceInAnyForm(string $source): void
+    {
+        $code = $this->withoutCommentsAndStrings($source);
+
+        self::assertTrue(
+            1 === preg_match(self::PORT_TOKEN, $code) || 1 === preg_match(self::DECIDING_CALL, $code),
+            'a second source of the decision is flagged by one of the two rules',
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideSecondSources(): iterable
+    {
+        yield 'union type' => ['<?php final class X { public function __construct(private AuthenticatorInterface|null $a) {} }'];
+
+        yield 'alias import' => ['<?php use Middag\Framework\Http\Contract\AuthenticatorInterface as Authn; final class X {}'];
+
+        yield 'concrete type' => ['<?php final class X { public function __construct(private SessionAuthenticator $a) {} }'];
+
+        yield 'container lookup' => ['<?php final class X { public function f($c): bool { return $c->get(AuthenticatorInterface::class)->check(); } }'];
+
+        yield 'intersection type' => ['<?php final class X { public function __construct(private CapabilityCheckerInterface&\Countable $a) {} }'];
+
+        yield 'untyped call' => ['<?php final class X { public function f($a): bool { $x = $a; return $x?->isGranted(1); } }'];
+    }
+
+    /**
+     * @return iterable<string, string>
+     */
+    private function sources(): iterable
+    {
+        $root = dirname(__DIR__, 2) . '/src';
+
+        self::assertDirectoryExists($root);
 
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root)) as $file) {
             if (!$file->isFile() || 'php' !== $file->getExtension()) {
                 continue;
             }
 
-            $relative = substr($file->getPathname(), strlen($root) + 1);
-
-            // The conformance kit asserts the state of the host's own port (it
-            // tests the authenticator, it decides no request), so it is out of
-            // the scan as the port implementations are.
-            if ($relative === $gate || in_array($relative, self::PORT_IMPLEMENTATIONS, true) || str_starts_with($relative, 'Http/Security/Conformance/')) {
-                continue;
-            }
-
-            $code = $this->withoutCommentsAndStrings((string) file_get_contents($file->getPathname()));
-
-            foreach ([['AuthenticatorInterface', 'check'], ['CapabilityCheckerInterface', 'isGranted']] as [$type, $method]) {
-                foreach ($this->variablesTypedAs($code, $type) as $variable) {
-                    $call = '/\$(?:this\s*->\s*)?' . preg_quote($variable, '/') . '\s*\??->\s*' . $method . '\s*\(/';
-
-                    if (1 === preg_match($call, $code)) {
-                        $offenders[] = $relative . ' calls ' . $type . '::' . $method . '() on $' . $variable;
-                    }
-                }
-            }
+            yield substr($file->getPathname(), strlen($root) + 1) => $this->withoutCommentsAndStrings((string) file_get_contents($file->getPathname()));
         }
-
-        self::assertSame([], $offenders, 'only AccessGate decides access with the authenticator and the capability checker');
-    }
-
-    #[Test]
-    public function theScanSeesACallItShouldFlag(): void
-    {
-        $code = $this->withoutCommentsAndStrings('<?php final class X { public function __construct(private ?AuthenticatorInterface $auth) {} public function f(): bool { return $this->auth?->check(); } }');
-
-        self::assertSame(['auth'], $this->variablesTypedAs($code, 'AuthenticatorInterface'));
-        self::assertMatchesRegularExpression('/\$(?:this\s*->\s*)?auth\s*\??->\s*check\s*\(/', $code);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function variablesTypedAs(string $code, string $type): array
-    {
-        preg_match_all('/(?<![\w\\\])(?:\\\?[\w\\\]*\\\)?' . $type . '\s+(?:\.\.\.)?\$(\w+)/', $code, $matches);
-
-        return array_values(array_unique($matches[1]));
     }
 
     private function withoutCommentsAndStrings(string $code): string

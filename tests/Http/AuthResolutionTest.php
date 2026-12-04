@@ -559,7 +559,7 @@ final class AuthResolutionTest extends TestCase
         $body = $this->dispatchDebug($handler);
 
         self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('closures are not gated', (string) ($body['debug']['message'] ?? ''));
+        self::assertStringContainsString('read only on a controller action', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
