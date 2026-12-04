@@ -200,7 +200,7 @@ The framework's reference page for this ADR lists the three treatments.
 
 - **Input.** `input()` merges the query string and the body, and **the body wins**: `$request->getPayload()->all() + $request->query->all()`. This is Laravel's `$this->getInputSource()->all() + $this->query->all()`. `getPayload()` reads the form body, or decodes JSON when the body is JSON. A malformed or non-array JSON body is Symfony's `JsonException` (a `RequestExceptionInterface`), which the kernel turns into a 400. An empty body falls back to the query string.
 - **Normalization.** Applied inside `input()`, in Laravel's order: trim, then `''` to `null`.
-  - Trim removes whitespace and the invisible characters that `Illuminate\Support\Str::trim()` removes. The keys `password`, `current_password` and `password_confirmation` are never trimmed (Laravel's default `$except`). A subclass extends the list with `protected array $trimExcept`.
+  - Trim is `Illuminate\Support\Str::trim()`: whitespace, the invisible characters and `" \n\r\t\v\0"` are removed, with Laravel's linear expression (`StringTrimmer`). The `$except` keys are matched as `Str::is()` does. The keys `password`, `current_password` and `password_confirmation` are never trimmed (Laravel's default `$except`). A subclass extends the list with `protected array $trimExcept`.
   - Both steps run on nested arrays.
 - **Rules.** `rules()` returns `array<string, Constraint|list<Constraint>>` and runs as an `Assert\Collection` with extra fields allowed. `validated()` returns only the declared fields.
 - **Failure.** `validate()` throws `MiddagValidationException`, so it takes the response path above.
@@ -209,7 +209,7 @@ The framework's reference page for this ADR lists the three treatments.
   2. Authorization is `#[Auth]` on the action (FW-020). There is no `authorize()`.
   3. A failure is the 422 body or the Inertia flash and a 303 back. There are no `$redirect`, `$redirectRoute` or `$errorBag` properties and no redirect-back configuration. The error bag comes from `X-Inertia-Error-Bag`.
   4. Uploaded files are not part of `input()` or of the validated data. Use `#[MapUploadedFile]` or `$request->files`.
-- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` and the form engine are not affected. A DTO relies on the treatment in the previous section.
+- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` is not affected; a DTO relies on the treatment in the previous section. The form engine does not use `input()` either: it has its own normalization, `InputNormalizer` (FW-003), which trims with the same `StringTrimmer`.
 - **URL data.** The URL is part of the input, as in Laravel. The docblock and the reference page say so and tell the author to declare every field the action reads.
 
 ### The form engine
