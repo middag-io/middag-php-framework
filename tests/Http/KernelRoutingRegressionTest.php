@@ -248,10 +248,15 @@ final class KernelRoutingRegressionTest extends TestCase
     private function routes(?ContainerBuilder $container = null): RouteCollection
     {
         $routes = new RouteCollection();
+        $controllers = [CatalogController::class, AccountController::class, StatusController::class];
         $container ??= new ContainerBuilder();
         $loader = new RouteLoader();
 
-        foreach ([CatalogController::class, AccountController::class, StatusController::class] as $controller) {
+        foreach ($controllers as $controller) {
+            if (!$container->has($controller)) {
+                $container->register($controller)->setAutowired(true)->setAutoconfigured(true)->setPublic(true);
+            }
+
             $loader->loadRoutes($routes, $container, $controller);
         }
 

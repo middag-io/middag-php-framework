@@ -18,13 +18,13 @@ use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
 use Middag\Framework\Tests\Http\Fixture\CorsController;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
@@ -47,7 +47,7 @@ final class KernelRouteConditionTest extends TestCase
     public function anAttributeConditionSeesTheRequestHeaders(): void
     {
         $routes = new RouteCollection();
-        $container = new ContainerBuilder();
+        $container = ControllerServices::builder(RouteArgumentsController::class);
         (new RouteLoader())->loadRoutes($routes, $container, RouteArgumentsController::class);
         $kernel = ContainerKernel::build($routes, [RouteArgumentsController::class], container: $container);
 

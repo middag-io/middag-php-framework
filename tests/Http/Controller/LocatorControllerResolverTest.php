@@ -18,10 +18,10 @@ use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ContainerlessController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\Greeter;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
+use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -119,7 +119,7 @@ final class LocatorControllerResolverTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Route "static_action": the action');
 
-        (new RouteLoader())->loadRoutes(new RouteCollection(), new ContainerBuilder(), StaticActionController::class);
+        (new RouteLoader())->loadRoutes(new RouteCollection(), ControllerServices::builder(StaticActionController::class), StaticActionController::class);
     }
 
     #[Test]
