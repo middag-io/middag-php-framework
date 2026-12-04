@@ -12,30 +12,31 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence\Fixture;
 
-use Middag\Framework\Persistence\Contract\CastInterface;
+use Middag\Framework\Persistence\Contract\CastsAttributes;
+use Middag\Framework\Persistence\Model;
 
 /**
- * Custom cast with a required constructor dependency: it can only be built by a
- * container. Exercises the container instantiation path (the `new` fallback
- * would fatal on the missing argument).
+ * A cast with a required constructor argument: only a container can build it.
  *
  * @internal
  */
-final readonly class PrefixCast implements CastInterface
+final readonly class PrefixCast implements CastsAttributes
 {
     public function __construct(private string $prefix) {}
 
-    public function get(mixed $value): string
+    public function get(Model $model, string $key, mixed $value, array $attributes): ?string
     {
-        return $this->prefix . $value;
+        return $value === null ? null : $this->prefix . $value;
     }
 
-    public function set(mixed $value): string
+    public function set(Model $model, string $key, mixed $value, array $attributes): ?string
     {
-        $prefixLength = strlen($this->prefix);
+        if ($value === null) {
+            return null;
+        }
 
         return str_starts_with((string) $value, $this->prefix)
-            ? substr((string) $value, $prefixLength)
+            ? substr((string) $value, strlen($this->prefix))
             : (string) $value;
     }
 }

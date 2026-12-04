@@ -18,12 +18,13 @@ use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\Page;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\Relation;
+use Middag\Framework\Persistence\Scope\Scope;
 
 /**
  * Model-aware query wrapper (the Eloquent\Builder analog).
  *
- * Wraps an immutable {@see QueryBuilder} and a prototype model: fluent methods
- * rebind the underlying builder and return $this, while the terminals hydrate
+ * Wraps a mutable {@see QueryBuilder} and a prototype model: fluent methods
+ * change the underlying builder and return $this, while the terminals hydrate
  * raw rows into model instances. This is what makes Widget::where(...)->get()
  * return Widget[] instead of plain arrays.
  *
@@ -37,6 +38,14 @@ final class ModelQuery
     private array $eagerLoad = [];
 
     /**
+     * The global scopes this query carries, by identifier. Model::newQuery()
+     * registers them; withoutGlobalScope() removes them.
+     *
+     * @var array<string, Closure|Scope>
+     */
+    private array $scopes = [];
+
+    /**
      * @param TModel $model
      */
     public function __construct(
@@ -46,8 +55,11 @@ final class ModelQuery
 
     /**
      * Dispatch a local scope: $query->active() invokes Model::scopeActive($query).
-     * The scope mutates this query (its fluent methods rebind the builder) and we
-     * return $this so calls keep chaining.
+     * The scope runs on this query and the call returns $this, so calls keep
+     * chaining. The conditions it adds are grouped, and the earlier ones too
+     * when they contain an `or`, so a local `orWhere()` cannot escape into the
+     * caller's conditions (`Eloquent\Builder::callNamedScope()` goes through
+     * `callScope()`).
      *
      * @param array<int, mixed> $parameters
      */
@@ -56,7 +68,9 @@ final class ModelQuery
         $scope = 'scope' . ucfirst($method);
 
         if (method_exists($this->model, $scope)) {
-            $this->model->{$scope}($this, ...$parameters); // @phpstan-ignore-line — dynamic local-scope dispatch on the model
+            $this->callScope(function () use ($scope, $parameters): void {
+                $this->model->{$scope}($this, ...$parameters); // @phpstan-ignore-line — dynamic local-scope dispatch on the model
+            });
 
             return $this;
         }
@@ -69,8 +83,16 @@ final class ModelQuery
         ));
     }
 
+    /**
+     * A cloned ModelQuery is independent: it gets a clone of the builder.
+     */
+    public function __clone()
+    {
+        $this->query = $this->query->clone();
+    }
+
     // ========================================================================
-    // FLUENT PASSTHROUGH (rebinds the immutable builder, returns $this)
+    // FLUENT PASSTHROUGH (the builder is mutable; returns $this)
     // ========================================================================
 
     public function where(Closure|Expression|string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
@@ -255,24 +277,68 @@ final class ModelQuery
     }
 
     // ========================================================================
-    // HYDRATING TERMINALS
+    // GLOBAL SCOPES
     // ========================================================================
 
     /**
-     * @return array<int, TModel>
+     * Register a global scope on this query (identifier and scope), as
+     * `Eloquent\Builder::withGlobalScope()`.
      */
-    public function get(): array
+    public function withGlobalScope(string $identifier, Closure|Scope $scope): static
     {
-        $models = array_map(
-            fn (array $row): Model => $this->model->newFromBuilder($row),
-            $this->query->get(),
-        );
+        $this->scopes[$identifier] = $scope;
 
-        if ($models !== [] && $this->eagerLoad !== []) {
-            return $this->eagerLoadRelations($models);
+        return $this;
+    }
+
+    /**
+     * Remove one global scope, by its class or its identifier, as
+     * `Eloquent\Builder::withoutGlobalScope()`.
+     */
+    public function withoutGlobalScope(Scope|string $scope): static
+    {
+        unset($this->scopes[is_string($scope) ? $scope : $scope::class]);
+
+        return $this;
+    }
+
+    /**
+     * Remove the given global scopes, or all of them with null, as
+     * `Eloquent\Builder::withoutGlobalScopes()`. Nothing else turns a scope off.
+     *
+     * @param null|array<int, Scope|string> $scopes
+     */
+    public function withoutGlobalScopes(?array $scopes = null): static
+    {
+        if ($scopes === null) {
+            $this->scopes = [];
+
+            return $this;
         }
 
-        return $models;
+        foreach ($scopes as $scope) {
+            $this->withoutGlobalScope($scope);
+        }
+
+        return $this;
+    }
+
+    // ========================================================================
+    // HYDRATING TERMINALS (every terminal applies the global scopes first)
+    // ========================================================================
+
+    /**
+     * @return Collection<int, TModel> built by the model's newCollection() hook
+     */
+    public function get(): Collection
+    {
+        $models = $this->hydrate($this->scoped()->get());
+
+        if ($models !== [] && $this->eagerLoad !== []) {
+            $models = $this->eagerLoadRelations($models);
+        }
+
+        return $this->model->newCollection($models);
     }
 
     /**
@@ -280,13 +346,13 @@ final class ModelQuery
      */
     public function first(): ?Model
     {
-        $row = $this->query->first();
+        $row = $this->scoped()->first();
 
         if ($row === null) {
             return null;
         }
 
-        $model = $this->model->newFromBuilder($row);
+        [$model] = $this->hydrate([$row]);
 
         if ($this->eagerLoad !== []) {
             $this->eagerLoadRelations([$model]);
@@ -300,9 +366,15 @@ final class ModelQuery
      */
     public function find(mixed $id): ?Model
     {
-        $row = $this->query->find($id, $this->model->getKeyName());
+        $row = $this->scoped()->find($id, $this->model->getKeyName());
 
-        return $row === null ? null : $this->model->newFromBuilder($row);
+        if ($row === null) {
+            return null;
+        }
+
+        [$model] = $this->hydrate([$row]);
+
+        return $model;
     }
 
     /**
@@ -310,39 +382,34 @@ final class ModelQuery
      */
     public function paginate(int $page, int $perPage): Page
     {
-        $result = $this->query->paginate($page, $perPage);
+        $result = $this->scoped()->paginate($page, $perPage);
 
-        $items = array_map(
-            fn (array $row): Model => $this->model->newFromBuilder($row),
-            $result->items(),
-        );
-
-        return new Page($items, $result->total(), $result->page(), $result->perpage());
+        return new Page($this->hydrate($result->items()), $result->total(), $result->page(), $result->perpage());
     }
 
     public function count(): int
     {
-        return $this->query->count();
+        return $this->scoped()->count();
     }
 
     public function sum(string $column): float|int
     {
-        return $this->query->sum($column);
+        return $this->scoped()->sum($column);
     }
 
     public function avg(string $column): float|int|null
     {
-        return $this->query->avg($column);
+        return $this->scoped()->avg($column);
     }
 
     public function min(string $column): mixed
     {
-        return $this->query->min($column);
+        return $this->scoped()->min($column);
     }
 
     public function max(string $column): mixed
     {
-        return $this->query->max($column);
+        return $this->scoped()->max($column);
     }
 
     /**
@@ -350,8 +417,10 @@ final class ModelQuery
      */
     public function cursor(): iterable
     {
-        foreach ($this->query->cursor() as $row) {
-            yield $this->model->newFromBuilder($row);
+        foreach ($this->scoped()->cursor() as $row) {
+            foreach ($this->hydrate([$row]) as $model) {
+                yield $model;
+            }
         }
     }
 
@@ -360,34 +429,29 @@ final class ModelQuery
      */
     public function lazy(int $chunkSize = 1000): iterable
     {
-        foreach ($this->query->lazy($chunkSize) as $row) {
-            yield $this->model->newFromBuilder($row);
+        foreach ($this->scoped()->lazy($chunkSize) as $row) {
+            foreach ($this->hydrate([$row]) as $model) {
+                yield $model;
+            }
         }
     }
 
     /**
-     * @param callable(array<int, TModel>): mixed $callback
+     * @param callable(Collection<int, TModel>): mixed $callback
      */
     public function chunk(int $size, callable $callback): bool
     {
-        return $this->query->chunk($size, function (array $rows) use ($callback) {
-            $models = array_map(
-                fn (array $row): Model => $this->model->newFromBuilder($row),
-                $rows,
-            );
-
-            return $callback($models);
-        });
+        return $this->scoped()->chunk($size, fn (array $rows) => $callback($this->model->newCollection($this->hydrate($rows))));
     }
 
     public function exists(): bool
     {
-        return $this->query->exists();
+        return $this->scoped()->exists();
     }
 
     public function value(string $column): mixed
     {
-        return $this->query->value($column);
+        return $this->scoped()->value($column);
     }
 
     /**
@@ -395,30 +459,41 @@ final class ModelQuery
      */
     public function pluck(string $column, ?string $key = null): array
     {
-        return $this->query->pluck($column, $key);
+        return $this->scoped()->pluck($column, $key);
     }
 
     /**
+     * Mass update. It fires no model event, because no model is loaded; global
+     * scopes apply (FW-013).
+     *
      * @param array<string, mixed> $values
      */
     public function update(array $values): int
     {
-        return $this->query->update($values);
+        return $this->scoped()->update($values);
     }
 
+    /**
+     * Mass delete. It fires no model event, because no model is loaded; global
+     * scopes apply (FW-013).
+     */
     public function delete(): int
     {
-        return $this->query->delete();
+        return $this->scoped()->delete();
     }
 
     public function toSql(): string
     {
-        return $this->query->toSql();
+        return $this->scoped()->toSql();
     }
 
+    /**
+     * The builder with the global scopes applied (a clone when any applies), as
+     * `Eloquent\Builder::toBase()`.
+     */
     public function toBuilder(): QueryBuilder
     {
-        return $this->query;
+        return $this->scoped();
     }
 
     /**
@@ -454,6 +529,71 @@ final class ModelQuery
             if ($relation instanceof Relation) {
                 $relation->addEagerConstraints($models);
                 $models = $relation->match($models, $relation->getEager(), $name);
+            }
+        }
+
+        return $models;
+    }
+
+    /**
+     * The builder a terminal runs: the query's own when it carries no global
+     * scope, else a clone with every scope applied, so a ModelQuery can be
+     * inspected and reused (`Eloquent\Builder::applyScopes()`).
+     */
+    private function scoped(): QueryBuilder
+    {
+        if ($this->scopes === []) {
+            return $this->query;
+        }
+
+        $copy = clone $this;
+        $copy->scopes = [];
+
+        foreach ($this->scopes as $scope) {
+            $copy->callScope(function () use ($copy, $scope): void {
+                if ($scope instanceof Scope) {
+                    $scope->apply($copy, $this->model);
+
+                    return;
+                }
+
+                $scope($copy, $this->model);
+            });
+        }
+
+        return $copy->query;
+    }
+
+    /**
+     * Run a scope and group the conditions it added (`Eloquent\Builder::callScope()`).
+     */
+    private function callScope(Closure $scope): void
+    {
+        $original = $this->query->countWheres();
+
+        $scope();
+
+        if ($this->query->countWheres() > $original) {
+            $this->query->nestWheresFrom($original);
+        }
+    }
+
+    /**
+     * Hydrate rows into models and fire `retrieved`. The dispatcher is asked
+     * once per call whether anyone listens, so a model with no listener costs
+     * a lookup per query and nothing per row.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     *
+     * @return array<int, TModel>
+     */
+    private function hydrate(array $rows): array
+    {
+        $models = array_map(fn (array $row): Model => $this->model->newFromBuilder($row), $rows);
+
+        if ($models !== [] && $this->model->isListeningForRetrieved()) {
+            foreach ($models as $model) {
+                $model->fireRetrieved();
             }
         }
 
