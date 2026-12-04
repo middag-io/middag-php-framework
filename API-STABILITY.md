@@ -219,6 +219,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Http
 
 - `Middag\Framework\Http\Attribute\Auth`
+- `Middag\Framework\Http\Attribute\Csrf`
 - `Middag\Framework\Http\Attribute\Cors`
 - `Middag\Framework\Http\Attribute\Middleware`
 - `Middag\Framework\Http\Auth\CapabilityReference`
@@ -283,8 +284,10 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase`
 - `Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase`
 - `Middag\Framework\Http\Security\CsrfTokenManager`
+- `Middag\Framework\Http\Security\CsrfTokenVerifierInterface`
 - `Middag\Framework\Http\Security\RouteAccessReport`
 - `Middag\Framework\Http\Security\RouteAccessRow`
+- `Middag\Framework\Http\Security\SafeRequest`
 - `Middag\Framework\Http\Security\TargetPath`
 - `Middag\Framework\Http\Session\ArraySession`
 - `Middag\Framework\Http\Session\FlashBag`

@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Http\Attribute;
+
+use Attribute;
+use InvalidArgumentException;
+
+/**
+ * The CSRF declaration of a route (FW-021).
+ *
+ * - `#[Csrf(disabled: true)]` opts the route out of the CSRF step of the access
+ *   gate (a webhook, a bearer-token API). It follows the path rule of
+ *   `#[Auth(login: false)]`: it counts only in the body of the concrete
+ *   controller class, on the class or on a method that class itself declares,
+ *   or on the closure itself. An opt-out on an ancestor, in a trait or on an
+ *   inherited method is ignored, so a descendant keeps its check.
+ * - `#[Csrf(id: 'delete_user')]` makes the route check the token of that id.
+ *   The id is read class first, method last, and the method wins.
+ *
+ * @api
+ */
+#[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD | Attribute::TARGET_FUNCTION)]
+final readonly class Csrf
+{
+    public const string DEFAULT_ID = 'middag';
+
+    public function __construct(
+        public string $id = self::DEFAULT_ID,
+        public bool $disabled = false,
+    ) {
+        if ('' === $id) {
+            throw new InvalidArgumentException('A CSRF token id cannot be empty.');
+        }
+    }
+}
