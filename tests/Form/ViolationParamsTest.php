@@ -158,6 +158,16 @@ final class ViolationParamsTest extends TestCase
         self::assertStringNotContainsString('/tmp/phpAbC123', (string) json_encode($message));
     }
 
+    #[Test]
+    public function maskingNeverDamagesTheDigitsOfAConstant(): void
+    {
+        $violations = Validation::createValidator()->validate(1, new Assert\GreaterThan(10));
+        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+
+        self::assertSame('This value should be greater than 10.', $message->message);
+        self::assertSame('10', $message->params['compared_value']);
+    }
+
     private function messageFor(object $field, string $value): FieldMessage
     {
         $name = $field->name();
