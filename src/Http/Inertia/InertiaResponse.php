@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Inertia;
 
 use Closure;
 use JsonSerializable;
+use LogicException;
 use Middag\Framework\Http\Contract\DeferrableInterface;
 use Middag\Framework\Http\Contract\IgnoreFirstLoadInterface;
 use Middag\Framework\Http\Contract\MergeableInterface;
@@ -89,7 +90,11 @@ final class InertiaResponse
         private readonly array $props = [],
         private ?Request $request = null
     ) {
-        $this->request = $request ?: Request::createFromGlobals();
+        $this->request ??= InertiaFactory::currentRequest();
+
+        if (!$this->request instanceof Request) {
+            throw new LogicException('An Inertia response needs the dispatched request: render it while the kernel handles a request, or pass the request explicitly.');
+        }
     }
 
     /**

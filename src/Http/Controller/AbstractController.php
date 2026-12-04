@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
+use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Session\FlashBag;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -186,15 +187,7 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
      */
     protected function isJson(): bool
     {
-        if (!$this->request instanceof Request) {
-            return false;
-        }
-
-        if ($this->request->isXmlHttpRequest()) {
-            return true;
-        }
-
-        return str_contains((string) $this->request->headers->get('Accept', ''), 'application/json');
+        return $this->request instanceof Request && ExpectsJson::check($this->request);
     }
 
     /**
@@ -342,7 +335,7 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
      */
     protected function inertiaLocation(string $route, array $params = []): RedirectResponse|Response
     {
-        return InertiaAdapter::location($route, $params);
+        return InertiaAdapter::location($route, $params, $this->request);
     }
 
     /**

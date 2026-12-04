@@ -21,29 +21,34 @@ use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
  * The server side of the Inertia protocol that depends on the dispatched
- * request, on `kernel.response` (priority 20).
+ * request, on `kernel.response`, in two steps.
  *
- * - Every response varies on `X-Inertia`, so a shared cache never serves a JSON
- *   page object to a document navigation (or the reverse) for one URL.
- * - On an Inertia request, a 301 or 302 answer to a PUT, PATCH or DELETE is
- *   promoted to 303, so the client follows with a GET.
- * - On an Inertia GET whose `X-Inertia-Version` no longer matches the server's
+ * {@see self::upgradeRedirect()} (priority 20):
+ *
+ * - on an Inertia request, a 301 or 302 answer to a PUT, PATCH or DELETE is
+ *   promoted to 303, so the client follows with a GET; a redirect after a POST
+ *   keeps its status;
+ * - on an Inertia GET whose `X-Inertia-Version` no longer matches the server's
  *   asset version, the answer is a 409 with `X-Inertia-Location`, so the client
  *   does a full page visit.
  *
- * It reads the request from the event, never from the PHP globals.
+ * {@see self::addVary()} (priority -20, after `#[Cache]` on both Symfony lines):
+ * every response varies on `X-Inertia`, so a shared cache never serves a JSON
+ * page object to a document navigation (or the reverse) for one URL. It runs
+ * after the cache listener, whose `vary` option skips itself when the response
+ * already varies, so `#[Cache(vary: [...])]` keeps its own entries.
+ *
+ * Both read the request from the event, never from the PHP globals.
  *
  * @api
  */
-#[AsEventListener(event: KernelEvents::RESPONSE, priority: 20)]
 final class InertiaResponseListener
 {
-    public function __invoke(ResponseEvent $event): void
+    #[AsEventListener(event: KernelEvents::RESPONSE, method: 'upgradeRedirect', priority: 20)]
+    public function upgradeRedirect(ResponseEvent $event): void
     {
         $request = $event->getRequest();
         $response = $event->getResponse();
-
-        $this->varyOnInertia($response);
 
         if (!$request->headers->has('X-Inertia')) {
             return;
@@ -63,6 +68,12 @@ final class InertiaResponseListener
         ) {
             $response->setStatusCode(Response::HTTP_SEE_OTHER);
         }
+    }
+
+    #[AsEventListener(event: KernelEvents::RESPONSE, method: 'addVary', priority: -20)]
+    public function addVary(ResponseEvent $event): void
+    {
+        $this->varyOnInertia($event->getResponse());
     }
 
     private function versionMismatch(Request $request): bool

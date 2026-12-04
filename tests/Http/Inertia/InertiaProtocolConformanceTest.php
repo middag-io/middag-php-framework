@@ -266,7 +266,9 @@ final class InertiaProtocolConformanceTest extends TestCase
         $action ??= static fn (): Response => new Response('x', $status);
 
         $builder = (new KernelBuilder())->route('users', '/users', $action);
-        $builder->dispatcher->addListener(KernelEvents::RESPONSE, new InertiaResponseListener(), 20);
+        $listener = new InertiaResponseListener();
+        $builder->dispatcher->addListener(KernelEvents::RESPONSE, $listener->upgradeRedirect(...), 20);
+        $builder->dispatcher->addListener(KernelEvents::RESPONSE, $listener->addVary(...), -20);
 
         return $builder->build()->handle(Request::create('/users', $method, server: $server), HttpKernelInterface::MAIN_REQUEST, true);
     }
