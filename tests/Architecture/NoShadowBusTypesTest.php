@@ -35,8 +35,8 @@ final class NoShadowBusTypesTest extends TestCase
 {
     /**
      * The framework names that must not exist, by the part under
-     * `Middag\Framework\Bus\`. `Command\AbstractCommand` does not belong to the
-     * scheduler stage of FW-008 and is not on this list.
+     * `Middag\Framework\Bus\`: every type of the FW-008 "Not in the framework"
+     * table.
      */
     private const array NAMES = [
         'Attribute\AsCommandHandler',
@@ -63,6 +63,7 @@ final class NoShadowBusTypesTest extends TestCase
         'Schedule\ScheduleReader',
         'Schedule\CronFieldMatcher',
         'Contract\ScheduleReaderInterface',
+        'Command\AbstractCommand',
     ];
 
     #[Test]
