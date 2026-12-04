@@ -61,7 +61,7 @@ Own classes that mirror these components do not exist: no hasher interface or ha
 
 - **Contract.** `Symfony\Contracts\HttpClient\HttpClientInterface`. PSR-18 is derived: `HttpClientFactory::createPsr18(HttpClientInterface $client): Psr18Client` returns `new Psr18Client($client)`. `HttpClientFactory::create(array $options = [], ?string $baseUri = null, ?RetryStrategyInterface $retry = null, int $maxRetries = 3, bool $allowPrivateNetwork = false): HttpClientInterface` builds the standalone stack. `$allowPrivateNetwork` is the one opt-out of the destination guard, and it exists on the factory only: a product that calls a service on `10.x` or `localhost` builds its client with `true`, and no composition option or environment variable turns the guard off. Domain code type-hints `HttpClientInterface` (or `Psr\Http\Client\ClientInterface`); it never type-hints a framework class.
 - **Failure rules are Symfony's.** A transport failure or a refused destination throws `TransportExceptionInterface`. A 4xx or 5xx status throws when the content or status is read, unless `getContent(false)` is used. No adapter returns `null` or a decoded error body.
-- **Standalone default stack**, outermost first: `RetryableHttpClient` (only when a strategy is given) over `NoPrivateNetworkHttpClient` (left out only when `$allowPrivateNetwork` is true) over `HttpClient::create($options)`. The guard sits inside the retry decorator, so every retry attempt passes the guard again. The standalone composition does not set a proxy; with a proxy, the proxy resolves the host itself and must block private destinations on its own (the Symfony class says so in its docblock).
+- **Standalone default stack**, outermost first: `RetryableHttpClient` (only when a strategy is given) over `GuardedHttpClient` with `DefaultDestinationGuard` (the framework's own guard, because the kit's `$resolve` seam and the per-hop pin need it; left out only when `$allowPrivateNetwork` is true) over `HttpClient::create($options)`. The guard sits inside the retry decorator, so every retry attempt passes the guard again. The standalone composition does not set a proxy, and it sets the default option `no_proxy='*'` unless the caller passes `proxy`, because Symfony reads `HTTP_PROXY` in the CLI and the proxy would resolve the host itself and bypass the check (`HttpClientSsrfTest::theOptOutClientIgnoresTheProxyOfTheEnvironment`). With a proxy, the proxy resolves the host itself and must block private destinations on its own (the Symfony class says so in its docblock).
 - **Retry.** `RetryableHttpClient` with a `RetryStrategyInterface` is the one retry mechanism; the framework has no retry policy class. There is no retry by default: the factory adds `RetryableHttpClient` only when the product passes `$retry`. A product that wants Symfony's behaviour passes `new GenericRetryStrategy()`, whose defaults are `DEFAULT_RETRY_STATUS_CODES` (423, 425, 429, 502 and 503 retry for any method; transport errors, 500, 504, 507 and 510 retry for idempotent methods only), delay 1000 ms, multiplier 2.0 and jitter 0.1. A product passes its own `GenericRetryStrategy` arguments for a cap (`maxDelayMs`) or other codes. A `Retry-After` header wins over the strategy delay (`RetryableHttpClient.php:158` and `:178`), as the server knows its own limit. With the default `GenericRetryStrategy`, a POST is not retried on a transport error, 500 or 504.
 - **Host decorator.** A host guards destinations with `Middag\Framework\Http\Client\GuardedHttpClient` (`@api`, `final`, implements `HttpClientInterface` and `ResetInterface`), configured with a host `DestinationGuardInterface`:
 
@@ -225,42 +225,42 @@ Every row runs on the 7.4 and 8.1 CI jobs. The kit classes live in `src/` `Confo
 
 | Clause | Test | State |
 |---|---|---|
-| The hasher port is Symfony's interface; the default is Symfony's `NativePasswordHasher`; the framework has no hasher type | tests/Security/PasswordHasherBindingTest | planned |
-| bcrypt pre-hash: a password over 72 bytes and a password with NUL verify only against themselves, in `hash()` and `verify()` | tests/Security/PasswordHasherParityTest | planned |
-| Input over 4096 bytes: `hash()` throws `InvalidPasswordException`, `verify()` is false, a DTO password field gives 422 | tests/Security/PasswordLengthLimitTest (a multibyte password counted in bytes gives 422, not `InvalidPasswordException`) | planned |
+| The hasher port is Symfony's interface; the default is Symfony's `NativePasswordHasher`; the framework has no hasher type | tests/Security/PasswordHasherBindingTest | implemented |
+| bcrypt pre-hash: a password over 72 bytes and a password with NUL verify only against themselves, in `hash()` and `verify()` | tests/Security/PasswordHasherParityTest | implemented |
+| Input over 4096 bytes: `hash()` throws `InvalidPasswordException`, `verify()` is false, a DTO password field gives 422 | tests/Security/PasswordLengthLimitTest (a multibyte password counted in bytes gives 422, not `InvalidPasswordException`) | implemented |
 | Authenticators call `needsRehash()` after a successful verify | tests/Security/PasswordRehashOnLoginTest | planned |
-| Required packages (including `egulias/email-validator` `^4.0`) are in `composer.json` `require`, the Symfony ones with `^7.4 \|\| ^8.1` | tests/Tooling/RequiredPackagesTest | planned |
-| The default mailer is `Mailer` over `null://null` and `send()` does not throw | tests/Mail/StandaloneNullTransportTest | planned |
-| A host transport refuses CR/LF in the subject and in header values with `TransportException`, before sending (the Symfony `Email` itself does not throw for a subject) | tests/Mail/MailHeaderInjectionTest | planned |
-| A host transport refuses a `RawMessage` that is not an `Email` before sending | tests/Mail/HostTransportRejectsRawMessageTest | planned |
-| A host transport refuses an envelope recipient outside `acceptedRecipients()` and sends nothing | tests/Mail/HostTransportRejectsUnsupportedRecipientsTest | planned |
-| Mail transport conformance for hosts (refusal rules, events fired, no silent drop) | `Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase`, run by tests/Conformance/MailTransportDefaultsTest | planned |
-| `HttpClientInterface` is the contract and `createPsr18()` derives a `Psr18Client` | tests/Http/Client/HttpClientFactoryContractTest | planned |
-| The standalone default blocks private destinations, on the first request and on a redirect hop; with `allowPrivateNetwork: true` it accepts them. Real HTTP, no validator stub | tests/Http/Client/HttpClientSsrfTest | planned |
-| A blocked destination and a transport failure throw `TransportExceptionInterface`; 4xx/5xx throws at `getContent()` | tests/Http/Client/FailureRulesAreSymfonyRulesTest | planned |
-| `GuardedHttpClient` pins the checked IP through `resolve` on the first request and on every redirect hop (a guard that answers differently the second time does not change the connection) | tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest | planned |
-| `GuardedHttpClient` drops `Authorization` and `Cookie` on a cross-origin redirect; 303 turns any method into GET (HEAD stays), 301 and 302 turn POST into GET; the body and `Content-Length`, `Content-Type` and `Transfer-Encoding` go; the caller's `max_redirects` is respected | tests/Http/Client/GuardedHttpClientRedirectSemanticsTest | planned |
+| Required packages (including `egulias/email-validator` `^4.0`) are in `composer.json` `require`, the Symfony ones with `^7.4 \|\| ^8.1` | tests/Tooling/RequiredPackagesTest | implemented |
+| The default mailer is `Mailer` over `null://null` and `send()` does not throw | tests/Mail/StandaloneNullTransportTest | implemented |
+| A host transport refuses CR/LF in the subject and in header values with `TransportException`, before sending (the Symfony `Email` itself does not throw for a subject) | tests/Mail/MailHeaderInjectionTest | implemented |
+| A host transport refuses a `RawMessage` that is not an `Email` before sending | tests/Mail/HostTransportRejectsRawMessageTest | implemented |
+| A host transport refuses an envelope recipient outside `acceptedRecipients()` and sends nothing | tests/Mail/HostTransportRejectsUnsupportedRecipientsTest | implemented |
+| Mail transport conformance for hosts (refusal rules, no silent drop; events come from `AbstractTransport::send()` and the kit has no dispatcher hook) | `Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase`, run by tests/Conformance/MailTransportDefaultsTest | implemented |
+| `HttpClientInterface` is the contract and `createPsr18()` derives a `Psr18Client` | tests/Http/Client/HttpClientFactoryContractTest | implemented |
+| The standalone default blocks private destinations, on the first request and on a redirect hop; with `allowPrivateNetwork: true` it accepts them. Real HTTP, no validator stub | tests/Http/Client/HttpClientSsrfTest | implemented |
+| A blocked destination and a transport failure throw `TransportExceptionInterface`; 4xx/5xx throws at `getContent()` | tests/Http/Client/FailureRulesAreSymfonyRulesTest | implemented |
+| `GuardedHttpClient` pins the checked IP through `resolve` on the first request and on every redirect hop (a guard that answers differently the second time does not change the connection) | tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest | implemented |
+| `GuardedHttpClient` drops `Authorization` and `Cookie` on a cross-origin redirect; 303 turns any method into GET (HEAD stays), 301 and 302 turn POST into GET; the body and `Content-Length`, `Content-Type` and `Transfer-Encoding` go; the caller's `max_redirects` is respected | tests/Http/Client/GuardedHttpClientRedirectSemanticsTest | implemented |
 | With a Moodle proxy active and the host outside `proxybypass`, `pin()` validates the URL only and `assertConnected()` accepts the proxy IP | `HttpClientDecoratorConformanceTestCase` (`proxyActive`), run by tests/Conformance/HttpClientDecoratorDefaultsTest | planned |
-| `GuardedHttpClient` calls `assertConnected()` for `primary_ip` | tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest | planned |
-| The installed `symfony/http-client` major is in the reviewed list kept next to `GuardedHttpClient` | tests/Http/Client/ReviewedVendorMajorTest | planned |
-| Destination guard conformance for hosts (SSRF ranges, `resolve` honoured by the transport, rebinding) | `Middag\Framework\Http\Client\Conformance\HttpClientDecoratorConformanceTestCase`, run by tests/Conformance/HttpClientDecoratorDefaultsTest | planned |
-| No retry without a strategy; with `GenericRetryStrategy` defaults, 503 with `Retry-After` is retried and a POST is not retried on 500, 504 or a transport error | tests/Http/Client/HttpRetryTest | planned |
-| Every retry attempt passes the guard again; `Retry-After` wins over the strategy delay | tests/Http/Client/RetryThroughGuardTest | planned |
-| `cache.app` serves PSR-16 and Contracts `CacheInterface`; a pool without Contracts support is wrapped in `ProxyAdapter`; `test` binds `ArrayAdapter`, other environments `FilesystemAdapter` | tests/Cache/CacheBindingTest | planned |
-| Host cache adapter conformance (TTL per item, clear by `enableVersioning()`, Contracts `get()` callback runs once) | `Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase`, run by tests/Conformance/CacheAdapterDefaultsTest | planned |
-| An adapter built with no area, where an area is required, throws and does not fall back to memory (the `createMisconfigured()` clause of `CacheAdapterConformanceTestCase`) | tests/Conformance/CacheAdapterDefaultsTest | planned |
-| The bound translator is the Contracts interface and the Validator uses it | tests/Translation/TranslatorBindingTest | planned |
-| The standalone `Translator` loads the Validator catalogues and falls back to `en` | tests/Translation/StandaloneTranslatorTest | planned |
-| `CatalogueTranslationProbe` is true for an id the catalogue holds (including an entry whose target equals its source) and false for a missing id | tests/Translation/CatalogueTranslationProbeTest | planned |
-| `trans()` with an explicit locale changes the string, and `has()` delegates to the catalogue in the standalone translator | tests/Translation/TranslatorContractTest | planned |
-| Host translator conformance (`trans()` with locale, plural by `%count%`, placeholders, `has()`, `getLocale()`) | `Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase`, run by tests/Conformance/TranslatorDefaultsTest | planned |
-| `ValidationErrorBag` uses the default text when `has()` is false or the translator has no probe | tests/Http/Validation/ValidationErrorBagFallbackTest | planned |
-| `MessageWithDefault` serializes to `key`, `domain`, `params`, `defaultMessage` and works with `TranslatableInterface::trans()` | tests/Translation/MessageWithDefaultTest | planned |
+| `GuardedHttpClient` calls `assertConnected()` for `primary_ip` | tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest | implemented |
+| The installed `symfony/http-client` major is in the reviewed list kept next to `GuardedHttpClient` | tests/Http/Client/ReviewedVendorMajorTest | implemented |
+| Destination guard conformance for hosts (SSRF ranges, `resolve` honoured by the transport, rebinding) | `Middag\Framework\Http\Client\Conformance\HttpClientDecoratorConformanceTestCase`, run by tests/Conformance/HttpClientDecoratorDefaultsTest | implemented |
+| No retry without a strategy; with `GenericRetryStrategy` defaults, 503 with `Retry-After` is retried and a POST is not retried on 500, 504 or a transport error | tests/Http/Client/HttpRetryTest | implemented |
+| Every retry attempt passes the guard again; `Retry-After` wins over the strategy delay | tests/Http/Client/RetryThroughGuardTest | implemented |
+| `cache.app` serves PSR-16 and Contracts `CacheInterface`; a pool without Contracts support is wrapped in `ProxyAdapter`; `test` binds `ArrayAdapter`, other environments `FilesystemAdapter` | tests/Cache/CacheBindingTest | implemented |
+| Host cache adapter conformance (TTL per item, clear by `enableVersioning()`, Contracts `get()` callback runs once) | `Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase`, run by tests/Conformance/CacheAdapterDefaultsTest | implemented |
+| An adapter built with no area, where an area is required, throws and does not fall back to memory (the `createMisconfigured()` clause of `CacheAdapterConformanceTestCase`) | tests/Conformance/CacheAdapterDefaultsTest | implemented |
+| The bound translator is the Contracts interface and the Validator uses it | tests/Translation/TranslatorBindingTest | implemented |
+| The standalone `Translator` loads the Validator catalogues and falls back to `en` | tests/Translation/StandaloneTranslatorTest | implemented |
+| `CatalogueTranslationProbe` is true for an id the catalogue holds (including an entry whose target equals its source) and false for a missing id | tests/Translation/CatalogueTranslationProbeTest | implemented |
+| `trans()` with an explicit locale changes the string, and `has()` delegates to the catalogue in the standalone translator | tests/Translation/TranslatorContractTest | implemented |
+| Host translator conformance (`trans()` with locale, plural by `%count%`, placeholders, `has()`, `getLocale()`) | `Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase`, run by tests/Conformance/TranslatorDefaultsTest | implemented |
+| `ValidationErrorBag` uses the default text when `has()` is false or the translator has no probe | tests/Http/Validation/ValidationErrorBagFallbackTest | implemented |
+| `MessageWithDefault` serializes to `key`, `domain`, `params`, `defaultMessage` and works with `TranslatableInterface::trans()` | tests/Translation/MessageWithDefaultTest | implemented |
 | `ViolationKeyMap` derives a short key and refines Length, Range and Count by error code | tests/Translation/Resolver/ViolationKeyMapTest | coded |
 | `verify()`, `isFresh()`, `computeSignature()` and both encodings behave as specified | tests/Security/HmacSignatureVerifierTest | coded |
-| `verifyFresh()` binds the timestamp to the signature: an altered header, a stale timestamp, a future timestamp, and a payload without the timestamp digits all return false | tests/Security/HmacVerifyFreshTest | planned |
-| Stripe and Slack builders verify against published vectors through `verifyFresh()` | tests/Security/HmacProviderVectorsTest | planned |
-| The documented event-id recipe (hashed key, explicit expiry, `beta: 0`) runs a handler once per id in sequence, accepts an id with reserved characters, and does not recompute early | tests/Security/WebhookEventIdIdempotencyTest | planned |
+| `verifyFresh()` binds the timestamp to the signature: an altered header, a stale timestamp, a future timestamp, and a payload without the timestamp digits all return false | tests/Security/HmacVerifyFreshTest | implemented |
+| Stripe and Slack builders verify against published vectors through `verifyFresh()` | tests/Security/HmacProviderVectorsTest | implemented |
+| The documented event-id recipe (hashed key, explicit expiry, `beta: 0`) runs a handler once per id in sequence, accepts an id with reserved characters, and does not recompute early | tests/Security/WebhookEventIdIdempotencyTest | implemented |
 
 ## Consumer impact
 
@@ -283,7 +283,7 @@ Every row runs on the 7.4 and 8.1 CI jobs. The kit classes live in `src/` `Confo
 
 **Demo**
 
-- Uses the standalone defaults: Symfony hasher, `null://null` mail, `NoPrivateNetworkHttpClient`, `FilesystemAdapter`, Symfony `Translator` with the Validator catalogues. The login and install commands call the Symfony hasher with `verify($hashedPassword, $plainPassword)` and `needsRehash()`. The `domain/` code type-hints Symfony contracts only, so it runs unchanged in the three targets.
+- Uses the standalone defaults: Symfony hasher, `null://null` mail, `GuardedHttpClient`, `FilesystemAdapter`, Symfony `Translator` with the Validator catalogues. The login and install commands call the Symfony hasher with `verify($hashedPassword, $plainPassword)` and `needsRehash()`. The `domain/` code type-hints Symfony contracts only, so it runs unchanged in the three targets.
 - A webhook endpoint example shows `verifyFresh()` with a Stripe-style builder and the event-id recipe for a provider without a timestamp.
 
 **Boilerplates**
