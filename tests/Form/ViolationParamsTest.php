@@ -123,6 +123,23 @@ final class ViolationParamsTest extends TestCase
     }
 
     #[Test]
+    public function aPatternViolationNamesTheFieldPatternNotTheCompiledOne(): void
+    {
+        foreach (['^[a-z]+$', "a/b"] as $pattern) {
+            $message = $this->messageFor(FieldFactory::text('code')->pattern($pattern), 'ZZZ-no');
+
+            self::assertSame('validation.regex', $message->key);
+            self::assertSame($pattern, $message->params['pattern']);
+            self::assertStringNotContainsString('(*UTF)', (string) json_encode($message));
+        }
+
+        // The non-UTF-8 refusal reads the same.
+        $message = $this->messageFor(FieldFactory::text('code')->pattern('.*'), "bad\xff");
+        self::assertSame('validation.regex', $message->key);
+        self::assertSame('.*', $message->params['pattern']);
+    }
+
+    #[Test]
     public function aFileViolationNeverShowsTheServerTempPath(): void
     {
         $violation = new ConstraintViolation(

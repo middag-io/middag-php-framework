@@ -59,7 +59,11 @@ final readonly class ViolationMessages
     public function fieldMessage(ConstraintViolationInterface $violation): FieldMessage
     {
         $code = $violation->getCode();
-        $key = $code !== null && isset(self::CODE_KEYS[$code]) ? self::CODE_KEYS[$code] : $this->keyMap->keyFor($violation);
+        $key = match (true) {
+            $violation->getConstraint() instanceof WholeValuePattern => 'validation.regex',
+            $code !== null && isset(self::CODE_KEYS[$code]) => self::CODE_KEYS[$code],
+            default => $this->keyMap->keyFor($violation),
+        };
 
         return new FieldMessage($this->message($violation), $key, 'validators', $this->params($violation));
     }
@@ -91,6 +95,12 @@ final readonly class ViolationMessages
             }
 
             $params[$name] = in_array($name, self::NUMERIC, true) ? $this->number($value) : $value;
+        }
+
+        $constraint = $violation->getConstraint();
+
+        if ($constraint instanceof WholeValuePattern) {
+            $params['pattern'] = $constraint->source;
         }
 
         if ($violation->getPlural() !== null) {
