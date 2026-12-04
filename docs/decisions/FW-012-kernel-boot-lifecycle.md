@@ -7,7 +7,7 @@ lang: en
 domains: [framework, kernel]
 deciders: [leadership]
 decision: 'A compiled Symfony container is the only resolver, built from discovery, framework defaults and module extensions, optionally dumped to a cache, and frozen before modules boot; module failure handling is a pluggable policy.'
-related: [FW-011, FW-013, FW-016, FW-022]
+related: [FW-001, FW-007, FW-008, FW-011, FW-013, FW-016, FW-022, FW-025]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/kernel-boot-lifecycle.md]

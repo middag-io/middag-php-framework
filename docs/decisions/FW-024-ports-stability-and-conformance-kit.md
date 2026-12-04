@@ -1,0 +1,256 @@
+---
+title: 'Ports, stability levels and the conformance kit'
+status: accepted
+date: 2026-12-04
+last-updated: 2026-12-04
+lang: en
+domains: [framework, adapters, portability, stability]
+deciders: [leadership]
+decision: 'Ports fall in five classes, each with a stability promise; three levels (@api, @internal, @experimental) with a closed experimental list; one abstract test per host piece in an autoloadable Conformance namespace; adapter routers share one tested common surface.'
+related: [FW-001, FW-008, FW-015, FW-016, FW-017, FW-018, FW-020, FW-021, FW-022, FW-023, FW-025, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002, middag-php-wordpress:WP-003]
+enforced_by:
+  mdgstan: []
+  docs: [docs-middag-dev:docs/framework/reference/bridge-contracts.md]
+---
+
+# FW-024: Ports, stability levels and the conformance kit
+
+## Context
+
+FW-015 says a host enters only through adapters that implement framework ports. Four things stay unwritten until this record:
+
+- **Which ports promise what.** Every contract is `@api` in the same way. The contracts differ a lot. Some have three implementations (the standalone default, Moodle, WordPress). Some have one. Some have none in the framework. A promise of "never breaks in a MINOR" is true for the first kind and a guess for the last.
+- **A third stability level.** `@api` and `@internal` leave no place for a type that is public and documented but whose shape depends on a second implementation that does not exist yet.
+- **A contract an adapter can run.** An adapter author cannot tell whether a transport, a cache adapter or a session storage is right. The only test is the product in production. The failures that matter are quiet ones: a cache adapter that never persists, a mail transport that drops a recipient, an HTTP decorator that checks an address and then connects to another.
+- **The router.** Moodle and WordPress each have a `RouterInterface` with the same name and the same job. The framework has none. Their `register()` and `generateUrl()` have to agree, and nothing makes them.
+
+The kit has to be reachable from an adapter's own test suite. A test class under `tests/` is not (`autoload-dev` does not ship), so the kit lives in `src/`.
+
+## Decision
+
+### Stability levels
+
+Every type under `src/` carries exactly one of three class-level annotations:
+
+| Annotation | Promise |
+|---|---|
+| `@api` | Public and supported. Changes follow the rules in `API-STABILITY.md`: additive in a MINOR, breaking only in a MAJOR after deprecation. |
+| `@internal` | Implementation detail. May change in any release. |
+| `@experimental` | Public and documented. May change in an incompatible way in a MINOR, never in a PATCH. Not covered by the deprecation cycle. |
+
+- A type with no annotation is `@internal`.
+- A type never carries two annotations. `@experimental` is used instead of `@api`, never next to it.
+- `@experimental` types are a **closed list**. It is kept in `API-STABILITY.md` under "Experimental types", and a test fails when the list and the tags in `src/` differ.
+- Entering or leaving the list is announced in the CHANGELOG under the release that does it. Entering is allowed only for a type that has never been `@api` in a stable release. Leaving is promotion to `@api` and ships in a MINOR.
+- A parameter name of an `@experimental` method is not part of the contract. The rule for `@api` parameter names does not apply.
+- An adapter labels its own ports by the same rule, in its own `API-STABILITY.md`.
+
+### Port classes
+
+A **port** is a contract the framework calls, or whose result a host hands to the framework, and a host implements. Where a Symfony contract does the job, the port is that contract. The adapter promise then falls on the transport, the translator, the cache adapter, the HTTP decorator and the session storage, which are the parts a host actually writes.
+
+| Class | Rule | Promise | Members |
+|---|---|---|---|
+| A | Common ports. The standalone default and both adapters implement the same contract. | `@api`, full promise. A conformance test is required. | `BootstrapInterface`, `HostComponentContextInterface`, `ConfigResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface`, `ConnectionAdapterInterface` with `SqlDialectInterface`, `VersionTrackerInterface`, `FilesystemInterface`, `UserContextResolverInterface`, `AuthenticatorInterface` with `CapabilityCheckerInterface`, `CsrfTokenVerifierInterface`, `ResponseEmitterInterface`, Symfony `TransportInterface` (mail), Symfony `TranslatorInterface` with `TranslationProbeInterface`, Symfony cache `AdapterInterface`, Symfony `HttpClientInterface` as a guarded decorator |
+| B, two ends | Host-side ports with no standalone default by nature, implemented by at least two independent parties (an adapter and either the OSS code or the other adapter). | `@api`, full promise, label "host port". | `HostEventBridgeInterface`, `ConditionCompilerInterface`, `SchemaBuilderAdapterInterface`, `HostSessionStorage` (FW-021: the port is the storage, `HostSession` is the state object it reads; Moodle and WordPress each write one, and the standalone uses Symfony's native storage) |
+| B, one end | The same ports with fewer than two implementations. | `@experimental`. | `TransactionManagerInterface`, `ComponentNameResolverInterface`, `FacadeLoaderInterface` (the framework ships no concrete loader, FW-022; the WordPress adapter may pass its facade classes to `KernelPasses::register()` instead of implementing it; `@experimental` with one end, see Deliberate exceptions) |
+| C | Services the standalone provides. The host already solves the matter. A host may override, and does not have to. | `@api`, full promise. The documentation says what the host offers instead. | Symfony `PasswordHasherInterface`, `SignatureVerifierInterface`, `ErrorReporterInterface`, `ProfileCollectorInterface`, `ActorResolverInterface`, `OriginResolverInterface`, `SecretRedactorInterface`, the Messenger transports and `Middag\Framework\Bus\Schedule\RecurringCommandCatalog` (the read API of the recurring commands, public through `middag.host_entry`, FW-008) |
+| D | Concepts both adapters have and the framework has no port for. | `@api` of the adapter that owns it, label "host-specific". The framework does not promise portability. | The router, the host's own authentication objects behind the authenticator port, capability registries and definitions, host CSRF attributes (sesskey, nonce), settings screens, privacy providers, the host's Inertia bootstrap |
+| E | Asymmetric between hosts: the adapters shape the contract differently, or the framework has one implementation and no second compatible user. | `@experimental`. | `KernelInterface`, `ModuleLoaderInterface`, `ServiceLoaderInterface` |
+
+Rules that follow from the table:
+
+- A class A or two-ended class B port needs two independent implementations before it is `@api`. A null stub is not one.
+- The closed `@experimental` list is exactly the class E types and the one-ended class B types: `KernelInterface`, `ModuleLoaderInterface`, `ServiceLoaderInterface`, `TransactionManagerInterface`, `ComponentNameResolverInterface` and `FacadeLoaderInterface`.
+- A one-ended class B port is promoted in a MINOR when a second independent implementation exists and the kit has a test for it, both in the same release. The matrix in `API-STABILITY.md` ("Ports") is the one place that says which class a contract is in, and a test keeps it complete.
+- A class D concept becomes a port only through a new record. An adapter does not move it by itself.
+- The adapter's own wrappers around a host API stay a second tier (not extension points), as `API-STABILITY.md` already says.
+
+### The conformance kit
+
+**Placement.** Each kit class lives in a `Conformance` sub-namespace of the concern it tests, inside `src/`, so the existing `autoload` PSR-4 root covers it: `src/<Concern>/Conformance/<Piece>ConformanceTestCase.php`, namespace `Middag\Framework\<Concern>\Conformance`. Nothing is added to `autoload-dev`. Every kit class is `@api` and listed in `API-STABILITY.md`.
+
+**Rules for every kit class.**
+
+- It is `abstract`, extends `PHPUnit\Framework\TestCase`, and the clauses are `final public` methods marked `#[Test]`. A subclass cannot weaken a clause.
+- The host supplies only `abstract protected function create...()` factories and a few `protected function supports...(): bool` capability methods that the class docblock lists. A capability method picks between two assertions. It never skips a clause.
+- A clause uses a unique random key, id or path per run. It never relies on an empty host store, and it never needs a global to be clean.
+- PHPUnit is a `require-dev` and gets a `suggest` entry (`phpunit/phpunit ^11.0`). The class loads only when a host test extends it, so a production install needs no PHPUnit.
+- Host-specific fixtures (a database reset, a Moodle `resetAfterTest()`) go in the subclass `setUp()` or in its factory.
+- A MINOR adds new kit classes. It never adds a clause or an abstract factory to an existing kit class, because that fails an adapter that did nothing wrong. A new clause on an existing class ships in a MAJOR. A PATCH may fix a clause that asserted the wrong thing.
+- Deptrac gets a `Conformance` layer (every namespace segment named `Conformance`) that may depend on the framework, Symfony, PSR and PHPUnit. No other layer may depend on it.
+- For each kit class the framework has one test in `tests/Conformance/` that extends it and returns the OSS default, or a fixture implementation where no default exists (`tests/Conformance/Fixture/`). The suite runs in the normal test run on both Symfony lines. A second test, `KitDetectsViolationsTest`, runs each kit class against a deliberately wrong fixture and expects it to fail, so a kit that passes everything is caught.
+
+**Pieces.**
+
+| Piece | Kit class (`Middag\Framework\...`) | The host supplies | Clauses, in short |
+|---|---|---|---|
+| Session storage | `Http\Session\Conformance\HostSessionStorageConformanceTestCase` | `createStorage(): HostSessionStorage`, `openHostSession(): void`, `closeHostSession(): void`, `supportsRegenerate(): bool`, `supportsSave(): bool` | `start()` and `getBag()` throw `HostSessionInactiveException` while the host session is closed; a write while it is open reaches the host store. With `supportsRegenerate()` false, `regenerate()`, and `HostSession::invalidate()` and `migrate()`, throw `HostSessionOwnedException` before any change; with it true they change the id and keep the data. With `supportsSave()` false, `save()` does nothing; with it true, `save()` persists the bags. The answers equal those of the storage. |
+| CSRF token verifier | `Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase` | `createVerifier(): CsrfTokenVerifierInterface`, `newSession(): Request`, `honoursTokenId(): bool` | A token from `getToken()` validates for the same request; a token with one changed byte, an empty one and a token of another session do not; with `honoursTokenId()` true, a token of another id does not. `isRequestValid()` answers `true` for a safe method with no token, `false` for an unsafe method with no token, `false` when the origin differs even with a valid token, and `false` for a POST that carries a method override to a safe method. |
+| Authenticator and capability checker | `Http\Security\Conformance\AccessConformanceTestCase` | the factories named in FW-020 | The access decision order and fail-closed cases of FW-020. |
+| Mail transport | `Mail\Conformance\MailTransportConformanceTestCase` | `createTransport(): TransportInterface`, `delivered(): list<object>`, `acceptedRecipients(): list<string>` | An `Email` to an accepted recipient is delivered once; a `RawMessage` that is not an `Email` and an envelope recipient outside `acceptedRecipients()` throw `TransportException` and deliver nothing, not even in part; `(string) $transport` is not empty and has no credential. |
+| HTTP decorator | `Http\Client\Conformance\HttpClientDecoratorConformanceTestCase` | `createDecoratedClient(HttpClientInterface $inner, \Closure $resolve): HttpClientInterface`, where `$resolve(string $host): string` is the host's DNS seam | A loopback, private, link-local and metadata address (literal or by name) throws `TransportExceptionInterface` and the inner client is never called; the address that was checked is passed as `$options['resolve'][$host]` on the first request and on every redirect hop; a second DNS answer that is private is never used; a redirect to a private host throws; `Authorization` and `Cookie` do not follow a redirect to another origin. |
+| Cache adapter | `Cache\Conformance\CacheAdapterConformanceTestCase` | `createAdapter(): AdapterInterface` (a new instance over the same backend on each call), `persistsAcrossInstances(): bool`, `createMisconfigured(): ?\Closure` | A value saved through one instance is read through another (unless the host says it is per request, and says so in its documentation); TTL is honoured per item; `clear()` after `enableVersioning()` hides old keys; the Contracts `get()` callback runs once; a misconfigured adapter throws at construction and never falls back to memory. |
+| Translator | `Translation\Conformance\TranslatorConformanceTestCase` | `createTranslator(): TranslatorInterface`, `knownId(): array{id: string, domain: ?string, text: string}` | `trans()` honours `$locale` when given; an unknown id comes back as the formatted id; `%count%` plurals and placeholders work; `getLocale()` is not empty; `has()` (from `TranslationProbeInterface`) is true for the known id and false for an unknown one and for an id whose text equals the id. |
+| Response emitter | `Http\Conformance\ResponseEmitterConformanceTestCase` | `hostBootstrapFile(): string`, `emitterExpression(): string` | The rules of FW-001, run in a child `php -S` process as `tests/Http/Session/NativeSessionWebSapiTest` does: first value of a header replaces, later values append, `Set-Cookie` always appends, the body goes through `sendContent()` and a `StreamedResponse` streams, nothing calls `fastcgi_finish_request()` or `flush()`, and with headers already sent the body still goes out. |
+| Connection and dialect | `Database\Conformance\ConnectionDialectConformanceTestCase` | `createConnection(): ConnectionAdapterInterface` | `execute()`, `fetch()` and `fetchAll()` with bound parameters; `transaction()` commits and rolls back on a `Throwable` and rethrows it; `supports()` answers `false` for a case it does not know; the dialect quotes `table()`, builds `inClause()`, `limitOffset()` and `upsertClause()` that run against the connection. |
+| Config | `Kernel\Conformance\ConfigResolverConformanceTestCase` | `createResolver(): ConfigResolverInterface`, `seed(string $key, ?string $entitySlug, string $value): void` | A missing key gives the default; `has()` is false for a missing or empty value; a seeded value comes back as a string; an entity-scoped value does not answer for the global key. |
+| Filesystem | `Filesystem\Conformance\FilesystemConformanceTestCase` | `createFilesystem(): FilesystemInterface` | Write then read gives the same bytes, with intermediate directories; `read()` of a missing file throws `MiddagInfrastructureException`; `delete()` of a missing file does not throw; a path with `..` or a NUL byte throws and nothing outside the root is touched. |
+| Version tracker | `Database\Conformance\VersionTrackerConformanceTestCase` | `createTracker(): VersionTrackerInterface` | `getVersion()` is 0 before the first `setVersion()`; a stored version is read back by a new tracker instance; a lower version can be stored. |
+| User context | `Bus\Conformance\UserContextResolverConformanceTestCase` | `createResolver(): UserContextResolverInterface`, `actAsAnonymous(): void`, `actAsUser(int\|string $id): void` | `null` for anonymous; the id that was set, with its type, for a user. |
+| Maintenance gate | `Kernel\Conformance\MaintenanceGateConformanceTestCase` | `createGate(): MaintenanceGateInterface`, `enterMaintenance(): void`, `leaveMaintenance(): void` | False in normal state, true after `enterMaintenance()`, false after `leaveMaintenance()`; the call does not throw. |
+| Hookfile loader | `Kernel\Conformance\HookfileLoaderConformanceTestCase` | `createLoader(string $directory): HookfileLoaderInterface` | `discover()` lists absolute paths of the hookfiles in the directory and nothing else; `load()` returns true for a good file; for a file that throws it returns false, does not rethrow, and the next `load()` of a good file still works. |
+| Host component context | `Kernel\Conformance\HostComponentContextConformanceTestCase` | `createContext(): HostComponentContextInterface` | `componentName()` and `assetVersion()` are not empty; `basePath()` is null or an existing absolute directory; two instances built the same way answer the same. |
+| Bootstrap | `Kernel\Conformance\BootstrapConformanceTestCase` | `createBootstrap(): BootstrapInterface` | `platform()` is a non-empty lowercase identifier; `getProjectRoot()` is empty or an existing directory; `configure()` on a fresh `ContainerBuilder` throws nothing and leaves a container that compiles with the framework passes. |
+| Host receiver | `Bus\Conformance\HostReceiverConformanceTestCase` | the factories named in FW-008 | A host receiver drains the queue and exits, retries, uses the failure transport and rejects a poison row, as FW-008 defines it. |
+| Host task failure | `Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase` | the factories named in FW-008 | The retry and failure-transport behaviour of a host-run task, as FW-008 defines it. |
+| Router surface | `Http\Routing\Conformance\RouterSignatureConformanceTestCase` | `createRouter(): UrlGeneratorInterface` | The common surface below. |
+
+The kit runs against the framework's defaults and fixtures in CI. A host adds one `final` subclass per piece in its own test suite, and a release of the adapter is cut only when they pass.
+
+### Common surface of an adapter router
+
+The framework has no `RouterInterface`, and none is added. Each adapter keeps its own, `@api` of that adapter with the label "host-specific" (class D). One part is the same in both and is fixed here, and a shared test enforces it.
+
+```php
+public function register(
+    string $name,
+    string $path,
+    string $controller,   // class name
+    string $method,       // action name
+    array $requirements = [],
+    array $methods = [],  // list<string>; an empty list means any method
+): void;
+
+public function generateUrl(
+    string $route,
+    array $parameters = [],
+    int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH,
+): string;
+
+public function getRoutes(): RouteCollection;
+```
+
+- The router implements `Symfony\Component\Routing\Generator\UrlGeneratorInterface`, which extends `RequestContextAwareInterface`. That gives `generate()`, `getContext(): RequestContext` and `setContext(RequestContext): void`. `getContext()` never returns null: an adapter builds a context at construction.
+- `generateUrl()` and `generate()` return the same string for the same input.
+- **Methods.** `register()` stores the methods in Symfony's `Route`, which upper-cases them. An empty `$methods` stores an empty list, and the Symfony matcher treats an empty list as any method. An adapter does not translate an empty list to GET.
+- **Generation never returns an empty string.** An unknown route throws `Symfony\Component\Routing\Exception\RouteNotFoundException`. A missing mandatory parameter throws `MissingMandatoryParametersException`. A parameter that fails its requirement throws `InvalidParameterException`. An adapter may not catch them and return `''` or a fallback URL.
+- **Context.** After `setContext()`, `getContext()` returns the same object, and an absolute URL uses its scheme, host and base path.
+- **Test.** `RouterSignatureConformanceTestCase` has one abstract factory, `createRouter(): UrlGeneratorInterface`, returning a router with no route. Its clauses:
+  - `ReflectionMethod` checks of `register()`, `generateUrl()` and `getRoutes()`: parameter names, order, types, defaults and return types equal the block above;
+  - the router is an `instanceof` of `UrlGeneratorInterface` and of `RequestContextAwareInterface`;
+  - a route registered with no methods answers `GET`, `POST` and `DELETE` through `UrlMatcher` over `getRoutes()`;
+  - a route registered with `['post']` stores `['POST']` and answers only `POST`;
+  - `generateUrl()` fills a path parameter, puts an extra parameter in the query string, and honours `ABSOLUTE_URL`;
+  - the three exceptions above, and never `''`.
+- Moodle and WordPress each extend it with their router. A router that cannot return `UrlGeneratorInterface` fails the factory's return type, which is the intended failure.
+
+### Where the lists live
+
+- `API-STABILITY.md` gains the `@experimental` row in "Stability levels", the section "Experimental types" (the six types above) and the section "Ports" (the matrix of classes A to E, with each contract, its class, its promise and the default the standalone binds).
+- `ApiStabilityListTest` accepts the three annotations and checks the `@api` list as it does today. `ExperimentalListTest` checks the closed list. `PortMatrixTest` checks that every interface under a `Contract` namespace, and every Symfony contract named in the table above, is in the matrix with a class.
+
+## Symfony/Laravel reference
+
+Versions (7.4 / 8.1): `symfony/routing` v7.4.24 / v8.1.12; `symfony/mailer`, `symfony/mime`, `symfony/messenger`, `symfony/translation` v7.4.24 / v8.1.12; `symfony/http-client`, `symfony/http-foundation`, `symfony/cache` v7.4.25 / v8.1.13; `symfony/security-csrf` v7.4.25 / v8.1.0; `symfony/translation-contracts`, `symfony/http-client-contracts`, `symfony/cache-contracts` v3.8.1 on both; `laravel/framework` v13.45.0 (`Illuminate/`). All paths are inside the package. A path with one number is the same line on 7.4 and 8.1.
+
+| Behaviour | Reference (7.4 / 8.1) | Differs |
+|---|---|---|
+| The URL generator contract extends the context contract and lists the three exceptions | routing `Generator/UrlGeneratorInterface.php:32`, `:74-79`; `RequestContextAwareInterface.php:14`, `:19`, `:24` | none |
+| An unknown route throws `RouteNotFoundException` | routing `Generator/UrlGenerator.php:104`, `:119`; `Exception/RouteNotFoundException.php:19` | none |
+| A missing mandatory parameter throws `MissingMandatoryParametersException`; a bad value throws `InvalidParameterException` | routing `Generator/UrlGenerator.php` `doGenerate()` `:144`; missing `7.4:163` / `8.1:162`; invalid 7.4 `:179`, `:193` / 8.1 `:178`, `:192`; `Exception/MissingMandatoryParametersException.php:20`, `:28` | line shifts only |
+| `Route` upper-cases methods; an empty list means any method | routing `Route.php:49`, `:178`, `:191-193`; `Matcher/UrlMatcher.php:134`, `:187` | none |
+| `RouterInterface` joins matching and generation (the framework takes the generator half only) | routing `RouterInterface.php:24`, `:32` | none |
+| Laravel `route()` throws Symfony's `RouteNotFoundException` on an unknown name | `Routing/UrlGenerator.php:539`, `:554` | not Symfony |
+| Laravel throws `UrlGenerationException` on a missing parameter | `Routing/RouteUrlGenerator.php:96`; `Routing/Exceptions/UrlGenerationException.php:9`, `:18` | not Symfony |
+| Laravel `any()` registers a fixed verb list, not an empty one | `Routing/Router.php:136`, `:242` | not Symfony |
+| Mail transport contract; `send(RawMessage, ?Envelope)` | mailer `Transport/TransportInterface.php:27`, `:32` | none |
+| `AbstractTransport::send()` builds the envelope, dispatches events, calls `doSend()` | mailer `Transport/AbstractTransport.php:31`, `:61`, `:64`, `:106` | none |
+| A bare `RawMessage` without an explicit envelope is refused by `Envelope::create()` with Symfony's `LogicException`, and a subclass is not; the host transport's own refusal of a non-`Email` is a `TransportException` (kit clause) | mailer `Envelope.php:36-41`; mime `RawMessage.php:19`; mime `Email.php:26`, `:181`, `:229` | none |
+| `TransportException` for a transport failure; the `null` DSN transport | mailer `Exception/TransportException.php:17`; `Transport/NullTransport.php:21`, `:23`; `Transport/NullTransportFactory.php:23` | none |
+| `HttpClientInterface::request()` and the `resolve` option | http-client-contracts `HttpClientInterface.php:24`, `:65-66`, `:113` | none |
+| `resolve` is normalized by the client | http-client `HttpClientTrait.php` 7.4 `:224-233`; 8.1 `:225-234` | line shifts only |
+| The Symfony guard pins the checked IP through `resolve` | http-client `NoPrivateNetworkHttpClient.php` 7.4 `:34`, `:89`, `:229-261`; 8.1 `:30`, `:84`, `:146-178` | line shifts only |
+| The redirect hop is checked and re-pinned | 7.4: `NoPrivateNetworkHttpClient.php:142`, `:160-161` (loop inside the class). 8.1: `$checkHost` `:105-108`, `followRedirects()` call `:124`, `Internal/FollowRedirectsTrait.php:23-25`, `:34`, hop callback `:87` (trait marked `@internal`) | **differs**: the loop is in the class on 7.4 and in an internal trait on 8.1 |
+| `NoPrivateNetworkHttpClient` constructor | http-client `NoPrivateNetworkHttpClient.php` 7.4 `:51`; 8.1 `:52` (adds `$allowList`) | **differs**: `$allowList` from 8.1 |
+| `Authorization` and `Cookie` are dropped on a redirect to another origin | http-client 7.4 `NoPrivateNetworkHttpClient.php:137`, `:178`, `:188`; 8.1 `Internal/FollowRedirectsTrait.php:53` | **differs**: in the class on 7.4, in the internal trait on 8.1 |
+| `TransportException` of the HTTP client; `MockHttpClient` as the test double | http-client `Exception/TransportException.php:19`; `MockHttpClient.php:27` | none |
+| Translator contract: `trans()` with locale, `getLocale()` | translation-contracts `TranslatorInterface.php:19`, `:64`, `:69` | none |
+| `TranslatorBagInterface` and `MessageCatalogueInterface::has()` | translation `TranslatorBagInterface.php:19`, `:28`; `MessageCatalogueInterface.php:57`; `Translator.php:34`, `getCatalogue()` 7.4 `:228` / 8.1 `:226` | line shifts only |
+| Cache pool contract, `clear($prefix)`, `AbstractAdapter`, `enableVersioning()` | cache `Adapter/AdapterInterface.php:25`, `:34`; `Adapter/AbstractAdapter.php:27`, `:39`; `Traits/AbstractAdapterTrait.php:276`; `Psr16Cache.php:28`, `:36`; cache-contracts `CacheInterface.php:22`, `:47` | none |
+| Session storage contract and the PHP bridge storage | http-foundation `Session/Storage/SessionStorageInterface.php:22`, `:29`, `:83`, `:96`, `:101`; `PhpBridgeSessionStorage.php:21`, `:33`; `NativeSessionStorage.php` `regenerate()` 7.4 `:192` / 8.1 `:179`; `Session/Session.php:145`, `:152` | line shifts only |
+| CSRF manager contract | security-csrf `CsrfTokenManagerInterface.php:19`, `:31-56`; `CsrfTokenManager.php:27`, `:40`, `:95`; `TokenStorage/ClearableTokenStorageInterface.php:17`, `:22` | none |
+| Response emission: `send()`, `sendHeaders()`, `sendContent()`, the header replace flag | http-foundation `Response.php` 7.4 `:400`, `:316`, `:386`, `:354`; 8.1 `:405`, `:322`, `:391`, `:359`; `StreamedResponse.php:95`, `:113` | line shifts only |
+| A Symfony component is marked `@experimental`, then the mark is lifted in a later release | messenger `CHANGELOG.md` 7.4 `:317`, `:175`; 8.1 `:339`, `:197` | none |
+
+Behaviour that differs between 7.4 and 8.1:
+
+- **Redirect loop of the HTTP guard.** On 7.4 it is inside `NoPrivateNetworkHttpClient::request()`. On 8.1 it is in `Internal\FollowRedirectsTrait`, which is `@internal`. The kit clause on redirects runs on both lines, so a change in either shows in CI. The framework's own decorator (FW-023) uses only public API.
+- **`$allowList`.** It exists from 8.1. No kit clause uses it.
+- **Everything else** in this record behaves the same on both lines. Only line numbers move.
+
+Every cited line was opened in both trees. Symfony's own history of marking a component `@experimental` and lifting the mark later is the model for the closed list and its exit rule.
+
+## Deliberate exceptions
+
+- **A third stability level that Symfony does not use in code.** Symfony's backward compatibility promise knows `@internal` and public. The `@experimental` mark exists only in its history. The framework needs it for the types whose shape waits on a second implementation. The list is closed and every entry has an exit rule.
+- **The kit ships in `src/`, with PHPUnit as a `suggest`.** A kit under `tests/` is not reachable by an adapter, and a production install never loads the kit classes. A separate `middag-io/framework-testing` package would add a release train for the same code.
+- **The kit never skips a clause.** Capability methods choose between two assertions. A test kit with a skip switch lets an adapter pass by opting out.
+- **A new kit clause ships in a MAJOR.** Adding a clause to a released kit class is a break for an adapter, as a new method on an `@api` interface is. A MINOR adds new classes only.
+- **The emitter clause runs a child web server.** The clauses are about `header()` calls, which PHP ignores under the CLI. The cost is a slower test and a `hostBootstrapFile()` the host must write.
+- **The HTTP decorator clause needs a DNS seam.** The only way to prove "the address that was checked is the address used" is to control resolution. A host guard that cannot take a resolver closure cannot be tested, so it adds the seam.
+- **Persistence is a clause, with one declared exception.** `persistsAcrossInstances()` returns false only for a host whose cache is per request by nature, and its documentation says so. The default for every shipped adapter is true.
+- **The router has no interface in the framework.** Each adapter keeps its own `RouterInterface` (class D). A new framework interface would have one consumer per adapter and no second user. The shared test fixes the one part that matters. The cost is that the framework cannot type-hint a router, and does not need to.
+- **`getRoutes()` is in the common surface** only so the test can read the stored `Route`. It is the same in both adapters today.
+- **Kit classes carry no `@experimental` mark.** A clause set that can change in a MINOR would defeat its purpose. The kit is `@api`, with the clause rule above.
+- **`FacadeLoaderInterface` is `@experimental` although a product package depends on it.** The contract the framework ships lists it as a contract, and `local_middag` calls it, so the mark is a promise with a limit and not a hidden type. Only the Moodle adapter implements it, and `KernelPasses::register()` takes an `iterable` of facade classes, not the interface, so WordPress passes its classes without implementing it. One end means no second user to fix the shape. It is promoted by the rule above, in the release that carries a second independent implementation and its kit test.
+- **`KernelInterface`, `ModuleLoaderInterface` and `ServiceLoaderInterface` stay `@experimental` although they exist.** `ModuleLoaderInterface` has one OSS implementation, `ModuleLoader` (closed list, FW-025), and the Moodle and WordPress adapters shape their module rows differently, so the row shape needs a second compatible user. `ServiceLoaderInterface` (`Middag\Framework\Kernel\Contract`, extends `LoaderInterface`) is the contract of a host's discovery loader and has no OSS implementation. The adapters shape the kernel differently. A promise needs a second user.
+
+## Tests that prove it
+
+| Clause | Test | State |
+|---|---|---|
+| The `@api` list is exactly the `@api` types in `src/` | `tests/Tooling/ApiStabilityListTest` | coded |
+| No type has two stability annotations; the `@experimental` list is exactly the closed list | `tests/Tooling/ExperimentalListTest` | planned |
+| Every `Contract` interface and every kit-covered Symfony contract is in the port matrix with a class; class E and one-ended class B are the `@experimental` types, and nothing else is | `tests/Tooling/PortMatrixTest` | planned |
+| Kit classes sit in a `Conformance` namespace under `src/`, are abstract, extend `TestCase`, have `final` test methods, and are not under `autoload-dev` | `tests/Architecture/ConformanceKitLayoutTest` | planned |
+| No framework class depends on the `Conformance` layer | deptrac layer rule in `composer check:portability` | planned |
+| Every kit class has one subclass in `tests/Conformance/` that passes on the OSS default or a fixture | `tests/Conformance/KitCoverageTest` | planned |
+| Every kit class fails against a deliberately wrong fixture | `tests/Conformance/KitDetectsViolationsTest` | planned |
+| Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | planned |
+| CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | planned |
+| Access kit | `tests/Conformance/AccessDefaultsTest` | planned |
+| Mail transport kit | `tests/Conformance/MailTransportDefaultsTest` | planned |
+| HTTP decorator kit (SSRF, `resolve` on every hop) | `tests/Conformance/HttpClientDecoratorDefaultsTest` | planned |
+| Cache adapter kit | `tests/Conformance/CacheAdapterDefaultsTest` | planned |
+| Translator kit (`trans()` and `has()`) | `tests/Conformance/TranslatorDefaultsTest` | planned |
+| Emitter kit | `tests/Conformance/ResponseEmitterDefaultsTest` | planned |
+| Connection and dialect kit | `tests/Conformance/ConnectionDialectDefaultsTest` | planned |
+| Config kit | `tests/Conformance/ConfigResolverDefaultsTest` | planned |
+| Filesystem kit | `tests/Conformance/FilesystemDefaultsTest` | planned |
+| Version tracker kit | `tests/Conformance/VersionTrackerDefaultsTest` | planned |
+| User context kit | `tests/Conformance/UserContextResolverDefaultsTest` | planned |
+| Maintenance gate kit | `tests/Conformance/MaintenanceGateDefaultsTest` | planned |
+| Hookfile loader kit | `tests/Conformance/HookfileLoaderDefaultsTest` | planned |
+| Host component context kit | `tests/Conformance/HostComponentContextDefaultsTest` | planned |
+| Bootstrap kit | `tests/Conformance/BootstrapDefaultsTest` | planned |
+| Host receiver kit | `tests/Conformance/HostReceiverDefaultsTest` | planned |
+| Host task failure kit | `tests/Conformance/HostTaskFailureSemanticsDefaultsTest` | planned |
+| Router surface: signatures, empty `methods` means any method, the three exceptions, never `''`, `UrlGeneratorInterface` and `RequestContextAwareInterface`; extends `Http\Routing\Conformance\RouterSignatureConformanceTestCase` on a fixture router in `tests/Conformance/Fixture/` | `tests/Conformance/RouterSignatureDefaultsTest` | planned |
+
+## Consumer impact
+
+- **middag-io/moodle:**
+  - labels its own ports by the same classes. Its `RouterInterface` keeps `register()` with the `$methods` argument and an empty list meaning any method (not GET), `generateUrl()` that throws, implements `UrlGeneratorInterface`, and makes `getContext()` return a non-null `RequestContext`;
+  - adds one `final` subclass per kit piece it implements: session storage, CSRF verifier (sesskey), access, mail transport, HTTP decorator with its guard and a resolver seam, MUC cache adapter, translator, emitter, connection and dialect, config, filesystem, version tracker, user context, maintenance gate, hookfile loader, host component context, bootstrap, host receiver, host task failure, router;
+  - tags `TransactionManagerInterface` and `ComponentNameResolverInterface` as `@experimental` in its own list until a second implementation and a kit test for them ship.
+- **middag-io/wordpress:**
+  - implements the same router surface (it has no `$methods` argument today) and extends the router kit;
+  - implements the framework ports for parity with Moodle, `TransactionManagerInterface` and `ComponentNameResolverInterface` included. They stay `@experimental` (class B, one end) until its implementation and a kit test ship, and the promotion rule above then applies;
+  - extends the kit for the pieces it implements: session storage (over its own persistence), CSRF verifier (nonce), access, mail transport, HTTP decorator (CA bundle, `https_ssl_verify`, `wp_http_validate_url`), cache adapter (object cache or transients, never a per-request cache alone), translator, emitter, connection and dialect, config, filesystem, version tracker, user context, maintenance gate, hookfile loader, host component context, bootstrap, host receiver, host task failure, router;
+  - labels `TransactionManagerInterface` and `ComponentNameResolverInterface` in its matrix by the class that applies today.
+- **Demo:**
+  - `domain/` depends only on class A and C ports through their Symfony contracts or framework interfaces, never on a class D concept or an `@experimental` type;
+  - the same three-target suite runs the kit on the standalone defaults.
+- **Boilerplates:**
+  - neither type-hints an `@experimental` type.

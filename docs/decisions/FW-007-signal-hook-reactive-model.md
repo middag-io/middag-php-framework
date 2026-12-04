@@ -7,7 +7,7 @@ lang: en
 domains: [framework, events, kernel]
 deciders: [leadership]
 decision: 'Typed events run on the Symfony event dispatcher, wired by one registrar that works on any ContainerBuilder; string hooks stay in a per-instance HookManager with WordPress grammar; the host event bridge stays a contract the adapters implement; Kernel::dispatch() has the Symfony signature and fails loudly; Messenger and Worker events are not domain signals.'
-related: [FW-008, FW-011, FW-012, FW-015, FW-016, FW-022]
+related: [FW-001, FW-008, FW-011, FW-012, FW-013, FW-015, FW-016, FW-022, FW-025]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/events-hooks-host-bridge.md]
@@ -80,7 +80,7 @@ The registrar adds three things that the `ServicesBundle` does not do, and the `
 
 ### No `SignalDispatcherInterface` in the OSS
 
-The OSS has no `SignalDispatcherInterface`. It speaks `Symfony\Contracts\EventDispatcher\EventDispatcherInterface` and the PSR-14 interface only. A package that wants its own governed contract defines it with its own name in its own namespace. The comments in `HostEventBridgeInterface`, `MessageBusInterface`, `ServiceMap` and `StandaloneRuntime` that mention signals are rewritten.
+The OSS has no `SignalDispatcherInterface`. It speaks `Symfony\Contracts\EventDispatcher\EventDispatcherInterface` and the PSR-14 interface only. A package that wants its own governed contract defines it with its own name in its own namespace. The comments in `HostEventBridgeInterface`, `MessageBusInterface`, and `ServiceMap`, and in the standalone runtime, that mention signals are rewritten.
 
 ### Hooks: `HookManager`
 

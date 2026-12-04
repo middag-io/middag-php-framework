@@ -1,0 +1,459 @@
+---
+title: 'Standalone default composition: one final class, closed options, fixed listener order'
+status: accepted
+date: 2026-12-04
+last-updated: 2026-12-04
+lang: en
+domains: [framework, runtime, security]
+deciders: [leadership]
+decision: 'StandaloneApp is a final @api class built by one create() call with closed, typed options; it assembles the container, kernel, console and listeners in a fixed order from one discovery point, and a guarantees pass fails the compile if a module removes a listener the composition promises.'
+related: [FW-001, FW-007, FW-008, FW-010, FW-012, FW-015, FW-016, FW-019, FW-020, FW-021, FW-022, FW-023, FW-024]
+enforced_by:
+  mdgstan: []
+  docs: []
+  tests: [tests/Runtime/StandaloneCompositionTest, tests/Integration/StandaloneAppHttpTest, tests/Runtime/ModuleLoaderTest]
+---
+
+# FW-025: Standalone default composition: one final class, closed options, fixed listener order
+
+## Context
+
+A product that runs without Moodle or WordPress has to assemble many parts by hand: the container, the HTTP kernel, session, flash and CSRF, the error renderer, the logger, a console, a queue transport and a few security defaults. Done by hand, each product gets a different order and a different set of guarantees. The current state shows the cost:
+
+- the demo assembles about 260 lines of wiring itself;
+- the session and CSRF layers sit in a PSR-15 stack in front of the kernel, so the order is a convention of one entry script;
+- services, routes and module hooks are each found by their own directory scan (three discovery points);
+- CORS is answered twice, once by a middleware and once by the kernel for `#[Cors]`;
+- the logger writes to the PHP error log with no redaction;
+- a module has no way to add a container extension or a compiler pass in a standalone product.
+
+The framework also promises security defaults for the standalone runtime: login required by default when an authenticator exists, CSRF on unsafe methods for every request that has a session, with or without a login, hardened cookies, no detail in a 500, trusted proxies and hosts set by the application, and an SSRF-safe HTTP client. A promise like that is only real if the library ships the composition that carries it, and if that composition cannot be opened by accident with a loose options array.
+
+This ADR fixes one class, `Middag\Framework\Runtime\StandaloneApp`, its closed options, the fixed order of everything it wires, and how modules join it. Services, facades and module hooks follow FW-022. Access, session and CSRF listeners follow FW-020 and FW-021. The HTTP kernel follows FW-001. Messenger and the scheduler follow FW-008. The HTTP client, mailer and cache follow FW-023.
+
+## Decision
+
+### The class
+
+`Middag\Framework\Runtime\StandaloneApp` is `final`, marked `@api`, with a private constructor and one static factory. Options are typed named parameters. There is no options array, no builder and no setter, so an unknown option cannot exist.
+
+```php
+/** @api */
+final class StandaloneApp
+{
+    public static function create(
+        string $projectDir,
+        bool $debug,
+        AuthenticatorInterface|NoAuthenticator $authenticator,
+        AccessDefault $accessDefault,
+        ?string $environment = null,
+        SessionCookieOptions $cookie = new SessionCookieOptions(),
+        FlashBagInterface $flashBag = new FlashBag(),
+        array $trustedProxies = [],                  // list<string>
+        int $trustedHeaders = StandaloneApp::DEFAULT_TRUSTED_HEADERS,
+        array $trustedHosts = [],                    // list<string> (regex, without delimiters)
+        ?ExceptionRendererInterface $renderer = null,
+        ?LoggerInterface $logger = null,
+        array $modules = [],                         // list<class-string<AbstractModule>>
+        array $transports = [],                      // array<string, string> name => DSN
+        ?string $failureTransport = null,
+        ?string $databaseUrl = null,                 // DBAL URL
+        string $mailerDsn = 'null://null',
+        ?Cors $cors = null,                          // global CORS response headers, never a preflight
+        ?RateLimitPolicy $rateLimit = new RateLimitPolicy(),
+        SecurityHeaders $securityHeaders = new SecurityHeaders(),
+    ): self;
+
+    public function handle(Request $request): Response;       // kernel handle, catch on
+    public function terminate(Request $request, Response $response): void; // kernel terminate, resets request-scoped services
+    public function run(?Request $request = null): void;      // handle, send(), terminate()
+    public function console(): Symfony\Component\Console\Application;
+    public function container(): Psr\Container\ContainerInterface; // public ids only
+}
+```
+
+`terminate()` dispatches `kernel.terminate`, which runs `HttpResetServicesListener` (FW-016), so request-scoped state such as the Inertia shared props does not pass to the next request. `run()` calls it after `send()`. A caller of `handle()`, such as a test or a long-running runtime, calls `terminate()` once per request.
+
+`StandaloneApp` is the only standalone composition. The framework has no `Runtime\StandaloneRuntime`: the database connection, the bus and the worker are services of this composition, and the worker is `messenger:consume` (FW-008).
+
+Option table:
+
+| Option | Type | Rule |
+|---|---|---|
+| `projectDir` | `string` | Absolute, existing directory. Holds `src/`, optional `config/services.php` and `var/`. |
+| `debug` | `bool`, no default | Required. A call without it is a PHP `ArgumentCountError`. It follows Symfony's kernel, where debug is a mandatory constructor argument. |
+| `authenticator` | `AuthenticatorInterface\|NoAuthenticator` | Required. `NoAuthenticator::None` is the only way to run without one, and it is a case of a single-case enum. |
+| `accessDefault` | `AccessDefault` (enum: `RequireLogin`, `Public`) | Required. It is the explicit access default of FW-020 for a route without `#[Auth]`. With an authenticator it must be `RequireLogin`; with `NoAuthenticator::None` it must be `Public`. |
+| `environment` | `?string` | The raw value is passed to `DiscoveryConditions::normalize()` (FW-022), so its aliases are accepted and an unknown value fails `create()`. Null means `dev` when `debug` is true and `prod` otherwise. The option replaces the `MIDDAG_ENV` and `APP_ENV` lookup of FW-022's table, not its `PHPUNIT_TEST` rule, which still gives `test`. What `#[When]` sees in discovery is this resolved value. |
+| `cookie` | `SessionCookieOptions` | Final readonly value object, see "Cookies". |
+| `flashBag` | `Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface` | Default `FlashBag` (a message lives until it is read). `new AutoExpireFlashBag()` is the Symfony choice for exactly one request (FW-021). |
+| `trustedProxies` | `list<string>` | IPs, CIDR ranges or `PRIVATE_SUBNETS`. See "Trusted proxies and hosts". |
+| `trustedHeaders` | `int` | A `Request::HEADER_*` bit set. Default `HEADER_X_FORWARDED_FOR \| HEADER_X_FORWARDED_PORT \| HEADER_X_FORWARDED_PROTO`, as Symfony's kernel. |
+| `trustedHosts` | `list<string>` | Host regexes for `Request::setTrustedHosts()`. Required non-empty when `debug` is false. |
+| `renderer` | `?ExceptionRendererInterface` | Null means the framework default (the debug renderer when `debug`). |
+| `logger` | `?LoggerInterface` | Null means a Monolog logger on the PHP error log. Either way the logger is wrapped, see "Logging and rendering". |
+| `modules` | `list<class-string<AbstractModule>>` | Closed list. See "Modules". |
+| `transports` | `array<string, string>` | Transport name to Messenger DSN. Empty means every message is handled in the request (`sync://`). |
+| `failureTransport` | `?string` | Must name a key of `transports`. Required when a durable transport is configured. |
+| `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. |
+| `mailerDsn` | `string` | Default `null://null`. |
+| `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only and never answers a preflight (see "CORS"). Null means no global policy. |
+| `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
+| `securityHeaders` | `SecurityHeaders` | Final readonly value object, see "Security headers". |
+
+`StandaloneApp::create()` fails early, with a message that names the option, in these cases:
+
+- `accessDefault` is `RequireLogin` and `authenticator` is `NoAuthenticator::None`;
+- `accessDefault` is `Public` and `authenticator` is an authenticator;
+- `debug` is false and `trustedHosts` is empty;
+- `trustedProxies` holds `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` or `::/0`;
+- `modules` is invalid (see "Modules");
+- a `transports` DSN has no registered factory, or names `in-memory://` while the environment is `prod`;
+- a `doctrine://` DSN is used with no `databaseUrl`, or without `symfony/doctrine-messenger` and `doctrine/dbal` installed (the message names the package);
+- a durable transport exists and `failureTransport` is null or not a key of `transports`;
+- trusted proxies or hosts were already set in this process to different values, compared through `Request::getTrustedProxies()`, `getTrustedHeaderSet()` and `getTrustedHosts()`, where an empty current value counts as unset (see "Trusted proxies and hosts").
+
+A reflection test fixes the parameter list of `create()` to the table above. Adding an option is a change of this ADR.
+
+### Boot sequence
+
+`create()` runs one fixed sequence. No step is replaceable.
+
+1. Validate the options. Apply trusted proxies and hosts.
+2. Create the `ContainerBuilder`. Register the default bindings as separate named calls: `FrameworkDefaults::register()` (FW-022), `HttpKernelFactory::register()` (FW-001) and `MessengerDefinitions::register()` (FW-008), then `MessengerConfigurator::configure()` with the `transports` and `failureTransport` options. Then the composition's own definitions. Composition ids carry the prefix `middag.standalone.`.
+3. Register the objects given as options (`authenticator`, `renderer`, `logger`, `flashBag`) as synthetic services. The value objects (`cookie`, `securityHeaders`, `rateLimit`, `cors`) enter the container as parameters flattened to arrays of scalars, because `PhpDumper` refuses an object parameter. `databaseUrl`, `mailerDsn` and the DSNs of `transports` are never parameters: they reach the definitions through the synthetic service `middag.standalone.options`, which holds them and is set in step 8, so the dumped file holds no DSN. Set the `kernel.debug` parameter from `debug` and the `kernel.environment` parameter from the resolved environment: `HttpKernelFactory` and the argument resolver pass read `kernel.debug` (FW-001, FW-019, FW-012). The compiled container stays dumpable, and `set()` accepts synthetic ids on the dumped container (FW-022).
+4. Run `ServiceDiscovery` once (see "One discovery point"), then load the project's `config/services.php` if it exists, so explicit definitions win.
+5. Apply the modules: `ModuleLoader::applyTo($container)` registers each extension, loads it with no config, and calls `build()` (FW-022, Product composition).
+6. Call `KernelPasses::register($container, $facadeClasses)`, with `$facadeClasses` the list `ServiceDiscovery` recorded (FW-022), last before the compile, as FW-012 orders. `KernelPasses::register()` calls the idempotent `EventDispatcherRegistrar::register()` (FW-007), so the composition makes one call for both. The facade class list exists only after step 4. `KernelPasses` runs after the modules, so a module's tags and definitions are in the builder when the framework's passes read them.
+7. Compile once, and dump with `PhpDumper` into `<projectDir>/var/cache/<environment>`. The cache class name includes the environment and the debug flag, as FW-022 keys it, and adds a hash of every option except `authenticator`, `renderer`, `logger` and `flashBag`: the module list, the value objects and the DSNs are all covered, so a changed option never loads a stale dump. Only the hash enters the key, never a DSN.
+8. Set the synthetic services, `middag.standalone.options` included. Set the facade container in the default slot. Call `register()` then `boot()` of each module in dependency order, with the rethrow failure policy: a module that fails to boot stops the application.
+9. Get `http_kernel` from the compiled container (public through `middag.host_entry`, FW-001) and build the console application.
+
+`StandaloneApp::handle()`, `run()`, `console()` and `container()` read these ids by id: `http_kernel`, `console.command_loader` and the worker factory. Each carries the tag `middag.host_entry` or is injected into a class that does, so `HostVisibilityPass` is the only caller of `setPublic(true)` (FW-022). `container()` exposes only host entries and facade accessors.
+
+The container is compiled once and never changed afterwards (FW-012).
+
+### Listeners and their order
+
+The composition registers its listeners through the official tags (`kernel.event_listener`, `kernel.event_subscriber`), so a module sees the same dispatcher. Priorities follow Symfony's convention: higher runs first.
+
+| Event | Priority | Listener | Defined in |
+|---|---|---|---|
+| `kernel.request` | 256 | Symfony `ValidateRequestListener` (trusted hosts, trusted proxies) | Symfony |
+| `kernel.request` | 252 | `Http\EventListener\RateLimitListener` | this ADR |
+| `kernel.request` | 250 | `Http\EventListener\CorsListener::onRequest` (preflight, only for a route with `#[Cors]`) | this ADR |
+| `kernel.request` | 128 | `RequestSessionListener` (`setSession()`) | FW-021, the priority of Symfony's `AbstractSessionListener` |
+| `kernel.request` | 120 | `Http\Session\FlashShareListener` (reads the flash bag when `hasPreviousSession()`) | FW-021 |
+| `kernel.request` | 32 | router | Symfony `RouterListener` |
+| `kernel.controller` | 128 | `RouteAccessListener`: login, then capability, then CSRF (inside the access gate) | FW-020, FW-021 |
+| `kernel.controller` | 118 | `CsrfTokenShareListener` (the gate priority minus 10): shares the token after the gate accepted | FW-021 |
+| `kernel.controller` | 64 | route middleware, refusal phase | FW-001, FW-020 |
+| `kernel.response` | 0 | `Http\EventListener\CorsListener::onResponse` (CORS headers of the route policy or the `cors` option, every response, errors and 429 included) | this ADR |
+| `kernel.response` | -100 | `XsrfCookieListener` (authenticator only) | FW-021 |
+| `kernel.response` | -200 | `Http\EventListener\SecurityHeadersListener` | this ADR |
+| `kernel.response` | -1000 | `SessionCacheControlListener` | FW-021, the priority of `AbstractSessionListener` |
+| `kernel.response` | -1001 | `SaveSessionListener` (standalone only) | FW-021 |
+| `kernel.terminate` | -1024 | `Kernel\EventListener\HttpResetServicesListener` | FW-016, FW-001 |
+
+The order session, then flash, then CSRF holds by construction:
+
+- the session starts at 128, so the flash listener and the CSRF token storage always have a session;
+- the flash listener runs before any refusal, so a refused request still carries the messages of the preceding request into the error page;
+- CSRF is verified inside the access gate of `RouteAccessListener` (128), after login and capability and before route middleware, value resolvers and the action. An anonymous request gets the login answer, not a CSRF answer. The token is shared by `CsrfTokenShareListener` at 118, after the gate accepted the request.
+- CSRF is part of the access gate and is active whenever there is a session, with or without a login or an authenticator. The composition always owns a session, so it binds the CSRF verifier and registers `CsrfTokenShareListener` and `XsrfCookieListener` for `NoAuthenticator::None` as for an authenticator (FW-020, FW-021). An unsafe method (POST, PUT, PATCH, DELETE) on a request that has a session must carry a valid token, or the request gets 403 with the code `csrf_token_mismatch`. The guarantees pass requires all three.
+- The condition lives in one place, `AccessGate::csrfApplies()` (FW-020), which `StandaloneApp::csrfEnabled()` only forwards to with the authenticator flag and the session flag (always true here). The binding of the verifier, the registration of the two CSRF listeners and the guarantee entries of the guarantees pass all read it (the pass through the parameter `middag.standalone.csrf_enabled`), so the rule is written once.
+- On `kernel.controller` the order gate, route middleware, then argument resolution is kept by `ReservedListenerPriorityPass` (FW-001): a listener outside the `Middag\Framework\` namespace cannot use priority 64 or above there, so it cannot run before the gate or between the gate and the middleware.
+
+Security headers run at -200: after Symfony's `ErrorListener::removeCspHeader` (-128), which removes `Content-Security-Policy` from the debug error page, and after the `XSRF-TOKEN` cookie at -100. They run before the session Cache-Control and save listeners. The header listener never overwrites a header the response already carries.
+
+**Guarantees pass.** `Middag\Framework\Runtime\Container\GuaranteesPass` (`@internal`) is registered in `PassConfig::TYPE_BEFORE_REMOVING` at priority -100, so it runs after `RegisterListenersPass` (FW-007, same type, priority 0) has turned the tags into `addListener` calls on `event_dispatcher`. It inspects those calls, which carry the final event and priority, before unused services are removed. It checks that every listener of the table above is still defined with its event, its priority and its class (the definition's class is the guaranteed class or a subclass of it; the CSRF verifier, `CsrfTokenShareListener` and `XsrfCookieListener` only when `csrfEnabled()` is true), and that the trusted-network setup ran. It also follows the chain of `Symfony\Contracts\HttpClient\HttpClientInterface` through aliases and decorators until it reaches `NoPrivateNetworkHttpClient`, and the chain of `Psr\Log\LoggerInterface` until it reaches `RedactingLogger`. If a module or `config/services.php` removed, re-prioritised or replaced a listener, or broke either chain, the compile fails and names the service. A module can add listeners, decorate services and replace the renderer or logger, but it cannot silently drop a guarantee.
+
+### Access
+
+- `authenticator` is injected, so using it keeps it alive in a container where services are private (FW-022).
+- With an authenticator, `accessDefault` must be `AccessDefault::RequireLogin`, so a route without `#[Auth]` requires login. The pair `Public` with an authenticator fails `create()`, so an authenticated composition never opens a route by omission. A route opts out only with `#[Auth(login: false)]` (FW-020).
+- With `NoAuthenticator::None`, `accessDefault` must be `Public`. A route that carries `#[Auth]` or a capability requirement makes the compile fail with the route and the class named (FW-020). Nothing is opened silently.
+- With an authenticator the composition binds the capability checker of FW-020. In every case it binds `SymfonyCsrfTokenVerifier` of FW-021, as decided by `StandaloneApp::csrfEnabled()` (the CSRF port has no default, so a composition without one fails the compile). The authenticator can be the framework's `SessionAuthenticator` or the product's own class.
+
+### Cookies
+
+`SessionCookieOptions` is a final readonly value object:
+
+```php
+final readonly class SessionCookieOptions
+{
+    public function __construct(
+        public string $name = 'MIDDAGSESSID',
+        public int $lifetime = 0,
+        public string $path = '/',
+        public ?string $domain = null,
+        public ?bool $secure = null,   // null: Secure when the request is secure
+        public string $sameSite = Cookie::SAMESITE_LAX,
+    ) {}
+}
+```
+
+- There is no `httpOnly` field. The session cookie is always `HttpOnly`.
+- `secure: null` means the flag follows `Request::isSecure()`, which honours the trusted proxies.
+- `sameSite` is `lax`, `strict` or `none`. `none` requires `secure: true`.
+- The `XSRF-TOKEN` cookie of FW-021 takes `path`, `domain`, `secure` and `sameSite` from the same object. It is the only cookie that is not `HttpOnly`, because the front end reads it.
+- The composition layers these values over the current ini and passes them to the `SessionOptionsResolver` of FW-021, which never loosens a hardened ini value. `name` becomes the storage's session name. `secure: true` becomes the resolver's `$secure` argument. `secure: false` only means do not force the flag, and is refused unless `debug` is true.
+- The storage comes from `SessionStorageFactory` of FW-021: native on a web SAPI (the built-in server included), and `MockArraySessionStorage` only when the resolved environment is `test`. A request handled through `handle()` on the CLI SAPI in any other environment throws a `LogicException`, because one shared mock session would carry a user's data to the next request.
+
+### Trusted proxies and hosts
+
+- `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`. It never takes a wildcard or `REMOTE_ADDR`, because those trust whoever connects. With an empty list, no proxy is trusted and `X-Forwarded-*` headers are ignored.
+- `trustedHeaders` is the bit set passed to `Request::setTrustedProxies()`.
+- `trustedHosts` is passed to `Request::setTrustedHosts()`. Symfony's `ValidateRequestListener` (256) then rejects an untrusted `Host` with a 400. With `debug` true, an empty list is accepted, so local servers work without setup.
+- Both calls set process-wide static state in HttpFoundation. The composition calls them once, in step 1, as Symfony's kernel does at boot. A second `StandaloneApp` in the same process with different values throws a `LogicException`. The comparison reads `Request::getTrustedProxies()`, `getTrustedHeaderSet()` and `getTrustedHosts()`, and an empty current value counts as unset, because the getters cannot tell an empty value from one never set. The composition keeps no flag of its own. With the same values the second app is accepted. Tests reset the state with `Request::setTrustedProxies([], -1)` and `Request::setTrustedHosts([])`.
+- Rate limiting, secure-cookie detection and `redirectBack()` all read `Request::getClientIp()` and `isSecure()`, so they follow these two options and nothing else.
+
+### One discovery point
+
+`ServiceDiscovery` (FW-022) is the only code that scans a directory. The composition calls it once over a list of resources: `<projectDir>/src`, then the directory of each module class. A module directory inside an already registered resource is skipped, so no class is registered twice.
+
+- **Services.** `registerClasses()` with the default `exclude` of FW-022.
+- **Controllers and routes.** The discovery registers `Symfony\Component\Routing\Attribute\Route` and `#[AsController]` for autoconfiguration, as Symfony's `FrameworkExtension` does. A class with `#[Route]` gets the tags `controller.service_arguments` and `routing.controller`. Routes are loaded from the classes of services tagged `routing.controller` with Symfony's `AttributeServicesLoader`, fed by `RoutingControllerPass`. The composition has no route directory scan: `RouteLoader::discoverRoutes()` has no caller in it, and the route loader never calls `setPublic(true)`.
+- **Hooks.** Module hooks come from services tagged `middag.hook_register` (FW-022). `AbstractModule` does not scan for `*Controller` or `*Hooks` file names.
+- **Modules.** Only the classes of the `modules` option. No directory is scanned for modules.
+
+`tests/Architecture/SingleDiscoveryPointTest` fails on any `RecursiveDirectoryIterator` or `Finder` use in `src/` outside `ServiceDiscovery` and the cache warm-up.
+
+### CORS
+
+CORS has one implementation: `CorsHeaderApplier`, called by one listener, `Middag\Framework\Http\EventListener\CorsListener` (`onRequest` at `kernel.request` 250, `onResponse` at `kernel.response` 0, as in the FW-001 event map). The listener is part of the kernel factory of FW-001, so every host gets it; the composition only supplies the global policy.
+
+- The optional PSR-15 edge of FW-001 gets CORS through the same kernel.
+- Policy resolution for response headers: the `#[Cors]` of the action (method, then class) wins; otherwise the `cors` option; otherwise there is no policy.
+- A preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) is answered with 204 on `kernel.request` (250). The route is matched by path and requested method, before authentication, so a preflight never needs a login. It is answered only when the matched route carries `#[Cors]`. Any other preflight is matched like any other method, usually a 405 with `Allow`, even when the `cors` option is set: the option only adds headers.
+- Response headers are added on `kernel.response`, for every response, including 401, 403, 422, 429 and 500.
+- A wildcard origin together with credentials is refused when the object is built, in the attribute and in the option.
+
+### Console
+
+`StandaloneApp::console()` returns a `Symfony\Component\Console\Application` that reads its commands from a `ContainerCommandLoader`. Commands are services tagged `console.command`, collected by Symfony's `AddConsoleCommandPass`, with `#[AsCommand]` autoconfigured. The application uses neither `add()` nor `addCommand()`, so the rename between 7.4 and 8.1 does not touch it.
+
+The commands of Messenger and the Scheduler are Symfony's own classes, registered as they are: no subclass, no wrapper, no renamed command.
+
+| Command | Class |
+|---|---|
+| `messenger:consume` | `ConsumeMessagesCommand` |
+| `messenger:failed:show`, `messenger:failed:retry`, `messenger:failed:remove` | `FailedMessagesShowCommand`, `FailedMessagesRetryCommand`, `FailedMessagesRemoveCommand` |
+| `messenger:setup-transports` | `SetupTransportsCommand` |
+| `messenger:stats` | `StatsCommand` |
+| `messenger:stop-workers` | `StopWorkersCommand` |
+| `debug:scheduler` | the Scheduler `DebugCommand` |
+
+The framework's own commands (the route and access listing of FW-020, log cleanup and `middag:rate-limiter:prune`) join the same loader. A product adds commands by writing a class with `#[AsCommand]` under `src/` or in a module.
+
+The scheduler transport `schedule://default` is always registered as the receiver `scheduler_default`, so `messenger:consume async scheduler_default` runs queue and schedule in one worker. `#[RecurringCommand]` declarations become the schedule provider of FW-008.
+
+### Queue transport by DSN
+
+- `transports` maps a name to a Messenger DSN. The DSN is resolved by Symfony's `TransportFactory` over the registered factories: `sync://`, `in-memory://`, `schedule://` and, when `symfony/doctrine-messenger` is installed, `doctrine://`. A module adds a factory by tagging a `TransportFactoryInterface` service `messenger.transport_factory`, which makes its DSN valid.
+- A durable transport is `doctrine://default`, for example `['async' => 'doctrine://default?table_name=queue']`. The `default` connection is the DBAL connection built from `databaseUrl`. The framework's connection adapter wraps the native PDO of that same connection, so the queue table and the domain tables share one connection and one transaction scope.
+- `auto_setup` defaults to `debug` and the DSN can override it. In production the table is created with `messenger:setup-transports`.
+- Routing is by `#[AsMessage(transport:)]` (FW-008). A message with no transport is handled in the request.
+- Retry and the failure transport are Symfony's (FW-008). The serializer and its stamp list are FW-008's.
+
+### Security headers
+
+`SecurityHeaders` is a final readonly value object:
+
+```php
+final readonly class SecurityHeaders
+{
+    public function __construct(
+        public array $frameAncestors = ["'self'"],            // list<string>
+        public ?string $referrerPolicy = 'strict-origin-when-cross-origin',
+        public ?int $hstsMaxAge = 31536000,                   // seconds, null: no HSTS
+    ) {}
+}
+```
+
+The listener sets, when the response does not already carry them:
+
+- `X-Content-Type-Options: nosniff`, always;
+- `Content-Security-Policy: frame-ancestors <list>`, always. It carries nothing else, so it cannot break inline scripts or styles;
+- `X-Frame-Options: SAMEORIGIN` when the list is exactly `['self']`, `DENY` when it is exactly `['none']`, and no `X-Frame-Options` for any other list, because the CSP then governs;
+- `Referrer-Policy`, when not null;
+- `Strict-Transport-Security: max-age=<n>`, only when `Request::isSecure()` is true and `debug` is false, and never with `includeSubDomains` or `preload`.
+
+### Rate limiter
+
+- `RateLimitPolicy` is a final readonly value object: `int $limit = 120`, `string $interval = '1 minute'`. It builds a `symfony/rate-limiter` factory with the `sliding_window` policy.
+- The listener runs on `kernel.request` (252), for the main request only. The key is `Request::getClientIp()`, or `unknown` when it is null, so it follows the trusted proxies. An IPv6 address is reduced to its /64 prefix (`IpUtils::anonymize($ip, 0, 8)`), so rotating the host part of an address does not create a new entry.
+- Storage is `CacheStorage` over a `FilesystemAdapter` pool in `<projectDir>/var/cache/<environment>/pools/rate_limiter`, in every environment, tests included. A per-process adapter would forget the count between requests. All PHP workers on one machine share the pool. `FilesystemAdapter` deletes an expired entry only when it reads it, so the command `middag:rate-limiter:prune` calls `prune()` on the pool (`PruneableInterface`). The standalone tutorial documents it as a command to schedule.
+- A refused request throws `TooManyRequestsHttpException` with the whole seconds until `RateLimit::getRetryAfter()` (a `DateTimeImmutable`), never less than 1. The error layer then returns 429 with `Retry-After`, in the same envelope as any other error, and the CORS listener adds its headers.
+- The limit is global and per client. A product that needs a per-route limit builds its own factory from `symfony/rate-limiter` in a module.
+
+### HTTP client, mailer and cache
+
+- The only `Symfony\Contracts\HttpClient\HttpClientInterface` service is the standalone stack of `HttpClientFactory::create()` (FW-023): `NoPrivateNetworkHttpClient` over `HttpClient::create()`, with no retry decorator unless a module adds one. A PSR-18 `Psr18Client` is registered over it. There is no option to turn the guard off and no allow-list option (see Deliberate exceptions). The guarantees pass checks the chain from `HttpClientInterface` to `NoPrivateNetworkHttpClient`.
+- The mailer is `symfony/mailer` on `mailerDsn`. The default `null://null` sends nothing.
+- The cache is the PSR-16 and Cache Contracts layer of FW-023 over a `FilesystemAdapter` in `<projectDir>/var/cache/<environment>/pools/app`, and an `ArrayAdapter` in the `test` environment, as FW-023 sets. The namespace, translation resources and similar service settings are not options: a product changes them with a definition in `config/services.php` or in a module's `build()`.
+
+### Logging and rendering
+
+- `renderer` and `logger` are injected as synthetic services.
+- The composition wraps the logger in `Middag\Framework\Logging\RedactingLogger`, a PSR-3 decorator that runs `SecretRedactorInterface::redact()` on the context of every record, and masks secrets in the message. The wrapper covers the injected logger and the default one. No log call that comes from the composition (kernel, error layer, worker, listeners) reaches a handler unredacted.
+- The default logger is a Monolog logger with an error-log handler, at `Debug` level when `debug` is true and `Warning` otherwise.
+- The logger chain is fixed, from the inside out: the injected or default Monolog logger, then `RedactingLogger`, then `Logging\FailSafeLogger`, which the kernel `ErrorListener` uses (FW-010). FW-010 and FW-015 point here.
+- The guarantees pass checks the chain from `LoggerInterface` to `RedactingLogger`, so a module or `config/services.php` cannot replace the logger with an unredacted one.
+- A 500 shows no detail unless `debug` is true. A custom `renderer` must follow the same rule. The error envelope is the one of FW-010.
+
+### Modules
+
+`Middag\Framework\Kernel\Module\ModuleLoader` is a concrete `@api` class that implements `ModuleLoaderInterface`.
+
+```php
+final class ModuleLoader implements ModuleLoaderInterface
+{
+    /** @param list<class-string<AbstractModule>> $modules */
+    public function __construct(array $modules);
+
+    public function load(): void;                       // validate, instantiate, order
+    public function getDefinitions(): array;            // the normalized rows of the interface
+    /** @return list<ModuleInterface> modules in dependency order */
+    public function applyTo(ContainerBuilder $container): array;
+}
+```
+
+- The list is closed. A class must exist, be concrete and extend `AbstractModule`. A duplicate or a missing dependency (a name from `getDependencies()` that no listed module provides) is a `LogicException`. A dependency cycle is a `LogicException` that names the cycle. No directory is scanned.
+- Modules are built with `new $class()`, with no constructor arguments. A module that needs a service reads it in `boot()` from the container it received in `register()`.
+- Order is a stable topological sort over `getDependencies()`. Ties keep the order of the option. `getDefinitions()` returns `slug` (the module name, or the kebab-case short class name when empty), `group` `'standalone'`, `priority` equal to the position, and `hidden` false.
+- A module whose `isEnabled()` is false is skipped: no extension, no `build()`, no boot.
+- `applyTo()` follows FW-022, Product composition, step by step: for each module, `registerExtension()` with `getContainerExtension()`, `loadFromExtension($alias, [])` when no configuration was given, then `build($container)`. `register()` and `boot()` run after the compile.
+- A pass that a module or the product registers to tag services for a framework pass uses a priority in the module window of FW-022, Product composition: 11 to 99 in `TYPE_BEFORE_OPTIMIZATION`. A pass outside the window is not seen by the framework's consumer passes.
+- A module that registers a compiler pass and an extension has both applied in the compiled container. Its routes, controllers and hooks come from the single discovery over its directory.
+
+## Symfony/Laravel reference
+
+| Behaviour | Package (7.4 / 8.1) | 7.4 | 8.1 |
+|---|---|---|---|
+| Environment and debug are mandatory constructor arguments of the kernel | http-kernel v7.4.25 / dependency-injection v8.1.13 | HttpKernel `Kernel.php:87-90` | DI `Kernel/AbstractKernel.php:38-43` (the kernel moved to DI) |
+| The set of bundles is a closed list returned by the kernel | http-kernel v7.4.25 / dependency-injection v8.1.13 | `KernelInterface.php:36`; `Kernel.php:364-374` | http-kernel `KernelInterface.php:32`; DI `Kernel/KernelTrait.php:98-114`, `:523-535` |
+| Trusted proxies and hosts are static HttpFoundation state, with the header bit constants | http-foundation v7.4.25 / v8.1.13 | `Request.php:45-53`, `:619`, `:666` | `Request.php:45-53`, `:649`, `:696` |
+| The getters cannot tell an empty value from one never set | http-foundation v7.4.25 / v8.1.13 | `Request.php:644`, `:654`, `:689` | `Request.php:674`, `:684`, `:719` |
+| `PRIVATE_SUBNETS` replaces a keyword in the proxy list | http-foundation v7.4.25 / v8.1.13 | `Request.php:630` | `Request.php:660` |
+| The kernel applies both settings once, at boot, with a default header set | http-kernel v7.4.25 / v8.1.13 | `Kernel.php:789`, `:809`, `:812` | `Kernel.php:276`, `:296`, `:299` |
+| Option names `trusted_hosts`, `trusted_proxies`, `trusted_headers` | framework-bundle v7.4.24 / v8.1.12 | `Configuration.php:125-137`; `FrameworkExtension.php:408-415` | `Configuration.php:125-137`; `FrameworkExtension.php:368-375` |
+| `isSecure()` and `getClientIp()` follow the trusted proxies | http-foundation v7.4.25 / v8.1.13 | `Request.php:886`, `:1178` | `Request.php:886`, `:1178` |
+| Host validation listener at priority 256 | http-kernel v7.4.25 / v8.1.13 | `EventListener/ValidateRequestListener.php:30-42`, `:47-48` | same lines |
+| Session listener at 128 on request and -1000 on response; router at 32 | http-kernel v7.4.25 / v8.1.13 | `AbstractSessionListener.php:273-275`; `RouterListener.php:209` | same lines |
+| `removeCspHeader` at -128 on the debug error page | http-kernel v7.4.25 / v8.1.13 | `ErrorListener.php:125-130`, `:153-158` | same lines |
+| Listener priority through tags and `addListener()` | event-dispatcher v7.4.17 / v8.1.5 | `DependencyInjection/RegisterListenersPass.php:88`, `:111`; `EventDispatcher.php:126` | `RegisterListenersPass.php:107`, `:130`; `EventDispatcher.php:126` |
+| `PhpDumper` refuses an object or resource parameter | dependency-injection v7.4.25 / v8.1.13 | `Dumper/PhpDumper.php:2050` | `Dumper/PhpDumper.php:2085` |
+| IPv6 address anonymized to its /64 prefix (8 bytes removed by default) | http-foundation v7.4.25 / v8.1.13 | `IpUtils.php:239` | `IpUtils.php:239` |
+| Filesystem pool prunes expired entries on demand | cache v7.4.25 / v8.1.13 | `PruneableInterface.php:19`; `Traits/FilesystemTrait.php:29` | same lines |
+| Cookie flags and SameSite values | http-foundation v7.4.25 / v8.1.13 | `Cookie.php:21-23`, `:120` | `Cookie.php:21-23`, `:120` |
+| `cookie_secure` set to `auto` is not forced into the ini | http-foundation v7.4.25 / v8.1.13 | `Session/Storage/NativeSessionStorage.php:343` | `NativeSessionStorage.php:324` |
+| Routes come from services tagged `routing.controller` | routing v7.4.24 / v8.1.12 | `DependencyInjection/RoutingControllerPass.php:33`; `Loader/AttributeServicesLoader.php:22-41` | same lines |
+| `#[Route]` and `#[AsController]` autoconfigure the controller tags | framework-bundle v7.4.24 / v8.1.12 | `DependencyInjection/FrameworkExtension.php:831-836` | `FrameworkExtension.php:748-753` |
+| Console reads commands through a command loader | console v7.4.24 / v8.1.12 | `Application.php:114`; `CommandLoader/ContainerCommandLoader.php:23`; `DependencyInjection/AddConsoleCommandPass.php:33` | `Application.php:137`; `ContainerCommandLoader.php:23`; `AddConsoleCommandPass.php:34` |
+| `Application::add()` exists in 7.4 and is gone in 8.1; `addCommand()` replaces it | console v7.4.24 / v8.1.12 | `Application.php:557`, `:570` | `Application.php:592` (`add()` absent) |
+| Messenger commands | messenger v7.4.24 / v8.1.12 | `Command/ConsumeMessagesCommand.php:42`, `:50`; `FailedMessagesShowCommand.php:29`; `FailedMessagesRetryCommand.php:41`; `FailedMessagesRemoveCommand.php:27`; `SetupTransportsCommand.php:28`; `StatsCommand.php:31`; `StopWorkersCommand.php:25` | `ConsumeMessagesCommand.php:42`, `:50`; `FailedMessagesShowCommand.php:29`; `FailedMessagesRetryCommand.php:40`; `FailedMessagesRemoveCommand.php:27`; `SetupTransportsCommand.php:28`; `StatsCommand.php:31`; `StopWorkersCommand.php:25` |
+| Scheduler debug command and the `schedule://` transport | scheduler v7.4.24 / v8.1.12 | `Command/DebugCommand.php:31`, `:36`; `Messenger/SchedulerTransportFactory.php:34`, `:52` | same lines |
+| Transport chosen by DSN | messenger v7.4.24 / v8.1.12; doctrine-messenger v7.4.24 / v8.1.12 | `Transport/TransportFactory.php:32`; `Transport/InMemory/InMemoryTransportFactory.php:44`; `Transport/Sync/SyncTransportFactory.php:36`; doctrine `Transport/DoctrineTransportFactory.php:58` | `TransportFactory.php:32`; `InMemoryTransportFactory.php:44`; `SyncTransportFactory.php:36`; `DoctrineTransportFactory.php:65` |
+| Sliding-window limiter from a factory, cache storage, `RateLimit` result | rate-limiter v7.4.24 / v8.1.12 | `RateLimiterFactory.php:31`, `:42`, `:56-80`; `Policy/SlidingWindowLimiter.php:119`; `RateLimit.php:29`, `:48`; `Storage/CacheStorage.php:20` | same lines |
+| 429 exception with `Retry-After` | http-kernel v7.4.25 / v8.1.13 | `Exception/TooManyRequestsHttpException.php:24-30` | same lines |
+| SSRF guard: blocks private ranges by default; the allow-list argument exists only in 8.1 | http-client v7.4.25 / v8.1.13 | `NoPrivateNetworkHttpClient.php:51`, `:89`, `:271` | `NoPrivateNetworkHttpClient.php:52` (with `$allowList`), `:84`, `:188-192` |
+| `null://` mailer transport | mailer v7.4.24 / v8.1.12 | `Transport/NullTransportFactory.php:23` | same line |
+| Filesystem cache adapter | cache v7.4.25 / v8.1.13 | `Adapter/FilesystemAdapter.php:23` | same line |
+| `handle()` and `terminate()` of the kernel | http-kernel v7.4.25 / v8.1.13 | `HttpKernel.php:70`, `:111` | `HttpKernel.php:73`, `:114` |
+| Laravel: one entry point that assembles the application | laravel/framework v13.45.0 | `Illuminate/Foundation/Application.php:242` (`configure()`) | n/a |
+| Laravel: CORS in one middleware | laravel/framework v13.45.0 | `Illuminate/Http/Middleware/HandleCors.php:52-80` | n/a |
+| Laravel: trusted proxies (`*` trusts the caller) and trusted hosts | laravel/framework v13.45.0 | `Http/Middleware/TrustProxies.php:67`, `:82`; `TrustHosts.php:46`, `:77`; `Foundation/Configuration/Middleware.php:740`, `:756` | n/a |
+| Laravel: the XSRF cookie is added to a reading (GET) response | laravel/framework v13.45.0 | `Foundation/Http/Middleware/PreventRequestForgery.php:95-111`, `:203`, `:219` | n/a |
+| Laravel: throttle with `Retry-After` and `X-RateLimit-*` | laravel/framework v13.45.0 | `Routing/Middleware/ThrottleRequests.php:85`, `:244`, `:309-314` | n/a |
+
+Differences between 7.4 and 8.1 that shape this ADR:
+
+- the kernel moved from HttpKernel to the DI package, so the composition does not extend a Symfony kernel class;
+- `Application::add()` is gone in 8.1, so commands load through the command loader;
+- `NoPrivateNetworkHttpClient` takes an allow-list only in 8.1, so the composition exposes none;
+- the session, router, host-validation and error listeners keep the same priorities in both.
+
+## Deliberate exceptions
+
+- **A class, not a kernel.** Symfony's kernel is a base class a product extends. Here the class is final and takes typed options, because an inheritable kernel would let a product replace the listener order, and the order carries the security guarantees. Extension goes through modules and `config/services.php`.
+- **No options array.** Laravel and Symfony take configuration arrays or files. A free array lets a typo disable a guarantee silently. Typed parameters fail at the call.
+- **Debug is mandatory, with no default.** Symfony's kernel also requires it. There is no environment-variable fallback.
+- **No wildcard trusted proxy.** Laravel's `TrustProxies` accepts `*`, and Symfony accepts `REMOTE_ADDR`. Both trust whoever connects and let a client spoof its address and the scheme. The composition refuses them.
+- **Trusted hosts are required when debug is off.** Symfony and Laravel leave host validation off by default. A standalone product has no other layer in front of it, so the composition makes the choice explicit. This is a default the framework adds beyond Symfony and Laravel.
+- **Static state for proxies and hosts.** `Request::setTrustedProxies()` and `setTrustedHosts()` are process-wide in HttpFoundation. The composition sets them once and refuses a conflicting second call. This is a bounded use of statics under FW-016.
+- **Rate limit on by default.** The default policy is 120 requests per minute per client IP. Symfony and Laravel ship no global limit. A standalone product has no gateway in front, so the limit is on, and `rateLimit: null` turns it off visibly.
+- **One global rate limit.** Laravel's `ThrottleRequests` is per route and also sends `X-RateLimit-Limit` and `X-RateLimit-Remaining`. The composition sets one global policy per client and sends only `Retry-After`. There is no lock factory, so the count is approximate under concurrent workers. A per-route limit is the product's own `symfony/rate-limiter` factory.
+- **No allow-list for the SSRF guard.** Symfony 8.1 accepts one in `NoPrivateNetworkHttpClient`, 7.4 does not. A composition option that works on one line only would not be portable across the supported range. A product that needs to reach an internal host decorates the client in a module, on its own responsibility.
+- **Only the listed Symfony commands, as they are.** The composition does not wrap or rename them. The scheduler worker is `messenger:consume` on `scheduler_default`, as in Symfony.
+- **`in-memory://` is refused in `prod`.** It loses every message at the end of the process.
+- **Preflight is answered only for a route with `#[Cors]`.** A preflight to any other route is a normal request, usually a 405, even with a global `cors` option, which only adds headers. The browser then blocks the cross-origin call, which is the intended result.
+- **The token is shared on an anonymous GET of a public route.** `CsrfTokenShareListener` shares the token, and `XsrfCookieListener` writes the cookie, for a visitor with no login, with or without an authenticator. Laravel's `PreventRequestForgery` adds its cookie to every reading response in the same way, so a form on a public page can post. The test `CsrfTokenShareListenerTest` fixes it.
+- **The `XSRF-TOKEN` cookie is not `HttpOnly`.** The front end must read it (FW-021). It still gets `Secure`, `SameSite` and `Path` from the cookie options.
+- **Module names keep the framework's own.** `AbstractModule` and `ModuleLoader`, not `Bundle` and `Kernel::registerBundles()`. FW-022 explains why. `ModuleLoader` takes a closed list because a standalone application has no module directory to scan.
+- **`ModuleLoader` is `@api`, `ModuleLoaderInterface` is `@experimental` (FW-024).** The class promises its constructor and `applyTo()`. The interface's row shape is not promised to other implementers yet.
+
+## Tests that prove it
+
+| Clause | Test | State |
+|---|---|---|
+| `create()` takes exactly the documented options (`flashBag` included); no array of free options; `debug`, `authenticator` and `accessDefault` are required | `tests/Runtime/StandaloneCompositionTest` (`options`) | planned |
+| `RequireLogin` with `NoAuthenticator::None` fails; `Public` with an authenticator fails; `#[Auth]` route with `None` fails naming route and class | `tests/Runtime/StandaloneCompositionTest` (`access`) | planned |
+| The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | planned |
+| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | planned |
+| `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | planned |
+| `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | planned |
+| Listener table: events, priorities and the order session, flash, access gate (CSRF inside it), token share | `tests/Runtime/StandaloneCompositionTest` (`listenerOrder`) | planned |
+| A module that removes, re-prioritises or replaces the class of a guaranteed listener fails the compile | `tests/Runtime/GuaranteesPassTest` | planned |
+| A decorator chain that drops `NoPrivateNetworkHttpClient`, or a logger chain that drops `RedactingLogger`, fails the compile | `tests/Runtime/GuaranteesPassTest` (`httpClientAndLoggerChains`) | planned |
+| A listener outside `Middag\Framework\` at priority 64 or above on `kernel.controller` fails the compile | `tests/Http/DependencyInjection/ReservedListenerPriorityPassTest` | planned |
+| Cookie object: always `HttpOnly`, `secure` null follows the request, `none` needs `secure: true`, `XSRF-TOKEN` shares the options | `tests/Runtime/SessionCookieOptionsTest` | planned |
+| Trusted proxies and hosts: wildcard refused, hosts required without debug, conflicting second app refused through the `Request` getters, an empty current value counts as unset | `tests/Runtime/TrustedNetworkOptionsTest` | planned |
+| Behind a trusted proxy `isSecure()` is true; behind an untrusted one `X-Forwarded-Proto` is ignored; untrusted `Host` is a 400 | `tests/Integration/StandaloneAppHttpTest` (`proxy`) | planned |
+| With an authenticator: POST without CSRF is 403 with the code; cookie flags; 500 without detail; route without `#[Auth]` asks for login. With `None`: public routes only, and a POST without a token is 403 as well | `tests/Integration/StandaloneAppHttpTest` (`defaults`) | planned |
+| `X-Content-Type-Options: nosniff`, `frame-ancestors`, `X-Frame-Options`, HSTS only on a secure non-debug request, no overwrite | `tests/Http/EventListener/SecurityHeadersListenerTest` | planned |
+| 429 with `Retry-After` after the limit; key follows the trusted client IP; two addresses in one IPv6 /64 share a key; `null` turns it off | `tests/Http/EventListener/RateLimitListenerTest` | planned |
+| `middag:rate-limiter:prune` deletes the expired entries of the pool | `tests/Runtime/RateLimiterPruneCommandTest` | planned |
+| One CORS implementation; policy order route then global; preflight 204 only on a route with `#[Cors]`; the global option adds headers and never answers a preflight; headers on 401, 422, 429 and 500 | `tests/Http/EventListener/CorsListenerTest` | planned |
+| CORS header rules (origin echo, `Vary`, wildcard with credentials refused) | `tests/Http/CorsHeaderApplierTest` | coded |
+| No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | planned |
+| Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest` | planned |
+| Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | planned |
+| Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` | planned |
+| The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Runtime/StandaloneHttpClientTest` | planned |
+| Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | planned |
+| A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/ErrorListenerRedactionTest` | planned |
+| Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | planned |
+| Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
+| `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, disabled module | `tests/Runtime/ModuleLoaderTest` | planned |
+| A module's extension and compiler pass are both applied in the compiled container; its route answers | `tests/Runtime/StandaloneModuleCompositionTest` | planned |
+| Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`syntheticOptionsAndCacheKey`, FW-012) | planned |
+| The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | planned |
+| A module pass at priority 11 that tags a controller is seen by `AccessConfigurationPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassTagsAreSeenByFrameworkPasses`) | planned |
+| A module pass at priority 0 or 10 is not seen by `MessengerPass` or `MessageRoutingPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassBelowTheWindowIsNotSeen`) | planned |
+| `CsrfTokenShareListener` shares the token on an anonymous GET of a public route | `tests/Http/EventListener/CsrfTokenShareListenerTest` (`anonymousGetOnPublicRouteSharesToken`) | planned |
+| `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | planned |
+| `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`) | planned |
+| README hello world runs in CI against `tests/Fixtures/App`: `GET /` answers 200 | `tests/Integration/ReadmeHelloWorldTest` | planned |
+
+## Consumer impact
+
+- **middag-io/moodle:**
+  - it does not use `StandaloneApp`; nothing changes in how it boots;
+  - `CorsListener` comes with the kernel factory, so `#[Cors]` behaves the same in Moodle;
+  - it keeps its own route loader, which decorates the framework's loader; the single discovery point of this ADR is the standalone composition's;
+  - its module loader keeps implementing `ModuleLoaderInterface`, which stays `@experimental`.
+- **middag-io/wordpress:**
+  - it does not use `StandaloneApp`;
+  - the same `CorsListener` as Moodle;
+  - `AbstractModule` does not scan for `*Controller` and `*Hooks` files, so its modules rely on the discovery of FW-022 and the `middag.hook_register` tag.
+- **Demo:**
+  - the standalone shell replaces its hand-built wiring with one `StandaloneApp::create()` call and a `public/index.php` that calls `run()`;
+  - the shell supplies the authenticator, the `User` and the database URL, and lists its modules in `modules`;
+  - `domain/` is untouched: it uses attributes and services only;
+  - it adds a `bin/console` that calls `console()->run()` and runs a worker with `messenger:consume async scheduler_default`;
+  - its end-to-end suite covers denied access, CSRF 403, the queue and a scheduled task against this composition.
+- **Boilerplates:**
+  - the Moodle and WordPress boilerplates are not affected beyond the `CorsListener` above;
+  - the README quickstart is the executable hello world of this class, and `tests/Fixtures/App` is its fixture;
+  - a standalone quickstart passes `debug`, `authenticator` or `NoAuthenticator::None`, and `accessDefault` explicitly, and shows `trustedHosts` for production.
