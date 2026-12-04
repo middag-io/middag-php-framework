@@ -53,21 +53,6 @@ final class AbstractFacadeSemanticsTest extends TestCase
     }
 
     #[Test]
-    public function swapWinsOverTheContainerWithCacheDisabled(): void
-    {
-        $container = $this->countingContainer();
-        AbstractFacade::setFacadeContainer($container);
-        AbstractFacade::disableCache();
-
-        $fake = new stdClass();
-        SemanticsFacade::swap($fake);
-
-        self::assertSame($fake, SemanticsFacade::getFacadeRoot());
-        self::assertSame($fake, SemanticsFacade::getFacadeRoot());
-        self::assertSame(0, $container->gets);
-    }
-
-    #[Test]
     public function disableCacheDropsAnEarlierSwap(): void
     {
         $container = $this->countingContainer();

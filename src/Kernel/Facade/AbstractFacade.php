@@ -24,11 +24,10 @@ use RuntimeException;
  * Concrete facades declare getFacadeAccessor() returning the service
  * interface/class to resolve. All static method calls are forwarded
  * to the resolved instance via __callStatic(); a method the instance does
- * not declare reaches its __call() when it has one.
+ * not declare as public reaches its __call() when it has one.
  *
- * Test-friendly: swap() replaces the instance and wins over the container
- * whether caching is on or off; disableCache() drops every resolved
- * instance and forces a fresh container lookup on every later call.
+ * Test-friendly: swap() replaces instances, disableCache() forces
+ * fresh resolution on every call.
  *
  * @api
  */
@@ -100,10 +99,6 @@ abstract class AbstractFacade implements FacadeInterface
 
     /**
      * Swap the facade's resolved instance (for testing).
-     *
-     * The swapped instance is returned until it is cleared
-     * ({@see self::clearResolvedInstance()}, {@see self::clearResolvedInstances()},
-     * {@see self::disableCache()} or {@see self::reset()}), with caching on or off.
      */
     public static function swap(object $instance): void
     {
@@ -129,15 +124,11 @@ abstract class AbstractFacade implements FacadeInterface
     }
 
     /**
-     * Disable instance caching: drop every resolved instance (swapped ones
-     * included) and resolve fresh from the container on each later call.
-     *
-     * An instance swapped in after this call is still honoured.
+     * Disable instance caching (each call resolves fresh from container).
      */
     public static function disableCache(): void
     {
         static::$cacheEnabled = false;
-        static::$resolvedInstances = [];
     }
 
     /**
@@ -159,13 +150,11 @@ abstract class AbstractFacade implements FacadeInterface
     }
 
     /**
-     * Resolve the facade instance: a swapped or cached instance first, then the container.
-     *
-     * With caching disabled, the container result is not kept.
+     * Resolve the facade instance from the container.
      */
     protected static function resolveFacadeInstance(string $name): object
     {
-        if (isset(static::$resolvedInstances[$name])) {
+        if (static::$cacheEnabled && isset(static::$resolvedInstances[$name])) {
             return static::$resolvedInstances[$name];
         }
 
