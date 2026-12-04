@@ -151,7 +151,7 @@ final class ServiceProviderDiscoveryRulesTest extends TestCase
     public function whenAndWhenNotFollowTheFrameworkEnvironmentInDevelopment(): void
     {
         putenv('MIDDAG_ENV=development');
-        self::assertSame(Environment::ENV_DEVELOPMENT, Environment::getEnvironment());
+        self::assertSame(Environment::ENV_DEV, Environment::getEnvironment());
 
         $container = $this->discover();
 
@@ -192,7 +192,7 @@ final class ServiceProviderDiscoveryRulesTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('cannot have both #[When] and #[WhenNot]');
 
-        DiscoveryConditions::isExcluded(new ReflectionClass(ConflictingDiscoveryAttributes::class), Environment::ENV_PRODUCTION);
+        DiscoveryConditions::isExcluded(new ReflectionClass(ConflictingDiscoveryAttributes::class), Environment::ENV_PROD);
     }
 
     #[Test]
@@ -201,28 +201,28 @@ final class ServiceProviderDiscoveryRulesTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Alias cannot be automatically determined');
 
-        (new DiscoveryAliases([]))->collect(new ReflectionClass(ConflictingDiscoveryAttributes::class), [], Environment::ENV_PRODUCTION);
+        (new DiscoveryAliases([]))->collect(new ReflectionClass(ConflictingDiscoveryAttributes::class), [], Environment::ENV_PROD);
     }
 
     #[Test]
     public function theSameAsAliasTwiceIsAnError(): void
     {
         $aliases = new DiscoveryAliases([]);
-        $aliases->collect(new ReflectionClass(StripeGatewayService::class), [], Environment::ENV_PRODUCTION);
+        $aliases->collect(new ReflectionClass(StripeGatewayService::class), [], Environment::ENV_PROD);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('has already been defined with the #[AsAlias] attribute');
 
-        $aliases->collect(new ReflectionClass(StripeGatewayService::class), [], Environment::ENV_PRODUCTION);
+        $aliases->collect(new ReflectionClass(StripeGatewayService::class), [], Environment::ENV_PROD);
     }
 
     #[Test]
     public function symfonyShortEnvironmentNamesMatchTheFrameworkOnes(): void
     {
-        self::assertTrue(DiscoveryConditions::matches('dev', Environment::ENV_DEVELOPMENT));
-        self::assertTrue(DiscoveryConditions::matches('test', Environment::ENV_TESTING));
-        self::assertTrue(DiscoveryConditions::matches('prod', Environment::ENV_PRODUCTION));
-        self::assertFalse(DiscoveryConditions::matches('staging', Environment::ENV_PRODUCTION), 'an unknown name never matches');
+        self::assertTrue(DiscoveryConditions::matches('dev', Environment::ENV_DEV));
+        self::assertTrue(DiscoveryConditions::matches('test', Environment::ENV_TEST));
+        self::assertTrue(DiscoveryConditions::matches('prod', Environment::ENV_PROD));
+        self::assertFalse(DiscoveryConditions::matches('bogus', Environment::ENV_PROD), 'an unknown name never matches');
     }
 
     private function discover(?ContainerBuilder $container = null): ContainerBuilder

@@ -29,8 +29,7 @@ use Symfony\Component\DependencyInjection\Exception\LogicException;
  * Both on one class is an error, as in Symfony.
  *
  * The environment is the framework's {@see Environment::getEnvironment()}
- * (`development`, `testing` or `production`); Symfony's short names `dev`,
- * `test` and `prod` match them too.
+ * (`dev`, `test` or `prod`, Symfony's names).
  *
  * Used by {@see ServiceProvider}.
  *
@@ -74,7 +73,8 @@ final class DiscoveryConditions
     }
 
     /**
-     * Does the environment named in an attribute denote $environment?
+     * Does the environment named in an attribute denote $environment? An
+     * unknown name never matches.
      */
     public static function matches(string $named, string $environment): bool
     {
@@ -82,18 +82,16 @@ final class DiscoveryConditions
     }
 
     /**
-     * Unknown names are kept as given (lowercased) so they never match by
-     * accident, unlike {@see Environment}'s own fallback to production.
+     * Maps any host or environment value to `dev`, `test` or `prod`, or to
+     * null when the value is unknown (case-insensitive, trimmed).
      */
-    private static function normalize(string $env): string
+    public static function normalize(string $value): ?string
     {
-        $env = strtolower(trim($env));
-
-        return match ($env) {
-            'dev', 'development' => Environment::ENV_DEVELOPMENT,
-            'test', 'testing' => Environment::ENV_TESTING,
-            'prod', 'production' => Environment::ENV_PRODUCTION,
-            default => $env,
+        return match (strtolower(trim($value))) {
+            'dev', 'development', 'local', 'debug' => Environment::ENV_DEV,
+            'test', 'testing', 'ci' => Environment::ENV_TEST,
+            'prod', 'production', 'staging' => Environment::ENV_PROD,
+            default => null,
         };
     }
 }

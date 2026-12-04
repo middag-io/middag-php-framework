@@ -55,12 +55,12 @@ final class RouteEnvironmentTest extends TestCase
      */
     public static function environments(): iterable
     {
-        yield 'development' => [Environment::ENV_DEVELOPMENT, 'dev'];
+        yield 'development' => [Environment::ENV_DEV, 'dev'];
 
-        yield 'testing' => [Environment::ENV_TESTING, 'test'];
+        yield 'testing' => [Environment::ENV_TEST, 'test'];
 
-        yield 'production' => [Environment::ENV_PRODUCTION, 'prod'];
+        yield 'production' => [Environment::ENV_PROD, 'prod'];
 
-        yield 'unknown falls back to prod' => ['staging', 'prod'];
+        yield 'unknown falls back to prod' => ['bogus', 'prod'];
     }
 }
