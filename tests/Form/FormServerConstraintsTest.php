@@ -143,6 +143,21 @@ final class FormServerConstraintsTest extends TestCase
     }
 
     #[Test]
+    public function anExtensionTokenMustHoldAgainstTheDetectedType(): void
+    {
+        $field = FieldFactory::file('doc')->accept(['.pdf']);
+        $php = new UploadedFile($this->tempFile('<?php system($_GET["c"]); ?>'), 'x.pdf', 'application/pdf', null, true);
+        $pdf = new UploadedFile($this->tempFile("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"), 'x.pdf', null, null, true);
+
+        $error = $this->validate($field, ['doc' => $php])['doc'] ?? null;
+        self::assertInstanceOf(FieldMessage::class, $error);
+        self::assertSame('validation.file.invalid_type', $error->key);
+        self::assertSame([], $this->validate($field, ['doc' => $pdf]));
+        // The name alone is still not enough for a real file named otherwise.
+        self::assertArrayHasKey('doc', $this->validate($field, ['doc' => new UploadedFile($pdf->getPathname(), 'x.txt', null, null, true)]));
+    }
+
+    #[Test]
     public function aFileFieldRefusesAnArrayOrStringTheClientPosted(): void
     {
         $field = FieldFactory::file('doc')->maxSize(10)->accept(['application/pdf']);
