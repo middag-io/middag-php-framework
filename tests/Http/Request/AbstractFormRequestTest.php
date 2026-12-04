@@ -302,6 +302,50 @@ final class AbstractFormRequestTest extends TestCase
         ], $form->validated());
     }
 
+    /**
+     * `When` applies one of two branches (`constraints` or `otherwise`); the keys
+     * of a collection in either branch are declared, nothing else comes back.
+     */
+    #[Test]
+    public function undeclaredFieldsUnderAConditionalConstraintNeverComeBackInValidated(): void
+    {
+        $item = static fn (): Assert\Collection => new Assert\Collection(['sku' => new Assert\NotBlank()], allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request([
+                'then' => ['sku' => 'a', 'is_admin' => '1'],
+                'else' => ['sku' => 'b', 'is_admin' => '1'],
+            ]),
+            [
+                'then' => new Assert\When(expression: 'true', constraints: [$item()]),
+                'else' => new Assert\When(expression: 'false', constraints: [new Assert\Type('array')], otherwise: [$item()]),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame(['then' => ['sku' => 'a'], 'else' => ['sku' => 'b']], $form->validated());
+    }
+
+    /**
+     * An alternative that is not a collection declares no keys, so it must not
+     * hand the whole array back.
+     */
+    #[Test]
+    public function aNonCollectionAlternativeDoesNotReopenUndeclaredKeys(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['either' => ['a' => 'x', 'is_admin' => '1']]),
+            ['either' => new Assert\AtLeastOneOf([
+                new Assert\Collection(['a' => new Assert\NotBlank()], allowExtraFields: true),
+                new Assert\Type('array'),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['either' => ['a' => 'x']], $form->validated());
+    }
+
     #[Test]
     public function aFieldSentInTheQueryStringButNotDeclaredIsNotValidated(): void
     {

@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\FormRequestInterface;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
+use ReflectionMethod;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Validator\Constraint;
@@ -192,9 +193,10 @@ abstract class AbstractFormRequest implements FormRequestInterface
 
     /**
      * A field's value with every undeclared key removed from the collections
-     * its constraints declare, looking inside `Optional` and `Required`, each
-     * element of `All`, `Sequentially`, compound constraints and
-     * `AtLeastOneOf` (the keys of any of its alternatives stay).
+     * its constraints declare. Every Symfony composite is followed: `Optional`
+     * and `Required`, each element of `All`, `Sequentially`, compound
+     * constraints, and the branches of `When` and `AtLeastOneOf`, of which only
+     * those that declare a collection contribute keys.
      *
      * @param array<Constraint>|Constraint $constraints
      */
@@ -204,22 +206,47 @@ abstract class AbstractFormRequest implements FormRequestInterface
             return $value;
         }
 
-        foreach (is_array($constraints) ? $constraints : [$constraints] as $constraint) {
-            $value = $this->declaredByConstraint($value, $constraint);
+        return $this->narrowedBy($value, is_array($constraints) ? $constraints : [$constraints]) ?? $value;
+    }
+
+    /**
+     * The value narrowed by constraints that apply one after the other, or null
+     * when none of them declares a collection or an element rule.
+     *
+     * @param array<array-key, mixed> $value
+     * @param array<Constraint>       $constraints
+     *
+     * @return null|array<array-key, mixed>
+     */
+    private function narrowedBy(array $value, array $constraints): ?array
+    {
+        $narrowed = false;
+
+        foreach ($constraints as $constraint) {
+            $result = $this->narrowedByConstraint($value, $constraint);
+
+            if (null !== $result) {
+                $value = $result;
+                $narrowed = true;
+            }
         }
 
-        return $value;
+        return $narrowed ? $value : null;
     }
 
     /**
      * @param array<array-key, mixed> $value
      *
-     * @return array<array-key, mixed>
+     * @return null|array<array-key, mixed>
      */
-    private function declaredByConstraint(array $value, Constraint $constraint): array
+    private function narrowedByConstraint(array $value, Constraint $constraint): ?array
     {
         if ($constraint instanceof Assert\Collection) {
             return $this->declared($value, $constraint->fields);
+        }
+
+        if (!$constraint instanceof Assert\Composite) {
+            return null;
         }
 
         if ($constraint instanceof Assert\All) {
@@ -227,22 +254,67 @@ abstract class AbstractFormRequest implements FormRequestInterface
         }
 
         if ($constraint instanceof Assert\AtLeastOneOf) {
-            $union = [];
+            return $this->unionOfBranches($value, array_map(static fn (Constraint $alternative): array => [$alternative], $this->nested($constraint, 'constraints')));
+        }
 
-            foreach ($constraint->constraints as $alternative) {
-                $union += $this->declaredByConstraint($value, $alternative);
+        if ($constraint instanceof Assert\When) {
+            return $this->unionOfBranches($value, [$this->nested($constraint, 'constraints'), $this->nested($constraint, 'otherwise')]);
+        }
+
+        return $this->narrowedBy($value, $this->nestedConstraints($constraint));
+    }
+
+    /**
+     * Only one branch applies at run time, so the keys of every branch that
+     * declares a collection stay; a branch that declares none adds nothing.
+     *
+     * @param array<array-key, mixed>  $value
+     * @param array<array<Constraint>> $branches
+     *
+     * @return null|array<array-key, mixed>
+     */
+    private function unionOfBranches(array $value, array $branches): ?array
+    {
+        $union = null;
+
+        foreach ($branches as $branch) {
+            $result = $this->narrowedBy($value, $branch);
+
+            if (null !== $result) {
+                $union = ($union ?? []) + $result;
             }
-
-            return $constraint->constraints === [] ? $value : $union;
         }
 
-        if ($constraint instanceof Assert\Existence || $constraint instanceof Assert\Sequentially || $constraint instanceof Assert\Compound) {
-            $inner = $this->declaredValue($value, $constraint->constraints);
+        return $union;
+    }
 
-            return is_array($inner) ? $inner : $value;
+    /**
+     * @return array<Constraint>
+     */
+    private function nested(Assert\Composite $composite, string $property): array
+    {
+        $nested = $composite->{$property};
+
+        return is_array($nested) ? array_values($nested) : [$nested];
+    }
+
+    /**
+     * The nested constraints of any composite, read from the properties its
+     * `getCompositeOption()` names (the method is protected, and the same on
+     * Symfony 7.4 and 8.x).
+     *
+     * @return array<Constraint>
+     */
+    private function nestedConstraints(Assert\Composite $composite): array
+    {
+        $options = (new ReflectionMethod($composite, 'getCompositeOption'))->invoke($composite);
+        $nested = [];
+
+        foreach ((array) $options as $option) {
+            $nested = [...$nested, ...$this->nested($composite, $option)];
         }
 
-        return $value;
+        return $nested;
     }
 
     private function validator(): ValidatorInterface
