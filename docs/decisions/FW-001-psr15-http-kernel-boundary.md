@@ -334,7 +334,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 
 | Clause | Test | State |
 |---|---|---|
-| The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest | implemented |
+| The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest; session and CSRF listener priorities: tests/Http/Session/RequestSessionListenerTest (128), tests/Http/Session/SaveSessionListenerTest (-1001), tests/Http/Session/SessionCacheControlListenerTest (-1000), tests/Http/DependencyInjection/CsrfServicesTest (118, -90, -100) | implemented |
 | No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | planned |
 | `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | implemented |
 | `RequestExceptionInterface` is a 400: invalid host, malformed JSON, invalid method override; 404 and 405 with `Allow` | tests/Http/KernelRequestErrorMappingTest | coded |

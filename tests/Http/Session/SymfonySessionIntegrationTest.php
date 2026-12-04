@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Session;
 
+use Middag\Framework\Http\Inertia\XsrfCookieListener;
+use Middag\Framework\Http\Security\CsrfTokenShareListener;
 use Middag\Framework\Http\Session\RequestSessionListener;
 use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionCacheControlListener;
@@ -36,6 +38,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(SessionCacheControlListener::class)]
 #[CoversClass(SessionStorageFactory::class)]
 #[CoversClass(SessionOptionsResolver::class)]
+#[CoversClass(CsrfTokenShareListener::class)]
+#[CoversClass(XsrfCookieListener::class)]
 final class SymfonySessionIntegrationTest extends TestCase
 {
     private BuiltInServer $server;
@@ -133,6 +137,92 @@ final class SymfonySessionIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function theXsrfCookieIsNotSecureNorHttpOnlyOverPlainHttp(): void
+    {
+        $this->startServer();
+
+        $cookie = $this->xsrfCookie($this->server->get('/xsrf'));
+
+        $this->assertStringNotContainsStringIgnoringCase('; secure', $cookie);
+        $this->assertStringNotContainsStringIgnoringCase('; HttpOnly', $cookie, 'the Inertia client reads it from script');
+        $this->assertStringContainsString('; path=/', strtolower($cookie));
+        $this->assertStringContainsStringIgnoringCase('; SameSite=Lax', $cookie);
+    }
+
+    #[Test]
+    public function theXsrfCookieIsSecureWhenTlsEndsAtPhp(): void
+    {
+        $this->startServer();
+
+        $cookie = $this->xsrfCookie($this->server->get('/xsrf?https=1'));
+
+        $this->assertStringContainsStringIgnoringCase('; secure', $cookie);
+        $this->assertStringNotContainsStringIgnoringCase('; HttpOnly', $cookie);
+        $this->assertStringContainsStringIgnoringCase('; SameSite=Lax', $cookie);
+    }
+
+    #[Test]
+    public function theXsrfCookieIsSecureBehindATrustedProxy(): void
+    {
+        $this->startServer();
+
+        $cookie = $this->xsrfCookie($this->server->get('/xsrf?trust=1', ['X-Forwarded-Proto: https']));
+
+        $this->assertStringContainsStringIgnoringCase('; secure', $cookie);
+        $this->assertStringNotContainsStringIgnoringCase('; HttpOnly', $cookie);
+    }
+
+    #[Test]
+    public function aForwardedProtoFromAnUntrustedPeerDoesNotMakeTheXsrfCookieSecure(): void
+    {
+        $this->startServer();
+
+        $cookie = $this->xsrfCookie($this->server->get('/xsrf', ['X-Forwarded-Proto: https']));
+
+        $this->assertStringNotContainsStringIgnoringCase('; secure', $cookie);
+    }
+
+    #[Test]
+    public function theXsrfCookieTakesThePathAndSameSiteTheCompositionPasses(): void
+    {
+        $this->startServer();
+
+        $cookie = $this->xsrfCookie($this->server->get('/xsrf?custom=1'));
+
+        $this->assertStringContainsString('; path=/app', strtolower($cookie));
+        $this->assertStringContainsStringIgnoringCase('; SameSite=Strict', $cookie);
+        $this->assertStringNotContainsStringIgnoringCase('; HttpOnly', $cookie);
+    }
+
+    #[Test]
+    public function theXsrfCookieIsAMaskedTokenThatChangesOnEveryResponse(): void
+    {
+        $this->startServer();
+
+        $first = $this->xsrfCookie($this->server->get('/xsrf'));
+        $second = $this->xsrfCookie($this->server->get('/xsrf'));
+
+        $this->assertSame(1, preg_match('/XSRF-TOKEN=([^;]+)/', $first, $a));
+        $this->assertSame(1, preg_match('/XSRF-TOKEN=([^;]+)/', $second, $b));
+        $this->assertGreaterThan(40, \strlen($a[1]));
+        $this->assertNotSame($a[1], $b[1]);
+    }
+
+    #[Test]
+    public function aRouteThatOptedOutOfCsrfSetsNoXsrfCookie(): void
+    {
+        $this->startServer();
+
+        $response = $this->server->get('/xsrf-exempt');
+
+        $this->assertSame('exempt', $response['body']);
+
+        foreach (BuiltInServer::headerValues($response, 'Set-Cookie') as $line) {
+            $this->assertStringNotContainsString('XSRF-TOKEN', $line);
+        }
+    }
+
+    #[Test]
     public function aStricterIniIsNotLoosened(): void
     {
         $this->startServer(['session.cookie_samesite=Strict']);
@@ -151,6 +241,20 @@ final class SymfonySessionIntegrationTest extends TestCase
         $response = $this->server->get('/use', ['Cookie: PHPSESSID=' . $planted]);
 
         $this->assertStringNotContainsString($planted, BuiltInServer::sessionCookie($response));
+    }
+
+    /**
+     * @param array{headers: list<string>, body: string} $response
+     */
+    private function xsrfCookie(array $response): string
+    {
+        foreach ($response['headers'] as $header) {
+            if (0 === stripos($header, 'Set-Cookie: XSRF-TOKEN=')) {
+                return $header;
+            }
+        }
+
+        self::fail('No XSRF-TOKEN cookie in: ' . implode(' | ', $response['headers']) . ' body: ' . $response['body']);
     }
 
     /**

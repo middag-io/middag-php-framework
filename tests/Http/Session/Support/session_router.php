@@ -10,6 +10,13 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
+use Middag\Framework\Http\Attribute\Csrf;
+use Middag\Framework\Http\Inertia\XsrfCookieListener;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\CsrfTokenShareListener;
+use Middag\Framework\Http\Security\CsrfTokenVerifierFactory;
+use Middag\Framework\Http\Security\SessionCsrfTokenStorage;
+use Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier;
 use Middag\Framework\Http\Session\RequestSessionListener;
 use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionCacheControlListener;
@@ -69,27 +76,45 @@ $dispatcher->addListener(KernelEvents::REQUEST, new RequestSessionListener($sess
 $dispatcher->addListener(KernelEvents::RESPONSE, new SaveSessionListener($session), -1001);
 $dispatcher->addListener(KernelEvents::RESPONSE, new SessionCacheControlListener(), -1000);
 
-$request->attributes->set('_controller', static function (Request $request) use ($path): Response {
-    switch ($path) {
-        case '/use':
-            $request->getSession()->set('seen', $request->getSession()->get('seen', 0) + 1);
+// The CSRF listeners as CsrfServices registers them for the standalone
+// composition: same classes, events and priorities (118, -90, -100). `/xsrf`
+// uses the defaults; `?custom=1` passes the host's cookie path and SameSite.
+$verifier = new SymfonyCsrfTokenVerifier(new CsrfTokenVerifierFactory(new SessionCsrfTokenStorage($session)));
+$share = new CsrfTokenShareListener($verifier, new AccessRequirementReader());
+$xsrf = isset($_GET['custom']) ? new XsrfCookieListener('/app', 'strict') : new XsrfCookieListener();
 
-            return new Response('seen ' . $request->getSession()->get('seen'));
+if (str_starts_with($path, '/xsrf')) {
+    $dispatcher->addListener(KernelEvents::CONTROLLER, $share, 118);
+    $dispatcher->addListener(KernelEvents::RESPONSE, $share->refresh(...), -90);
+    $dispatcher->addListener(KernelEvents::RESPONSE, $xsrf, -100);
+}
 
-        case '/read':
-            return new Response('seen ' . $request->getSession()->get('seen', 0));
+$request->attributes->set('_controller', '/xsrf-exempt' === $path
+    ? #[Csrf(disabled: true)] static fn (): Response => new Response('exempt')
+    : static function (Request $request) use ($path): Response {
+        switch ($path) {
+            case '/use':
+                $request->getSession()->set('seen', $request->getSession()->get('seen', 0) + 1);
 
-        case '/public':
-            $response = new Response('public');
-            $response->setPublic();
-            $response->setMaxAge(600);
+                return new Response('seen ' . $request->getSession()->get('seen'));
 
-            return $response;
+            case '/read':
+                return new Response('seen ' . $request->getSession()->get('seen', 0));
 
-        default:
-            return new Response('plain');
-    }
-});
+            case '/xsrf':
+                return new Response('xsrf');
+
+            case '/public':
+                $response = new Response('public');
+                $response->setPublic();
+                $response->setMaxAge(600);
+
+                return $response;
+
+            default:
+                return new Response('plain');
+        }
+    });
 
 $kernel = new HttpKernel($dispatcher, new ControllerResolver(), new RequestStack(), new ArgumentResolver());
 $response = $kernel->handle($request);
