@@ -278,7 +278,7 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 - **`withoutEvents()` silences the slot of the class it is called on**, not every Model of the process: `ProductModel::withoutEvents()` mutes that product and `Model::withoutEvents()` mutes the default slot.
 - **`retrieved` also fires for `fresh()` and `refresh()`**, because both read through `ModelQuery`, as in Laravel.
 - **Mass `update()` and `delete()` fire no event**, and the reference page for the Model says so. The compatibility page lists after-commit dispatch as an absence.
-- **The S5 refusal `delete([])`** is checked on `PdoConnectionAdapter::delete()`. `QueryBuilder::delete()` takes no argument: an unconditional call is the bulk path and is refused only by the identifier and operator checks. The operator allowlist belongs to the builder; the adapter's record methods take equality maps only.
+- **The refusal of an unconditional record delete, `delete([])`,** is checked on `PdoConnectionAdapter::delete()`. `QueryBuilder::delete()` takes no argument: an unconditional call is the bulk path and is refused only by the identifier and operator checks. The operator allowlist belongs to the builder; the adapter's record methods take equality maps only.
 
 ## Tests that prove it
 
