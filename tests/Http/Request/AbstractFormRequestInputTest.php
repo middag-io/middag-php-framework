@@ -34,7 +34,7 @@ final class AbstractFormRequestInputTest extends TestCase
     {
         $input = $this->input(new Request(['a' => 'query', 'b' => 'query'], ['a' => 'body', 'c' => 'body']));
 
-        self::assertSame(['a' => 'body', 'b' => 'query', 'c' => 'body'], $input);
+        self::assertSame(['a' => 'body', 'c' => 'body', 'b' => 'query'], $input);
     }
 
     #[Test]
@@ -86,7 +86,7 @@ final class AbstractFormRequestInputTest extends TestCase
 
         $input = $this->input(new Request(['q' => '1'], ['name' => 'Ada'], [], [], ['attachment' => $file]));
 
-        self::assertSame(['q' => '1', 'name' => 'Ada'], $input);
+        self::assertSame(['name' => 'Ada', 'q' => '1'], $input);
     }
 
     /**

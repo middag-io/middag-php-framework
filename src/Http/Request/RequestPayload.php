@@ -26,9 +26,8 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * - **Merge.** The body wins on a key in both, as in Laravel's
  *   `$this->getInputSource()->all() + $this->query->all()`
- *   (`Illuminate\Http\Request::all()` and `InteractsWithInput`). The keys keep
- *   the query's order first (`array_replace`), where Laravel's `+` lists the body
- *   first: the values are the same. `getPayload()`
+ *   (`Illuminate\Http\Request::all()` and `InteractsWithInput`), so the body's
+ *   keys come first, then the query-only ones. `getPayload()`
  *   is the form body, or the decoded JSON body when the form body is empty.
  *   Uploaded files are not part of it (`$request->files`).
  * - **Trim.** `Illuminate\Foundation\Http\Middleware\TrimStrings`: whitespace and
@@ -75,7 +74,7 @@ final class RequestPayload
      */
     public static function merged(Request $request): array
     {
-        return array_replace($request->query->all(), $request->getPayload()->all());
+        return $request->getPayload()->all() + $request->query->all();
     }
 
     /**

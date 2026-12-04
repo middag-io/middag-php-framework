@@ -34,7 +34,7 @@ final class RequestPayloadTest extends TestCase
     {
         $request = Request::create('/form?a=1', 'POST', ['b' => '2']);
 
-        $this->assertSame(['a' => '1', 'b' => '2'], RequestPayload::extract($request));
+        $this->assertSame(['b' => '2', 'a' => '1'], RequestPayload::extract($request));
     }
 
     #[Test]
@@ -42,7 +42,7 @@ final class RequestPayloadTest extends TestCase
     {
         $request = $this->jsonRequest('/api?page=2', (string) json_encode(['name' => 'Ada']));
 
-        $this->assertSame(['page' => '2', 'name' => 'Ada'], RequestPayload::extract($request));
+        $this->assertSame(['name' => 'Ada', 'page' => '2'], RequestPayload::extract($request));
     }
 
     #[Test]
@@ -51,6 +51,17 @@ final class RequestPayloadTest extends TestCase
         $request = $this->jsonRequest('/api?name=query', (string) json_encode(['name' => 'body']));
 
         $this->assertSame(['name' => 'body'], RequestPayload::extract($request));
+    }
+
+    #[Test]
+    public function theBodyWinsAndListsItsKeysBeforeTheQueryOnes(): void
+    {
+        $request = Request::create('/form?page=2&name=query', 'POST', ['name' => 'body', 'extra' => 'x']);
+
+        $input = RequestPayload::extract($request);
+
+        $this->assertSame(['name' => 'body', 'extra' => 'x', 'page' => '2'], $input);
+        $this->assertSame(['name', 'extra', 'page'], array_keys($input));
     }
 
     #[Test]
