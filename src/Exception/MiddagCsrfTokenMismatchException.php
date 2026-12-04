@@ -16,8 +16,8 @@ namespace Middag\Framework\Exception;
  * The request carries no CSRF token, or one that does not validate, or comes
  * from another origin.
  *
- * It is a 403 with the envelope code `csrf_token_mismatch`; the framework does
- * not answer 419. The access gate raises it through the route access listener,
+ * It is a 403 with the envelope code `csrf_token_mismatch`, never a non-standard
+ * "page expired" status. The access gate raises it through the route access listener,
  * so the response goes through the exception renderer on every target.
  *
  * @api

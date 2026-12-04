@@ -14,12 +14,10 @@ namespace Middag\Framework\Tests\Form\Renderer;
 
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Http\Inertia\InertiaManager;
-use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
-use Middag\Framework\Http\Middleware\VerifyCsrfMiddleware;
-use Middag\Framework\Http\Security\CsrfTokenManager;
-use Middag\Framework\Http\Session\ArraySession;
-use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\CsrfTokenShareListener;
 use Middag\Framework\Http\Session\FlashShareListener;
+use Middag\Framework\Tests\Http\Support\CsrfHarness;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\FieldConstraints;
 use Middag\Ui\Form\FieldDefinition;
@@ -28,17 +26,14 @@ use Middag\Ui\Shared\Enum\ConditionOperator;
 use Middag\Ui\Shared\Enum\FieldType;
 use Middag\Ui\Shared\ValueObject\FlashMessages;
 use Middag\Ui\Shared\ValueObject\SharedProps;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\ServerRequestInterface;
-use Psr\Http\Server\RequestHandlerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
@@ -51,8 +46,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  * @internal
  */
 #[CoversClass(InertiaFieldMapper::class)]
-#[CoversClass(VerifyCsrfMiddleware::class)]
-#[CoversClass(ShareFlashMiddleware::class)]
+#[CoversClass(CsrfTokenShareListener::class)]
 #[CoversClass(FlashShareListener::class)]
 final class WireKeysSchemaTest extends TestCase
 {
@@ -106,8 +100,13 @@ final class WireKeysSchemaTest extends TestCase
     #[Test]
     public function theCsrfTokenIsASharedPropOfTheSchema(): void
     {
-        (new VerifyCsrfMiddleware(new CsrfTokenManager(new ArraySession()), new Psr17Factory()))
-            ->process(new ServerRequest('GET', '/'), $this->handler());
+        $csrf = new CsrfHarness();
+        $request = $csrf->request('GET', CsrfHarness::ORIGIN . '/');
+        $action = static fn (): Response => new Response();
+
+        (new CsrfTokenShareListener($csrf->verifier, new AccessRequirementReader()))(
+            new ControllerEvent($this->createStub(HttpKernelInterface::class), $action, $request, HttpKernelInterface::MAIN_REQUEST),
+        );
 
         $declared = SharedProps::jsonSchema()['properties'] ?? null;
         self::assertIsArray($declared);
@@ -121,31 +120,14 @@ final class WireKeysSchemaTest extends TestCase
     #[Test]
     public function aFlashMessageIsSentAsAListOfOneMessage(): void
     {
-        $flash = new FlashBag(new ArraySession());
-        $flash->add('success', 'Saved.');
-        $flash->add('warning', 'Check the dates.');
+        $session = new Session(new MockArraySessionStorage());
+        $session->getFlashBag()->add('success', 'Saved.');
+        $session->getFlashBag()->add('warning', 'Check the dates.');
 
-        (new ShareFlashMiddleware($flash))->process(new ServerRequest('GET', '/'), $this->handler());
-
-        $wire = json_decode(
-            json_encode(InertiaManager::getShared()['flash'], JSON_THROW_ON_ERROR),
-            true,
-            flags: JSON_THROW_ON_ERROR,
-        );
+        $wire = $this->shareFlash($session);
         self::assertSame(['success' => ['Saved.'], 'warning' => ['Check the dates.']], $wire);
 
-        $schema = FlashMessages::jsonSchema();
-        self::assertFalse($schema['additionalProperties'] ?? null);
-        self::assertIsArray($wire);
-
-        foreach ($wire as $level => $messages) {
-            $level = (string) $level;
-            self::assertArrayHasKey($level, $schema['properties']);
-            self::assertSame('array', $schema['properties'][$level]['type']);
-            self::assertSame('string', $schema['properties'][$level]['items']['type']);
-            self::assertIsList($messages);
-            self::assertGreaterThanOrEqual($schema['properties'][$level]['minItems'], count($messages));
-        }
+        $this->assertValidAgainstTheSchema($wire);
     }
 
     #[Test]
@@ -154,6 +136,18 @@ final class WireKeysSchemaTest extends TestCase
         $session = new Session(new MockArraySessionStorage());
         $session->getFlashBag()->add('success', 'a');
         $session->getFlashBag()->add('success', 'b');
+
+        $wire = $this->shareFlash($session);
+        self::assertSame(['success' => ['a', 'b']], $wire);
+
+        $this->assertValidAgainstTheSchema($wire);
+    }
+
+    /**
+     * @return array<array-key, mixed>
+     */
+    private function shareFlash(Session $session): array
+    {
         $request = new Request();
         $request->setSession($session);
         $request->cookies->set($session->getName(), 'previous');
@@ -165,10 +159,18 @@ final class WireKeysSchemaTest extends TestCase
             true,
             flags: JSON_THROW_ON_ERROR,
         );
-        self::assertSame(['success' => ['a', 'b']], $wire);
-
-        $schema = FlashMessages::jsonSchema();
         self::assertIsArray($wire);
+
+        return $wire;
+    }
+
+    /**
+     * @param array<array-key, mixed> $wire
+     */
+    private function assertValidAgainstTheSchema(array $wire): void
+    {
+        $schema = FlashMessages::jsonSchema();
+        self::assertFalse($schema['additionalProperties'] ?? null);
 
         foreach ($wire as $level => $messages) {
             $level = (string) $level;
@@ -191,15 +193,5 @@ final class WireKeysSchemaTest extends TestCase
             array_map(strval(...), array_keys($props)),
             static fn (string $key): bool => str_contains($key, '_'),
         ));
-    }
-
-    private function handler(): RequestHandlerInterface
-    {
-        return new class implements RequestHandlerInterface {
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                return (new Psr17Factory())->createResponse(204);
-            }
-        };
     }
 }

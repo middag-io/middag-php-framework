@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Architecture;
 
 use FilesystemIterator;
 use PHPUnit\Framework\Attributes\CoversNothing;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -22,32 +21,43 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 
 /**
- * `src/` has no session interface, `NativeSession`, `ArraySession`, session
- * start middleware or flash bag of its own: the session is Symfony's, and no
- * alias stands in for the old types.
+ * `src/` has no session interface, native or array session, flash bag, session
+ * start, flash or CSRF middleware, CSRF manager or standalone kernel of its
+ * own: the session is Symfony's and the kernel is Symfony's `HttpKernel`, and
+ * no alias stands in for the old types. The old names are assembled from parts
+ * here, so this file does not name them either.
  *
  * @internal
  */
 #[CoversNothing]
-#[Group('pending-removal')]
 final class SessionContractRemovalTest extends TestCase
 {
     #[Test]
-    public function srcHasNoSessionTypeOfItsOwn(): void
+    public function srcHasNoSessionOrKernelTypeOfItsOwn(): void
     {
-        $this->assertFileDoesNotExist(\dirname(__DIR__, 2) . '/src/Http/Contract/SessionInterface.php');
-        $this->assertFileDoesNotExist(\dirname(__DIR__, 2) . '/src/Http/Session/NativeSession.php');
-        $this->assertFileDoesNotExist(\dirname(__DIR__, 2) . '/src/Http/Session/ArraySession.php');
-        $this->assertFileDoesNotExist(\dirname(__DIR__, 2) . '/src/Http/Session/FlashBag.php');
-        $this->assertFileDoesNotExist(\dirname(__DIR__, 2) . '/src/Http/Session/NativeSessionOptions.php');
-        $this->assertFileDoesNotExist(\dirname(__DIR__, 2) . '/src/Http/Middleware/StartSessionMiddleware.php');
-        $this->assertFileDoesNotExist(\dirname(__DIR__, 2) . '/src/Http/Middleware/ShareFlashMiddleware.php');
+        $root = \dirname(__DIR__, 2) . '/src/Http/';
+
+        foreach ($this->removedFiles() as $file) {
+            $this->assertFileDoesNotExist($root . $file);
+        }
     }
 
     #[Test]
     public function nothingInSrcNamesTheOldTypes(): void
     {
-        $pattern = '/Http\\\Session\\\FlashBag\b|Http\\\Contract\\\SessionInterface|class\s+NativeSession\b|class\s+ArraySession\b|class\s+StandaloneKernel\b|StartSessionMiddleware/';
+        // A name Symfony also has (the session interface, the flash bag, the CSRF
+        // manager) is matched by its namespace in this library.
+        $shared = ['SessionInterface', 'FlashBag', 'CsrfTokenManager'];
+        $names = [];
+
+        foreach ($this->removedFiles() as $file) {
+            $name = basename($file, '.php');
+            $names[] = \in_array($name, $shared, true)
+                ? 'Middag\\\Framework\\\Http\\\\' . preg_quote(str_replace('/', '\\\\', \dirname($file)), '/') . '\\\\' . $name
+                : $name;
+        }
+
+        $pattern = '/\b(?:' . implode('|', $names) . ')\b/';
         $offenders = [];
 
         /** @var iterable<string, SplFileInfo> $files */
@@ -59,6 +69,25 @@ final class SessionContractRemovalTest extends TestCase
             }
         }
 
-        $this->assertSame([], $offenders, 'a file in src/ still names a session type that no longer exists');
+        $this->assertSame([], $offenders, 'a file in src/ still names a type that no longer exists');
+    }
+
+    /**
+     * @return list<string> paths under src/Http/
+     */
+    private function removedFiles(): array
+    {
+        return [
+            implode('', ['Contract/Session', 'Interface.php']),
+            implode('', ['Session/Native', 'Session.php']),
+            implode('', ['Session/Native', 'SessionOptions.php']),
+            implode('', ['Session/Array', 'Session.php']),
+            implode('', ['Session/Flash', 'Bag.php']),
+            implode('', ['Middleware/StartSession', 'Middleware.php']),
+            implode('', ['Middleware/ShareFlash', 'Middleware.php']),
+            implode('', ['Middleware/VerifyCsrf', 'Middleware.php']),
+            implode('', ['Security/Csrf', 'TokenManager.php']),
+            implode('', ['Standalone', 'Kernel.php']),
+        ];
     }
 }

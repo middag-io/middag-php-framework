@@ -18,9 +18,8 @@ use Throwable;
  * Shared developer exception page renderer.
  *
  * One place builds the debug HTML for an uncaught throwable (class, message,
- * file:line, stack trace) so the framework's exception renderer and the {@see StandaloneKernel}
- * render identical pages (both through {@see DefaultExceptionRenderer}).
- * Output is fully escaped.
+ * file:line, stack trace) so every caller of {@see DefaultExceptionRenderer}
+ * renders the same page. Output is fully escaped.
  *
  * @internal
  */
