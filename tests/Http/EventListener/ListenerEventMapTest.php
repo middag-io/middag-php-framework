@@ -15,8 +15,10 @@ namespace Middag\Framework\Tests\Http\EventListener;
 use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\ControllerResultListener;
 use Middag\Framework\Http\EventListener\CorsListener;
+use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\EventListener\InertiaResponseListener;
+use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -86,7 +88,13 @@ final class ListenerEventMapTest extends TestCase
 
         yield 'middleware after' => [RouteMiddlewareListener::class, KernelEvents::RESPONSE, 'after', 64];
 
-        yield 'inertia' => [InertiaResponseListener::class, KernelEvents::RESPONSE, '__invoke', 20];
+        yield 'inertia upgrade' => [InertiaResponseListener::class, KernelEvents::RESPONSE, 'upgradeRedirect', 20];
+
+        yield 'inertia vary' => [InertiaResponseListener::class, KernelEvents::RESPONSE, 'addVary', -20];
+
+        yield 'access' => [RouteAccessListener::class, KernelEvents::CONTROLLER, '__invoke', 128];
+
+        yield 'debug mark' => [DebugMarkListener::class, KernelEvents::REQUEST, '__invoke', 512];
 
         yield 'cors request' => [CorsListener::class, KernelEvents::REQUEST, 'onRequest', 250];
 

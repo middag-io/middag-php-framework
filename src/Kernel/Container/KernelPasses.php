@@ -12,15 +12,25 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Container;
 
+use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
+use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpKernel\DependencyInjection\RemoveEmptyControllerArgumentLocatorsPass;
 
 /**
  * Adds the framework's compiler passes and the event dispatcher to any
  * `ContainerBuilder`, last before the compile: the facade swap and the
- * visibility pass ({@see FacadeSwapPass::register()}) and
- * {@see EventDispatcherRegistrar::register()}, which is idempotent.
+ * visibility pass ({@see FacadeSwapPass::register()}), the passes of the HTTP
+ * kernel (controller and route middleware locators, Symfony's controller
+ * argument passes, the reserved listener range) and
+ * {@see EventDispatcherRegistrar::register()}, which is idempotent. It also
+ * registers the HTTP kernel services ({@see HttpKernelFactory::register()}),
+ * which need those passes and the dispatcher; a host registers its own
+ * bindings (route collection, authenticator, renderer, logger) before it.
  *
  * `ContainerFactory::build()` calls it. A host that builds its own
  * `ContainerBuilder` calls it too, once.
@@ -41,6 +51,42 @@ final class KernelPasses
         }
 
         FacadeSwapPass::register($container, array_values(array_unique($facades)));
+
+        // The one call site of the HTTP kernel services (FW-001): they need the
+        // event dispatcher and the passes below, both owned here, and run after
+        // the host's bindings and FrameworkDefaults (the logging redactor), so
+        // every guarded service the host bound first wins.
+        HttpKernelFactory::register($container);
+        self::registerHttpPasses($container);
         EventDispatcherRegistrar::register($container);
+    }
+
+    /**
+     * The passes of the HTTP kernel: the controller and route middleware
+     * locators, one locator per tag of the own value resolvers, Symfony's passes
+     * that build the controller argument locators and sort the value resolvers,
+     * and the guard of the reserved listener range. Every pass does nothing on a
+     * builder that has no kernel services.
+     */
+    private static function registerHttpPasses(ContainerBuilder $container): void
+    {
+        // ControllerLocatorPass, one TaggedLocatorPass per tag of the own
+        // resolvers, RegisterControllerArgumentLocatorsPass and
+        // ControllerArgumentValueResolverPass, all in TYPE_BEFORE_OPTIMIZATION.
+        ArgumentResolverDefinitions::registerPasses($container);
+
+        $container->addCompilerPass(new RouteMiddlewareLocatorPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $container->addCompilerPass(new RemoveEmptyControllerArgumentLocatorsPass(), PassConfig::TYPE_BEFORE_REMOVING);
+
+        // The attribute listener pass reads the `addListener` calls that
+        // RegisterListenersPass (priority 0) writes, so it runs after it; the
+        // class exists on Symfony 8.x only.
+        $attributesPass = 'Symfony\Component\HttpKernel\DependencyInjection\ControllerAttributesListenerPass';
+
+        if (class_exists($attributesPass)) {
+            $container->addCompilerPass(new $attributesPass(), PassConfig::TYPE_BEFORE_REMOVING, -5);
+        }
+
+        $container->addCompilerPass(new ReservedListenerPriorityPass(), PassConfig::TYPE_BEFORE_REMOVING, -10);
     }
 }
