@@ -18,6 +18,8 @@ use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Kernel\Facade\HookFacade;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
@@ -105,6 +107,8 @@ final class ContainerFactory
             ServiceProvider::register($container, $projectRoot);
         }
 
+        FacadeSwapPass::register($container, [HookFacade::class]);
+
         $container->compile();
 
         foreach ($this->synthetics as $id => $instance) {
@@ -164,12 +168,17 @@ final class ContainerFactory
         return $this->container;
     }
 
+    /**
+     * Discard the built container, then clear and unbind the default facade
+     * slot: its cached and swapped instances go with the container.
+     */
     public function reset(): void
     {
         $this->container = null;
         $this->synthetics = [];
         $this->built = false;
-        AbstractFacade::reset();
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
     }
 
     /**

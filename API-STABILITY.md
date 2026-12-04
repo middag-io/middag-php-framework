@@ -290,6 +290,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
 - `Middag\Framework\Kernel\Contract\FacadeInterface`
+- `Middag\Framework\Kernel\Container\HostVisibilityPass`
 - `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
 - `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface`
 - `Middag\Framework\Kernel\Contract\HookManagerInterface`
@@ -305,6 +306,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
 - `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
+- `Middag\Framework\Kernel\Facade\FacadeSwapPass`
 - `Middag\Framework\Kernel\Facade\HookFacade`
 - `Middag\Framework\Kernel\HostContext`
 - `Middag\Framework\Kernel\Loader\HookfileLoader`
@@ -766,15 +768,28 @@ and for a route closure.
   `generateUrl(string $route, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH)`
   and `createNotFoundException(string $message = 'Not Found', ?Throwable $previous = null)`.
   A route name with no route throws Symfony's `RouteNotFoundException`;
-  `generateUrl()` and `redirectToRoute()` throw a `RuntimeException` when no
-  `UrlGeneratorInterface` is bound.
+  `generateUrl()` and `redirectToRoute()` throw a `LogicException` when no
+  `UrlGeneratorInterface` is subscribed. They never return an empty URL.
+- The base implements Symfony's `ServiceSubscriberInterface`, as Symfony's
+  `AbstractController`. `getSubscribedServices()` returns optional entries
+  keyed by class: `UrlGeneratorInterface`, `RequestStack` and the framework's
+  `FlashBag` (read by `flash()`, which throws a `LogicException` when no flash
+  bag is subscribed, as Symfony's `addFlash()` without a session). A subclass extends the list with
+  `array_merge(parent::getSubscribedServices(), [...])`. The helpers read only
+  subscribed ids.
+- `container()` is `final protected` and returns the container the helpers
+  read. Without a container it throws a `LogicException` saying the controller
+  was built outside the resolver and is not registered as a service
+  subscriber. A host base inherits `container()` and does not redeclare it.
 - The kernel upgrades a 301 or 302 to 303 only when it answers an Inertia
   (`X-Inertia`) `POST`, `PUT`, `PATCH` or `DELETE`. Any other response keeps
   its status: a write without `X-Inertia` that must be followed by a `GET`
   passes `Response::HTTP_SEE_OTHER` to `redirectToRoute()` or `redirect()`.
 - `jsonResponse()`, `flash()` and `redirectBack()` keep their own names.
   `render()` is not part of the base: each host adapter renders its own way.
-- `setContainer()` only stores the container. `setRequest()` stores the
+- `setContainer()` (`#[Required]`) only stores the container and returns the
+  previous one, as Symfony's; `ContainerAwareInterface::setContainer()` has
+  the same signature. `setRequest()` stores the
   request the kernel dispatches and runs the `initializeRequest()` hook, which
   fills `$params` and `$payload` from it; the controller never builds a
   request from the PHP globals.
@@ -945,16 +960,60 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
 
 ## Facades
 
-`Kernel\Facade\AbstractFacade` forwards static calls to the service its
-`getFacadeAccessor()` names, resolved from the container given to
-`setFacadeContainer()`.
+`Kernel\Facade\AbstractFacade` follows Laravel's
+`Illuminate\Support\Facades\Facade`. It forwards static calls to the
+service its `getFacadeAccessor()` names, resolved from the container of its
+slot.
 
 - A method the service does not declare as public (missing, protected or
   private) is handed to the service's `__call()` when it has one; otherwise
   the call throws a `BadMethodCallException`, never a visibility `Error`.
-- `clearResolvedInstance()` clears the calling facade's instance,
-  `clearResolvedInstances()` clears all of them, and `reset()` also re-enables
-  caching and removes the container.
+- The resolved instance is cached per facade class. A facade opts out by
+  redeclaring `protected static bool $cached = false;`, as in Laravel; there
+  is no global switch.
+- `swap($instance)` works as Laravel's: the facade returns the instance, and
+  when the slot has a container every later resolution of the accessor id
+  returns it too (an access by id, a host entry, a service locator entry, a
+  service built after the swap that receives the accessor). An object built
+  before the swap keeps the instance it received. A shared service first
+  built while the swap is active keeps the swapped instance for the life of
+  the container. A swap of an accessor that is not registered is a
+  `LogicException`, and an instance that is not of the accessor's class or
+  interface is an `InvalidArgumentException`. With no container in the slot,
+  `swap()` only fills the facade.
+- `clearResolvedInstance(?string $name = null)` drops the cached instance and
+  the swap of that accessor (the facade's own when `$name` is null): the
+  accessor returns the original from then on, but consumers built meanwhile
+  keep what they received. `clearResolvedInstances()` does the same for every
+  accessor the slot resolved or swapped.
+- `Kernel\Facade\FacadeSwapPass` makes the accessors swappable: register it
+  with `FacadeSwapPass::register($builder, $facades)` on every
+  `ContainerBuilder` that backs facades, before the compile.
+  `ContainerFactory::build()` does it with `HookFacade`; a host that builds its
+  own container calls it too. The accessors are the facades given to it and
+  the definitions tagged `middag.facade_accessor`. An accessor that is a
+  definition moves, with its tags, to the private id
+  `.middag.facade.inner.<id>`, and the accessor id becomes an alias to it,
+  decorated by the swap. A synthetic accessor fails the compile. The pass
+  makes nothing public: `register()` also adds
+  `Kernel\Container\HostVisibilityPass`, which publishes the accessors and
+  the ids tagged `middag.host_entry`. In `TYPE_BEFORE_OPTIMIZATION` the order
+  is module passes (0), `FacadeSwapPass` (-8), `HostVisibilityPass` (-16),
+  then the services resetter (-32); a pass after `FacadeSwapPass` reads an
+  accessor with `findDefinition()`.
+- A consumer collected by tag (an iterator or a locator of a tag) is not
+  reached by a swap: only the accessor id is.
+- `Container::reset()` drops the swaps of that container. Whoever calls it
+  also calls `clearResolvedInstances()` on each slot bound to it;
+  `ContainerFactory::reset()` does both.
+- The container and the instance cache are kept per slot, keyed by
+  `facadeSlot()`. The default slot is `AbstractFacade::class`. A product with
+  its own kernel declares an abstract facade base whose `facadeSlot()` returns
+  its own class, calls `ProductFacade::setFacadeContainer($container)` at
+  boot, and moves `HookFacade` into its slot with
+  `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
+  `setFacadeContainer(null)` followed by `clearResolvedInstances()` resets a
+  slot.
 
 ## In-memory transport
 

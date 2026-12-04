@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Kernel\Container;
+
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\Manager\HookManager;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use stdClass;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+
+/**
+ * Only the visibility pass makes services public for a host: the swap pass
+ * tags, and the visibility pass publishes the accessors and the host entries.
+ *
+ * @internal
+ */
+#[CoversClass(HostVisibilityPass::class)]
+#[CoversClass(FacadeSwapPass::class)]
+final class HostVisibilityPassTest extends TestCase
+{
+    #[Test]
+    public function aHostEntryAndAFacadeAccessorArePublished(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(HookManagerInterface::class, HookManager::class);
+        $container->register('host.entry', stdClass::class)->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        $container->register('plain.private', stdClass::class);
+        FacadeSwapPass::register($container, [HookFacade::class]);
+        $container->compile();
+
+        self::assertTrue($container->has(HookManagerInterface::class));
+        self::assertTrue($container->has(FacadeSwapPass::REGISTRY_ID));
+        self::assertTrue($container->has('host.entry'));
+        self::assertFalse($container->has('plain.private'));
+    }
+
+    #[Test]
+    public function theSwapPassAloneMakesNothingPublic(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(HookManagerInterface::class, HookManager::class);
+        $container->addCompilerPass(new FacadeSwapPass([HookFacade::class]), PassConfig::TYPE_BEFORE_OPTIMIZATION, FacadeSwapPass::PRIORITY);
+        $container->compile();
+
+        self::assertFalse($container->has(HookManagerInterface::class));
+        self::assertFalse($container->has(FacadeSwapPass::REGISTRY_ID));
+    }
+
+    #[Test]
+    public function aModulePassThatReplacesAnAccessorIsSeenByTheSwap(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(HookManagerInterface::class, stdClass::class);
+        // A module pass (priority 0) replaces the accessor before the swap pass runs.
+        $container->addCompilerPass(new class implements CompilerPassInterface {
+            public function process(ContainerBuilder $container): void
+            {
+                $container->register(HookManagerInterface::class, HookManager::class);
+            }
+        }, PassConfig::TYPE_BEFORE_OPTIMIZATION, 0);
+        FacadeSwapPass::register($container, [HookFacade::class]);
+        $container->compile();
+
+        self::assertInstanceOf(HookManager::class, $container->get(HookManagerInterface::class));
+    }
+}
