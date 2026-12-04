@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Persistence\Query;
 
 use Closure;
+use Generator;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -967,6 +968,8 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function chunk(int $size, callable $callback): bool
     {
+        $this->requireOrderForPaging('chunk');
+
         $size = max(1, $size);
         $page = 1;
 
@@ -996,19 +999,10 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function lazy(int $chunkSize = 1000): iterable
     {
-        $chunkSize = max(1, $chunkSize);
-        $page = 1;
+        // Checked here, not inside the generator, so the error surfaces at the call.
+        $this->requireOrderForPaging('lazy');
 
-        do {
-            $results = $this->clone()->forPage($page, $chunkSize)->get();
-            $count = count($results);
-
-            foreach ($results as $row) {
-                yield $row;
-            }
-
-            ++$page;
-        } while ($count === $chunkSize);
+        return $this->lazyPages(max(1, $chunkSize));
     }
 
     public function getConnection(): ?ConnectionAdapterInterface
@@ -1070,6 +1064,36 @@ final class QueryBuilder implements QueryBuilderInterface
             $group = new self($this->table, $this->connection);
             $group->wheres = $slice;
             $this->wheres[] = ['type' => 'nested', 'boolean' => 'and', 'query' => $group];
+        }
+    }
+
+    /**
+     * @return Generator<int, array<string, mixed>>
+     */
+    private function lazyPages(int $chunkSize): Generator
+    {
+        $page = 1;
+
+        do {
+            $results = $this->clone()->forPage($page, $chunkSize)->get();
+            $count = count($results);
+
+            foreach ($results as $row) {
+                yield $row;
+            }
+
+            ++$page;
+        } while ($count === $chunkSize);
+    }
+
+    /**
+     * Paging by OFFSET without an ORDER BY can repeat or skip rows between
+     * pages, so chunk() and lazy() refuse it, as Laravel's builder does.
+     */
+    private function requireOrderForPaging(string $method): void
+    {
+        if ($this->orders === []) {
+            throw new LogicException(sprintf('%s() requires an order: add orderBy() so the pages are stable.', $method));
         }
     }
 

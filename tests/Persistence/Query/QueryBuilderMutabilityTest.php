@@ -87,7 +87,7 @@ final class QueryBuilderMutabilityTest extends TestCase
             $pdo->exec(sprintf('INSERT INTO orders (tenant, amount) VALUES (7, %d)', $i * 10));
         }
 
-        $q = QueryBuilder::on(new PdoConnectionAdapter($pdo), 'orders')->where('tenant', 7);
+        $q = QueryBuilder::on(new PdoConnectionAdapter($pdo), 'orders')->where('tenant', 7)->orderBy('id');
         $sql = $q->toSql();
         $bindings = $q->getBindings();
         $assertUntouched = function () use ($q, $sql, $bindings): void {

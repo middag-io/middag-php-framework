@@ -835,10 +835,26 @@ final class QueryBuilderTest extends TestCase
         self::assertSame('users', QueryBuilder::for('users')->getTable());
     }
 
+    public function testChunkWithoutAnOrderIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('chunk() requires an order');
+
+        $this->seededUsers()->chunk(2, static function (): void {});
+    }
+
+    public function testLazyWithoutAnOrderIsRefusedWhenCalled(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('lazy() requires an order');
+
+        $this->seededUsers()->lazy(2);
+    }
+
     public function testChunkStopsImmediatelyOnAnEmptyResult(): void
     {
         $called = false;
-        $result = $this->seededUsers()->where('id', 999)->chunk(2, function () use (&$called): bool {
+        $result = $this->seededUsers()->where('id', 999)->orderBy('id')->chunk(2, function () use (&$called): bool {
             $called = true;
 
             return true;
