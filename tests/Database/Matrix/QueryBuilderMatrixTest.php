@@ -18,6 +18,7 @@ use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\MysqlSqlDialect;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\PostgresSqlDialect;
+use Middag\Framework\Database\PrefixingSqlDialect;
 use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
 use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagPersistenceException;
@@ -124,6 +125,12 @@ final class QueryBuilderMatrixTest extends TestCase
             self::assertGreaterThan(0, $identity);
             self::assertGreaterThan($identity, $this->connection->insert('middag_matrix_ident', ['title' => 'b']));
 
+            // A table prefix from the dialect reaches the key lookup too.
+            $this->connection->execute('DROP TABLE IF EXISTS mx_middag_matrix_books');
+            $this->connection->execute('CREATE TABLE mx_middag_matrix_books (book_id SERIAL PRIMARY KEY, title VARCHAR(20) NOT NULL)');
+            $prefixed = new PdoConnectionAdapter(MatrixConnection::pdo(), new PrefixingSqlDialect(new PostgresSqlDialect(), 'mx_'));
+            self::assertSame(1, $prefixed->insert('middag_matrix_books', ['title' => 'a']));
+
             // Inside a transaction, a table with no generated key must not abort it.
             $this->connection->transaction(function (): void {
                 $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_plain');
@@ -132,6 +139,7 @@ final class QueryBuilderMatrixTest extends TestCase
                 self::assertSame(0, $this->people()->count());
             });
         } finally {
+            $this->connection->execute('DROP TABLE IF EXISTS mx_middag_matrix_books');
             $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_books');
             $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_ident');
             $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_plain');

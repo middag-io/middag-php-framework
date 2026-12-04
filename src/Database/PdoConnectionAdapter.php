@@ -298,11 +298,12 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
     }
 
     /**
-     * Quote each dotted segment of a validated table name.
+     * The physical name the dialect gives a validated logical table name
+     * (its prefix, for one), with each dotted segment quoted.
      */
-    private function quotePath(string $path): string
+    private function quotePath(string $table): string
     {
-        return implode('.', array_map($this->quoteIdentifier(...), explode('.', $path)));
+        return implode('.', array_map($this->quoteIdentifier(...), explode('.', $this->dialect->table($table))));
     }
 
     /**
