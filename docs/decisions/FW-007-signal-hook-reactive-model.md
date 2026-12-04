@@ -215,12 +215,12 @@ Where 7.4 and 8.1 differ, and what the registrar does:
 ## Consumer impact
 
 - **middag-io/moodle:**
-  - the `setBuilder()` closure path calls `EventDispatcherRegistrar::register()` on the builder it receives;
+  - the `setBuilder()` closure path calls `KernelPasses::register()` (FW-022) on the builder it receives, which registers the dispatcher;
   - `Kernel::dispatch()` takes `?string $eventName = null`, calls `EventDispatcherRegistrar::resolve()` and drops the `try/catch` that wrapped exceptions;
   - `MoodleHostEventBridge` documents that it is in memory only and points to the Hooks API and the Events API;
   - imports of `SignalDispatcherInterface` go away.
 - **middag-io/wordpress:**
-  - the product's builder calls the registrar, or uses the framework's `ContainerFactory`, which calls it;
+  - the product's builder calls `KernelPasses::register()`, or uses the framework's `ContainerFactory`, which calls it; either way the dispatcher is registered;
   - `Kernel::dispatch()` changes the same way;
   - `WpHostEventBridge` documents the contrast with Symfony and PSR-14;
   - the hook facade of each product follows FW-022.
@@ -229,6 +229,6 @@ Where 7.4 and 8.1 differ, and what the registrar does:
   - a test proves that a listener receives an event sent by `Kernel::dispatch()` in each target;
   - nothing in `domain/` listens to Messenger or Worker events.
 - **Boilerplates:**
-  - the Moodle boilerplate calls the registrar on the builder it creates by hand, and ships a test that a `#[AsEventListener]` receives an event from `Kernel::dispatch()`;
+  - the Moodle boilerplate calls `KernelPasses::register()` on the builder it creates by hand, and ships a test that a `#[AsEventListener]` receives an event from `Kernel::dispatch()`;
   - the WordPress boilerplate shows the three tools with one example each, and links to the page.
 - **Downstream packages** that register their own `event_dispatcher` remove that registration and call the registrar, or the registrar throws at build time.
