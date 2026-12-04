@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use Closure;
+use JsonSerializable;
 use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Exception\MiddagValidationException;
@@ -32,13 +33,16 @@ use Middag\Framework\Http\Contract\PublicRouteAwareInterface;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
+use Middag\Framework\Http\Resolver\BackedEnumResolver;
 use Middag\Framework\Http\Resolver\ContainerResolver;
+use Middag\Framework\Http\Resolver\DateTimeResolver;
 use Middag\Framework\Http\Resolver\FormRequestResolver;
 use Middag\Framework\Http\Resolver\FormResolver;
 use Middag\Framework\Http\Resolver\InertiaResolver;
 use Middag\Framework\Http\Resolver\MethodParameterResolver;
 use Middag\Framework\Http\Resolver\RequestResolver;
 use Middag\Framework\Http\Resolver\RouteParameterResolver;
+use Middag\Framework\Http\Resolver\UidResolver;
 use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Http\Response\CacheHeaderApplier;
 use Middag\Framework\Http\Response\CorsHeaderApplier;
@@ -137,8 +141,15 @@ class HttpKernel implements HttpKernelInterface
      * 5. Execute the Controller (HttpFoundation Request/Response inside). The
      *    arguments of a controller action or a route closure are resolved by
      *    name, as Symfony's ArgumentResolver does: the Request, services and
-     *    route parameters coerced to the declared scalar type (a value that
-     *    cannot be coerced is a 404).
+     *    route parameters coerced to the declared scalar type, a backed enum,
+     *    a date or a Symfony uid (a value that cannot be coerced is a 404), a
+     *    variadic spread from an array route value, then the default value or
+     *    `null` for a nullable argument. Symfony's `#[Map*]` value resolver
+     *    attributes are refused with a LogicException. What the handler returns goes through
+     *    the kernel's built-in `kernel.view`: a Response is the response, an
+     *    array, a JsonSerializable or any other object becomes a JsonResponse,
+     *    and null or a scalar is a LogicException (a 500), as in Symfony when
+     *    no view listener answers.
      * 6. Finalize the response, success or error alike: `Vary: X-Inertia`, the
      *    action's `#[Cors]` and `#[Cache]` headers, then
      *    {@see Response::prepare()} (UTF-8 charset by default, no body for HEAD
@@ -197,8 +208,9 @@ class HttpKernel implements HttpKernelInterface
      *
      * Precedence: attribute on the method > attribute on the class > none (no flags).
      *
-     * After applying flags from the platform-agnostic `Auth` contract, delegates
-     * to {@see self::applyPlatformAuth()} — a no-op hook in the framework,
+     * After applying flags from the platform-agnostic `Auth` contract, always
+     * delegates to {@see self::applyPlatformAuth()}, for a public route
+     * (`#[Auth(login: false)]`) and a route without `#[Auth]` too — a no-op hook in the framework,
      * overridden by adapters (Moodle, WordPress) to read platform-specific
      * attributes (e.g. `#[Sesskey]` on Moodle, `#[Nonce]` on WordPress).
      *
@@ -210,38 +222,19 @@ class HttpKernel implements HttpKernelInterface
     {
         $auth = $this->resolveAuth($controller, $method);
 
-        if ($auth instanceof Auth) {
-            if (!$auth->login) {
-                // Public route: signal controllers that run their own auth pass
-                // (via the opt-in PublicRouteAwareInterface) to skip it. Page
-                // controllers do not implement it and are left untouched
-                // (handle() already honours the flags).
-                if ($controller instanceof PublicRouteAwareInterface) {
-                    $controller->disableAuthentication();
-                }
-
-                return;
-            }
-
-            $controller->setRequireLogin();
-
-            // String surface: the union of capabilities with the nearest declared
-            // context and instance id. Exact only when every declaration on the
-            // path shares one scope; the requirements below keep each capability's
-            // own scope, and adapters should prefer them.
-            if ($auth->capabilities !== []) {
-                $controller->setRequireCapabilities($auth->capabilities, $auth->context, $auth->instanceId);
-            }
-
-            // Rich surface: forward the full CapabilityRequirement list to
-            // adapters that opt in, so per-requirement context/host/definition
-            // survives instead of being flattened to the class-wide context.
-            // The string-surface call above stays for adapters that do not implement it.
-            if ($auth->requirements !== [] && $controller instanceof CapabilityRequirementAwareInterface) {
-                $controller->setRequireCapabilityRequirements($auth->requirements);
-            }
+        if ($auth instanceof Auth && $auth->login) {
+            $this->applyLoginRequirement($controller, $auth);
+        } elseif ($auth instanceof Auth && $controller instanceof PublicRouteAwareInterface) {
+            // Public route: signal controllers that run their own auth pass
+            // (via the opt-in PublicRouteAwareInterface) to skip it. Page
+            // controllers do not implement it and are left untouched
+            // (handle() already honours the flags).
+            $controller->disableAuthentication();
         }
 
+        // Every route reaches the platform hook, a public one included, so
+        // platform attributes that relax or add checks (a CSRF opt-out, say)
+        // apply to it too.
         $this->applyPlatformAuth($controller, $method);
     }
 
@@ -254,12 +247,39 @@ class HttpKernel implements HttpKernelInterface
      *
      * Seam for adapters: an override may read platform attributes from the
      * controller class or method and set flags on the controller. It runs once
-     * per dispatched route, before the controller handles the request, and must
-     * not write the response.
+     * per dispatched route, public routes included, after the generic `#[Auth]`
+     * flags and before the controller handles the request, and must not write
+     * the response.
      */
     protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
     {
         // No-op in the framework. Adapters override.
+    }
+
+    /**
+     * Forward a login-required #[Auth] to the controller: the login flag, the
+     * string capability surface and, for adapters that opt in, the rich
+     * CapabilityRequirement list.
+     */
+    private function applyLoginRequirement(ControllerInterface $controller, Auth $auth): void
+    {
+        $controller->setRequireLogin();
+
+        // String surface: the union of capabilities with the nearest declared
+        // context and instance id. Exact only when every declaration on the
+        // path shares one scope; the requirements below keep each capability's
+        // own scope, and adapters should prefer them.
+        if ($auth->capabilities !== []) {
+            $controller->setRequireCapabilities($auth->capabilities, $auth->context, $auth->instanceId);
+        }
+
+        // Rich surface: forward the full CapabilityRequirement list to
+        // adapters that opt in, so per-requirement context/host/definition
+        // survives instead of being flattened to the class-wide context.
+        // The string-surface call above stays for adapters that do not implement it.
+        if ($auth->requirements !== [] && $controller instanceof CapabilityRequirementAwareInterface) {
+            $controller->setRequireCapabilityRequirements($auth->requirements);
+        }
     }
 
     /**
@@ -394,11 +414,7 @@ class HttpKernel implements HttpKernelInterface
                     : $this->runRouteMiddleware(
                         $middlewares,
                         $symfonyRequest,
-                        static function () use ($call): Response {
-                            $result = $call();
-
-                            return $result instanceof Response ? $result : new JsonResponse($result);
-                        },
+                        static fn (): Response => self::controllerResponse($call()),
                     );
             } else {
                 // Handle [instance, method] format
@@ -457,18 +473,16 @@ class HttpKernel implements HttpKernelInterface
                         $symfonyRequest,
                         static function () use ($controllerInstance, $method, $args, $cache, &$action): Response {
                             $action['cache'] = $cache;
-                            $result = $controllerInstance->{$method}(...$args);
 
-                            return $result instanceof Response ? $result : new JsonResponse($result);
+                            return self::controllerResponse($controllerInstance->{$method}(...$args));
                         },
                     );
                 }
             }
 
-            // Normalize Response: if Controller returns data/array, wrap it in JsonResponse
-            if (!$response instanceof Response) {
-                $response = new JsonResponse($response);
-            }
+            // The built-in view: an array, a JsonSerializable or any other
+            // object becomes a JsonResponse; null and a scalar are refused.
+            $response = self::controllerResponse($response);
 
             // A 302 redirect from an unsafe method breaks the stock Inertia
             // client — upgrade it to 303 so the client re-GETs the destination.
@@ -1170,12 +1184,54 @@ class HttpKernel implements HttpKernelInterface
     }
 
     /**
+     * The kernel's built-in `kernel.view`: turns what a controller or a route
+     * closure returned into the response.
+     *
+     * A {@see Response} is the response. An array, a {@see JsonSerializable}
+     * or any other object becomes a {@see JsonResponse} (an object without
+     * `jsonSerialize()` is encoded through its public properties). Anything
+     * else (null, a string, an int, a float, a bool) is a {@see LogicException},
+     * as Symfony's HttpKernel throws when no `kernel.view` listener turned the
+     * value into a response: a forgotten `return` is an error, never a 200
+     * with `{}`.
+     *
+     * @throws LogicException when the value is neither a Response, an array nor an object
+     */
+    private static function controllerResponse(mixed $result): Response
+    {
+        if ($result instanceof Response) {
+            return $result;
+        }
+
+        if (\is_array($result) || \is_object($result)) {
+            return new JsonResponse($result);
+        }
+
+        $message = sprintf(
+            'The controller must return a "%s" object, an array or an object, but it returned %s.',
+            Response::class,
+            null === $result ? 'null' : get_debug_type($result),
+        );
+
+        if (null === $result) {
+            $message .= ' Did you forget to add a return statement somewhere in your controller?';
+        }
+
+        throw new LogicException($message);
+    }
+
+    /**
      * Builds a per-request method parameter resolver.
      *
      * Composes a {@see MethodParameterResolver} over the ordered
      * {@see MethodArgumentResolverInterface}
-     * chain (RequestResolver, FormRequestResolver, FormResolver, ContainerResolver,
-     * InertiaResolver, RouteParameterResolver). It must be constructed per-request —
+     * chain (RequestResolver, FormRequestResolver, FormResolver,
+     * ValidatedDtoResolver, UidResolver, BackedEnumResolver, DateTimeResolver,
+     * ContainerResolver, InertiaResolver, RouteParameterResolver), with
+     * DefaultValueResolver as the fallback. The value resolvers come before
+     * the container, as Symfony ranks them before its service resolver, so a
+     * route value of an enum, date or uid type is never taken from the
+     * container. It must be constructed per-request —
      * not fetched from the container — so that the request-bound resolvers
      * (RequestResolver, FormRequestResolver, FormResolver) receive the SAME $request
      * instance the kernel uses, including route params already populated in
@@ -1188,6 +1244,9 @@ class HttpKernel implements HttpKernelInterface
             new FormRequestResolver($this->container, $request),
             new FormResolver($this->container, $request),
             new ValidatedDtoResolver($request),
+            new UidResolver(),
+            new BackedEnumResolver(),
+            new DateTimeResolver(),
             new ContainerResolver($this->container),
             new InertiaResolver($this->container),
             new RouteParameterResolver(),

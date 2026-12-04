@@ -39,6 +39,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
@@ -87,7 +88,8 @@ final class CommandWorkerTest extends TestCase
     #[Test]
     public function handlerFailureWithoutRetryCollaboratorsIsSentBackForRetryWithoutRethrowing(): void
     {
-        $transport = new InMemoryTransport();
+        $clock = new MockClock();
+        $transport = new InMemoryTransport(clock: $clock);
         $transport->send(new Envelope(new RecordCommand('doomed')));
 
         $logger = new RecordingLogger();
@@ -101,6 +103,7 @@ final class CommandWorkerTest extends TestCase
         $handled = $worker->drain();
 
         self::assertSame(1, $handled, 'still counted as processed');
+        $clock->sleep(60);
         $queued = iterator_to_array($transport->get());
         self::assertCount(1, $queued, 'the original is rejected and a retry copy is queued');
         self::assertSame(1, $queued[0]->last(RedeliveryStamp::class)?->getRetryCount());
@@ -181,7 +184,8 @@ final class CommandWorkerTest extends TestCase
     #[Test]
     public function envelopesWithoutAnAttemptStampSkipBookkeepingEvenWhenCollaboratorsAreConfigured(): void
     {
-        $transport = new InMemoryTransport();
+        $clock = new MockClock();
+        $transport = new InMemoryTransport(clock: $clock);
         $transport->send(new Envelope(new RecordCommand('no-stamp-fail')));
         $transport->send(new Envelope(new RecordCommand('no-stamp-ok')));
 
@@ -210,6 +214,7 @@ final class CommandWorkerTest extends TestCase
         self::assertSame(['no-stamp-ok'], $succeeded);
         self::assertNotEmpty($logger->messagesAtLevel('warning'));
 
+        $clock->sleep(60);
         $queued = iterator_to_array($transport->get());
         self::assertCount(1, $queued, 'the failure is re-sent through the envelope, the success is acked');
         self::assertSame('no-stamp-fail', $queued[0]->getMessage()->value);
