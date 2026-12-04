@@ -374,6 +374,12 @@ final class ModelQuery
 
         [$model] = $this->hydrate([$row]);
 
+        // Eloquent\Builder::find() goes through first(), so with() and the
+        // model's $with apply.
+        if ($this->eagerLoad !== []) {
+            $this->eagerLoadRelations([$model]);
+        }
+
         return $model;
     }
 

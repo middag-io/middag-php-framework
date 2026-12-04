@@ -47,7 +47,7 @@ final class HasMany extends Relation
             return $this->query->getModel()->newCollection();
         }
 
-        return $this->query->where($this->foreignKey, $key)->get();
+        return (clone $this->query)->where($this->foreignKey, $key)->get();
     }
 
     public function addEagerConstraints(array $models): void

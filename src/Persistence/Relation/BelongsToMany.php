@@ -51,7 +51,10 @@ final class BelongsToMany extends Relation
             return $this->query->getModel()->newCollection();
         }
 
-        return $this->baseQuery()->where($this->qualifiedForeignPivotKey(), $key)->get();
+        // A fresh clone each call: the relation's query stays unconstrained, so
+        // getResults() can run any number of times (Eloquent builds a new Relation
+        // per access).
+        return $this->baseQuery(clone $this->query)->where($this->qualifiedForeignPivotKey(), $key)->get();
     }
 
     public function addEagerConstraints(array $models): void
@@ -77,13 +80,16 @@ final class BelongsToMany extends Relation
      * Join the pivot to the related table and select the related columns plus
      * the parent-side pivot key (used to group eager results).
      *
+     * @param null|ModelQuery<Model> $query
+     *
      * @return ModelQuery<Model>
      */
-    private function baseQuery(): ModelQuery
+    private function baseQuery(?ModelQuery $query = null): ModelQuery
     {
-        $relatedTable = $this->query->getModel()->getTable();
+        $query ??= $this->query;
+        $relatedTable = $query->getModel()->getTable();
 
-        return $this->query
+        return $query
             ->join(
                 $this->table,
                 $this->table . '.' . $this->relatedPivotKey,

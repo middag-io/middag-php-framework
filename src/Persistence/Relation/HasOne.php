@@ -43,7 +43,7 @@ final class HasOne extends Relation
             return null;
         }
 
-        return $this->query->where($this->foreignKey, $key)->first();
+        return (clone $this->query)->where($this->foreignKey, $key)->first();
     }
 
     public function addEagerConstraints(array $models): void

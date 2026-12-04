@@ -262,7 +262,9 @@ class Collection implements ArrayAccess, Countable, IteratorAggregate, JsonSeria
     /**
      * Laravel's `contains()` forms:
      * - a callable (not a function-name string): true when it returns truthy for an item;
-     * - one value: loose `in_array`; a Model compares by class and primary key;
+     * - one value: a Model argument compares by class and primary key and a scalar
+     *   matches a model item's primary key (`Eloquent\Collection::contains()`); a
+     *   non-model item compares loosely (`Support\Collection::contains()`);
      * - a key and a value: an item whose key path loosely equals the value;
      * - a key, an operator and a value: `=`, `==`, `!=`, `<>`, `<`, `>`, `<=`, `>=`, `===`, `!==`.
      */
@@ -289,7 +291,16 @@ class Collection implements ArrayAccess, Countable, IteratorAggregate, JsonSeria
                 return false;
             }
 
-            return in_array($key, $this->items, false);
+            // Eloquent\Collection::contains($key): a scalar is a model key, so a
+            // Model item matches by its primary key; other items keep the base
+            // Support\Collection loose comparison.
+            foreach ($this->items as $item) {
+                if ($item instanceof Model ? $item->getKey() == $key : $item == $key) {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         $path = (string) $key;

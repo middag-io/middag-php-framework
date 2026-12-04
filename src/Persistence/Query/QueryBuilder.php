@@ -189,6 +189,12 @@ final class QueryBuilder implements QueryBuilderInterface
             $resolved = $this->resolveComparisonOperator($operator);
         }
 
+        // Illuminate\Database\Query\Builder::where(): a null value with `=` or
+        // `<>` is not a comparison (`col = NULL` never matches), it is IS [NOT] NULL.
+        if ($value === null && is_string($column) && ($resolved === Operator::Eq || $resolved === Operator::Neq)) {
+            return $this->whereNull($column, $boolean, $resolved === Operator::Neq);
+        }
+
         return $this->pushWhere([
             'type' => 'basic',
             'boolean' => $this->normalizeBoolean($boolean),
@@ -1339,6 +1345,8 @@ final class QueryBuilder implements QueryBuilderInterface
             $resolved = $operator;
         } else {
             $candidate = (string) $operator;
+            // Illuminate accepts `!=` as the not-equal operator.
+            $candidate = $candidate === '!=' ? Operator::Neq->value : $candidate;
             $resolved = Operator::tryFrom($candidate) ?? Operator::tryFrom(strtoupper($candidate));
         }
 

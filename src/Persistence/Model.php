@@ -16,6 +16,7 @@ use BackedEnum;
 use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use InvalidArgumentException;
 use JsonSerializable;
 use LogicException;
@@ -440,7 +441,8 @@ abstract class Model implements JsonSerializable
         try {
             return $callback();
         } finally {
-            --static::$mutedEvents;
+            // resetSlot() inside the callback zeroes the counter; never go below it.
+            static::$mutedEvents = max(0, static::$mutedEvents - 1);
         }
     }
 
@@ -756,13 +758,19 @@ abstract class Model implements JsonSerializable
     // ========================================================================
 
     /**
-     * @param array<string, mixed> $attributes
+     * @param array<array-key, mixed> $attributes
      */
     public function fill(array $attributes): static
     {
         $totallyGuarded = $this->fillable === [] && $this->guarded === ['*'];
 
         foreach ($attributes as $key => $value) {
+            // An integer key (a list payload) can never be a fillable attribute
+            // name; Eloquent's fill() only ever asks about string keys.
+            if (!is_string($key)) {
+                continue;
+            }
+
             if ($this->isFillable($key)) {
                 $this->setAttribute($key, $value);
             } elseif ($totallyGuarded) {
@@ -1090,7 +1098,10 @@ abstract class Model implements JsonSerializable
         $result = [];
         foreach (array_keys($this->attributes) as $key) {
             if ($this->isSerializable($key)) {
-                $result[$key] = $this->getAttribute($key);
+                $value = $this->getAttribute($key);
+                $result[$key] = $value instanceof DateTimeInterface && $this->isDateCast($key)
+                    ? $this->serializeDate($value)
+                    : $value;
             }
         }
 
@@ -1130,6 +1141,18 @@ abstract class Model implements JsonSerializable
     public function getUpdatedAtColumn(): string
     {
         return 'updated_at';
+    }
+
+    /**
+     * The string a date cast takes in toArray() and JSON: ISO-8601 in UTC with
+     * microseconds, `2026-03-04T05:06:07.000000Z` (`HasAttributes::serializeDate()`,
+     * which is `Carbon::toJSON()` since Laravel 7). Override it to change the format.
+     */
+    protected function serializeDate(DateTimeInterface $date): string
+    {
+        return DateTimeImmutable::createFromInterface($date)
+            ->setTimezone(new DateTimeZone('UTC'))
+            ->format('Y-m-d\TH:i:s.u\Z');
     }
 
     /**
@@ -1351,6 +1374,15 @@ abstract class Model implements JsonSerializable
     protected function freshTimestamp(): string
     {
         return (new DateTimeImmutable())->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Whether $key carries a date cast that yields a date object (`timestamp`
+     * stays an int, as in `HasAttributes::isDateCastable()`).
+     */
+    private function isDateCast(string $key): bool
+    {
+        return in_array($this->casts[$key] ?? null, ['datetime', 'immutable_datetime', 'date'], true);
     }
 
     /**
