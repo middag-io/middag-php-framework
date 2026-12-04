@@ -186,6 +186,7 @@ interface CastsAttributes
 - `$attributes` is the model's attribute array at the time of the call.
 - `set()` runs at assignment (`$model->money = new Money(...)`, `setAttribute()`, `fill()`). A scalar return becomes the value of `$key`. An array return is merged into the model's attributes with `array_replace`, as Laravel's `setClassCastableAttribute()` does with the result of `normalizeCastClassResponse()`. A read before `save()` therefore sees the stored form, and a cast over several columns reads the columns that the assignment wrote. `get()` always receives stored values, never the object that was assigned.
 - The built-in casts keep their fixed path, and null still passes through them: `int`, `float`, `bool`, `string`, `array`, `json`, backed enums and the date casts. `datetime`, `immutable_datetime` and `date` return a `DateTimeImmutable` (`date` at 00:00:00 and stored as `Y-m-d`), and `timestamp` reads and writes Unix seconds as an `int`.
+- In `toArray()` and JSON, `datetime`, `immutable_datetime` and `date` serialize as a UTC ISO-8601 string with microseconds (`Y-m-d\TH:i:s.u\Z`) through an overridable `serializeDate()`, as Laravel's `HasAttributes::serializeDate()` does; `timestamp` stays an int.
 - Instances are built once per class through the bound container (`Model::setCastResolver()`), or with `new`.
 
 ### Collections
@@ -196,7 +197,7 @@ interface CastsAttributes
 - **Parity.** A method with a Laravel name behaves as the Laravel method of that name, one method at a time:
   - `map()` and `filter()` preserve keys; the callback receives `($item, $key)`; `filter()` without a callback drops falsy items; `values()` reindexes;
   - `each()` calls the callback with `($item, $key)`, stops when it returns `false`, and returns the same collection;
-  - `contains()` takes a callable, a value (loose comparison), a key and a value, or a key, an operator and a value;
+  - `contains()` takes a callable, a value, a key and a value, or a key, an operator and a value; on a collection of models a scalar matches an item's primary key and a model matches by class and key (`Eloquent\Collection::contains`); other items compare loosely;
   - `find()` is the model collection's: it takes a primary key or a model, returns the model or the default, and returns a collection for an array of keys;
   - `pluck($value, $key = null)` returns a `Collection`, reads dotted paths, and keys the result by `$key` when it is given;
   - `first()` returns the default when nothing matches, and `reduce()` takes an initial value.
@@ -318,6 +319,9 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 | Serialization of loaded relations (`toArray()` and `json_encode()` agree), `$hidden`, `$visible`, cycle guard | `tests/Persistence/ModelRelationSerializationTest` | coded |
 | `jsonResponse()` and an Inertia prop serialize loaded relations as `toArray()` does (the serializer factory registers `CollectionNormalizer`) | `tests/Http/Response/ModelRelationJsonResponseTest` | coded |
 | Raw builder returns `list<array>` | `tests/Persistence/Query/QueryBuilderTest` | coded |
+| `where(col, null)` is `IS NULL` and `where(col, '<>', null)` is `IS NOT NULL`, as Laravel's query builder; `!=` is an alias of `<>` | `tests/Persistence/Query/QueryBuilderNullComparisonTest` | coded |
+| `find()` eager-loads `with()` and `$with`; `Collection::contains()` matches models by key; a relation resolves the same twice | `tests/Persistence/FindCollectionRelationsTest` | coded |
+| Date casts serialize as strings in `toArray()`, JSON, `jsonResponse()` and Inertia props; `fill()` skips integer keys; `withoutEvents()` never leaves a negative mute counter | `tests/Persistence/ModelSerializationFixesTest`, `tests/Http/Serializer/ModelDateSerializationTest` | coded |
 
 ## Consumer impact
 

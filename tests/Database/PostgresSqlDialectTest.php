@@ -70,6 +70,20 @@ final class PostgresSqlDialectTest extends TestCase
     }
 
     #[Test]
+    public function identifiersAreWrittenVerbatimNeverQuoted(): void
+    {
+        $dialect = new PostgresSqlDialect();
+
+        // Quoting only here would make PostgreSQL fold bare names in the rest of
+        // the query differently from quoted ones (a mixed-case column would no
+        // longer match), so identifiers stay bare, as in every other dialect.
+        self::assertStringNotContainsString('"', $dialect->table('public.AppItems'));
+        self::assertStringNotContainsString('"', $dialect->compareText('Body'));
+        self::assertStringNotContainsString('"', $dialect->upsertClause(['Id'], ['Name']));
+        self::assertSame(' ON CONFLICT (Id) DO UPDATE SET Name = EXCLUDED.Name', $dialect->upsertClause(['Id'], ['Name']));
+    }
+
+    #[Test]
     public function inClauseEmitsNamedPlaceholders(): void
     {
         [$sql, $params] = (new PostgresSqlDialect())->inClause([1, 2], 'x');
