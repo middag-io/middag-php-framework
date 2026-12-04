@@ -103,7 +103,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
         $column = $this->findColumn($current, $columnName);
 
-        if ($column === null) {
+        if (!$column instanceof Column) {
             return;
         }
 
@@ -183,7 +183,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         $schemaManager = $this->connection->createSchemaManager();
 
         return $this->tableExists($tableName)
-            && $this->findColumn($schemaManager->introspectTableByQuotedName($tableName), $columnName) !== null;
+            && $this->findColumn($schemaManager->introspectTableByQuotedName($tableName), $columnName) instanceof Column;
     }
 
     /**
