@@ -38,6 +38,11 @@ final class CsrfTokenVerifierDefaultsTest extends CsrfTokenVerifierConformanceTe
         $request->headers->set('X-CSRF-Token', $this->harness()->verifier->getToken($request, $tokenId));
     }
 
+    protected function anotherSessionVerifier(): CsrfTokenVerifierInterface
+    {
+        return (new CsrfHarness())->verifier;
+    }
+
     private function harness(): CsrfHarness
     {
         return $this->harness ??= new CsrfHarness();

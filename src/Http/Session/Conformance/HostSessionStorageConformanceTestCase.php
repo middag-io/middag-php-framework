@@ -55,6 +55,21 @@ abstract class HostSessionStorageConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function aWriteWhileTheHostSessionIsOpenReachesTheHostStore(): void
+    {
+        $storage = $this->createStorage();
+        $session = new HostSession($storage);
+        $session->set('name', 'value');
+
+        if ($storage->supportsSave()) {
+            // The bags are persisted by save(), not before.
+            $session->save();
+        }
+
+        $this->assertSame('value', $this->persistedAttribute($storage, 'name'));
+    }
+
+    #[Test]
     final public function startFailsLoudWhenTheHostSessionIsClosed(): void
     {
         $storage = $this->createStorage();
@@ -176,8 +191,9 @@ abstract class HostSessionStorageConformanceTestCase extends TestCase
     abstract protected function closeHostSession(HostSessionStorage $storage): void;
 
     /**
-     * What the host store holds for an attribute after `save()`; null when it
-     * holds nothing.
+     * What the host store holds for an attribute: after `save()` when the
+     * storage supports it, at once otherwise (the host store is written
+     * through); null when it holds nothing.
      */
     abstract protected function persistedAttribute(HostSessionStorage $storage, string $name): mixed;
 }

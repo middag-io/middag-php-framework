@@ -16,6 +16,8 @@ use Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestC
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use Symfony\Component\HttpFoundation\Session\Attribute\AttributeBagInterface;
+use Symfony\Component\HttpFoundation\Session\SessionBagProxy;
 
 /**
  * The session kit run against a reference host storage that behaves like the
@@ -43,6 +45,13 @@ final class HostSessionStorageDefaultsTest extends HostSessionStorageConformance
     {
         $this->assertInstanceOf(ArrayHostSessionStorage::class, $storage);
 
-        return $storage->persisted($name);
+        // The Moodle-like host writes through to its own store ($SESSION) and save() is empty,
+        // so what the host holds is the live attributes, not the copy save() would make.
+        $proxy = $storage->getBag('attributes');
+        $this->assertInstanceOf(SessionBagProxy::class, $proxy);
+        $bag = $proxy->getBag();
+        $this->assertInstanceOf(AttributeBagInterface::class, $bag);
+
+        return $bag->get($name);
     }
 }

@@ -13,7 +13,9 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Security\Conformance;
 
 use Middag\Framework\Http\Attribute\Csrf;
+use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -29,6 +31,13 @@ use Symfony\Component\HttpFoundation\Request;
  * token, and a valid token is accepted. A verifier that holds one value per
  * session (the sesskey) declares it with {@see self::honoursTokenId()} returning
  * `false`.
+ *
+ * It also asserts that a token with one changed byte, an empty token, a token
+ * of another session and a POST that carries a method override to a safe method
+ * (`X-HTTP-Method-Override: GET`, `_method=GET`) with no token are refused. The
+ * token tampered with is the one {@see CsrfTokenVerifierInterface::getToken()}
+ * hands out, put on the request by {@see self::signWith()}; the other session
+ * comes from the required {@see self::anotherSessionVerifier()}.
  *
  * @api
  */
@@ -94,6 +103,67 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
         );
     }
 
+    #[Test]
+    final public function aTokenWithOneChangedByteIsRefused(): void
+    {
+        $request = $this->request('POST');
+        $token = $this->verifier()->getToken($request, Csrf::DEFAULT_ID);
+        $this->assertNotSame('', $token);
+
+        // A character in the middle: the trailing one of a base64 value may hold only padding bits.
+        $at = intdiv(strlen($token), 2);
+        $this->signWith($request, substr_replace($token, 'A' === $token[$at] ? 'B' : 'A', $at, 1));
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+
+        $request = $this->request('POST');
+        $this->signWith($request, $token);
+
+        $this->assertTrue($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), 'the untouched token is accepted');
+    }
+
+    #[Test]
+    final public function anEmptyTokenIsRefused(): void
+    {
+        $request = $this->request('POST');
+        $this->signWith($request, '');
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+    }
+
+    #[Test]
+    final public function aTokenOfAnotherSessionIsRefused(): void
+    {
+        $other = $this->anotherSessionVerifier();
+
+        $request = $this->request('POST');
+        $token = $other->getToken($request, Csrf::DEFAULT_ID);
+        $this->assertNotSame($token, $this->verifier()->getToken($request, Csrf::DEFAULT_ID), 'the two sessions hand out different tokens');
+
+        $this->signWith($request, $token);
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+    }
+
+    /**
+     * Symfony 7.4 deprecates overriding to a safe method; the case still has to hold.
+     */
+    #[Test]
+    #[IgnoreDeprecations]
+    final public function aMethodOverrideToASafeMethodWithNoTokenIsRefused(): void
+    {
+        $request = $this->request('POST');
+        $request->headers->set('X-HTTP-Method-Override', 'GET');
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), 'X-HTTP-Method-Override');
+
+        $request = $this->request('POST');
+        $request->request->set('_method', 'GET');
+        $request->query->set('_method', 'GET');
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), '_method');
+    }
+
     /**
      * The verifier under test. It must return the same instance, with the same
      * session, on every call, so a token made by one call validates in the next.
@@ -114,6 +184,24 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
     {
         return true;
     }
+
+    /**
+     * Puts `$token`, any string, on the request where the verifier reads the
+     * client's token. The default is the `X-CSRF-Token` header that
+     * {@see AbstractCsrfTokenVerifier} reads;
+     * a verifier that reads another source overrides it.
+     */
+    protected function signWith(Request $request, string $token): void
+    {
+        $request->headers->set('X-CSRF-Token', $token);
+    }
+
+    /**
+     * A verifier bound to another session than {@see self::verifier()}, whose
+     * tokens must not validate there. Required: a kit that could skip this
+     * case would pass a verifier that accepts any session's token.
+     */
+    abstract protected function anotherSessionVerifier(): CsrfTokenVerifierInterface;
 
     /**
      * A same-origin request with the given method and no token.
