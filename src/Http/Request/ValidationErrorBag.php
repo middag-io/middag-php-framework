@@ -13,8 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Request;
 
 use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
-use Middag\Framework\Translation\TranslatableMessage;
 use ReflectionNamedType;
 use ReflectionProperty;
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
@@ -25,7 +25,7 @@ use Symfony\Component\Validator\ConstraintViolationListInterface;
 /**
  * Builds the field-keyed validation-error map carried by
  * {@see MiddagValidationException}: each entry is a
- * {@see TranslatableMessage} (or a list when a field has several errors).
+ * {@see MessageWithDefault} (or a list when a field has several errors).
  *
  * Used by {@see AbstractFormRequest} and the payload validation answer so both produce an
  * identical shape; field names are normalised to the snake_case key the client
@@ -43,11 +43,11 @@ final readonly class ValidationErrorBag
     ) {}
 
     /**
-     * @return array<string, list<TranslatableMessage>|TranslatableMessage>
+     * @return array<string, list<MessageWithDefault>|MessageWithDefault>
      */
     public function fromViolations(ConstraintViolationListInterface $violations): array
     {
-        /** @var array<string, list<TranslatableMessage>|TranslatableMessage> $errors */
+        /** @var array<string, list<MessageWithDefault>|MessageWithDefault> $errors */
         $errors = [];
 
         foreach ($violations as $violation) {
@@ -61,7 +61,7 @@ final readonly class ValidationErrorBag
      * Build the i18n message for one violation: short key + cleaned params + the
      * interpolated English as the default fallback.
      */
-    public function messageFor(ConstraintViolationInterface $violation): TranslatableMessage
+    public function messageFor(ConstraintViolationInterface $violation): MessageWithDefault
     {
         // Symfony's payload resolver reports a type mismatch found while
         // denormalizing as a violation with no constraint and no code.
@@ -70,7 +70,7 @@ final readonly class ValidationErrorBag
             return $this->denormalizationMessage();
         }
 
-        return new TranslatableMessage(
+        return new MessageWithDefault(
             $this->keyMap->keyFor($violation),
             'validators',
             $this->cleanParams($violation->getParameters()),
@@ -82,18 +82,18 @@ final readonly class ValidationErrorBag
      * The fallback message for a denormalization (type-coercion) error, which is
      * not a constraint violation and so has no template of its own.
      */
-    public function denormalizationMessage(): TranslatableMessage
+    public function denormalizationMessage(): MessageWithDefault
     {
-        return new TranslatableMessage('validation.invalid_type', 'validators', [], 'This value is not valid.');
+        return new MessageWithDefault('validation.invalid_type', 'validators', [], 'This value is not valid.');
     }
 
     /**
      * Append a message to a field's entry: the first stays scalar, a second
      * promotes the entry to a list.
      *
-     * @param array<string, list<TranslatableMessage>|TranslatableMessage> $errors
+     * @param array<string, list<MessageWithDefault>|MessageWithDefault> $errors
      */
-    public function add(array &$errors, string $field, TranslatableMessage $message): void
+    public function add(array &$errors, string $field, MessageWithDefault $message): void
     {
         if (!isset($errors[$field])) {
             $errors[$field] = $message;

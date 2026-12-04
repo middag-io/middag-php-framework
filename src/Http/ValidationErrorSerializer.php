@@ -13,15 +13,19 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\StandaloneTranslator;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Form\FieldError;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FormErrors;
+use Symfony\Component\Translation\TranslatableMessage;
+use Symfony\Contracts\Translation\TranslatableInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Resolves a {@see MiddagValidationException} error
- * map to its wire form: each {@see TranslatableMessage} becomes a ui
+ * map to its wire form: each {@see MessageWithDefault} becomes a ui
  * {@see FieldMessage} `{message, key, domain, params?}` (the `middag-io/ui`
  * shape, keyed by field; not RFC 9457 problem details nor Symfony's
  * `violations` list), with `message` resolved through the bound
@@ -38,10 +42,21 @@ final readonly class ValidationErrorSerializer
 {
     public function __construct(
         private TranslatorInterface $translator,
+        private ?TranslationProbeInterface $probe = null,
     ) {}
 
     /**
-     * @param array<string, list<string|TranslatableMessage>|string|TranslatableMessage> $errors
+     * The serializer over the standalone translator and its catalogue probe.
+     */
+    public static function standalone(): self
+    {
+        $translator = StandaloneTranslator::create();
+
+        return new self($translator, StandaloneTranslator::probe($translator));
+    }
+
+    /**
+     * @param array<string, list<string|TranslatableInterface>|string|TranslatableInterface> $errors
      *
      * @return array<string, array<string, mixed>|list<array<string, mixed>|string>|string>
      */
@@ -51,7 +66,7 @@ final readonly class ValidationErrorSerializer
 
         foreach ($errors as $field => $value) {
             $out[$field] = is_array($value)
-                ? array_map(fn (string|TranslatableMessage $entry): array|string => $this->entry($entry), $value)
+                ? array_map(fn (string|TranslatableInterface $entry): array|string => $this->entry($entry), $value)
                 : $this->entry($value);
         }
 
@@ -61,11 +76,11 @@ final readonly class ValidationErrorSerializer
     /**
      * Resolve the error map to the ui `FormErrors` value object: each field
      * maps to one message or a list of messages ({@see FieldError}), where a
-     * {@see TranslatableMessage} becomes a {@see FieldMessage} and a string
+     * {@see MessageWithDefault} becomes a {@see FieldMessage} and a string
      * stays a string. Used for the errors flashed to the session, which the
      * client reads as `useForm().errors`.
      *
-     * @param array<string, list<string|TranslatableMessage>|string|TranslatableMessage> $errors
+     * @param array<string, list<string|TranslatableInterface>|string|TranslatableInterface> $errors
      */
     public function formErrors(array $errors): FormErrors
     {
@@ -83,38 +98,51 @@ final readonly class ValidationErrorSerializer
     /**
      * @return array<string, mixed>|string
      */
-    private function entry(string|TranslatableMessage $error): array|string
+    private function entry(string|TranslatableInterface $error): array|string
     {
         $message = $this->fieldMessage($error);
 
         return is_string($message) ? $message : $message->jsonSerialize();
     }
 
-    private function fieldMessage(string|TranslatableMessage $error): FieldMessage|string
+    private function fieldMessage(string|TranslatableInterface $error): FieldMessage|string
     {
         if (is_string($error)) {
             return $error;
         }
 
-        return new FieldMessage($this->message($error), $error->key, $error->domain, $error->params);
+        if ($error instanceof MessageWithDefault) {
+            return new FieldMessage($this->message($error->key, $error->domain, $error->params, $error->defaultMessage), $error->key, $error->domain, $error->params);
+        }
+
+        if ($error instanceof TranslatableMessage) {
+            $domain = $error->getDomain() ?? 'messages';
+
+            return new FieldMessage($this->message($error->getMessage(), $domain, $error->getParameters(), null), $error->getMessage(), $domain, $error->getParameters());
+        }
+
+        return $error->trans($this->translator);
     }
 
-    private function message(string|TranslatableMessage $error): string
+    /**
+     * Resolve through the translator when the probe says the catalogue holds the
+     * id; otherwise (or when the translation echoes the id) use the default text.
+     *
+     * @param array<string, mixed> $params
+     */
+    private function message(string $id, string $domain, array $params, ?string $default): string
     {
-        if (is_string($error)) {
-            return $error;
-        }
+        $fallback = $default ?? $id;
+        $probe = $this->probe ?? ($this->translator instanceof TranslationProbeInterface ? $this->translator : null);
 
-        $fallback = $error->defaultMessage ?? $error->key;
-
-        if (!$this->translator->has($error->key, $error->domain)) {
+        if (!$probe instanceof TranslationProbeInterface || !$probe->has($id, $domain)) {
             return $fallback;
         }
 
-        // A translator that answers has() wrongly echoes the key back from
-        // get(); that is a missing translation too.
-        $message = $this->translator->get($error->key, $error->domain, $error->params);
+        // A translator that answers has() wrongly echoes the id back from
+        // trans(); that is a missing translation too.
+        $message = $this->translator->trans($id, $params, $domain);
 
-        return $message === $error->key ? $fallback : $message;
+        return $message === $id ? $fallback : $message;
     }
 }

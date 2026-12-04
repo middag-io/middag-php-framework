@@ -24,14 +24,14 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * fallback.
  *
  * The framework-owned twin of {@see Translatable} and of
- * Symfony's `TranslatableMessage`, plus a Spring-style `defaultMessage` so the
+ * Symfony's `TranslatableMessage` (which stays Symfony's), plus a Spring-style `defaultMessage` so the
  * wire always carries a human string even when no catalogue resolves the key.
  * Validation errors carry it; {@see ValidationErrorSerializer}
  * resolves it at the HTTP boundary.
  *
  * @api
  */
-final readonly class TranslatableMessage implements JsonSerializable, TranslatableInterface
+final readonly class MessageWithDefault implements JsonSerializable, TranslatableInterface
 {
     /**
      * @param array<string, mixed> $params

@@ -18,7 +18,7 @@ use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Tests\Http\Session\Fixture\AttachSessionListener;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Ui\Form\FormErrorBags;
 use Middag\Ui\Form\FormErrors;
 use Nyholm\Psr7\ServerRequest;
@@ -48,8 +48,8 @@ final class FlashedErrorsContractTest extends TestCase
     public function flashedErrorsValidateAgainstTheUiErrorsSlot(): void
     {
         $errors = $this->submitInvalidForm([
-            'title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.'),
-            'tags' => ['Too many tags', new TranslatableMessage('validation.unique', 'validators', ['limit' => 3], 'Tags must be unique.')],
+            'title' => new MessageWithDefault('validation.not_blank', 'validators', [], 'This value should not be blank.'),
+            'tags' => ['Too many tags', new MessageWithDefault('validation.unique', 'validators', ['limit' => 3], 'Tags must be unique.')],
             'address.zip' => 'Invalid zip',
             '_' => 'The form could not be saved.',
         ]);
@@ -70,7 +70,7 @@ final class FlashedErrorsContractTest extends TestCase
     public function errorsFlashedUnderAnInertiaErrorBagValidateAgainstTheUiErrorsSlot(): void
     {
         $errors = $this->submitInvalidForm(
-            ['title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.')],
+            ['title' => new MessageWithDefault('validation.not_blank', 'validators', [], 'This value should not be blank.')],
             'createTask',
         );
 

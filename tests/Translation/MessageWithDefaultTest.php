@@ -12,22 +12,23 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Translation;
 
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * @internal
  */
-#[CoversClass(TranslatableMessage::class)]
-final class TranslatableMessageTest extends TestCase
+#[CoversClass(MessageWithDefault::class)]
+final class MessageWithDefaultTest extends TestCase
 {
     #[Test]
     public function serializesKeyAndDomainAlwaysOmittingEmptyParamsAndNullDefault(): void
     {
-        $message = new TranslatableMessage('validation.not_blank', 'validators');
+        $message = new MessageWithDefault('validation.not_blank', 'validators');
 
         self::assertSame(['key' => 'validation.not_blank', 'domain' => 'validators'], $message->jsonSerialize());
     }
@@ -35,7 +36,7 @@ final class TranslatableMessageTest extends TestCase
     #[Test]
     public function serializesParamsAndDefaultMessageWhenPresent(): void
     {
-        $message = TranslatableMessage::of('validation.type', 'validators', ['type' => 'numeric'], 'This value should be of type numeric.');
+        $message = MessageWithDefault::of('validation.type', 'validators', ['type' => 'numeric'], 'This value should be of type numeric.');
 
         self::assertSame([
             'key' => 'validation.type',
@@ -43,6 +44,12 @@ final class TranslatableMessageTest extends TestCase
             'params' => ['type' => 'numeric'],
             'defaultMessage' => 'This value should be of type numeric.',
         ], $message->jsonSerialize());
+    }
+
+    #[Test]
+    public function isNotSymfonysTranslatableMessage(): void
+    {
+        self::assertInstanceOf(TranslatableInterface::class, new MessageWithDefault('k'));
     }
 
     #[Test]
@@ -60,7 +67,7 @@ final class TranslatableMessageTest extends TestCase
             }
         };
 
-        $message = TranslatableMessage::of('validation.type', 'validators', ['type' => 'numeric']);
+        $message = MessageWithDefault::of('validation.type', 'validators', ['type' => 'numeric']);
 
         self::assertSame('validation.type|validators|numeric', $message->trans($translator));
     }

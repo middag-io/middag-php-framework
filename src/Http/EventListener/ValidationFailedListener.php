@@ -15,7 +15,7 @@ namespace Middag\Framework\Http\EventListener;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Serializer\SerializerFactory;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
 use ReflectionClass;
 use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -88,7 +88,7 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
     }
 
     /**
-     * @return array<string, list<TranslatableMessage>|TranslatableMessage>
+     * @return array<string, list<MessageWithDefault>|MessageWithDefault>
      */
     private function errors(ValidationFailedException $failed): array
     {
@@ -96,7 +96,7 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
 
         $class = is_object($value) ? $value::class : null;
 
-        /** @var array<string, list<TranslatableMessage>|TranslatableMessage> $errors */
+        /** @var array<string, list<MessageWithDefault>|MessageWithDefault> $errors */
         $errors = [];
 
         foreach ($this->violations($failed, $class) as $violation) {

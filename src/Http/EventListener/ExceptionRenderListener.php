@@ -21,7 +21,6 @@ use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Security\RefererTarget;
 use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Http\ValidationErrorSerializer;
-use Middag\Framework\Translation\FallbackTranslator;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -87,7 +86,7 @@ final readonly class ExceptionRenderListener
         ?ValidationErrorSerializer $serializer = null,
         private string $errorsKey = FlashedErrors::DEFAULT_KEY,
     ) {
-        $this->serializer = $serializer ?? new ValidationErrorSerializer(new FallbackTranslator());
+        $this->serializer = $serializer ?? ValidationErrorSerializer::standalone();
     }
 
     #[AsEventListener(event: KernelEvents::EXCEPTION, priority: -64)]
