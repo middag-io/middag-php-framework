@@ -25,6 +25,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use RuntimeException;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\NoHandlerForMessageException;
 use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
@@ -116,7 +117,8 @@ final class AsyncCommandBusTest extends TestCase
 
     public function testWorkerRejectsAndSurvivesWhenTheBusFails(): void
     {
-        $transport = new InMemoryTransport();
+        $clock = new MockClock();
+        $transport = new InMemoryTransport(clock: $clock);
         $transport->send(new Envelope(new RecordCommand('doomed')));
 
         // A bus that always fails: drain() must keep running, never rethrow
@@ -133,6 +135,8 @@ final class AsyncCommandBusTest extends TestCase
 
         for ($attempt = 1; $attempt <= 4; ++$attempt) {
             self::assertSame(1, $worker->drain(), 'the failed message still counts as processed');
+            // The retry copy carries a DelayStamp: it is due only later.
+            $clock->sleep(60);
         }
 
         self::assertSame([], iterator_to_array($transport->get()), 'rejected after the last retry, not left on the queue');

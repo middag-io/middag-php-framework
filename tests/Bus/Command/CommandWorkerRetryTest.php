@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
@@ -57,7 +58,8 @@ final class CommandWorkerRetryTest extends TestCase
     #[Test]
     public function withoutARowTheMessageIsRetriedThreeTimesWithSymfonyBackoffThenRejected(): void
     {
-        $transport = new InMemoryTransport();
+        $clock = new MockClock();
+        $transport = new InMemoryTransport(clock: $clock);
         $transport->send(new Envelope(new RecordCommand('flaky')));
 
         $logger = new RecordingLogger();
@@ -77,6 +79,8 @@ final class CommandWorkerRetryTest extends TestCase
         $delays = [];
         for ($retry = 1; $retry <= 3; ++$retry) {
             self::assertSame(1, $worker->drain());
+            self::assertSame([], iterator_to_array($transport->get()), 'the retry copy is not due before its delay');
+            $clock->sleep(60);
             $queued = iterator_to_array($transport->get());
             self::assertCount(1, $queued);
             self::assertSame($retry, $queued[0]->last(RedeliveryStamp::class)?->getRetryCount());
@@ -94,11 +98,14 @@ final class CommandWorkerRetryTest extends TestCase
     #[Test]
     public function withoutAPolicyTheDefaultMultiplierPolicyDecides(): void
     {
-        $transport = new InMemoryTransport();
+        $clock = new MockClock();
+        $transport = new InMemoryTransport(clock: $clock);
         $transport->send(new Envelope(new RecordCommand('flaky')));
 
         $worker = new CommandWorker($transport, $this->throwingBus(new RuntimeException('down')));
         $worker->drain();
+
+        $clock->sleep(60);
 
         $queued = iterator_to_array($transport->get());
         self::assertCount(1, $queued);
@@ -127,7 +134,8 @@ final class CommandWorkerRetryTest extends TestCase
     #[Test]
     public function aRecoverableExceptionRetriesPastTheLimitWithItsOwnDelay(): void
     {
-        $transport = new InMemoryTransport();
+        $clock = new MockClock();
+        $transport = new InMemoryTransport(clock: $clock);
         $transport->send(new Envelope(new RecordCommand('later'), [new RedeliveryStamp(3)]));
 
         $worker = new CommandWorker(
@@ -137,6 +145,8 @@ final class CommandWorkerRetryTest extends TestCase
         );
 
         $worker->drain();
+
+        $clock->sleep(60);
 
         $queued = iterator_to_array($transport->get());
         self::assertCount(1, $queued);

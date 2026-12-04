@@ -705,6 +705,52 @@ run. A `null` value reaches a nullable argument as `null`. The arguments of
 a route closure are resolved inside its route middleware chain, so a
 middleware that refuses the request answers before any argument is coerced.
 
+The kernel keeps its own resolver chain and ports the rest of Symfony's
+default value resolvers onto it:
+
+- an argument typed with a backed enum gets the case whose backing value is
+  the route value (`BackedEnumValueResolver`); a numeric string reaches an
+  int-backed enum as it would reach an `int`;
+- an argument typed `DateTimeInterface` (built as `DateTimeImmutable`),
+  `DateTime`, `DateTimeImmutable` or a subclass gets the route value parsed as
+  a date, a non-negative integer being a Unix timestamp
+  (`DateTimeValueResolver`, without a clock); an empty value is `null` for a
+  nullable argument and the current time otherwise;
+- an argument typed with a Symfony uid class (`Uuid`, `Ulid` or a subclass)
+  gets `fromString()` of the route value (`UidValueResolver`);
+- a variadic argument whose name the route carries gets the route value
+  spread, which must be an array (`VariadicValueResolver`); each value of a
+  variadic typed `int`, `float`, `bool` or `string` is coerced as a single
+  value is;
+- an argument with no value gets its default, or `null` when it is typed and
+  nullable and not variadic (`DefaultValueResolver`): an absent `?int $page`
+  is `null`, and so is a nullable service the container does not have. An
+  untyped argument is not nullable here, as in Symfony.
+
+A route value that is no case of the enum, not a valid date or not a valid
+uid is a `NotFoundHttpException` (404), as in Symfony. An argument that no
+resolver can fill is still an error (a 500).
+
+Symfony's value resolver attributes (`#[MapQueryParameter]`,
+`#[MapQueryString]`, `#[MapRequestPayload]`, `#[MapUploadedFile]`,
+`#[MapDateTime]`, any other `#[Map*]` of a Symfony package, and
+`#[ValueResolver]`) are refused: an argument that carries one is a
+`LogicException` (a 500), instead of the attribute being silently ignored.
+Read the value from the `Request`, or use `#[ValidatedDto]` or a form request.
+
+## Controller return values
+
+A controller action or a route handler normally returns a Symfony `Response`.
+The kernel also has a built-in `kernel.view` for JSON, the one place it
+differs from Symfony's `HttpKernel`, which has no view without a listener:
+an array, a `JsonSerializable` or any other object becomes a `JsonResponse`
+(an object without `jsonSerialize()` is encoded through its public
+properties, as `json_encode()` does). Anything else, `null` or a scalar
+(`string`, `int`, `float`, `bool`), is a `LogicException`, so the response is
+a 500: an action that forgot its `return` fails instead of answering 200 with
+`{}`. The rule is the same with and without route middleware, for an action
+and for a route closure.
+
 ## Error responses
 
 `HttpKernel` maps an exception to a status and a client-safe message, and
@@ -819,6 +865,42 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
   everything else is truthy.
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
   empty.
+
+## In-memory transport
+
+`Bus\Transport\InMemoryTransport` extends Symfony Messenger's
+`InMemoryTransport` and keeps its contract: `send()` adds a
+`TransportMessageIdStamp`; a message sent with a `DelayStamp` is returned by
+`get()` only once the delay has passed, on the optional PSR-20 clock of the
+constructor (the system clock by default); `ack()` and `reject()` remove the
+message by that id and throw Messenger's `LogicException` for an envelope
+without it; `getSent()`, `getAcknowledged()`, `getRejected()` and `reset()`
+expose and clear the history. A retry the worker sends back with a delay is
+therefore drained only once it is due, as with any other transport.
+
+## Password hashing
+
+`Security\Contract\PasswordHasherInterface` has the method signatures of
+Symfony's `PasswordHasherInterface`:
+
+- `hash(string $plainPassword): string`,
+  `verify(string $hashedPassword, string $plainPassword): bool` (the stored
+  hash first) and `needsRehash(string $hashedPassword): bool`.
+- `MAX_PASSWORD_LENGTH` is 4096 bytes. `NativePasswordHasher::hash()` refuses
+  a longer plaintext with a `MiddagValidationException`, and `verify()`
+  returns false for it without hashing.
+- The plaintext parameters carry `#[\SensitiveParameter]`, so the password
+  does not appear in stack traces.
+- Unlike Symfony's `NativePasswordHasher`, a password is not pre-hashed before
+  bcrypt, so hashes already stored stay verifiable; bcrypt reads only the
+  first 72 bytes of a password.
+
+Both `verify()` parameters are strings, so pass them by name to make the
+order explicit:
+
+```php
+$hasher->verify(hashedPassword: $storedHash, plainPassword: $password);
+```
 
 ## Depending on the framework safely
 

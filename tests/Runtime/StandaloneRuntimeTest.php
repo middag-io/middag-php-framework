@@ -17,6 +17,8 @@ use Middag\Framework\Bus\Transport\InMemoryTransport;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Runtime\ServiceMap;
 use Middag\Framework\Runtime\StandaloneRuntime;
+use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommand;
+use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommandHandler;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommandHandler;
 use PDO;
@@ -39,6 +41,7 @@ final class StandaloneRuntimeTest extends TestCase
     protected function setUp(): void
     {
         RecordCommandHandler::reset();
+        AsyncRoutedCommandHandler::reset();
     }
 
     /**
@@ -91,6 +94,59 @@ final class StandaloneRuntimeTest extends TestCase
         $kernel->bus()->dispatch(new RecordCommand('still-inline'));
 
         self::assertSame(['still-inline'], RecordCommandHandler::$handled);
+    }
+
+    #[Test]
+    public function anAsMessageCommandIsSentToItsTransportWithAnEmptyRoutesMap(): void
+    {
+        $transport = new InMemoryTransport();
+        $kernel = $this->kernel(transports: ['async' => $transport]);
+
+        $kernel->bus()->dispatch(new AsyncRoutedCommand('queued'));
+
+        self::assertSame([], AsyncRoutedCommandHandler::$handled, '#[AsMessage] routes the command, as in Symfony.');
+        self::assertCount(1, iterator_to_array($transport->get()));
+
+        self::assertSame(1, $kernel->worker('async')->drain());
+        self::assertSame(['queued'], AsyncRoutedCommandHandler::$handled);
+    }
+
+    #[Test]
+    public function theRoutesMapWinsOverAsMessage(): void
+    {
+        $async = new InMemoryTransport();
+        $low = new InMemoryTransport();
+        $kernel = $this->kernel(
+            transports: ['async' => $async, 'low' => $low],
+            routes: [AsyncRoutedCommand::class => ['low']],
+        );
+
+        $kernel->bus()->dispatch(new AsyncRoutedCommand('mapped'));
+
+        self::assertSame([], iterator_to_array($async->get()));
+        self::assertCount(1, iterator_to_array($low->get()));
+    }
+
+    #[Test]
+    public function withNoTransportsAnAsMessageCommandIsHandledInline(): void
+    {
+        $kernel = $this->kernel();
+
+        $kernel->bus()->dispatch(new AsyncRoutedCommand('inline'));
+
+        self::assertSame(['inline'], AsyncRoutedCommandHandler::$handled);
+    }
+
+    #[Test]
+    public function aCommandWithoutAsMessageRunsInlineWithTransportsAndAnEmptyRoutesMap(): void
+    {
+        $transport = new InMemoryTransport();
+        $kernel = $this->kernel(transports: ['async' => $transport]);
+
+        $kernel->bus()->dispatch(new RecordCommand('inline'));
+
+        self::assertSame(['inline'], RecordCommandHandler::$handled);
+        self::assertSame([], iterator_to_array($transport->get()));
     }
 
     /**
@@ -151,6 +207,7 @@ final class StandaloneRuntimeTest extends TestCase
             // Convention resolution: {Command}Handler.
             services: new ServiceMap([
                 RecordCommand::class . 'Handler' => static fn (): RecordCommandHandler => new RecordCommandHandler(),
+                AsyncRoutedCommand::class . 'Handler' => static fn (): AsyncRoutedCommandHandler => new AsyncRoutedCommandHandler(),
             ]),
             transports: $transports,
             routes: $routes,

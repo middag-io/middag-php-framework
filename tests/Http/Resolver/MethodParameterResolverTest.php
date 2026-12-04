@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Resolver;
 
 use Middag\Framework\Http\Contract\MethodArgumentResolverInterface;
+use Middag\Framework\Http\Resolver\DefaultValueResolver;
 use Middag\Framework\Http\Resolver\MethodParameterResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,6 +28,7 @@ use RuntimeException;
  * @internal
  */
 #[CoversClass(MethodParameterResolver::class)]
+#[CoversClass(DefaultValueResolver::class)]
 final class MethodParameterResolverTest extends TestCase
 {
     #[Test]
@@ -65,6 +67,14 @@ final class MethodParameterResolverTest extends TestCase
         $arguments = $resolver->resolveArguments(new MethodParameterResolverController(), 'handle', []);
 
         $this->assertSame(['Ada', 3], $arguments);
+    }
+
+    #[Test]
+    public function fallsBackToNullForATypedNullableParameterWhenNoResolverSupportsIt(): void
+    {
+        $resolver = new MethodParameterResolver([]);
+
+        $this->assertSame([null], $resolver->resolveArguments(new MethodParameterResolverController(), 'optional', []));
     }
 
     #[Test]
@@ -159,4 +169,6 @@ final class MethodParameterResolverController
     public function noArgs(): void {}
 
     public function needsUnresolvable(string $required): void {}
+
+    public function optional(?string $maybe): void {}
 }
