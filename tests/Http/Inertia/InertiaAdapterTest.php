@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http\Inertia;
 
 use Middag\Framework\Http\Inertia\DeferProp;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
+use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Http\Inertia\MergeProp;
@@ -25,6 +26,8 @@ use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -46,7 +49,7 @@ final class InertiaAdapterTest extends TestCase
         // The facade's URL resolver is static process state; start each test
         // with it unconfigured so the "not configured" branch is reachable.
         $this->resetStaticProperty(InertiaAdapter::class, 'urlGenerator');
-        unset($_SERVER['HTTP_X_INERTIA']);
+        InertiaFactory::bindRequestStack(null);
     }
 
     protected function tearDown(): void
@@ -56,7 +59,7 @@ final class InertiaAdapterTest extends TestCase
         $this->resetStaticProperty(InertiaAdapter::class, 'urlGenerator');
         $this->resetStaticProperty(InertiaVersionManager::class, 'manualVersion');
         InertiaManager::flush();
-        unset($_SERVER['HTTP_X_INERTIA']);
+        InertiaFactory::bindRequestStack(null);
 
         parent::tearDown();
     }
@@ -107,7 +110,7 @@ final class InertiaAdapterTest extends TestCase
     public function locationReturns409WithInertiaLocationHeaderForInertiaClients(): void
     {
         InertiaAdapter::setUrlGenerator(static fn (string $route, array $params): string => '/external/target');
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
+        $this->dispatchingAnInertiaVisit();
 
         $response = InertiaAdapter::location('external');
 
@@ -141,7 +144,7 @@ final class InertiaAdapterTest extends TestCase
     #[Test]
     public function renderProxiesToTheInertiaFactoryAndReturnsAResponse(): void
     {
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
+        $this->dispatchingAnInertiaVisit();
 
         $response = InertiaAdapter::render('ReportsDashboard', ['count' => 3]);
 
@@ -157,7 +160,7 @@ final class InertiaAdapterTest extends TestCase
     #[Test]
     public function pageFoldsAContractEnvelopeIntoAnInertiaResponse(): void
     {
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
+        $this->dispatchingAnInertiaVisit();
 
         $contract = new class implements ContractEnvelopeInterface {
             /** @return array<string, mixed> */
@@ -178,7 +181,7 @@ final class InertiaAdapterTest extends TestCase
     #[Test]
     public function shareRegistersAGlobalPropVisibleOnEveryResponse(): void
     {
-        $_SERVER['HTTP_X_INERTIA'] = 'true';
+        $this->dispatchingAnInertiaVisit();
 
         InertiaAdapter::share('flash', 'saved-ok');
 
@@ -244,6 +247,18 @@ final class InertiaAdapterTest extends TestCase
         InertiaAdapter::version('v9.9.9');
 
         $this->assertSame('v9.9.9', InertiaVersionManager::getVersion());
+    }
+
+    /**
+     * The request stack of the kernel that dispatches, with an Inertia visit on
+     * it: the adapter reads the dispatched request from there, never from the
+     * PHP globals.
+     */
+    private function dispatchingAnInertiaVisit(): void
+    {
+        $stack = new RequestStack();
+        $stack->push(Request::create('/', 'GET', server: ['HTTP_X_INERTIA' => 'true']));
+        InertiaFactory::bindRequestStack($stack);
     }
 
     private function resetStaticProperty(string $class, string $property): void

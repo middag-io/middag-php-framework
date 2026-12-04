@@ -12,23 +12,20 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
 use Middag\Framework\Tests\Http\Fixture\CorsController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -38,7 +35,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(HttpKernelFactory::class)]
 #[CoversClass(RedirectingUrlMatcher::class)]
 #[CoversClass(RouteLoader::class)]
 #[CoversClass(AttributeRouteControllerLoader::class)]
@@ -52,15 +49,15 @@ final class KernelRouteConditionTest extends TestCase
         $routes = new RouteCollection();
         $container = new ContainerBuilder();
         (new RouteLoader())->loadRoutes($routes, $container, RouteArgumentsController::class);
-        $container->compile();
+        $kernel = ContainerKernel::build($routes, [RouteArgumentsController::class], container: $container);
 
         $matching = (new ServerRequest('GET', 'http://example.test/conditioned'))->withHeader('X-Probe', 'yes');
 
-        $response = $this->kernel($routes, $container)->handle($matching);
+        $response = $kernel->handle($matching);
 
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         self::assertSame(['action' => 'conditioned'], json_decode((string) $response->getBody(), true));
-        self::assertSame(404, $this->kernel($routes, $container)->handle(new ServerRequest('GET', 'http://example.test/conditioned'))->getStatusCode());
+        self::assertSame(404, $kernel->handle(new ServerRequest('GET', 'http://example.test/conditioned'))->getStatusCode());
     }
 
     #[Test]
@@ -87,7 +84,7 @@ final class KernelRouteConditionTest extends TestCase
     {
         $routes = $this->routes('/scoped', 'context.getBaseUrl() == "/plugin"');
 
-        self::assertSame(200, $this->handle($routes, new ServerRequest('GET', 'http://example.test/scoped'), '/plugin')->getStatusCode());
+        self::assertSame(200, $this->handle($routes, $this->underBasePath('http://example.test/scoped', '/plugin'))->getStatusCode());
         self::assertSame(404, $this->handle($routes, new ServerRequest('GET', 'http://example.test/scoped'))->getStatusCode());
     }
 
@@ -96,7 +93,7 @@ final class KernelRouteConditionTest extends TestCase
     {
         $routes = $this->routes('/items', "request.getMethod() == 'GET'");
 
-        $response = $this->handle($routes, new ServerRequest('GET', 'http://example.test/items/?page=2'), '/plugin');
+        $response = $this->handle($routes, $this->underBasePath('http://example.test/items/?page=2', '/plugin'));
 
         self::assertSame(301, $response->getStatusCode());
         self::assertSame('http://example.test/plugin/items?page=2', $response->getHeaderLine('Location'));
@@ -198,27 +195,25 @@ final class KernelRouteConditionTest extends TestCase
             ->withHeader('Access-Control-Request-Method', $method);
     }
 
-    private function handle(RouteCollection $routes, ServerRequest $request, ?string $basePath = null): ResponseInterface
+    /**
+     * The entry point of the host is the script the request was made to: the
+     * base path of the context is what the request itself says (`SCRIPT_NAME`),
+     * not a kernel option.
+     */
+    private function underBasePath(string $uri, string $basePath): ServerRequest
     {
-        $container = new ContainerBuilder();
-        $container->compile();
+        $parts = parse_url($uri);
+        $path = $basePath . ($parts['path'] ?? '/') . (isset($parts['query']) ? '?' . $parts['query'] : '');
 
-        return $this->kernel($routes, $container, $basePath)->handle($request);
+        return new ServerRequest(
+            'GET',
+            ($parts['scheme'] ?? 'http') . '://' . ($parts['host'] ?? 'localhost') . $path,
+            serverParams: ['SCRIPT_NAME' => $basePath . '/index.php', 'SCRIPT_FILENAME' => '/srv' . $basePath . '/index.php'],
+        );
     }
 
-    private function kernel(RouteCollection $routes, ContainerBuilder $container, ?string $basePath = null): HttpKernel
+    private function handle(RouteCollection $routes, ServerRequest $request): ResponseInterface
     {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $container,
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-            null,
-            $basePath,
-        );
+        return ContainerKernel::build($routes, [CorsController::class])->handle($request);
     }
 }

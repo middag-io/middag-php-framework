@@ -14,34 +14,32 @@ namespace Middag\Framework\Tests\Http;
 
 use JsonSerializable;
 use LogicException;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\ControllerResultListener;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Tests\Http\Fixture\OuterMiddleware;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\HttpKernel\EventListener\ControllerAttributesListener;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * The kernel's built-in view: a Response is the response; an array, a
- * JsonSerializable or another object becomes JSON; null and a scalar are a
- * LogicException, as Symfony's HttpKernel answers a controller whose return
- * value no `kernel.view` listener turned into a response.
+ * The result of a controller: a Response is the response; an array, a
+ * JsonSerializable or another object becomes JSON (the framework's `kernel.view`
+ * listener); null and a scalar are left to Symfony's HttpKernel, which answers
+ * with its `ControllerDoesNotReturnResponseException`, a LogicException, and
+ * Symfony's own message.
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(ControllerResultListener::class)]
 final class KernelControllerReturnTest extends TestCase
 {
     #[Test]
@@ -86,9 +84,28 @@ final class KernelControllerReturnTest extends TestCase
     {
         $body = $this->debugBody($this->call('nothing', true));
 
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertTrue(is_a((string) ($body['debug']['exception'] ?? ''), LogicException::class, true), 'a LogicException');
         self::assertStringContainsString('it returned null', (string) ($body['debug']['message'] ?? ''));
         self::assertStringContainsString('Did you forget to add a return statement', (string) ($body['debug']['message'] ?? ''));
+    }
+
+    /**
+     * A `void` action is Symfony's call: 8.x answers 204 for it, 7.4 treats it
+     * as a forgotten return. The framework adds nothing on top.
+     */
+    #[Test]
+    public function aVoidActionFollowsSymfony(): void
+    {
+        $response = $this->call('declaredVoid', true);
+
+        if (class_exists(ControllerAttributesListener::class)) {
+            self::assertSame(204, $response->getStatusCode());
+
+            return;
+        }
+
+        $body = $this->debugBody($response);
+        self::assertStringContainsString('it returned null', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
@@ -97,8 +114,8 @@ final class KernelControllerReturnTest extends TestCase
     {
         $body = $this->debugBody($this->call($action, true));
 
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('it returned ' . $type . '.', (string) ($body['debug']['message'] ?? ''));
+        self::assertTrue(is_a((string) ($body['debug']['exception'] ?? ''), LogicException::class, true), 'a LogicException');
+        self::assertStringContainsString('it returned ' . $type, (string) ($body['debug']['message'] ?? ''));
     }
 
     /**
@@ -106,13 +123,13 @@ final class KernelControllerReturnTest extends TestCase
      */
     public static function scalarActions(): iterable
     {
-        yield 'string' => ['text', 'string'];
+        yield 'string' => ['text', 'a string ("hello")'];
 
-        yield 'int' => ['number', 'int'];
+        yield 'int' => ['number', 'a number (42)'];
 
-        yield 'float' => ['decimal', 'float'];
+        yield 'float' => ['decimal', 'a number (1.5)'];
 
-        yield 'bool' => ['flag', 'bool'];
+        yield 'bool' => ['flag', 'a boolean value (true)'];
     }
 
     #[Test]
@@ -129,11 +146,11 @@ final class KernelControllerReturnTest extends TestCase
     {
         $routes = new RouteCollection();
         $routes->add('array', new Route('/array', [
-            '_controller' => ['probe', 'array'],
+            '_controller' => [KernelControllerReturnProbe::class, 'array'],
             RouteMiddlewareStack::MIDDLEWARE_DEFAULT => [OuterMiddleware::class],
         ]));
         $routes->add('nothing', new Route('/nothing', [
-            '_controller' => ['probe', 'nothing'],
+            '_controller' => [KernelControllerReturnProbe::class, 'nothing'],
             RouteMiddlewareStack::MIDDLEWARE_DEFAULT => [OuterMiddleware::class],
         ]));
 
@@ -145,7 +162,7 @@ final class KernelControllerReturnTest extends TestCase
 
         $body = $this->debugBody($this->kernel($routes, true)->handle($this->request('/nothing')));
 
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertTrue(is_a((string) ($body['debug']['exception'] ?? ''), LogicException::class, true), 'a LogicException');
     }
 
     #[Test]
@@ -165,11 +182,11 @@ final class KernelControllerReturnTest extends TestCase
 
         $text = $this->debugBody($this->kernel($routes, true)->handle($this->request('/text')));
 
-        self::assertSame(LogicException::class, $text['debug']['exception'] ?? null);
+        self::assertTrue(is_a((string) ($text['debug']['exception'] ?? ''), LogicException::class, true), 'a LogicException');
 
         $guarded = $this->debugBody($this->kernel($routes, true)->handle($this->request('/guarded')));
 
-        self::assertSame(LogicException::class, $guarded['debug']['exception'] ?? null);
+        self::assertTrue(is_a((string) ($guarded['debug']['exception'] ?? ''), LogicException::class, true), 'a LogicException');
         self::assertStringContainsString('it returned null', (string) ($guarded['debug']['message'] ?? ''));
     }
 
@@ -189,7 +206,7 @@ final class KernelControllerReturnTest extends TestCase
     private function call(string $action, bool $debug = false): ResponseInterface
     {
         $routes = new RouteCollection();
-        $routes->add($action, new Route('/' . $action, ['_controller' => ['probe', $action]]));
+        $routes->add($action, new Route('/' . $action, ['_controller' => [KernelControllerReturnProbe::class, $action]]));
 
         return $this->kernel($routes, $debug)->handle($this->request('/' . $action));
     }
@@ -199,43 +216,19 @@ final class KernelControllerReturnTest extends TestCase
         return (new ServerRequest('GET', $path))->withHeader('Accept', 'application/json');
     }
 
-    private function kernel(RouteCollection $routes, bool $debug): HttpKernel
+    private function kernel(RouteCollection $routes, bool $debug): KernelHarness
     {
-        $psr17 = new Psr17Factory();
+        $harness = KernelHarness::create()->debug($debug)->controller(KernelControllerReturnProbe::class);
 
-        return new HttpKernel(
-            $this->container(),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            $debug,
-        );
-    }
+        foreach ($routes->all() as $name => $route) {
+            $harness->withRoute($name, $route);
+        }
 
-    private function container(): ContainerInterface
-    {
-        $services = [
-            'probe' => new KernelControllerReturnProbe(),
-            OuterMiddleware::class => new OuterMiddleware(),
-        ];
-
-        return new readonly class($services) implements ContainerInterface {
-            /**
-             * @param array<string, object> $services
-             */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): mixed
-            {
-                return $this->services[$id] ?? throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return $harness->build(static function (ContainerBuilder $container): void {
+            // Route middleware are services found through the locator of this tag.
+            $container->register(OuterMiddleware::class, OuterMiddleware::class)
+                ->addTag('middag.route_middleware');
+        });
     }
 }
 
@@ -272,7 +265,17 @@ final class KernelControllerReturnProbe
         return new Response('created', 201);
     }
 
-    public function nothing(): void {}
+    /**
+     * Declares no return type on purpose: Symfony 8.x answers a 204 for an
+     * action declared `void`, so only an undeclared return is a forgotten one
+     * on both supported lines.
+     */
+    public function nothing(): null
+    {
+        return null;
+    }
+
+    public function declaredVoid(): void {}
 
     public function text(): string
     {

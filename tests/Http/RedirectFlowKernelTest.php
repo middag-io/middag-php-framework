@@ -13,25 +13,22 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\ExceptionRenderListener;
+use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Middag\Framework\Translation\Contract\TranslatorInterface;
 use Middag\Framework\Translation\TranslatableMessage;
 use Middag\Ui\Form\FormErrorBags;
 use Middag\Ui\Form\FormErrors;
-use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
 use stdClass;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\RedirectResponse;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -41,27 +38,34 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(InertiaResponseListener::class)]
+#[CoversClass(ExceptionRenderListener::class)]
 final class RedirectFlowKernelTest extends TestCase
 {
+    /**
+     * FW-006 / FW-001: the 303 is for PUT, PATCH and DELETE only; a redirect
+     * after a POST keeps its status (see {@see self::aRedirectAfterAnInertiaPostKeepsItsStatus()}).
+     */
     #[Test]
-    public function inertiaRedirectAfterUnsafeMethodIsUpgradedTo303(): void
+    #[DataProvider('methodsThatNeedA303')]
+    public function inertiaRedirectAfterUnsafeMethodIsUpgradedTo303(string $method): void
     {
         $routes = new RouteCollection();
         $routes->add('store', (new Route(
             '/tasks',
             ['_controller' => fn (): RedirectResponse => new RedirectResponse('/tasks', 302)],
-        ))->setMethods(['POST']));
+        ))->setMethods([$method]));
 
         $response = $this->kernel($routes)->handle(
-            (new ServerRequest('POST', '/tasks'))->withHeader('X-Inertia', 'true'),
+            (new ServerRequest($method, '/tasks'))->withHeader('X-Inertia', 'true'),
         );
 
         $this->assertSame(303, $response->getStatusCode());
     }
 
     #[Test]
-    public function inertiaPermanentRedirectAfterUnsafeMethodIsUpgradedTo303(): void
+    #[DataProvider('methodsThatNeedA303')]
+    public function inertiaPermanentRedirectAfterUnsafeMethodIsUpgradedTo303(string $method): void
     {
         // A 301 after a mutation is cacheable and would replay the unsafe
         // method; the kernel promotes it to 303 like a 302.
@@ -69,13 +73,52 @@ final class RedirectFlowKernelTest extends TestCase
         $routes->add('store', (new Route(
             '/tasks',
             ['_controller' => fn (): RedirectResponse => new RedirectResponse('/tasks', 301)],
+        ))->setMethods([$method]));
+
+        $response = $this->kernel($routes)->handle(
+            (new ServerRequest($method, '/tasks'))->withHeader('X-Inertia', 'true'),
+        );
+
+        $this->assertSame(303, $response->getStatusCode());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function methodsThatNeedA303(): iterable
+    {
+        yield 'PUT' => ['PUT'];
+
+        yield 'PATCH' => ['PATCH'];
+
+        yield 'DELETE' => ['DELETE'];
+    }
+
+    #[Test]
+    #[DataProvider('redirectStatuses')]
+    public function aRedirectAfterAnInertiaPostKeepsItsStatus(int $status): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('store', (new Route(
+            '/tasks',
+            ['_controller' => fn (): RedirectResponse => new RedirectResponse('/tasks', $status)],
         ))->setMethods(['POST']));
 
         $response = $this->kernel($routes)->handle(
             (new ServerRequest('POST', '/tasks'))->withHeader('X-Inertia', 'true'),
         );
 
-        $this->assertSame(303, $response->getStatusCode());
+        $this->assertSame($status, $response->getStatusCode());
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function redirectStatuses(): iterable
+    {
+        yield '302' => [302];
+
+        yield '301' => [301];
     }
 
     #[Test]
@@ -275,45 +318,18 @@ final class RedirectFlowKernelTest extends TestCase
         $this->assertSame('PT:validation.not_blank', $first['message']);
     }
 
-    private function kernel(RouteCollection $routes, ?FlashBag $flash = null, ?TranslatorInterface $translator = null): HttpKernel
+    private function kernel(RouteCollection $routes, ?FlashBag $flash = null, ?TranslatorInterface $translator = null): ContainerKernel
     {
-        $psr17 = new Psr17Factory();
+        $instances = [];
 
-        return new HttpKernel(
-            $this->container($flash, $translator),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
-    }
+        if ($flash instanceof FlashBag) {
+            $instances[FlashBag::class] = $flash;
+        }
 
-    private function container(?FlashBag $flash, ?TranslatorInterface $translator = null): ContainerInterface
-    {
-        return new readonly class($flash, $translator) implements ContainerInterface {
-            public function __construct(
-                private ?FlashBag $flash,
-                private ?TranslatorInterface $translator,
-            ) {}
+        if ($translator instanceof TranslatorInterface) {
+            $instances[TranslatorInterface::class] = $translator;
+        }
 
-            public function get(string $id): mixed
-            {
-                if ($id === FlashBag::class && $this->flash instanceof FlashBag) {
-                    return $this->flash;
-                }
-
-                if ($id === TranslatorInterface::class && $this->translator instanceof TranslatorInterface) {
-                    return $this->translator;
-                }
-
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return ($id === FlashBag::class && $this->flash instanceof FlashBag)
-                    || ($id === TranslatorInterface::class && $this->translator instanceof TranslatorInterface);
-            }
-        };
+        return ContainerKernel::build($routes, instances: $instances);
     }
 }

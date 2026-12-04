@@ -16,23 +16,19 @@ use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Exception\MiddagDomainException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Exception\MiddagNotFoundException;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Throwable;
@@ -45,20 +41,28 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(ExceptionRenderListener::class)]
 final class KernelMiddagExceptionMessageTest extends TestCase
 {
     #[Test]
-    public function serverErrorMessageIsGenericAndLoggedThroughTheContainerLogger(): void
+    public function serverErrorMessageIsGenericAndLoggedOnceThroughTheContainerLogger(): void
     {
         $logger = new RecordingLogger();
 
-        $body = $this->dispatch(new MiddagInfrastructureException('Payment gateway unreachable'), false, $logger);
+        $exception = new MiddagInfrastructureException('Payment gateway unreachable');
+        $body = $this->dispatch($exception, false, $logger);
 
         self::assertSame('Server Error', $body['message']);
         self::assertArrayNotHasKey('debug', $body);
-        self::assertSame(['Unhandled exception rendered as {status}: {message}'], $logger->messagesAtLevel('error'));
-        self::assertSame('Payment gateway unreachable', $logger->records[0]['context']['message']);
+        // One log line per failure, written by Symfony's ErrorListener (the
+        // renderer never logs). FW-010 gives a MiddagException the level
+        // `error`; until the exception family declares it, Symfony's default
+        // for a 500 applies (`critical`), so both are accepted here.
+        self::assertCount(1, $logger->records);
+        self::assertContains($logger->records[0]['level'], ['error', 'critical']);
+        self::assertStringStartsWith('Uncaught PHP Exception', $logger->records[0]['message']);
+        self::assertStringContainsString('Payment gateway unreachable', $logger->records[0]['message']);
+        self::assertSame($exception, $logger->records[0]['context']['exception']);
     }
 
     #[Test]
@@ -168,31 +172,8 @@ final class KernelMiddagExceptionMessageTest extends TestCase
             throw $exception;
         }]));
 
-        $psr17 = new Psr17Factory();
-        $kernel = new HttpKernel(
-            new readonly class($logger) implements ContainerInterface {
-                public function __construct(private ?LoggerInterface $logger) {}
-
-                public function get(string $id): mixed
-                {
-                    if ($id === LoggerInterface::class && $this->logger instanceof LoggerInterface) {
-                        return $this->logger;
-                    }
-
-                    throw new RuntimeException('Unbound service: ' . $id);
-                }
-
-                public function has(string $id): bool
-                {
-                    return $id === LoggerInterface::class && $this->logger instanceof LoggerInterface;
-                }
-            },
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            $debug,
-        );
+        $instances = $logger instanceof LoggerInterface ? [LoggerInterface::class => $logger] : [];
+        $kernel = ContainerKernel::build($routes, debug: $debug, instances: $instances);
 
         $response = $kernel->handle((new ServerRequest('GET', '/boom'))->withHeader('Accept', 'application/json'));
 

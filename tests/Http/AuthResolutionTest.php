@@ -21,7 +21,8 @@ use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\RouteAccessListener;
+use Middag\Framework\Http\Routing\ActionAttributeReader;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithContext;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\CapChildWithoutCaps;
@@ -60,19 +61,14 @@ use Middag\Framework\Tests\Http\Fixture\AuthResolution\TwoHostsOneKeyController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnregisteredGuardedController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\UnscopedDeclarationController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\WeakerChildController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use ReflectionMethod;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -83,7 +79,8 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(ActionAttributeReader::class)]
+#[CoversClass(RouteAccessListener::class)]
 final class AuthResolutionTest extends TestCase
 {
     #[Test]
@@ -299,8 +296,9 @@ final class AuthResolutionTest extends TestCase
         $body = $this->dispatchDebug([OptionalCtorController::class, 'act']);
 
         self::assertSame(0, OptionalCtorController::$calls);
-        self::assertSame(RuntimeException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('register it in the container', (string) ($body['debug']['message'] ?? ''));
+        // A controller is a service: one outside the container is refused by the resolver.
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertStringContainsString('Register it as a service', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
@@ -639,25 +637,26 @@ final class AuthResolutionTest extends TestCase
     }
 
     #[Test]
-    public function aControllerMissingFromTheContainerStillPassesTheAuthGate(): void
+    public function aControllerMissingFromTheContainerIsRefusedAndNeverRuns(): void
     {
         UnregisteredGuardedController::$calls = 0;
 
-        $response = $this->dispatch([UnregisteredGuardedController::class, 'act']);
+        $body = $this->dispatchDebug([UnregisteredGuardedController::class, 'act']);
 
         self::assertSame(0, UnregisteredGuardedController::$calls);
-        self::assertSame(401, $response->getStatusCode());
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
+        self::assertStringContainsString('Register it as a service', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
-    public function aStaticActionOfAControllerMissingFromTheContainerStillPassesTheAuthGate(): void
+    public function aStaticActionOfAControllerMissingFromTheContainerIsRefusedAndNeverRuns(): void
     {
         UnregisteredGuardedController::$calls = 0;
 
-        $response = $this->dispatch([UnregisteredGuardedController::class, 'staticAct']);
+        $body = $this->dispatchDebug([UnregisteredGuardedController::class, 'staticAct']);
 
         self::assertSame(0, UnregisteredGuardedController::$calls);
-        self::assertSame(401, $response->getStatusCode());
+        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
     }
 
     /**
@@ -681,10 +680,7 @@ final class AuthResolutionTest extends TestCase
 
     private function resolveAuth(ControllerInterface $controller, string $method): ?Auth
     {
-        $kernel = $this->kernel(new RouteCollection(), null);
-
-        // @var null|Auth $auth
-        return (new ReflectionMethod($kernel, 'resolveAuth'))->invoke($kernel, $controller, $method);
+        return (new ActionAttributeReader())->auth($controller, $method);
     }
 
     /**
@@ -692,10 +688,7 @@ final class AuthResolutionTest extends TestCase
      */
     private function middlewareIds(object $controller, string $method): array
     {
-        $kernel = $this->kernel(new RouteCollection(), null);
-
-        // @var list<string> $ids
-        return (new ReflectionMethod($kernel, 'attributeMiddlewareIds'))->invoke($kernel, $controller, $method);
+        return (new ActionAttributeReader())->middlewareIds($controller, $method);
     }
 
     /**
@@ -717,38 +710,18 @@ final class AuthResolutionTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('target', new Route('/target', ['_controller' => $controller]));
 
-        $kernel = $this->kernel($routes, new SessionAuthenticator(new ArraySession()), $debug);
+        $kernel = HostKernel::build(
+            $routes,
+            configure: static function (ContainerBuilder $container): void {
+                $authenticator = new SessionAuthenticator(new ArraySession());
+                $container->register(AuthenticatorInterface::class, SessionAuthenticator::class)
+                    ->setSynthetic(true)
+                    ->setPublic(true);
+                $container->set(AuthenticatorInterface::class, $authenticator);
+            },
+            debug: $debug,
+        );
 
         return $kernel->handle((new ServerRequest('GET', '/target'))->withHeader('Accept', 'application/json'));
-    }
-
-    private function kernel(RouteCollection $routes, ?AuthenticatorInterface $authenticator, bool $debug = false): HttpKernel
-    {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            new readonly class($authenticator) implements ContainerInterface {
-                public function __construct(private ?AuthenticatorInterface $authenticator) {}
-
-                public function get(string $id): mixed
-                {
-                    if ($id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface) {
-                        return $this->authenticator;
-                    }
-
-                    throw new RuntimeException('Unbound service: ' . $id);
-                }
-
-                public function has(string $id): bool
-                {
-                    return $id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface;
-                }
-            },
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            $debug,
-        );
     }
 }

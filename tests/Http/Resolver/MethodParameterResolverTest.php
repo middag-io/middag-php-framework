@@ -12,152 +12,157 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Resolver;
 
-use Middag\Framework\Http\Contract\MethodArgumentResolverInterface;
-use Middag\Framework\Http\Resolver\DefaultValueResolver;
-use Middag\Framework\Http\Resolver\MethodParameterResolver;
-use PHPUnit\Framework\Attributes\CoversClass;
+use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use ReflectionParameter;
 use RuntimeException;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 
 /**
- * Orchestrates the resolver chain: first supporting resolver wins, otherwise a
- * default value is used, otherwise it fails loudly. Reflection is cached.
+ * Symfony's argument resolver over the framework's value resolver list: the
+ * resolvers answer in priority order, a resolver that declines yields to the
+ * next one, then the default value or null for a nullable type, otherwise it
+ * fails loudly.
  *
  * @internal
  */
-#[CoversClass(MethodParameterResolver::class)]
-#[CoversClass(DefaultValueResolver::class)]
+#[CoversNothing]
 final class MethodParameterResolverTest extends TestCase
 {
     #[Test]
     public function resolvesEveryArgumentInDeclarationOrder(): void
     {
-        $resolver = new MethodParameterResolver([
-            $this->resolverFor('name', 'Ada'),
-            $this->resolverFor('count', 7),
-        ]);
+        $harness = $this->harness([['name', 'Ada'], ['count', 7]]);
 
-        $arguments = $resolver->resolveArguments(new MethodParameterResolverController(), 'handle', []);
-
-        $this->assertSame(['Ada', 7], $arguments);
+        $this->assertSame(['Ada', 7], $this->arguments($harness, 'handle'));
     }
 
     #[Test]
     public function laterResolverWinsWhenEarlierOnesDecline(): void
     {
-        $resolver = new MethodParameterResolver([
-            $this->resolverFor('nonexistent', 'never'),
-            $this->resolverFor('name', 'Ada'),
-            $this->resolverFor('count', 9),
-        ]);
+        $harness = $this->harness([['nonexistent', 'never'], ['name', 'Ada'], ['count', 9]]);
 
-        $arguments = $resolver->resolveArguments(new MethodParameterResolverController(), 'handle', []);
-
-        $this->assertSame(['Ada', 9], $arguments);
+        $this->assertSame(['Ada', 9], $this->arguments($harness, 'handle'));
     }
 
     #[Test]
     public function fallsBackToTheParameterDefaultWhenNoResolverSupportsIt(): void
     {
         // Only $name is resolved; $count (default 3) is filled from its default.
-        $resolver = new MethodParameterResolver([$this->resolverFor('name', 'Ada')]);
+        $harness = $this->harness([['name', 'Ada']]);
 
-        $arguments = $resolver->resolveArguments(new MethodParameterResolverController(), 'handle', []);
-
-        $this->assertSame(['Ada', 3], $arguments);
+        $this->assertSame(['Ada', 3], $this->arguments($harness, 'handle'));
     }
 
     #[Test]
     public function fallsBackToNullForATypedNullableParameterWhenNoResolverSupportsIt(): void
     {
-        $resolver = new MethodParameterResolver([]);
-
-        $this->assertSame([null], $resolver->resolveArguments(new MethodParameterResolverController(), 'optional', []));
+        $this->assertSame([null], $this->arguments($this->harness([]), 'optional'));
     }
 
     #[Test]
     public function throwsWhenAnArgumentHasNeitherResolverNorDefault(): void
     {
-        $resolver = new MethodParameterResolver([]);
+        $harness = $this->harness([]);
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageMatches('/Unable to resolve argument \$required/');
+        $this->expectExceptionMessageMatches('/Could not resolve argument \$required of "[^"]+::needsunresolvable\(\)"/');
 
-        $resolver->resolveArguments(new MethodParameterResolverController(), 'needsUnresolvable', []);
+        $this->arguments($harness, 'needsUnresolvable');
     }
 
     #[Test]
     public function returnsAnEmptyListForAParameterlessMethod(): void
     {
-        $resolver = new MethodParameterResolver([$this->resolverFor('x', 1)]);
-
-        $this->assertSame([], $resolver->resolveArguments(new MethodParameterResolverController(), 'noArgs', []));
+        $this->assertSame([], $this->arguments($this->harness([['x', 1]]), 'noArgs'));
     }
 
     #[Test]
     public function forwardsRouteParametersToTheResolver(): void
     {
-        $recorder = new class implements MethodArgumentResolverInterface {
-            /** @var array<string, mixed> */
-            public array $seen = [];
+        $harness = $this->harness([['name', 'Ada']]);
+        $recorder = $harness->container->get('test.recorder');
+        $this->assertInstanceOf(MethodParameterRecorder::class, $recorder);
 
-            public function supports(ReflectionParameter $parameter): bool
-            {
-                return true;
-            }
-
-            public function resolve(ReflectionParameter $parameter, array $routeParams): mixed
-            {
-                $this->seen = $routeParams;
-
-                return $parameter->getName();
-            }
-        };
-
-        $resolver = new MethodParameterResolver([$recorder]);
-        $resolver->resolveArguments(new MethodParameterResolverController(), 'handle', ['id' => 5]);
+        $this->arguments($harness, 'handle', ['id' => 5]);
 
         $this->assertSame(['id' => 5], $recorder->seen);
     }
 
     #[Test]
-    public function reusesCachedReflectionAcrossRepeatedCalls(): void
+    public function repeatedCallsGiveTheSameArguments(): void
     {
-        $resolver = new MethodParameterResolver([
-            $this->resolverFor('name', 'Ada'),
-            $this->resolverFor('count', 1),
-        ]);
-        $controller = new MethodParameterResolverController();
+        $harness = $this->harness([['name', 'Ada'], ['count', 1]]);
 
-        $first = $resolver->resolveArguments($controller, 'handle', []);
-        $second = $resolver->resolveArguments($controller, 'handle', []);
+        $first = $this->arguments($harness, 'handle');
+        $second = $this->arguments($harness, 'handle');
 
         $this->assertSame($first, $second);
     }
 
-    private function resolverFor(string $parameterName, mixed $value): MethodArgumentResolverInterface
+    /**
+     * @param list<array{string, mixed}> $resolvers parameter name and the value the resolver gives it, in registration order
+     */
+    private function harness(array $resolvers): ResolverHarness
     {
-        return new readonly class($parameterName, $value) implements MethodArgumentResolverInterface {
-            public function __construct(
-                private string $parameterName,
-                private mixed $value,
-            ) {}
-
-            public function supports(ReflectionParameter $parameter): bool
-            {
-                return $parameter->getName() === $this->parameterName;
+        return ResolverHarness::build(static function (ContainerBuilder $container) use ($resolvers): void {
+            foreach ($resolvers as $index => [$name, $value]) {
+                // Same priority: registration order decides, so a later one wins only when an earlier one declines.
+                $container->register('test.resolver.' . $index, MethodParameterNamedResolver::class)
+                    ->setArguments([$name, $value])
+                    ->setAutoconfigured(true);
             }
 
-            public function resolve(ReflectionParameter $parameter, array $routeParams): mixed
-            {
-                return $this->value;
-            }
-        };
+            $container->register('test.recorder', MethodParameterRecorder::class)->setPublic(true)->setAutoconfigured(true);
+            $container->register(MethodParameterResolverController::class, MethodParameterResolverController::class)->setAutoconfigured(true);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $route
+     *
+     * @return list<mixed>
+     */
+    private function arguments(ResolverHarness $harness, string $method, array $route = []): array
+    {
+        $request = new Request(attributes: ['_controller' => MethodParameterResolverController::class . '::' . $method] + $route);
+
+        return $harness->argumentResolver()->getArguments($request, [new MethodParameterResolverController(), $method]);
     }
 }
 
+final readonly class MethodParameterNamedResolver implements ValueResolverInterface
+{
+    public function __construct(
+        private string $parameterName,
+        private mixed $value,
+    ) {}
+
+    public function resolve(Request $request, ArgumentMetadata $argument): iterable
+    {
+        return $argument->getName() === $this->parameterName ? [$this->value] : [];
+    }
+}
+
+final class MethodParameterRecorder implements ValueResolverInterface
+{
+    /** @var array<string, mixed> */
+    public array $seen = [];
+
+    public function resolve(Request $request, ArgumentMetadata $argument): iterable
+    {
+        $this->seen = array_intersect_key($request->attributes->all(), ['id' => true]);
+
+        return [];
+    }
+}
+
+#[AsController]
 final class MethodParameterResolverController
 {
     /** @return array<int, mixed> */

@@ -13,21 +13,17 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Exception\MiddagNotFoundException;
-use Middag\Framework\Http\Contract\HttpKernelInterface;
-use Middag\Framework\Http\HttpKernel;
-use Middag\Framework\Http\Response\ThrowableResponseMapper;
+use Middag\Framework\Http\Psr15\Psr15RequestHandler;
 use Middag\Framework\Http\StandaloneKernel;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\Response as PsrResponse;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request as SfRequest;
@@ -35,9 +31,6 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Routing\RequestContext;
-use Symfony\Component\Routing\Route;
-use Symfony\Component\Routing\RouteCollection;
 use Throwable;
 
 /**
@@ -50,7 +43,6 @@ use Throwable;
  * @internal
  */
 #[CoversClass(StandaloneKernel::class)]
-#[CoversClass(ThrowableResponseMapper::class)]
 final class StandaloneKernelTest extends TestCase
 {
     private string $errorLog = '';
@@ -168,12 +160,13 @@ final class StandaloneKernelTest extends TestCase
     #[Test]
     public function withoutCatchAnErrorInsideTheHttpKernelPropagates(): void
     {
-        $kernel = new StandaloneKernel($this->httpKernel(static function (): never {
+        // `catch: false` goes straight to Symfony's kernel: the PSR-15 edge always catches.
+        $kernel = $this->symfonyKernel(static function (): never {
             throw new RuntimeException('boom in action');
-        }));
+        });
 
         try {
-            $kernel->handle(SfRequest::create('/run'), catch: false);
+            $kernel->handleRequest(SfRequest::create('/run'), catch: false);
             $this->fail('The throwable should propagate.');
         } catch (RuntimeException $runtimeException) {
             $this->assertSame('boom in action', $runtimeException->getMessage());
@@ -183,11 +176,11 @@ final class StandaloneKernelTest extends TestCase
     #[Test]
     public function withoutCatchARoutingFailureInsideTheHttpKernelPropagatesAsNotFound(): void
     {
-        $kernel = new StandaloneKernel($this->httpKernel(static fn (): JsonResponse => new JsonResponse([])));
+        $kernel = $this->symfonyKernel(static fn (): JsonResponse => new JsonResponse([]));
 
         $this->expectException(NotFoundHttpException::class);
 
-        $kernel->handle(SfRequest::create('/missing'), catch: false);
+        $kernel->handleRequest(SfRequest::create('/missing'), catch: false);
     }
 
     #[Test]
@@ -222,7 +215,7 @@ final class StandaloneKernelTest extends TestCase
         $response = $kernel->handle(SfRequest::create('/run'), catch: false);
 
         $this->assertSame(200, $response->getStatusCode());
-        $this->assertNotContains(ThrowableResponseMapper::NO_CATCH_ATTRIBUTE, json_decode((string) $response->getContent(), true));
+        $this->assertNotContains('_middag_no_catch', json_decode((string) $response->getContent(), true));
     }
 
     #[Test]
@@ -257,9 +250,9 @@ final class StandaloneKernelTest extends TestCase
         $this->assertSame('', (string) $response->getContent());
     }
 
-    private function succeedingInner(int $status, string $body): HttpKernelInterface
+    private function succeedingInner(int $status, string $body): RequestHandlerInterface
     {
-        return new readonly class($status, $body) implements HttpKernelInterface {
+        return new readonly class($status, $body) implements RequestHandlerInterface {
             public function __construct(
                 private int $status,
                 private string $body,
@@ -272,36 +265,22 @@ final class StandaloneKernelTest extends TestCase
         };
     }
 
-    private function httpKernel(callable $action): HttpKernel
+    private function symfonyKernel(callable $action): KernelHarness
     {
-        $routes = new RouteCollection();
-        $routes->add('run', new Route('/run', ['_controller' => $action]));
-
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            new class implements ContainerInterface {
-                public function get(string $id): mixed
-                {
-                    throw new RuntimeException('Unbound service: ' . $id);
-                }
-
-                public function has(string $id): bool
-                {
-                    return false;
-                }
-            },
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-        );
+        return KernelHarness::create()->route('run', '/run', $action);
     }
 
-    private function innerThrowing(Throwable $throwable): HttpKernelInterface
+    /**
+     * The inner handler of the PSR-15 pipeline: Symfony's kernel behind the edge.
+     */
+    private function httpKernel(callable $action): Psr15RequestHandler
     {
-        return new readonly class($throwable) implements HttpKernelInterface {
+        return new Psr15RequestHandler($this->symfonyKernel($action)->kernel());
+    }
+
+    private function innerThrowing(Throwable $throwable): RequestHandlerInterface
+    {
+        return new readonly class($throwable) implements RequestHandlerInterface {
             public function __construct(private Throwable $throwable) {}
 
             public function handle(ServerRequestInterface $request): ResponseInterface
@@ -311,9 +290,9 @@ final class StandaloneKernelTest extends TestCase
         };
     }
 
-    private function throwingInner(string $message): HttpKernelInterface
+    private function throwingInner(string $message): RequestHandlerInterface
     {
-        return new readonly class($message) implements HttpKernelInterface {
+        return new readonly class($message) implements RequestHandlerInterface {
             public function __construct(private string $message) {}
 
             public function handle(ServerRequestInterface $request): ResponseInterface

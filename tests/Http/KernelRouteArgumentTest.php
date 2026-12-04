@@ -12,34 +12,29 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
-use Middag\Framework\Http\Resolver\MethodParameterResolver;
-use Middag\Framework\Http\Resolver\RouteParameterResolver;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use LogicException;
+use Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
  * Route parameters reach the handler as Symfony's argument resolution passes
  * them: by name, coerced to the declared scalar type, and a value that cannot
- * be coerced is a 404.
+ * be coerced is a 404. A closure takes the request and route values; a service
+ * is injected into a controller service, and a closure that asks for one is an
+ * explicit error.
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
-#[CoversClass(RouteParameterResolver::class)]
-#[CoversClass(MethodParameterResolver::class)]
+#[CoversClass(RouteScalarValueResolver::class)]
 final class KernelRouteArgumentTest extends TestCase
 {
     #[Test]
@@ -79,13 +74,24 @@ final class KernelRouteArgumentTest extends TestCase
     }
 
     #[Test]
-    public function aClosureCanReceiveTheRequestAndAService(): void
+    public function aControllerServiceCanReceiveTheRequestAndAService(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('echo', new Route('/echo/{id}', ['_controller' => [KernelRouteArgumentProbe::class, 'echo']]));
+
+        $response = $this->kernel($routes)->handle(new ServerRequest('GET', '/echo/3'));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('{"route":"echo","service":"probe-service","id":3}', (string) $response->getBody());
+    }
+
+    #[Test]
+    public function aClosureCanReceiveTheRequest(): void
     {
         $routes = new RouteCollection();
         $routes->add('echo', new Route('/echo/{id}', [
-            '_controller' => static fn (Request $request, KernelRouteArgumentService $service, int $id): JsonResponse => new JsonResponse([
+            '_controller' => static fn (Request $request, int $id): JsonResponse => new JsonResponse([
                 'route' => $request->attributes->get('_route'),
-                'service' => $service->name,
                 'id' => $id,
             ]),
         ]));
@@ -93,7 +99,24 @@ final class KernelRouteArgumentTest extends TestCase
         $response = $this->kernel($routes)->handle(new ServerRequest('GET', '/echo/3'));
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame('{"route":"echo","service":"probe-service","id":3}', (string) $response->getBody());
+        self::assertSame('{"route":"echo","id":3}', (string) $response->getBody());
+    }
+
+    #[Test]
+    public function aClosureThatAsksForAServiceIsAnExplicitLogicException(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('echo', new Route('/echo/{id}', [
+            '_controller' => static fn (KernelRouteArgumentService $service, int $id): JsonResponse => new JsonResponse(['service' => $service->name, 'id' => $id]),
+        ]));
+
+        $body = json_decode((string) $this->kernel($routes, true)->handle(
+            (new ServerRequest('GET', '/echo/3'))->withHeader('Accept', 'application/json'),
+        )->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($body);
+        self::assertTrue(is_a((string) ($body['debug']['exception'] ?? ''), LogicException::class, true), 'a LogicException');
+        self::assertStringContainsString(KernelRouteArgumentService::class, (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
@@ -126,52 +149,43 @@ final class KernelRouteArgumentTest extends TestCase
     private function controllerRoute(): RouteCollection
     {
         $routes = new RouteCollection();
-        $routes->add('user_show', new Route('/users/{id}', ['_controller' => ['probe', 'show']]));
+        $routes->add('user_show', new Route('/users/{id}', ['_controller' => [KernelRouteArgumentProbe::class, 'show']]));
 
         return $routes;
     }
 
-    private function kernel(RouteCollection $routes): HttpKernel
+    private function kernel(RouteCollection $routes, bool $debug = false): KernelHarness
     {
-        $psr17 = new Psr17Factory();
+        $harness = KernelHarness::create()->debug($debug)->controller(KernelRouteArgumentProbe::class);
 
-        return new HttpKernel(
-            $this->container(),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-        );
+        foreach ($routes->all() as $name => $route) {
+            $harness->withRoute($name, $route);
+        }
+
+        return $harness->build(static function (ContainerBuilder $container): void {
+            $container->register(KernelRouteArgumentService::class, KernelRouteArgumentService::class)
+                ->setArguments(['probe-service']);
+        });
+    }
+}
+
+/**
+ * @internal
+ */
+final class KernelRouteArgumentProbe
+{
+    public function show(int $id): JsonResponse
+    {
+        return new JsonResponse(['id' => $id]);
     }
 
-    private function container(): ContainerInterface
+    public function echo(Request $request, KernelRouteArgumentService $service, int $id): JsonResponse
     {
-        $probe = new class {
-            public function show(int $id): JsonResponse
-            {
-                return new JsonResponse(['id' => $id]);
-            }
-        };
-
-        $services = ['probe' => $probe, KernelRouteArgumentService::class => new KernelRouteArgumentService('probe-service')];
-
-        return new readonly class($services) implements ContainerInterface {
-            /**
-             * @param array<string, object> $services
-             */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): mixed
-            {
-                return $this->services[$id] ?? throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return new JsonResponse([
+            'route' => $request->attributes->get('_route'),
+            'service' => $service->name,
+            'id' => $id,
+        ]);
     }
 }
 

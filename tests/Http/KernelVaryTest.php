@@ -12,19 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -35,7 +30,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(InertiaResponseListener::class)]
 final class KernelVaryTest extends TestCase
 {
     #[Test]
@@ -63,34 +58,6 @@ final class KernelVaryTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('open', new Route('/open', ['_controller' => [GatedController::class, 'open']]));
 
-        $psr17 = new Psr17Factory();
-        $kernel = new HttpKernel(
-            $this->container(),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
-
-        return $kernel->handle(new ServerRequest('GET', $requestPath));
-    }
-
-    private function container(): ContainerInterface
-    {
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                if ($id === GatedController::class) {
-                    return new GatedController();
-                }
-
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return $id === GatedController::class;
-            }
-        };
+        return ContainerKernel::build($routes, [GatedController::class])->handle(new ServerRequest('GET', $requestPath));
     }
 }

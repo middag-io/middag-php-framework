@@ -12,32 +12,29 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\Contract\ControllerInterface;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\Auth\SessionAuthenticator;
+use Middag\Framework\Http\EventListener\RouteAccessListener;
+use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\PlatformAuthController;
 use Middag\Framework\Tests\Http\Fixture\PlatformCheckOptOut;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use ReflectionMethod;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
-use Symfony\Component\Routing\Route;
-use Symfony\Component\Routing\RouteCollection;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * The platform hook (applyPlatformAuth) runs for every dispatched route after
- * the generic #[Auth] flags, a public route included, so a platform attribute
- * on a public action reaches the controller.
+ * The platform hook, a `kernel.controller` listener below priority 64, runs for
+ * every dispatched route after the generic #[Auth] flags, a public route
+ * included, so a platform attribute on a public action reaches the controller.
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(RouteAccessListener::class)]
 final class PlatformAuthOrderTest extends TestCase
 {
     #[Test]
@@ -77,44 +74,47 @@ final class PlatformAuthOrderTest extends TestCase
      */
     private function dispatch(string $action): array
     {
-        $routes = new RouteCollection();
-        $routes->add($action, new Route('/' . $action, ['_controller' => [PlatformAuthController::class, $action]]));
+        // A logged-in user: the gate fails closed without an authenticator.
+        $authenticator = new SessionAuthenticator(new ArraySession());
+        $authenticator->login(42);
 
-        $psr17 = new Psr17Factory();
-        $kernel = new class($this->container(), $routes, new RequestContext(), new HttpFoundationFactory(), new PsrHttpFactory($psr17, $psr17, $psr17, $psr17)) extends HttpKernel {
-            protected function applyPlatformAuth(ControllerInterface $controller, string $method): void
-            {
-                $attributes = (new ReflectionMethod($controller, $method))->getAttributes(PlatformCheckOptOut::class);
+        $harness = KernelHarness::create()
+            ->controller(PlatformAuthController::class)
+            ->authenticator($authenticator)
+            ->route($action, '/' . $action, [PlatformAuthController::class, $action])
+            ->build(static function (ContainerBuilder $container): void {
+                // The host's platform check: after the gate (priority 64 and above is reserved).
+                $container->register(PlatformAuthOptOutListener::class, PlatformAuthOptOutListener::class)
+                    ->addTag('kernel.event_listener', ['event' => KernelEvents::CONTROLLER, 'priority' => 63]);
+            });
 
-                if ($attributes !== [] && $controller instanceof PlatformAuthController) {
-                    $controller->relaxPlatformCheck();
-                }
-            }
-        };
-
-        $response = $kernel->handle((new ServerRequest('GET', '/' . $action))->withHeader('Accept', 'application/json'));
+        $response = $harness->handle((new ServerRequest('GET', '/' . $action))->withHeader('Accept', 'application/json'));
 
         $this->assertSame(200, $response->getStatusCode());
 
         return json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
     }
+}
 
-    private function container(): ContainerInterface
+/**
+ * Stands for a host adapter's platform hook (a CSRF opt-out, a sesskey, a nonce).
+ *
+ * @internal
+ */
+final class PlatformAuthOptOutListener
+{
+    public function __invoke(ControllerEvent $event): void
     {
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                if ($id === PlatformAuthController::class) {
-                    return new PlatformAuthController();
-                }
+        $controller = $event->getController();
 
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
+        if (!is_array($controller) || !$controller[0] instanceof PlatformAuthController) {
+            return;
+        }
 
-            public function has(string $id): bool
-            {
-                return $id === PlatformAuthController::class;
-            }
-        };
+        $attributes = (new ReflectionMethod($controller[0], $controller[1]))->getAttributes(PlatformCheckOptOut::class);
+
+        if ($attributes !== []) {
+            $controller[0]->relaxPlatformCheck();
+        }
     }
 }

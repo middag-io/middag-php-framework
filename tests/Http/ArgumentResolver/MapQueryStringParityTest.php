@@ -16,6 +16,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\QueryDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -74,6 +75,7 @@ final class MapQueryStringParityTest extends TestCase
     }
 
     #[Test]
+    #[IgnoreDeprecations] // Symfony 8.2 deprecates the PHP-name key, which is what this case sends
     public function aCamelCaseKeyIsNotTheWireName(): void
     {
         $this->assertFails(Request::create('/?pageNumber=2&searchTerm=x'), 'query', 404);

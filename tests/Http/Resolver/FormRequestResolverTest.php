@@ -12,101 +12,67 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Resolver;
 
+use Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver;
 use Middag\Framework\Http\Contract\FormRequestInterface;
-use Middag\Framework\Http\Resolver\FormRequestResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use ReflectionMethod;
-use ReflectionParameter;
-use RuntimeException;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
+use Symfony\Component\HttpKernel\Exception\NearMissValueResolverException;
 
 /**
  * @internal
  */
-#[CoversClass(FormRequestResolver::class)]
+#[CoversClass(FormRequestValueResolver::class)]
 final class FormRequestResolverTest extends TestCase
 {
     #[Test]
     public function supportsReturnsTrueForFormRequestSubclass(): void
     {
-        $resolver = new FormRequestResolver($this->container([]), Request::create('/'));
-        $param = $this->paramByName('controllerMethod', 'request');
+        $resolver = new FormRequestValueResolver(new ServiceLocator([FakeFormRequest::class => static fn (): FakeFormRequest => new FakeFormRequest()]));
 
-        $this->assertTrue($resolver->supports($param));
+        // A resolver "supports" an argument by yielding a value for it.
+        $this->assertCount(1, $resolver->resolve(Request::create('/'), $this->argument('request', FakeFormRequest::class)));
     }
 
     #[Test]
     public function supportsReturnsFalseForNonFormRequestType(): void
     {
-        $resolver = new FormRequestResolver($this->container([]), Request::create('/'));
-        $param = $this->paramByName('controllerMethod', 'plain');
+        $resolver = new FormRequestValueResolver(new ServiceLocator([]));
 
-        $this->assertFalse($resolver->supports($param));
+        $this->assertSame([], $resolver->resolve(Request::create('/'), $this->argument('plain', 'string')));
     }
 
     #[Test]
     public function resolveUsesContainerWhenBound(): void
     {
         $instance = new FakeFormRequest();
-        $resolver = new FormRequestResolver(
-            $this->container([FakeFormRequest::class => $instance]),
-            Request::create('/')
-        );
+        $request = Request::create('/');
+        $resolver = new FormRequestValueResolver(new ServiceLocator([FakeFormRequest::class => static fn (): FakeFormRequest => $instance]));
 
-        $param = $this->paramByName('controllerMethod', 'request');
-        $result = $resolver->resolve($param, []);
+        $result = $resolver->resolve($request, $this->argument('request', FakeFormRequest::class));
 
-        $this->assertSame($instance, $result);
+        $this->assertSame([$instance], $result);
+        $this->assertSame($request, $instance->request);
         $this->assertSame(1, $instance->validateCalls);
     }
 
     #[Test]
-    public function resolveFallsBackToNewWhenUnbound(): void
+    public function resolveDoesNotFallBackToNewWhenUnbound(): void
     {
-        $resolver = new FormRequestResolver(
-            $this->container([]),
-            Request::create('/')
-        );
+        $resolver = new FormRequestValueResolver(new ServiceLocator([]));
 
-        $param = $this->paramByName('controllerMethod', 'request');
-        $result = $resolver->resolve($param, []);
+        $this->expectException(NearMissValueResolverException::class);
+        $this->expectExceptionMessage(FakeFormRequest::class);
 
-        $this->assertInstanceOf(FakeFormRequest::class, $result);
-        $this->assertSame(1, $result->validateCalls);
+        $resolver->resolve(Request::create('/'), $this->argument('request', FakeFormRequest::class));
     }
 
-    private function paramByName(string $method, string $paramName): ReflectionParameter
+    private function argument(string $name, string $type): ArgumentMetadata
     {
-        foreach ((new ReflectionMethod(FakeFormRequestController::class, $method))->getParameters() as $param) {
-            if ($param->getName() === $paramName) {
-                return $param;
-            }
-        }
-
-        throw new RuntimeException('parameter not found');
-    }
-
-    /** @param array<string, object> $services */
-    private function container(array $services): ContainerInterface
-    {
-        return new readonly class($services) implements ContainerInterface {
-            /** @param array<string, object> $services */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): object
-            {
-                return $this->services[$id]
-                    ?? throw new RuntimeException('service not bound: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return new ArgumentMetadata($name, $type, false, false, null);
     }
 }
 
@@ -114,15 +80,15 @@ final class FakeFormRequest implements FormRequestInterface
 {
     public int $validateCalls = 0;
 
-    public function __construct(?Request $request = null) {}
+    public ?Request $request = null;
+
+    public function initialize(Request $request): void
+    {
+        $this->request = $request;
+    }
 
     public function validate(): void
     {
         ++$this->validateCalls;
     }
-}
-
-final class FakeFormRequestController
-{
-    public function controllerMethod(FakeFormRequest $request, string $plain = ''): void {}
 }

@@ -12,25 +12,36 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Request;
 
+use Closure;
 use DateTimeImmutable;
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Http\Request\DtoHydrator;
 use Middag\Framework\Tests\Http\Fixture\ValidatedTicketDto;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Translation\TranslatableMessage;
-use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Throwable;
 
 /**
+ * What the request payload mapping does with a DTO, through `#[MapRequestPayload]`
+ * on a form body: field names, types, constraint errors as translatable
+ * messages. A failure reaches the client as a {@see MiddagValidationException}.
+ *
  * @internal
  */
-#[CoversClass(DtoHydrator::class)]
+#[CoversNothing]
 final class DtoHydratorTest extends TestCase
 {
     #[Test]
     public function hydratesAndCoercesScalarTypes(): void
     {
-        $dto = (new DtoHydrator())->hydrate(ValidatedTicketDto::class, [
+        [$dto] = $this->submit('ticket', [
             'subject' => 'Printer down',
             'priority' => 'high',
             'customer_id' => '42', // a numeric string coerces into the int property
@@ -46,107 +57,83 @@ final class DtoHydratorTest extends TestCase
     #[Test]
     public function mapsSnakeCaseInputToCamelCaseProperties(): void
     {
-        $dto = (new DtoHydrator())->hydrate(ValidatedTicketDto::class, [
+        [$dto] = $this->submit('ticket', [
             'subject' => 'Slow VPN',
             'priority' => 'low',
             'customer_id' => 7,
             'agent_id' => 9,
         ]);
 
+        self::assertInstanceOf(ValidatedTicketDto::class, $dto);
         self::assertSame(9, $dto->agentId);
     }
 
     #[Test]
     public function throwsWithFieldErrorsOnMissingRequiredAndBadChoice(): void
     {
-        try {
-            (new DtoHydrator())->hydrate(ValidatedTicketDto::class, [
-                'priority' => 'bogus',
-                'customer_id' => 5,
-            ]);
+        $failure = $this->failure('ticket', [
+            'priority' => 'bogus',
+            'customer_id' => 5,
+        ]);
 
-            self::fail('expected MiddagValidationException');
-        } catch (MiddagValidationException $middagValidationException) {
-            $errors = $middagValidationException->errors();
+        $errors = $failure->errors();
 
-            self::assertArrayHasKey('subject', $errors);  // NotBlank on the absent required field
-            self::assertArrayHasKey('priority', $errors); // outside the allowed choices
-            self::assertArrayNotHasKey('customer_id', $errors);
-        }
+        self::assertArrayHasKey('subject', $errors);  // NotBlank on the absent required field
+        self::assertArrayHasKey('priority', $errors); // outside the allowed choices
+        self::assertArrayNotHasKey('customer_id', $errors);
     }
 
     #[Test]
     public function reportsTypeMismatchAsFieldError(): void
     {
-        try {
-            (new DtoHydrator())->hydrate(ValidatedTicketDto::class, [
-                'subject' => 'Disk full',
-                'priority' => 'normal',
-                'customer_id' => 'not-a-number', // cannot coerce into int
-            ]);
+        $failure = $this->failure('ticket', [
+            'subject' => 'Disk full',
+            'priority' => 'normal',
+            'customer_id' => 'not-a-number', // cannot coerce into int
+        ]);
 
-            self::fail('expected MiddagValidationException');
-        } catch (MiddagValidationException $middagValidationException) {
-            self::assertArrayHasKey('customer_id', $middagValidationException->errors());
-        }
+        self::assertArrayHasKey('customer_id', $failure->errors());
     }
 
     #[Test]
     public function constraintErrorsAreTranslatableMessages(): void
     {
-        try {
-            (new DtoHydrator())->hydrate(ValidatedTicketDto::class, [
-                'priority' => 'bogus',
-                'customer_id' => 5,
-            ]);
-            self::fail('expected MiddagValidationException');
-        } catch (MiddagValidationException $middagValidationException) {
-            $priority = $middagValidationException->errors()['priority'];
-            self::assertInstanceOf(TranslatableMessage::class, $priority);
-            self::assertSame('validators', $priority->domain);
-            self::assertStringStartsWith('validation.', $priority->key);
-        }
+        $priority = $this->failure('ticket', [
+            'priority' => 'bogus',
+            'customer_id' => 5,
+        ])->errors()['priority'];
+
+        self::assertInstanceOf(TranslatableMessage::class, $priority);
+        self::assertSame('validators', $priority->domain);
+        self::assertStringStartsWith('validation.', $priority->key);
     }
 
     #[Test]
     public function denormalizationErrorRoutesThroughTheTranslatorNotAHardcodedString(): void
     {
-        try {
-            (new DtoHydrator())->hydrate(ValidatedTicketDto::class, [
-                'subject' => 'Disk full',
-                'priority' => 'normal',
-                'customer_id' => 'not-a-number',
-            ]);
-            self::fail('expected MiddagValidationException');
-        } catch (MiddagValidationException $middagValidationException) {
-            $raw = $middagValidationException->errors()['customer_id'];
-            // The field may carry a single TranslatableMessage or a list when additional
-            // constraint violations fire on the same field (e.g. NotNull after type error).
-            $first = is_array($raw) ? $raw[0] : $raw;
-            self::assertInstanceOf(TranslatableMessage::class, $first);
-            self::assertSame('validation.invalid_type', $first->key);  // was hardcoded 'This value is not valid.'
-            self::assertSame('This value is not valid.', $first->defaultMessage);
-        }
+        $raw = $this->failure('ticket', [
+            'subject' => 'Disk full',
+            'priority' => 'normal',
+            'customer_id' => 'not-a-number',
+        ])->errors()['customer_id'];
+
+        // The field may carry a single TranslatableMessage or a list when additional
+        // constraint violations fire on the same field (e.g. NotNull after type error).
+        $first = is_array($raw) ? $raw[0] : $raw;
+        self::assertInstanceOf(TranslatableMessage::class, $first);
+        self::assertSame('validation.invalid_type', $first->key);  // was hardcoded 'This value is not valid.'
+        self::assertSame('This value is not valid.', $first->defaultMessage);
     }
 
     #[Test]
     public function coercesFloatAndBoolAndSkipsUntypedAndNonBuiltinProperties(): void
     {
-        $target = new class {
-            public float $ratio = 0.0;
-
-            public bool $enabled = false;
-
-            public int|string $unionTyped = 0;     // union type is not a ReflectionNamedType → coercion skips it
-
-            public ?DateTimeImmutable $at = null;  // non-builtin type → coercion skips it
-        };
-
-        $dto = (new DtoHydrator())->hydrate($target::class, [
+        [$dto] = $this->submit('scalars', [
             'ratio' => '3.5',      // numeric string → float
             'enabled' => 'true',   // truthy string → bool
         ]);
 
+        self::assertInstanceOf(DtoHydratorScalars::class, $dto);
         self::assertSame(3.5, $dto->ratio);
         self::assertTrue($dto->enabled);
         self::assertNull($dto->at);
@@ -155,22 +142,13 @@ final class DtoHydratorTest extends TestCase
     #[Test]
     public function leavesUncoercibleFloatAndBoolStringsForTheDenormalizer(): void
     {
-        $target = new class {
-            public float $ratio = 1.0;
-
-            public bool $enabled = true;
-        };
-
         // Neither string is coercible, so both surface as denormalization field errors.
-        try {
-            (new DtoHydrator())->hydrate($target::class, [
-                'ratio' => 'not-a-number',
-                'enabled' => 'maybe',
-            ]);
-            self::fail('expected MiddagValidationException');
-        } catch (MiddagValidationException $middagValidationException) {
-            self::assertNotSame([], $middagValidationException->errors());
-        }
+        $failure = $this->failure('scalars', [
+            'ratio' => 'not-a-number',
+            'enabled' => 'maybe',
+        ]);
+
+        self::assertNotSame([], $failure->errors());
     }
 
     #[Test]
@@ -178,15 +156,113 @@ final class DtoHydratorTest extends TestCase
     {
         // A promoted, required int constructor arg fed a non-numeric string is
         // collected as a denormalization field error rather than a fatal TypeError.
-        $target = new class(0) {
-            public function __construct(public int $quantity) {}
-        };
+        $failure = $this->failure('quantity', ['quantity' => 'not-an-int']);
 
-        try {
-            (new DtoHydrator())->hydrate($target::class, ['quantity' => 'not-an-int']);
-            self::fail('expected MiddagValidationException');
-        } catch (MiddagValidationException $middagValidationException) {
-            self::assertNotSame([], $middagValidationException->errors());
-        }
+        self::assertNotSame([], $failure->errors());
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    private function failure(string $action, array $input): MiddagValidationException
+    {
+        [, $thrown, $response] = $this->submit($action, $input);
+
+        self::assertSame(422, $response->getStatusCode());
+        self::assertInstanceOf(MiddagValidationException::class, $thrown);
+
+        return $thrown;
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     *
+     * @return array{0: null|object, 1: null|Throwable, 2: Response} the mapped DTO, the throwable of `kernel.exception`, the response
+     */
+    private function submit(string $action, array $input): array
+    {
+        $controller = new DtoHydratorController();
+        $thrown = null;
+
+        $response = KernelHarness::create()
+            ->controller(DtoHydratorController::class, $controller)
+            ->route($action, '/dto', [DtoHydratorController::class, $action], ['POST'])
+            ->build(static function (ContainerBuilder $container) use (&$thrown): void {
+                $container->register('test.capture', DtoHydratorCapture::class)
+                    ->setArguments([static function (Throwable $throwable) use (&$thrown): void {
+                        $thrown = $throwable;
+                    }])
+                    ->addTag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'capture', 'priority' => 0]);
+            })
+            ->handleRequest(Request::create('/dto', 'POST', $input));
+
+        return [$controller->received, $thrown, $response];
+    }
+}
+
+/**
+ * @internal
+ */
+final readonly class DtoHydratorCapture
+{
+    /**
+     * @param Closure(Throwable): void $sink
+     */
+    public function __construct(private Closure $sink) {}
+
+    public function capture(ExceptionEvent $event): void
+    {
+        ($this->sink)($event->getThrowable());
+    }
+}
+
+/**
+ * @internal
+ */
+final class DtoHydratorScalars
+{
+    public float $ratio = 0.0;
+
+    public bool $enabled = false;
+
+    public int|string $unionTyped = 0;     // a union type is not mapped from a scalar
+
+    public ?DateTimeImmutable $at = null;  // a non-builtin type is left alone
+}
+
+/**
+ * @internal
+ */
+final class DtoHydratorQuantity
+{
+    public function __construct(public int $quantity) {}
+}
+
+/**
+ * @internal
+ */
+final class DtoHydratorController
+{
+    public ?object $received = null;
+
+    public function ticket(#[MapRequestPayload] ValidatedTicketDto $dto): Response
+    {
+        $this->received = $dto;
+
+        return new Response('ok');
+    }
+
+    public function scalars(#[MapRequestPayload] DtoHydratorScalars $dto): Response
+    {
+        $this->received = $dto;
+
+        return new Response('ok');
+    }
+
+    public function quantity(#[MapRequestPayload] DtoHydratorQuantity $dto): Response
+    {
+        $this->received = $dto;
+
+        return new Response('ok');
     }
 }

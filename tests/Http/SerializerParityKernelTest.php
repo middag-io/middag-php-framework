@@ -12,36 +12,28 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
-use Middag\Framework\Http\Request\DtoHydrator;
 use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Serializer\SerializerFactory;
 use Middag\Framework\Tests\Http\Fixture\SerializerParityController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * The serializer the kernel uses for `#[ValidatedDto]` input and Inertia
+ * The serializer the kernel uses for `#[MapRequestPayload]` input and Inertia
  * props is wired like a Symfony application's: serializer attributes are
  * honoured and dates, Uids and enums have their own normalizers.
  *
  * @internal
  */
 #[CoversClass(SerializerFactory::class)]
-#[CoversClass(DtoHydrator::class)]
 #[CoversClass(ValidationErrorBag::class)]
 final class SerializerParityKernelTest extends TestCase
 {
@@ -134,6 +126,7 @@ final class SerializerParityKernelTest extends TestCase
 
         $request = (new ServerRequest('POST', '/tickets'))
             ->withHeader('Accept', 'application/json')
+            ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
             ->withParsedBody($body);
 
         return $this->kernel($routes)->handle($request);
@@ -150,30 +143,8 @@ final class SerializerParityKernelTest extends TestCase
         return $decoded;
     }
 
-    private function kernel(RouteCollection $routes): HttpKernel
+    private function kernel(RouteCollection $routes): HostKernel
     {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            new class implements ContainerInterface {
-                public function get(string $id): mixed
-                {
-                    if ($id === SerializerParityController::class) {
-                        return new SerializerParityController();
-                    }
-
-                    throw new RuntimeException('Unbound service: ' . $id);
-                }
-
-                public function has(string $id): bool
-                {
-                    return $id === SerializerParityController::class;
-                }
-            },
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
+        return HostKernel::build($routes, [SerializerParityController::class]);
     }
 }

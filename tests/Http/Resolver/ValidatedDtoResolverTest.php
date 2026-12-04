@@ -12,95 +12,137 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Resolver;
 
+use Closure;
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Http\Attribute\ValidatedDto;
-use Middag\Framework\Http\Resolver\ValidatedDtoResolver;
 use Middag\Framework\Tests\Http\Fixture\ValidatedTicketDto;
-use PHPUnit\Framework\Attributes\CoversClass;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use ReflectionMethod;
-use ReflectionParameter;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Throwable;
 
 /**
+ * A DTO argument marked `#[MapRequestPayload]` is built from the request body
+ * and validated by the kernel's value resolver; an argument without the
+ * attribute is not read from the body.
+ *
  * @internal
  */
-#[CoversClass(ValidatedDtoResolver::class)]
+#[CoversNothing]
 final class ValidatedDtoResolverTest extends TestCase
 {
+    private ValidatedDtoController $controller;
+
     #[Test]
     public function supportsAnnotatedClassParameter(): void
     {
-        $resolver = new ValidatedDtoResolver(Request::create('/'));
+        $response = $this->post(['subject' => 'x', 'priority' => 'low', 'customer_id' => '1'], 'store');
 
-        self::assertTrue($resolver->supports($this->param('store', 'ticket')));
+        self::assertSame('x', $response->getContent());
     }
 
     #[Test]
     public function doesNotSupportUnannotatedParameter(): void
     {
-        $resolver = new ValidatedDtoResolver(Request::create('/'));
+        $response = $this->post(['plain' => 'from the body'], 'unannotated');
 
-        self::assertFalse($resolver->supports($this->param('store', 'plain')));
-    }
-
-    #[Test]
-    public function doesNotSupportAnnotatedBuiltin(): void
-    {
-        $resolver = new ValidatedDtoResolver(Request::create('/'));
-
-        self::assertFalse($resolver->supports($this->param('store', 'annotatedBuiltin')));
+        self::assertSame('[default]', $response->getContent());
     }
 
     #[Test]
     public function resolveReturnsHydratedValidatedDto(): void
     {
-        $request = Request::create('/api/tickets', 'POST', [
+        $response = $this->post([
             'subject' => 'Network down',
             'priority' => 'urgent',
             'customer_id' => '3',
-        ]);
-        $resolver = new ValidatedDtoResolver($request);
+        ], 'store');
 
-        $dto = $resolver->resolve($this->param('store', 'ticket'), []);
+        $controller = $this->controller;
 
-        self::assertInstanceOf(ValidatedTicketDto::class, $dto);
-        self::assertSame('Network down', $dto->subject);
-        self::assertSame(3, $dto->customerId);
+        self::assertInstanceOf(ValidatedTicketDto::class, $controller->ticket);
+        self::assertSame('Network down', $controller->ticket->subject);
+        self::assertSame(3, $controller->ticket->customerId);
+        self::assertSame(200, $response->getStatusCode());
     }
 
     #[Test]
     public function resolveThrowsOnInvalidPayload(): void
     {
-        $request = Request::create('/api/tickets', 'POST', ['priority' => 'nope']);
-        $resolver = new ValidatedDtoResolver($request);
+        $thrown = null;
 
-        $this->expectException(MiddagValidationException::class);
+        $harness = KernelHarness::create()
+            ->controller(ValidatedDtoController::class)
+            ->route('store', '/api/tickets', [ValidatedDtoController::class, 'store'], ['POST'])
+            ->build(static function ($container) use (&$thrown): void {
+                $container->register('test.capture', ValidatedDtoCapture::class)
+                    ->setArguments([static function (Throwable $throwable) use (&$thrown): void {
+                        $thrown = $throwable;
+                    }])
+                    ->addTag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'capture', 'priority' => 0]);
+            });
 
-        $resolver->resolve($this->param('store', 'ticket'), []);
+        $response = $harness->handleRequest(Request::create('/api/tickets', 'POST', ['priority' => 'nope']));
+
+        self::assertSame(422, $response->getStatusCode());
+        self::assertInstanceOf(MiddagValidationException::class, $thrown);
     }
 
-    private function param(string $method, string $name): ReflectionParameter
+    /**
+     * @param array<string, string> $parameters
+     */
+    private function post(array $parameters, string $action): Response
     {
-        foreach ((new ReflectionMethod(ValidatedDtoController::class, $method))->getParameters() as $parameter) {
-            if ($parameter->getName() === $name) {
-                return $parameter;
-            }
-        }
+        $this->controller = new ValidatedDtoController();
 
-        throw new RuntimeException('parameter not found: ' . $name);
+        return KernelHarness::create()
+            ->controller(ValidatedDtoController::class, $this->controller)
+            ->route($action, '/api/tickets', [ValidatedDtoController::class, $action], ['POST'])
+            ->handleRequest(Request::create('/api/tickets', 'POST', $parameters));
     }
 }
 
+/**
+ * @internal
+ */
+final readonly class ValidatedDtoCapture
+{
+    /**
+     * @param Closure(Throwable): void $sink
+     */
+    public function __construct(private Closure $sink) {}
+
+    public function capture(ExceptionEvent $event): void
+    {
+        ($this->sink)($event->getThrowable());
+    }
+}
+
+/**
+ * @internal
+ */
 final class ValidatedDtoController
 {
-    public function store(
-        #[ValidatedDto]
-        ValidatedTicketDto $ticket,
-        string $plain = '',
-        #[ValidatedDto]
-        int $annotatedBuiltin = 0,
-    ): void {}
+    public ?ValidatedTicketDto $ticket = null;
+
+    public function store(#[MapRequestPayload] ValidatedTicketDto $ticket): Response
+    {
+        $this->ticket = $ticket;
+
+        return new Response($ticket->subject);
+    }
+
+    public function unannotated(string $plain = '[default]'): Response
+    {
+        return new Response($plain);
+    }
+
+    public function annotatedBuiltin(#[MapRequestPayload] int $annotatedBuiltin = 0): Response
+    {
+        return new Response((string) $annotatedBuiltin);
+    }
 }

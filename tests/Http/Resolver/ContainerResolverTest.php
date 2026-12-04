@@ -12,99 +12,90 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Resolver;
 
-use Middag\Framework\Http\Resolver\ContainerResolver;
-use PHPUnit\Framework\Attributes\CoversClass;
+use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use ReflectionMethod;
-use ReflectionParameter;
 use RuntimeException;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Attribute\AsController;
 
 /**
- * Resolves controller arguments by type-hint from the DI container, ignoring
- * builtins and non-named (union/intersection) types.
+ * Services reach a controller argument by type-hint through Symfony's
+ * `ServiceValueResolver` on the controller's argument locator: builtin and
+ * union types are never taken from the container, and a class the container
+ * lacks is not invented.
  *
  * @internal
  */
-#[CoversClass(ContainerResolver::class)]
+#[CoversNothing]
 final class ContainerResolverTest extends TestCase
 {
     #[Test]
-    public function supportsAClassTypeThatTheContainerCanProvide(): void
+    public function aClassTypeThatTheContainerCanProvideIsInjected(): void
     {
-        $resolver = new ContainerResolver($this->container([ContainerResolverService::class => new ContainerResolverService()]));
+        $harness = $this->harness(true);
 
-        $this->assertTrue($resolver->supports($this->param('svc')));
+        $arguments = $this->arguments($harness, ['count' => '3', 'union' => 'x']);
+
+        $this->assertSame($harness->container->get(ContainerResolverService::class), $arguments[0]);
     }
 
     #[Test]
-    public function doesNotSupportABuiltinType(): void
+    public function aBuiltinTypeIsNeverTakenFromTheContainer(): void
     {
-        $resolver = new ContainerResolver($this->container([]));
+        $arguments = $this->arguments($this->harness(true), ['count' => '3', 'union' => 'x']);
 
-        $this->assertFalse($resolver->supports($this->param('count')));
+        $this->assertSame(3, $arguments[1]);
     }
 
     #[Test]
-    public function doesNotSupportAUnionType(): void
+    public function aUnionTypeIsNeverTakenFromTheContainer(): void
     {
-        $resolver = new ContainerResolver($this->container([]));
+        $arguments = $this->arguments($this->harness(true), ['count' => '3', 'union' => 'x']);
 
-        $this->assertFalse($resolver->supports($this->param('union')));
+        $this->assertSame('x', $arguments[2]);
     }
 
     #[Test]
-    public function doesNotSupportAClassTheContainerLacks(): void
+    public function aClassTheContainerLacksIsNotInvented(): void
     {
-        $resolver = new ContainerResolver($this->container([]));
+        $harness = $this->harness(false);
 
-        $this->assertFalse($resolver->supports($this->param('svc')));
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('$svc');
+
+        $this->arguments($harness, ['count' => '3', 'union' => 'x']);
     }
 
-    #[Test]
-    public function resolveReturnsTheContainerEntry(): void
+    private function harness(bool $withService): ResolverHarness
     {
-        $service = new ContainerResolverService();
-        $resolver = new ContainerResolver($this->container([ContainerResolverService::class => $service]));
-
-        $this->assertSame($service, $resolver->resolve($this->param('svc'), []));
-    }
-
-    private function param(string $name): ReflectionParameter
-    {
-        foreach ((new ReflectionMethod(ContainerResolverController::class, 'action'))->getParameters() as $param) {
-            if ($param->getName() === $name) {
-                return $param;
-            }
-        }
-
-        throw new RuntimeException('parameter not found: ' . $name);
-    }
-
-    /** @param array<string, object> $services */
-    private function container(array $services): ContainerInterface
-    {
-        return new readonly class($services) implements ContainerInterface {
-            /** @param array<string, object> $services */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): object
-            {
-                return $this->services[$id]
-                    ?? throw new RuntimeException('service not bound: ' . $id);
+        return ResolverHarness::build(static function (ContainerBuilder $container) use ($withService): void {
+            if ($withService) {
+                $container->register(ContainerResolverService::class, ContainerResolverService::class)->setPublic(true);
             }
 
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+            $container->register(ContainerResolverController::class, ContainerResolverController::class)->setAutoconfigured(true);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $route
+     *
+     * @return list<mixed>
+     */
+    private function arguments(ResolverHarness $harness, array $route): array
+    {
+        $request = new Request(attributes: ['_controller' => ContainerResolverController::class . '::action'] + $route);
+
+        return $harness->argumentResolver()->getArguments($request, [new ContainerResolverController(), 'action']);
     }
 }
 
 final class ContainerResolverService {}
 
+#[AsController]
 final class ContainerResolverController
 {
     public function action(ContainerResolverService $svc, int $count, int|string $union): void {}

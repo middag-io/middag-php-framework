@@ -14,32 +14,25 @@ namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Fixture\InheritingGuardController;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
-use Symfony\Component\Routing\Route;
-use Symfony\Component\Routing\RouteCollection;
 
 /**
  * The OSS #[Auth] gate. A login-required action denies unauthenticated
- * access (per request type) only when an AuthenticatorInterface is bound; it is
- * inert otherwise so host-delegated auth is untouched.
+ * access (per request type); with no AuthenticatorInterface bound it fails
+ * closed with a 401 and the action never runs. An action with no #[Auth] is open.
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(RouteAccessListener::class)]
 final class AuthGateTest extends TestCase
 {
     #[Test]
@@ -78,12 +71,12 @@ final class AuthGateTest extends TestCase
     }
 
     #[Test]
-    public function gateIsInertWhenNoAuthenticatorBound(): void
+    public function gateFailsClosedWhenNoAuthenticatorBound(): void
     {
         $response = $this->dispatch('secret', null, inertia: false, json: true);
 
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertStringContainsString('secret', (string) $response->getBody());
+        $this->assertSame(401, $response->getStatusCode());
+        $this->assertStringNotContainsString('secret', (string) $response->getBody());
     }
 
     #[Test]
@@ -126,10 +119,14 @@ final class AuthGateTest extends TestCase
      */
     private function dispatch(string $action, ?AuthenticatorInterface $authenticator, bool $inertia, bool $json, string $controller = GatedController::class): ResponseInterface
     {
-        $routes = new RouteCollection();
-        $routes->add($action, new Route('/' . $action, ['_controller' => [$controller, $action]]));
+        $harness = KernelHarness::create()
+            ->controller(GatedController::class)
+            ->controller(InheritingGuardController::class)
+            ->route($action, '/' . $action, [$controller, $action]);
 
-        $kernel = $this->kernel($routes, $authenticator);
+        if ($authenticator instanceof AuthenticatorInterface) {
+            $harness->authenticator($authenticator);
+        }
 
         $request = new ServerRequest('GET', '/' . $action);
         if ($inertia) {
@@ -139,7 +136,7 @@ final class AuthGateTest extends TestCase
             $request = $request->withHeader('Accept', 'application/json');
         }
 
-        return $kernel->handle($request);
+        return $harness->handle($request);
     }
 
     private function loggedIn(): SessionAuthenticator
@@ -153,47 +150,5 @@ final class AuthGateTest extends TestCase
     private function loggedOut(): SessionAuthenticator
     {
         return new SessionAuthenticator(new ArraySession());
-    }
-
-    private function kernel(RouteCollection $routes, ?AuthenticatorInterface $authenticator): HttpKernel
-    {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $this->container($authenticator),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
-    }
-
-    private function container(?AuthenticatorInterface $authenticator): ContainerInterface
-    {
-        return new readonly class($authenticator) implements ContainerInterface {
-            public function __construct(private ?AuthenticatorInterface $authenticator) {}
-
-            public function get(string $id): mixed
-            {
-                if ($id === GatedController::class || $id === InheritingGuardController::class) {
-                    return new $id();
-                }
-
-                if ($id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface) {
-                    return $this->authenticator;
-                }
-
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                if ($id === GatedController::class || $id === InheritingGuardController::class) {
-                    return true;
-                }
-
-                return $id === AuthenticatorInterface::class && $this->authenticator instanceof AuthenticatorInterface;
-            }
-        };
     }
 }

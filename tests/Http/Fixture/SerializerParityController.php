@@ -15,22 +15,22 @@ namespace Middag\Framework\Tests\Http\Fixture;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeZone;
-use Middag\Framework\Http\Attribute\ValidatedDto;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Uid\Uuid;
 
 /**
  * Controller fixture for the serializer wiring through the kernel: a
- * `#[ValidatedDto]` action and an Inertia page with object props.
+ * `#[MapRequestPayload]` action and an Inertia page with object props.
  *
  * @internal
  */
 final class SerializerParityController
 {
-    public function store(#[ValidatedDto] SerializedTicketDto $ticket): JsonResponse
+    public function store(#[MapRequestPayload] SerializedTicketDto $ticket): JsonResponse
     {
         return new JsonResponse([
             'subject' => $ticket->subject,

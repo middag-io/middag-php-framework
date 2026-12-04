@@ -30,9 +30,13 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class GroupMiddleware implements RouteMiddlewareInterface
 {
-    public function process(Request $request, callable $next): Response
+    public function before(Request $request): ?Response
     {
-        $response = $next($request);
+        return null;
+    }
+
+    public function after(Request $request, Response $response): Response
+    {
         $response->headers->set('X-Chain', trim(($response->headers->get('X-Chain') ?? '') . ' group'));
 
         return $response;

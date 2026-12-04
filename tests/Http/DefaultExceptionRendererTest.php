@@ -17,16 +17,23 @@ use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Http\DefaultExceptionRenderer;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
+use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Stringable;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+use Throwable;
 
 /**
  * @internal
@@ -147,13 +154,12 @@ final class DefaultExceptionRendererTest extends TestCase
     }
 
     #[Test]
-    public function serverErrorMiddagExceptionShowsGenericMessageAndLogsItWithoutDebug(): void
+    public function serverErrorMiddagExceptionShowsGenericMessageWithoutDebug(): void
     {
-        $logger = new RecordingLogger();
         $exception = new MiddagInfrastructureException('Payment gateway unreachable, try later');
 
-        $json = (new DefaultExceptionRenderer(false, $logger))->render($exception, Request::create('/'), 500, ErrorEnvelope::SERVER_ERROR, $exception->getMessage(), true);
-        $html = (new DefaultExceptionRenderer(false, $logger))->render($exception, Request::create('/'), 500, ErrorEnvelope::SERVER_ERROR, $exception->getMessage(), false);
+        $json = (new DefaultExceptionRenderer(false))->render($exception, Request::create('/'), 500, ErrorEnvelope::SERVER_ERROR, $exception->getMessage(), true);
+        $html = (new DefaultExceptionRenderer(false))->render($exception, Request::create('/'), 500, ErrorEnvelope::SERVER_ERROR, $exception->getMessage(), false);
 
         $body = json_decode((string) $json->getContent(), true);
         self::assertIsArray($body);
@@ -161,11 +167,23 @@ final class DefaultExceptionRendererTest extends TestCase
         self::assertArrayNotHasKey('debug', $body);
         self::assertSame('Server Error', $html->getContent());
         self::assertStringNotContainsString('gateway', $json->getContent() . $html->getContent());
+    }
 
-        self::assertSame(['Unhandled exception rendered as {status}: {message}', 'Unhandled exception rendered as {status}: {message}'], $logger->messagesAtLevel('error'));
-        self::assertSame('Payment gateway unreachable, try later', $logger->records[0]['context']['message']);
-        self::assertSame($exception, $logger->records[0]['context']['exception']);
-        self::assertSame(500, $logger->records[0]['context']['status']);
+    /**
+     * The renderer never logs (FW-010, Log): the one line of a failure is the
+     * one `ErrorListener` writes. Through the kernel a server error leaves one
+     * record, so the renderer added none.
+     */
+    #[Test]
+    public function noLogLine(): void
+    {
+        $logger = new RecordingLogger();
+
+        $response = $this->failThroughTheKernel(new MiddagInfrastructureException('Payment gateway unreachable'), $logger);
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertCount(1, $logger->records);
+        self::assertStringStartsWith('Uncaught PHP Exception', $logger->records[0]['message']);
     }
 
     #[Test]
@@ -185,11 +203,9 @@ final class DefaultExceptionRendererTest extends TestCase
     }
 
     #[Test]
-    public function clientErrorMiddagExceptionKeepsItsMessageAndIsNotLogged(): void
+    public function clientErrorMiddagExceptionKeepsItsMessage(): void
     {
-        $logger = new RecordingLogger();
-
-        $response = (new DefaultExceptionRenderer(false, $logger))->render(
+        $response = (new DefaultExceptionRenderer(false))->render(
             new MiddagNotFoundException('Course 42 not found'),
             Request::create('/'),
             404,
@@ -201,7 +217,26 @@ final class DefaultExceptionRendererTest extends TestCase
         $body = json_decode((string) $response->getContent(), true);
         self::assertIsArray($body);
         self::assertSame('Course 42 not found', $body['message']);
-        self::assertSame([], $logger->records);
+    }
+
+    /**
+     * FW-010, Log: a refusal logs below `error`, so a 400 leaves no record at
+     * `warning` or above (the mapping default for a `BadRequestHttpException`
+     * is `info`). A `MiddagException` below 500 is not asserted here: the
+     * exception family declares no `#[WithLogLevel]` yet.
+     */
+    #[Test]
+    public function clientErrorLeavesNoLogRecordAtWarningOrAbove(): void
+    {
+        $logger = new RecordingLogger();
+
+        $response = $this->failThroughTheKernel(new BadRequestHttpException('Malformed request'), $logger);
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame([], array_values(array_filter(
+            $logger->records,
+            static fn (array $record): bool => in_array($record['level'], ['warning', 'error', 'critical', 'alert', 'emergency'], true),
+        )));
     }
 
     #[Test]
@@ -214,14 +249,7 @@ final class DefaultExceptionRendererTest extends TestCase
             }
         };
 
-        $response = (new DefaultExceptionRenderer(false, $logger))->render(
-            new RuntimeException('boom'),
-            Request::create('/'),
-            500,
-            'server_error',
-            'Server Error',
-            false,
-        );
+        $response = $this->failThroughTheKernel(new RuntimeException('boom'), $logger);
 
         self::assertSame(500, $response->getStatusCode());
         self::assertSame('Server Error', $response->getContent());
@@ -313,6 +341,23 @@ final class DefaultExceptionRendererTest extends TestCase
         self::assertIsArray($body);
         self::assertSame('Course 42 not found', $body['message']);
         self::assertArrayNotHasKey('debug', $body);
+    }
+
+    /**
+     * A request that throws, through the framework kernel with the default
+     * renderer, the error listener and `$logger` as the host's PSR-3 logger.
+     */
+    private function failThroughTheKernel(Throwable $throwable, LoggerInterface $logger): Response
+    {
+        $routes = new RouteCollection();
+        $routes->add('boom', new Route('/boom', ['_controller' => static function () use ($throwable): never {
+            throw $throwable;
+        }]));
+
+        $response = ContainerKernel::build($routes, instances: [LoggerInterface::class => $logger])
+            ->handle(new ServerRequest('GET', '/boom'));
+
+        return new Response((string) $response->getBody(), $response->getStatusCode());
     }
 
     /**

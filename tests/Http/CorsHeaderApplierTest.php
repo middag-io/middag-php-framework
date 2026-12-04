@@ -14,8 +14,9 @@ namespace Middag\Framework\Tests\Http;
 
 use InvalidArgumentException;
 use Middag\Framework\Http\Attribute\Cors;
-use Middag\Framework\Http\Response\CorsHeaderApplier;
+use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Tests\Http\Fixture\CorsController;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,20 +24,19 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * #[Cors] sets per-route CORS headers on the actual-request response and on the
- * preflight answer: wildcard passes through, an allowlist echoes the matching
- * origin (with Vary), a disallowed origin or method gets none.
+ * preflight answer, through the framework's kernel: wildcard passes through, an
+ * allowlist echoes the matching origin (with Vary), a disallowed origin or
+ * method gets none.
  *
  * @internal
  */
-#[CoversClass(CorsHeaderApplier::class)]
+#[CoversClass(CorsListener::class)]
 #[CoversClass(Cors::class)]
 final class CorsHeaderApplierTest extends TestCase
 {
     public function testWildcardOriginPassesThrough(): void
     {
-        $response = new Response('ok');
-
-        CorsHeaderApplier::apply(new CorsController(), 'open', $this->request(null), $response);
+        $response = $this->actual(CorsController::class, 'open', null);
 
         self::assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
         // Allow-Methods belongs to the preflight answer, not the actual response.
@@ -46,9 +46,7 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testAllowlistEchoesMatchingOriginAndVaries(): void
     {
-        $response = new Response('ok');
-
-        CorsHeaderApplier::apply(new CorsController(), 'restricted', $this->request('https://app.example'), $response);
+        $response = $this->actual(CorsController::class, 'restricted', 'https://app.example');
 
         self::assertSame('https://app.example', $response->headers->get('Access-Control-Allow-Origin'));
         self::assertSame('true', $response->headers->get('Access-Control-Allow-Credentials'));
@@ -57,9 +55,7 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testDisallowedOriginGetsNoCorsHeader(): void
     {
-        $response = new Response('ok');
-
-        CorsHeaderApplier::apply(new CorsController(), 'restricted', $this->request('https://evil.example'), $response);
+        $response = $this->actual(CorsController::class, 'restricted', 'https://evil.example');
 
         self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
         self::assertFalse($response->headers->has('Access-Control-Allow-Credentials'));
@@ -69,9 +65,7 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testNoOpWhenActionHasNoAttribute(): void
     {
-        $response = new Response('ok');
-
-        CorsHeaderApplier::apply(new CorsController(), 'plain', $this->request('https://app.example'), $response);
+        $response = $this->actual(CorsController::class, 'plain', 'https://app.example');
 
         self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
     }
@@ -85,13 +79,7 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testActualResponseEmitsExposeHeadersButNotThePreflightHeaders(): void
     {
-        $controller = new class {
-            #[Cors(origins: ['*'], methods: ['GET'], headers: ['X-Custom'], exposeHeaders: ['X-Total'], maxAge: 600)]
-            public function action(): void {}
-        };
-        $response = new Response('ok');
-
-        CorsHeaderApplier::apply($controller, 'action', $this->request(null), $response);
+        $response = $this->actual(CorsExposeProbe::class, 'action', null);
 
         self::assertSame('X-Total', $response->headers->get('Access-Control-Expose-Headers'));
         self::assertFalse($response->headers->has('Access-Control-Allow-Headers'));
@@ -100,10 +88,7 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testPreflightEmitsMethodsHeadersAndMaxAge(): void
     {
-        $cors = new Cors(origins: ['https://app.example'], methods: ['get', 'POST'], headers: ['X-Custom'], credentials: true, exposeHeaders: ['X-Total'], maxAge: 600);
-        $response = new Response('', 204);
-
-        CorsHeaderApplier::applyPreflight($cors, 'POST', $this->request('https://app.example'), $response);
+        $response = $this->preflight(CorsPreflightFull::class, 'https://app.example', 'POST');
 
         self::assertSame('https://app.example', $response->headers->get('Access-Control-Allow-Origin'));
         self::assertSame('GET, POST', $response->headers->get('Access-Control-Allow-Methods'));
@@ -115,9 +100,7 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testPreflightWithoutMethodsListsTheRequestedOne(): void
     {
-        $response = new Response('', 204);
-
-        CorsHeaderApplier::applyPreflight(new Cors(), 'PATCH', $this->request('https://any.example'), $response);
+        $response = $this->preflight(CorsPreflightBare::class, 'https://any.example', 'PATCH');
 
         self::assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
         self::assertSame('PATCH', $response->headers->get('Access-Control-Allow-Methods'));
@@ -125,22 +108,97 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testPreflightForAnUnlistedMethodGetsNoCorsHeader(): void
     {
-        $response = new Response('', 204);
+        $response = $this->preflight(CorsPreflightGetOnly::class, 'https://app.example', 'DELETE');
 
-        CorsHeaderApplier::applyPreflight(new Cors(methods: ['GET']), 'DELETE', $this->request('https://app.example'), $response);
-
+        // A refused preflight is still a 204, with no CORS header.
+        self::assertSame(204, $response->getStatusCode());
         self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
         self::assertFalse($response->headers->has('Access-Control-Allow-Methods'));
     }
 
-    private function request(?string $origin): Request
+    /**
+     * @param class-string $controller
+     */
+    private function actual(string $controller, string $action, ?string $origin): Response
     {
-        $request = Request::create('/');
+        $request = Request::create('/probe');
 
         if ($origin !== null) {
             $request->headers->set('Origin', $origin);
         }
 
-        return $request;
+        return $this->harness($controller, $action)->handleRequest($request);
+    }
+
+    /**
+     * @param class-string $controller
+     */
+    private function preflight(string $controller, string $origin, string $method): Response
+    {
+        $request = Request::create('/probe', 'OPTIONS', server: [
+            'HTTP_ORIGIN' => $origin,
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => $method,
+        ]);
+
+        return $this->harness($controller, 'action')->handleRequest($request);
+    }
+
+    /**
+     * @param class-string $controller
+     */
+    private function harness(string $controller, string $action): KernelHarness
+    {
+        return KernelHarness::create()
+            ->controller($controller)
+            ->route('probe', '/probe', [$controller, $action])
+            ->build();
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsExposeProbe
+{
+    #[Cors(origins: ['*'], methods: ['GET'], headers: ['X-Custom'], exposeHeaders: ['X-Total'], maxAge: 600)]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsPreflightFull
+{
+    #[Cors(origins: ['https://app.example'], methods: ['get', 'POST'], headers: ['X-Custom'], credentials: true, exposeHeaders: ['X-Total'], maxAge: 600)]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsPreflightBare
+{
+    #[Cors]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsPreflightGetOnly
+{
+    #[Cors(methods: ['GET'])]
+    public function action(): Response
+    {
+        return new Response('ok');
     }
 }

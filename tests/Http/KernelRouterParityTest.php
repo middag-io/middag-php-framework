@@ -12,19 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Generator\UrlGenerator;
@@ -40,7 +35,6 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
 #[CoversClass(RedirectingUrlMatcher::class)]
 final class KernelRouterParityTest extends TestCase
 {
@@ -49,7 +43,7 @@ final class KernelRouterParityTest extends TestCase
     {
         $routes = new RouteCollection();
         $routes->add('ticket_show', new Route('/tickets/{id}', [
-            '_controller' => ['probe', 'show'],
+            '_controller' => [KernelRouterProbe::class, 'show'],
             RouteMiddlewareStack::MIDDLEWARE_DEFAULT => [],
             'tab' => 'details',
         ]));
@@ -58,7 +52,7 @@ final class KernelRouterParityTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame([
-            '_controller' => ['probe', 'show'],
+            '_controller' => [KernelRouterProbe::class, 'show'],
             '_route' => 'ticket_show',
             '_route_params' => ['tab' => 'details', 'id' => '42'],
             'id' => '42',
@@ -92,7 +86,7 @@ final class KernelRouterParityTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('home', new Route('/home', ['_controller' => static fn (): JsonResponse => new JsonResponse([])]));
 
-        $this->kernel($routes, $context, '/local/app/index.php')->handle(new ServerRequest('GET', 'https://example.test:8443/home?x=1'));
+        $this->kernel($routes, $context)->handle($this->request('GET', 'https://example.test:8443/local/app/index.php/home?x=1', '/local/app/index.php'));
 
         self::assertSame('/local/app/index.php', $context->getBaseUrl());
         self::assertSame(8443, $context->getHttpsPort());
@@ -129,8 +123,8 @@ final class KernelRouterParityTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('tickets', new Route('/tickets', ['_controller' => static fn (): JsonResponse => new JsonResponse([])]));
 
-        $response = $this->kernel($routes, new RequestContext(), '/local/app/index.php')
-            ->handle(new ServerRequest('GET', 'https://example.test/tickets/'));
+        $response = $this->kernel($routes)
+            ->handle($this->request('GET', 'https://example.test/local/app/index.php/tickets/', '/local/app/index.php'));
 
         self::assertSame(301, $response->getStatusCode());
         self::assertSame('https://example.test/local/app/index.php/tickets', $response->getHeaderLine('Location'));
@@ -183,47 +177,19 @@ final class KernelRouterParityTest extends TestCase
         self::assertSame(404, $response->getStatusCode());
     }
 
-    private function kernel(RouteCollection $routes, RequestContext $context = new RequestContext(), ?string $basePath = null): HttpKernel
+    private function kernel(RouteCollection $routes, RequestContext $context = new RequestContext()): KernelHarness
     {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $this->container(),
-            $routes,
-            $context,
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            false,
-            null,
-            $basePath,
-        );
+        return KernelHarness::create($routes, $context)->controller(KernelRouterProbe::class);
     }
 
-    private function container(): ContainerInterface
+    /**
+     * The front controller of the host: its script name is the base path.
+     */
+    private function request(string $method, string $uri, ?string $scriptName = null): ServerRequest
     {
-        $probe = new class {
-            public function show(Request $request): JsonResponse
-            {
-                $attributes = $request->attributes->all();
-                ksort($attributes);
+        $server = $scriptName === null ? [] : ['SCRIPT_NAME' => $scriptName, 'SCRIPT_FILENAME' => '/var/www/html' . $scriptName, 'PHP_SELF' => $scriptName];
 
-                return new JsonResponse($attributes);
-            }
-        };
-
-        return new readonly class($probe) implements ContainerInterface {
-            public function __construct(private object $probe) {}
-
-            public function get(string $id): mixed
-            {
-                return 'probe' === $id ? $this->probe : throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return 'probe' === $id;
-            }
-        };
+        return new ServerRequest($method, $uri, [], null, '1.1', $server);
     }
 
     /**
@@ -236,5 +202,21 @@ final class KernelRouterParityTest extends TestCase
 
         // @var array<string, mixed> $decoded
         return $decoded;
+    }
+}
+
+/**
+ * @internal
+ */
+final class KernelRouterProbe
+{
+    public function show(Request $request): JsonResponse
+    {
+        $attributes = $request->attributes->all();
+        // Symfony 8.x adds this one after the router; it is not the router's.
+        unset($attributes['_controller_attributes']);
+        ksort($attributes);
+
+        return new JsonResponse($attributes);
     }
 }

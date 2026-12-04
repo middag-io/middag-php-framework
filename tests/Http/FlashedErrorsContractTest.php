@@ -14,25 +14,18 @@ namespace Middag\Framework\Tests\Http;
 
 use JsonSerializable;
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Http\HttpKernel;
+use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Translation\TranslatableMessage;
 use Middag\Ui\Form\FormErrorBags;
 use Middag\Ui\Form\FormErrors;
-use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
 use stdClass;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
-use Symfony\Component\Routing\RequestContext;
-use Symfony\Component\Routing\Route;
-use Symfony\Component\Routing\RouteCollection;
 
 /**
  * Contract: the validation errors the kernel flashes to the session, as the
@@ -43,7 +36,7 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(ExceptionRenderListener::class)]
 final class FlashedErrorsContractTest extends TestCase
 {
     private const string UI_SCHEMA = __DIR__ . '/../../vendor/middag-io/ui/schema/page-contract.json';
@@ -127,10 +120,11 @@ final class FlashedErrorsContractTest extends TestCase
     {
         $flash = new FlashBag(new ArraySession());
 
-        $routes = new RouteCollection();
-        $routes->add('store', (new Route('/tasks', ['_controller' => static function () use ($errors): never {
-            throw new MiddagValidationException('Validation failed', $errors);
-        }]))->setMethods(['POST']));
+        $harness = KernelHarness::create()
+            ->service(FlashBag::class, $flash)
+            ->route('store', '/tasks', static function () use ($errors): never {
+                throw new MiddagValidationException('Validation failed', $errors);
+            }, ['POST']);
 
         $request = (new ServerRequest('POST', '/tasks'))->withHeader('Referer', '/tasks/create');
 
@@ -138,7 +132,7 @@ final class FlashedErrorsContractTest extends TestCase
             $request = $request->withHeader('X-Inertia-Error-Bag', $errorBag);
         }
 
-        $response = $this->kernel($routes, $flash)->handle($request);
+        $response = $harness->handle($request);
         $this->assertSame(303, $response->getStatusCode());
 
         return $flash;
@@ -300,41 +294,5 @@ final class FlashedErrorsContractTest extends TestCase
         }
 
         return $violations;
-    }
-
-    private function kernel(RouteCollection $routes, FlashBag $flash): HttpKernel
-    {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $this->container($flash),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
-    }
-
-    private function container(FlashBag $flash): ContainerInterface
-    {
-        return new readonly class($flash) implements ContainerInterface {
-            public function __construct(
-                private FlashBag $flash,
-            ) {}
-
-            public function get(string $id): mixed
-            {
-                if ($id === FlashBag::class) {
-                    return $this->flash;
-                }
-
-                throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return $id === FlashBag::class;
-            }
-        };
     }
 }

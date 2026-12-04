@@ -15,29 +15,22 @@ namespace Middag\Framework\Tests\Http;
 use DateTimeImmutable;
 use DateTimeInterface;
 use InvalidArgumentException;
-use LogicException;
-use Middag\Framework\Http\HttpKernel;
-use Middag\Framework\Http\Resolver\BackedEnumResolver;
-use Middag\Framework\Http\Resolver\DateTimeResolver;
-use Middag\Framework\Http\Resolver\DefaultValueResolver;
-use Middag\Framework\Http\Resolver\MethodParameterResolver;
-use Middag\Framework\Http\Resolver\RouteParameterResolver;
-use Middag\Framework\Http\Resolver\UidResolver;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\HttpKernel\Attribute\ValueResolver;
-use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Uid\Ulid;
@@ -48,17 +41,12 @@ use Symfony\Component\Uid\Uuid;
  * route scalars, through the kernel: an absent nullable argument is null, a
  * default applies, a variadic is spread, a backed enum, a date and a uid are
  * built from the route value (an invalid value is a 404), and Symfony's
- * value resolver attributes are refused instead of being ignored.
+ * value resolver attributes (`#[MapQueryParameter]`, `#[MapRequestPayload]`,
+ * `#[ValueResolver]`) are applied.
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
-#[CoversClass(MethodParameterResolver::class)]
-#[CoversClass(DefaultValueResolver::class)]
-#[CoversClass(BackedEnumResolver::class)]
-#[CoversClass(DateTimeResolver::class)]
-#[CoversClass(UidResolver::class)]
-#[CoversClass(RouteParameterResolver::class)]
+#[CoversClass(RouteScalarValueResolver::class)]
 final class KernelArgumentResolutionTest extends TestCase
 {
     #[Test]
@@ -84,35 +72,42 @@ final class KernelArgumentResolutionTest extends TestCase
     {
         $body = $this->debugBody($this->get('/untyped', ['untyped', '/untyped'], true));
 
-        self::assertSame(RuntimeException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString("'value' is missing", (string) ($body['debug']['message'] ?? ''));
+        // Symfony's own error for an argument no resolver supplies.
+        self::assertTrue(is_a((string) ($body['debug']['exception'] ?? ''), RuntimeException::class, true));
+        self::assertStringContainsString('Could not resolve argument $value of', (string) ($body['debug']['message'] ?? ''));
     }
 
     #[Test]
     public function aVariadicGetsTheArrayRouteValueSpreadAndCoerced(): void
     {
         $routes = new RouteCollection();
-        $routes->add('tags', new Route('/tags', ['_controller' => ['probe', 'tags'], 'tags' => ['a', 'b']]));
-        $routes->add('ids', new Route('/ids', ['_controller' => ['probe', 'ids'], 'ids' => ['1', '02']]));
+        $routes->add('tags', new Route('/tags', ['_controller' => [KernelArgumentResolutionProbe::class, 'tags'], 'tags' => ['a', 'b']]));
+        $routes->add('ids', new Route('/ids', ['_controller' => [KernelArgumentResolutionProbe::class, 'ids'], 'ids' => ['1', '02']]));
 
         self::assertSame('{"tags":["a","b"]}', $this->body($this->kernel($routes)->handle($this->request('/tags'))));
         self::assertSame('{"ids":[1,2]}', $this->body($this->kernel($routes)->handle($this->request('/ids'))));
     }
 
+    /**
+     * The raw values of the array route value are spread as they are (Symfony's
+     * variadic resolver); an element the action's type refuses is an error of
+     * the developer, not a missing page. The array comes from a listener or a
+     * route default, never from the URL.
+     */
     #[Test]
-    public function aVariadicValueThatIsNotAnIntIsNotFound(): void
+    public function aVariadicValueThatIsNotAnIntIsAServerError(): void
     {
         $routes = new RouteCollection();
-        $routes->add('ids', new Route('/ids', ['_controller' => ['probe', 'ids'], 'ids' => ['1', 'abc']]));
+        $routes->add('ids', new Route('/ids', ['_controller' => [KernelArgumentResolutionProbe::class, 'ids'], 'ids' => ['1', 'abc']]));
 
-        self::assertSame(404, $this->kernel($routes)->handle($this->request('/ids'))->getStatusCode());
+        self::assertSame(500, $this->kernel($routes)->handle($this->request('/ids'))->getStatusCode());
     }
 
     #[Test]
     public function aVariadicRouteValueThatIsNotAnArrayIsAnError(): void
     {
         $routes = new RouteCollection();
-        $routes->add('tags', new Route('/tags/{tags}', ['_controller' => ['probe', 'tags']]));
+        $routes->add('tags', new Route('/tags/{tags}', ['_controller' => [KernelArgumentResolutionProbe::class, 'tags']]));
 
         $body = $this->debugBody($this->kernel($routes, true)->handle($this->request('/tags/a')));
 
@@ -124,7 +119,7 @@ final class KernelArgumentResolutionTest extends TestCase
     {
         $body = $this->debugBody($this->get('/tags', ['tags', '/tags'], true));
 
-        self::assertSame(RuntimeException::class, $body['debug']['exception'] ?? null);
+        self::assertTrue(is_a((string) ($body['debug']['exception'] ?? ''), RuntimeException::class, true));
     }
 
     #[Test]
@@ -199,38 +194,37 @@ final class KernelArgumentResolutionTest extends TestCase
 
     #[Test]
     #[DataProvider('valueResolverAttributeActions')]
-    public function aSymfonyValueResolverAttributeIsRefused(string $action): void
+    public function aSymfonyValueResolverAttributeIsApplied(string $action, string $method, string $uri, string $content, string $expected): void
     {
-        $body = $this->debugBody($this->get('/' . $action . '?q=5', [$action, '/' . $action], true));
+        $routes = new RouteCollection();
+        $routes->add($action, new Route('/' . $action, ['_controller' => [KernelArgumentResolutionProbe::class, $action]]));
 
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('is not supported', (string) ($body['debug']['message'] ?? ''));
+        $request = (new ServerRequest($method, $uri, ['Accept' => 'application/json', 'Content-Type' => 'application/json'], $content));
+
+        self::assertSame($expected, $this->body($this->kernel($routes, true)->handle($request)));
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, array{string, string, string, string, string}>
      */
     public static function valueResolverAttributeActions(): iterable
     {
-        yield '#[MapQueryParameter]' => ['mapQuery'];
+        yield '#[MapQueryParameter]' => ['mapQuery', 'GET', '/mapQuery?q=5', '', '{"q":5}'];
 
-        yield '#[MapRequestPayload]' => ['mapPayload'];
+        yield '#[MapRequestPayload]' => ['mapPayload', 'POST', '/mapPayload', '{"q":5}', '{"payload":{"q":5}}'];
 
-        yield '#[ValueResolver]' => ['valueResolver'];
+        yield '#[ValueResolver]' => ['valueResolver', 'GET', '/valueResolver?q=5', '', '{"q":"from-custom-resolver"}'];
     }
 
     #[Test]
-    public function aSymfonyValueResolverAttributeOnAClosureIsRefused(): void
+    public function aSymfonyValueResolverAttributeOnAClosureIsApplied(): void
     {
         $routes = new RouteCollection();
         $routes->add('search', new Route('/search', [
             '_controller' => static fn (#[MapQueryParameter] ?string $q = null): array => ['q' => $q],
         ]));
 
-        $body = $this->debugBody($this->kernel($routes, true)->handle($this->request('/search?q=x')));
-
-        self::assertSame(LogicException::class, $body['debug']['exception'] ?? null);
-        self::assertStringContainsString('#[MapQueryParameter]', (string) ($body['debug']['message'] ?? ''));
+        self::assertSame('{"q":"x"}', $this->body($this->kernel($routes, true)->handle($this->request('/search?q=x'))));
     }
 
     /**
@@ -240,7 +234,7 @@ final class KernelArgumentResolutionTest extends TestCase
     {
         [$action, $routePath] = $route;
         $routes = new RouteCollection();
-        $routes->add($action, new Route($routePath, ['_controller' => ['probe', $action]]));
+        $routes->add($action, new Route($routePath, ['_controller' => [KernelArgumentResolutionProbe::class, $action]]));
 
         return $this->kernel($routes, $debug)->handle($this->request($path));
     }
@@ -270,40 +264,16 @@ final class KernelArgumentResolutionTest extends TestCase
         return (new ServerRequest('GET', $path))->withHeader('Accept', 'application/json');
     }
 
-    private function kernel(RouteCollection $routes, bool $debug = false): HttpKernel
+    private function kernel(RouteCollection $routes, bool $debug = false): KernelHarness
     {
-        $psr17 = new Psr17Factory();
-
-        return new HttpKernel(
-            $this->container(),
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-            $debug,
-        );
-    }
-
-    private function container(): ContainerInterface
-    {
-        $services = ['probe' => new KernelArgumentResolutionProbe()];
-
-        return new readonly class($services) implements ContainerInterface {
-            /**
-             * @param array<string, object> $services
-             */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): mixed
-            {
-                return $this->services[$id] ?? throw new RuntimeException('Unbound service: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return KernelHarness::create($routes)
+            ->debug($debug)
+            ->controller(KernelArgumentResolutionProbe::class)
+            ->configure(static function (ContainerBuilder $container): void {
+                // The resolver `#[ValueResolver('custom')]` names.
+                $container->register('test.custom_resolver', KernelArgumentCustomResolver::class)
+                    ->addTag('controller.targeted_value_resolver', ['name' => 'custom']);
+            });
     }
 }
 
@@ -331,6 +301,28 @@ enum KernelArgumentLevel: int
  * @internal
  */
 final class KernelArgumentUnboundService {}
+
+/**
+ * @internal
+ */
+final class KernelArgumentPayload
+{
+    public int $q = 0;
+}
+
+/**
+ * @internal
+ */
+final class KernelArgumentCustomResolver implements ValueResolverInterface
+{
+    /**
+     * @return list<string>
+     */
+    public function resolve(Request $request, ArgumentMetadata $argument): array
+    {
+        return ['from-custom-resolver'];
+    }
+}
 
 /**
  * @internal
@@ -446,9 +438,9 @@ final class KernelArgumentResolutionProbe
     /**
      * @return array<string, mixed>
      */
-    public function mapPayload(#[MapRequestPayload] ?KernelArgumentUnboundService $payload = null): array
+    public function mapPayload(#[MapRequestPayload] KernelArgumentPayload $payload): array
     {
-        return ['payload' => $payload];
+        return ['payload' => ['q' => $payload->q]];
     }
 
     /**

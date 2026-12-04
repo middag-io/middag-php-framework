@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Fixture;
 
-use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
+use Middag\Framework\Http\Middleware\AbstractRouteMiddleware;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -22,11 +22,15 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @internal
  */
-final class OuterMiddleware implements RouteMiddlewareInterface
+final class OuterMiddleware extends AbstractRouteMiddleware
 {
-    public function process(Request $request, callable $next): Response
+    public function before(Request $request): ?Response
     {
-        $response = $next($request);
+        return null;
+    }
+
+    public function after(Request $request, Response $response): Response
+    {
         $response->headers->set('X-Chain', trim(($response->headers->get('X-Chain') ?? '') . ' outer'));
 
         return $response;

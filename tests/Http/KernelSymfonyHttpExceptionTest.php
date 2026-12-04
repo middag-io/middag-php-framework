@@ -12,22 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\HttpKernel;
-use Nyholm\Psr7\Factory\Psr17Factory;
+use Middag\Framework\Http\EventListener\ExceptionRenderListener;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use RuntimeException;
-use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
-use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Throwable;
@@ -38,7 +33,7 @@ use Throwable;
  *
  * @internal
  */
-#[CoversClass(HttpKernel::class)]
+#[CoversClass(ExceptionRenderListener::class)]
 final class KernelSymfonyHttpExceptionTest extends TestCase
 {
     /**
@@ -53,24 +48,7 @@ final class KernelSymfonyHttpExceptionTest extends TestCase
             throw $exception;
         }]));
 
-        $psr17 = new Psr17Factory();
-        $kernel = new HttpKernel(
-            new class implements ContainerInterface {
-                public function get(string $id): mixed
-                {
-                    throw new RuntimeException('Unbound service: ' . $id);
-                }
-
-                public function has(string $id): bool
-                {
-                    return false;
-                }
-            },
-            $routes,
-            new RequestContext(),
-            new HttpFoundationFactory(),
-            new PsrHttpFactory($psr17, $psr17, $psr17, $psr17),
-        );
+        $kernel = KernelHarness::create()->withRoute('boom', $routes->get('boom'));
 
         $response = $kernel->handle(new ServerRequest('GET', '/boom'));
 

@@ -20,6 +20,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\SerializedNameDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -84,6 +85,7 @@ final class MapRequestPayloadParityTest extends TestCase
     }
 
     #[Test]
+    #[IgnoreDeprecations] // Symfony 8.2 deprecates the PHP-name key, which is what this case sends
     public function aCamelCaseKeyIsNotTheWireName(): void
     {
         $this->assertFails(self::json('{"price":3,"fullName":"Camel"}'), 'payload', 422, static fn (ValidationFailedException $e) => self::assertNotEmpty($e->getViolations()));

@@ -12,55 +12,52 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Resolver;
 
-use Middag\Framework\Http\Resolver\FormResolver;
+use Middag\Framework\Http\ArgumentResolver\FormValueResolver;
 use Middag\Ui\Form\Contract\FormInterface;
 use Middag\Ui\Form\FormState;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
-use ReflectionMethod;
-use ReflectionParameter;
 use RuntimeException;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
+use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadataFactory;
 
 /**
+ * The form argument: a form class is claimed, an argument of any other type is
+ * left to the next value resolver, and an unsafe method hydrates and validates.
+ *
  * @internal
  */
-#[CoversClass(FormResolver::class)]
+#[CoversClass(FormValueResolver::class)]
 final class FormResolverTest extends TestCase
 {
     #[Test]
     public function supportsReturnsTrueForFormInterfaceSubclass(): void
     {
-        $resolver = new FormResolver($this->container([]), Request::create('/foo'));
-        $param = $this->paramByName('controllerMethod', 'form');
+        $resolver = new FormValueResolver($this->locator(new FakeForm()));
 
-        $this->assertTrue($resolver->supports($param));
+        $this->assertNotSame([], $resolver->resolve(Request::create('/foo'), $this->argument('form')));
     }
 
     #[Test]
     public function supportsReturnsFalseForNonFormType(): void
     {
-        $resolver = new FormResolver($this->container([]), Request::create('/foo'));
-        $param = $this->paramByName('controllerMethod', 'plain');
+        $resolver = new FormValueResolver($this->locator(new FakeForm()));
 
-        $this->assertFalse($resolver->supports($param));
+        $this->assertSame([], $resolver->resolve(Request::create('/foo'), $this->argument('plain')));
     }
 
     #[Test]
     public function resolveOnGetReturnsFormWithoutHydrateOrValidate(): void
     {
         $form = new FakeForm();
-        $resolver = new FormResolver(
-            $this->container([FakeForm::class => $form]),
-            Request::create('/foo', 'GET')
-        );
+        $resolver = new FormValueResolver($this->locator($form));
 
-        $param = $this->paramByName('controllerMethod', 'form');
-        $result = $resolver->resolve($param, []);
+        $result = $resolver->resolve(Request::create('/foo', 'GET'), $this->argument('form'));
 
-        $this->assertSame($form, $result);
+        $this->assertSame([$form], $result);
         $this->assertSame(0, $form->hydrateCalls);
         $this->assertSame(0, $form->validateCalls);
     }
@@ -70,13 +67,9 @@ final class FormResolverTest extends TestCase
     {
         $form = new FakeForm();
         $request = Request::create('/foo', 'POST', ['name' => 'invoice-1']);
-        $resolver = new FormResolver(
-            $this->container([FakeForm::class => $form]),
-            $request
-        );
+        $resolver = new FormValueResolver($this->locator($form));
 
-        $param = $this->paramByName('controllerMethod', 'form');
-        $resolver->resolve($param, []);
+        $resolver->resolve($request, $this->argument('form'));
 
         $this->assertSame(['name' => 'invoice-1'], $form->lastInput);
         $this->assertSame(1, $form->hydrateCalls);
@@ -89,48 +82,29 @@ final class FormResolverTest extends TestCase
     {
         $form = new FakeForm();
         $request = Request::create('/foo', 'DELETE', ['id' => '5']);
-        $resolver = new FormResolver(
-            $this->container([FakeForm::class => $form]),
-            $request
-        );
+        $resolver = new FormValueResolver($this->locator($form));
 
-        $param = $this->paramByName('controllerMethod', 'form');
-        $resolver->resolve($param, []);
+        $resolver->resolve($request, $this->argument('form'));
 
         $this->assertSame(['id' => '5'], $form->lastInput);
         $this->assertSame(1, $form->hydrateCalls);
         $this->assertSame(1, $form->validateCalls);
     }
 
-    private function paramByName(string $method, string $paramName): ReflectionParameter
+    private function argument(string $name): ArgumentMetadata
     {
-        foreach ((new ReflectionMethod(FakeFormController::class, $method))->getParameters() as $param) {
-            if ($param->getName() === $paramName) {
-                return $param;
+        foreach ((new ArgumentMetadataFactory())->createArgumentMetadata([new FakeFormController(), 'controllerMethod']) as $argument) {
+            if ($argument->getName() === $name) {
+                return $argument;
             }
         }
 
         throw new RuntimeException('parameter not found');
     }
 
-    /** @param array<string, object> $services */
-    private function container(array $services): ContainerInterface
+    private function locator(FakeForm $form): ServiceLocator
     {
-        return new readonly class($services) implements ContainerInterface {
-            /** @param array<string, object> $services */
-            public function __construct(private array $services) {}
-
-            public function get(string $id): object
-            {
-                return $this->services[$id]
-                    ?? throw new RuntimeException('service not bound: ' . $id);
-            }
-
-            public function has(string $id): bool
-            {
-                return isset($this->services[$id]);
-            }
-        };
+        return new ServiceLocator([FakeForm::class => static fn (): FakeForm => $form]);
     }
 }
 
