@@ -67,6 +67,12 @@ final readonly class ViolationMessages
      * The placeholder values by name: delimiters stripped, plus `count` when
      * the message is pluralized.
      *
+     * The `value` placeholder (the posted input) is never carried, for any
+     * field: a password, a one-time code or a hidden field would otherwise
+     * travel back in a 422 body or a flash message. The message text is
+     * already resolved on the server and the ui does not translate, so the
+     * client has no use for the input.
+     *
      * @return array<string, mixed>
      */
     private function params(ConstraintViolationInterface $violation): array
@@ -75,6 +81,11 @@ final readonly class ViolationMessages
 
         foreach ($violation->getParameters() as $name => $value) {
             $name = trim((string) $name, '{}% ');
+
+            if ($name === 'value') {
+                continue;
+            }
+
             $params[$name] = in_array($name, self::NUMERIC, true) ? $this->number($value) : $value;
         }
 

@@ -112,16 +112,37 @@ final readonly class ValidationErrorSerializer
         }
 
         if ($error instanceof MessageWithDefault) {
-            return new FieldMessage($this->message($error->key, $error->domain, $error->params, $error->defaultMessage), $error->key, $error->domain, $error->params);
+            return new FieldMessage($this->message($error->key, $error->domain, $error->params, $error->defaultMessage), $error->key, $error->domain, $this->wireParams($error->params));
         }
 
         if ($error instanceof TranslatableMessage) {
             $domain = $error->getDomain() ?? 'messages';
 
-            return new FieldMessage($this->message($error->getMessage(), $domain, $error->getParameters(), null), $error->getMessage(), $domain, $error->getParameters());
+            return new FieldMessage($this->message($error->getMessage(), $domain, $error->getParameters(), null), $error->getMessage(), $domain, $this->wireParams($error->getParameters()));
         }
 
         return $error->trans($this->translator);
+    }
+
+    /**
+     * The params that go on the wire: the `value` placeholder (the posted
+     * input) is dropped for every field, under any delimiter form, because a
+     * password, a one-time code or a hidden field would leak through a 422
+     * body or a flashed error. The message text is resolved above, on the
+     * server, from the full params, and the ui does not translate, so the
+     * client needs no input echo.
+     *
+     * @param array<string, mixed> $params
+     *
+     * @return array<string, mixed>
+     */
+    private function wireParams(array $params): array
+    {
+        return array_filter(
+            $params,
+            static fn (int|string $name): bool => trim((string) $name, '{}% ') !== 'value',
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

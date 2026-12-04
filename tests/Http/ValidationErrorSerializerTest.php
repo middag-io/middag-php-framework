@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use InvalidArgumentException;
+use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -21,6 +22,9 @@ use Middag\Ui\Form\FormErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Validator\Constraints\Length;
+use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationList;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -46,6 +50,22 @@ final class ValidationErrorSerializerTest extends TestCase
                 'params' => ['type' => 'numeric'],
             ],
         ], $out);
+    }
+
+    #[Test]
+    public function thePostedValueIsNeverOnTheWire(): void
+    {
+        $violation = new ConstraintViolation('This value is too long.', 'This value is too long.', ['{{ value }}' => '"hunter2-posted"', '{{ limit }}' => '3'], null, 'secret', 'hunter2-posted', null, null, new Length(max: 3));
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        $out = $serializer->serialize($errors);
+        $flashed = json_encode($serializer->formErrors($errors));
+
+        self::assertArrayNotHasKey('value', $out['secret']['params']);
+        self::assertSame('3', $out['secret']['params']['limit']);
+        self::assertStringNotContainsString('hunter2-posted', (string) json_encode($out));
+        self::assertStringNotContainsString('hunter2-posted', (string) $flashed);
     }
 
     #[Test]

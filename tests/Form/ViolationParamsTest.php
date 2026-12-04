@@ -66,13 +66,26 @@ final class ViolationParamsTest extends TestCase
     }
 
     #[Test]
-    public function aBlankViolationCarriesOnlyTheNamedValue(): void
+    public function aBlankViolationCarriesNoParams(): void
     {
         $message = $this->messageFor(FieldFactory::text('name')->required(), '');
 
         self::assertSame('validation.not_blank', $message->key);
-        self::assertSame(['value' => 'null'], $message->params);
-        self::assertSame(['message', 'key', 'domain', 'params'], array_keys($message->jsonSerialize()));
+        self::assertSame([], $message->params);
+        self::assertSame(['message', 'key', 'domain'], array_keys($message->jsonSerialize()));
+    }
+
+    #[Test]
+    public function thePostedValueNeverReachesTheParams(): void
+    {
+        foreach ([FieldFactory::password('secret'), FieldFactory::text('name')] as $field) {
+            $message = $this->messageFor($field->max(3), 'hunter2-posted');
+
+            self::assertSame('validation.length.too_long', $message->key);
+            self::assertArrayNotHasKey('value', $message->params, $field->name());
+            self::assertSame(3, $message->params['limit']);
+            self::assertStringNotContainsString('hunter2-posted', (string) json_encode($message));
+        }
     }
 
     #[Test]
