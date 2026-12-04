@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Persistence\Query;
 use Closure;
 use InvalidArgumentException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\MysqlSqlDialect;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\PrefixingSqlDialect;
 use Middag\Framework\Database\StandardSqlDialect;
@@ -195,10 +196,10 @@ final class QueryBuilderIdentifierTest extends TestCase
             ->toSql();
 
         self::assertSame(
-            'SELECT users.id, users.name AS label, p.title post_title, COUNT(DISTINCT p.id) AS posts, users.* '
-            . 'FROM users INNER JOIN posts p ON p.user_id = users.id LEFT JOIN main.roles ON main.roles.id <> users.role_id '
-            . 'WHERE users.active = ? AND users.updated_at >= users.created_at '
-            . 'GROUP BY users.id, p.title HAVING COUNT(*) > ? ORDER BY users.name desc, posts asc',
+            'SELECT "users"."id", "users"."name" AS "label", "p"."title" AS "post_title", COUNT(DISTINCT p.id) AS posts, "users".* '
+            . 'FROM "users" INNER JOIN "posts" "p" ON "p"."user_id" = "users"."id" LEFT JOIN "main"."roles" ON "main"."roles"."id" <> "users"."role_id" '
+            . 'WHERE "users"."active" = ? AND "users"."updated_at" >= "users"."created_at" '
+            . 'GROUP BY "users"."id", "p"."title" HAVING COUNT(*) > ? ORDER BY "users"."name" desc, "posts" asc',
             $sql,
         );
     }
@@ -213,7 +214,7 @@ final class QueryBuilderIdentifierTest extends TestCase
             ->join('posts AS p', 'p.user_id', '=', 'wp_users.id')
             ->toSql();
 
-        self::assertSame('SELECT * FROM wp_users INNER JOIN wp_posts p ON p.user_id = wp_users.id', $sql);
+        self::assertSame('SELECT * FROM "wp_users" INNER JOIN "wp_posts" "p" ON "p"."user_id" = "wp_users"."id"', $sql);
     }
 
     #[Test]
@@ -228,6 +229,44 @@ final class QueryBuilderIdentifierTest extends TestCase
 
         self::assertSame([['id' => 1, 'label' => 'c']], $rows);
         self::assertSame(1, $query->max('users.id'));
+    }
+
+    #[Test]
+    public function aMysqlDialectQuotesEverySegmentWithBackticksAndKeepsTheStarBare(): void
+    {
+        $connection = new PdoConnectionAdapter(new PDO('sqlite::memory:'), new MysqlSqlDialect());
+
+        $sql = QueryBuilder::on($connection, 'shop.order')
+            ->select('order.*', '*', 'order.group AS key')
+            ->join('user u', 'u.id', '=', 'order.user_id')
+            ->where('order.key', 'x')
+            ->groupBy('order.group')
+            ->orderBy('u.createdAt')
+            ->toSql();
+
+        self::assertSame(
+            'SELECT `order`.*, *, `order`.`group` AS `key` FROM `shop`.`order` INNER JOIN `user` `u` ON `u`.`id` = `order`.`user_id` '
+            . 'WHERE `order`.`key` = ? GROUP BY `order`.`group` ORDER BY `u`.`createdAt` asc',
+            $sql,
+        );
+    }
+
+    #[Test]
+    public function theDoubleQuoteDialectsQuoteTheInsertUpdateAndUpsertColumns(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->exec('CREATE TABLE "order" ("id" INTEGER PRIMARY KEY, "group" TEXT, "key" TEXT UNIQUE)');
+
+        $connection = new PdoConnectionAdapter($pdo);
+
+        $id = $connection->insert('order', ['group' => 'g', 'key' => 'k']);
+        $connection->update('order', ['id' => $id, 'group' => 'h']);
+        QueryBuilder::on($connection, 'order')->upsert([['key' => 'k', 'group' => 'i']], 'key', ['group']);
+
+        self::assertSame('i', $connection->find('order', ['key' => 'k'])['group'] ?? null);
+        self::assertSame([['group' => 'i']], QueryBuilder::on($connection, 'order')->select('group')->get());
+        $connection->delete('order', ['key' => 'k']);
+        self::assertSame([], $connection->findAll('order'));
     }
 
     private static function connection(): ConnectionAdapterInterface

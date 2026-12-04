@@ -37,14 +37,14 @@ final class QueryBuilderTest extends TestCase
 
     public function testBareSelect(): void
     {
-        self::assertSame('SELECT * FROM users', QueryBuilder::for('users')->toSql());
+        self::assertSame('SELECT * FROM "users"', QueryBuilder::for('users')->toSql());
     }
 
     public function testWhereEqualityShortcut(): void
     {
         [$sql, $bindings] = QueryBuilder::for('users')->where('id', 5)->compile();
 
-        self::assertSame('SELECT * FROM users WHERE id = ?', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "id" = ?', $sql);
         self::assertSame([5], $bindings);
     }
 
@@ -52,7 +52,7 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->where('a', 1)->where('b', 2)->compile();
 
-        self::assertSame('SELECT * FROM users WHERE a = ? AND b = ?', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "a" = ? AND "b" = ?', $sql);
         self::assertSame([1, 2], $bindings);
     }
 
@@ -60,7 +60,7 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->where('a', 1)->orWhere('b', 2)->compile();
 
-        self::assertSame('SELECT * FROM users WHERE a = ? OR b = ?', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "a" = ? OR "b" = ?', $sql);
         self::assertSame([1, 2], $bindings);
     }
 
@@ -68,14 +68,14 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->where('age', Operator::Gt, 18)->compile();
 
-        self::assertSame('SELECT * FROM users WHERE age > ?', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "age" > ?', $sql);
         self::assertSame([18], $bindings);
     }
 
     public function testStringComparisonOperator(): void
     {
         self::assertSame(
-            'SELECT * FROM users WHERE name LIKE ?',
+            'SELECT * FROM "users" WHERE "name" LIKE ?',
             QueryBuilder::for('users')->where('name', 'like', '%a%')->toSql(),
         );
     }
@@ -90,14 +90,14 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->whereIn('id', [1, 2, 3])->compile();
 
-        self::assertSame('SELECT * FROM users WHERE id IN (?, ?, ?)', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "id" IN (?, ?, ?)', $sql);
         self::assertSame([1, 2, 3], $bindings);
     }
 
     public function testWhereNotIn(): void
     {
         self::assertSame(
-            'SELECT * FROM users WHERE id NOT IN (?, ?)',
+            'SELECT * FROM "users" WHERE "id" NOT IN (?, ?)',
             QueryBuilder::for('users')->whereNotIn('id', [1, 2])->toSql(),
         );
     }
@@ -106,7 +106,7 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->whereIn('id', [])->compile();
 
-        self::assertSame('SELECT * FROM users WHERE 1 = 0', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE 1 = 0', $sql);
         self::assertSame([], $bindings);
     }
 
@@ -114,18 +114,18 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->whereBetween('age', 18, 30)->compile();
 
-        self::assertSame('SELECT * FROM users WHERE age BETWEEN ? AND ?', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "age" BETWEEN ? AND ?', $sql);
         self::assertSame([18, 30], $bindings);
     }
 
     public function testWhereNullAndNotNull(): void
     {
         self::assertSame(
-            'SELECT * FROM users WHERE deleted_at IS NULL',
+            'SELECT * FROM "users" WHERE "deleted_at" IS NULL',
             QueryBuilder::for('users')->whereNull('deleted_at')->toSql(),
         );
         self::assertSame(
-            'SELECT * FROM users WHERE deleted_at IS NOT NULL',
+            'SELECT * FROM "users" WHERE "deleted_at" IS NOT NULL',
             QueryBuilder::for('users')->whereNotNull('deleted_at')->toSql(),
         );
     }
@@ -137,24 +137,24 @@ final class QueryBuilderTest extends TestCase
             ->where('c', 3)
             ->compile();
 
-        self::assertSame('SELECT * FROM users WHERE (a = ? OR b = ?) AND c = ?', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE ("a" = ? OR "b" = ?) AND "c" = ?', $sql);
         self::assertSame([1, 2, 3], $bindings);
     }
 
     public function testSelectAndDistinct(): void
     {
-        self::assertSame('SELECT id, name FROM users', QueryBuilder::for('users')->select('id', 'name')->toSql());
-        self::assertSame('SELECT DISTINCT id FROM users', QueryBuilder::for('users')->select('id')->distinct()->toSql());
+        self::assertSame('SELECT "id", "name" FROM "users"', QueryBuilder::for('users')->select('id', 'name')->toSql());
+        self::assertSame('SELECT DISTINCT "id" FROM "users"', QueryBuilder::for('users')->select('id')->distinct()->toSql());
     }
 
     public function testJoins(): void
     {
         self::assertSame(
-            'SELECT * FROM users INNER JOIN roles ON users.role_id = roles.id',
+            'SELECT * FROM "users" INNER JOIN "roles" ON "users"."role_id" = "roles"."id"',
             QueryBuilder::for('users')->join('roles', 'users.role_id', '=', 'roles.id')->toSql(),
         );
         self::assertSame(
-            'SELECT * FROM users LEFT JOIN roles ON users.role_id = roles.id',
+            'SELECT * FROM "users" LEFT JOIN "roles" ON "users"."role_id" = "roles"."id"',
             QueryBuilder::for('users')->leftJoin('roles', 'users.role_id', '=', 'roles.id')->toSql(),
         );
     }
@@ -171,7 +171,7 @@ final class QueryBuilderTest extends TestCase
         );
 
         self::assertSame(
-            'SELECT * FROM users INNER JOIN roles r ON r.id = users.role_id',
+            'SELECT * FROM "users" INNER JOIN "roles" "r" ON "r"."id" = "users"."role_id"',
             QueryBuilder::for('users')->joinRef($ref)->toSql(),
         );
     }
@@ -179,19 +179,19 @@ final class QueryBuilderTest extends TestCase
     public function testOrderByLimitOffset(): void
     {
         self::assertSame(
-            'SELECT * FROM users ORDER BY name asc, age desc LIMIT 10 OFFSET 20',
+            'SELECT * FROM "users" ORDER BY "name" asc, "age" desc LIMIT 10 OFFSET 20',
             QueryBuilder::for('users')->orderBy('name')->orderBy('age', 'desc')->limit(10)->offset(20)->toSql(),
         );
     }
 
     public function testOffsetWithoutLimit(): void
     {
-        self::assertSame('SELECT * FROM users LIMIT -1 OFFSET 5', QueryBuilder::for('users')->offset(5)->toSql());
+        self::assertSame('SELECT * FROM "users" LIMIT -1 OFFSET 5', QueryBuilder::for('users')->offset(5)->toSql());
     }
 
     public function testForPage(): void
     {
-        self::assertSame('SELECT * FROM users LIMIT 15 OFFSET 15', QueryBuilder::for('users')->forPage(2, 15)->toSql());
+        self::assertSame('SELECT * FROM "users" LIMIT 15 OFFSET 15', QueryBuilder::for('users')->forPage(2, 15)->toSql());
     }
 
     public function testGetBindings(): void
@@ -204,8 +204,8 @@ final class QueryBuilderTest extends TestCase
         $base = QueryBuilder::for('users');
         $filtered = $base->clone()->where('a', 1);
 
-        self::assertSame('SELECT * FROM users', $base->toSql());
-        self::assertSame('SELECT * FROM users WHERE a = ?', $filtered->toSql());
+        self::assertSame('SELECT * FROM "users"', $base->toSql());
+        self::assertSame('SELECT * FROM "users" WHERE "a" = ?', $filtered->toSql());
     }
 
     public function testOffModeTerminalsThrow(): void
@@ -327,14 +327,14 @@ final class QueryBuilderTest extends TestCase
     {
         $sql = QueryBuilder::for('users')->where('active', 1)->limit(5)->lockForUpdate()->toSql();
 
-        self::assertSame('SELECT * FROM users WHERE active = ? LIMIT 5 FOR UPDATE', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "active" = ? LIMIT 5 FOR UPDATE', $sql);
     }
 
     public function testSharedLockAppendsForShare(): void
     {
         $sql = QueryBuilder::for('users')->sharedLock()->toSql();
 
-        self::assertSame('SELECT * FROM users FOR SHARE', $sql);
+        self::assertSame('SELECT * FROM "users" FOR SHARE', $sql);
     }
 
     public function testNoLockClauseByDefault(): void
@@ -362,14 +362,14 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('events')->whereColumn('updated_at', '>', 'created_at')->compile();
 
-        self::assertSame('SELECT * FROM events WHERE updated_at > created_at', $sql);
+        self::assertSame('SELECT * FROM "events" WHERE "updated_at" > "created_at"', $sql);
         self::assertSame([], $bindings);
     }
 
     public function testWhereColumnEqualityShortcut(): void
     {
         self::assertSame(
-            'SELECT * FROM events WHERE a = b',
+            'SELECT * FROM "events" WHERE "a" = "b"',
             QueryBuilder::for('events')->whereColumn('a', 'b')->toSql(),
         );
     }
@@ -378,7 +378,7 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('events')->where('x', 1)->orWhereColumn('a', 'b')->compile();
 
-        self::assertSame('SELECT * FROM events WHERE x = ? OR a = b', $sql);
+        self::assertSame('SELECT * FROM "events" WHERE "x" = ? OR "a" = "b"', $sql);
         self::assertSame([1], $bindings);
     }
 
@@ -391,7 +391,7 @@ final class QueryBuilderTest extends TestCase
     public function testOrderByDesc(): void
     {
         self::assertSame(
-            'SELECT * FROM users ORDER BY created_at desc',
+            'SELECT * FROM "users" ORDER BY "created_at" desc',
             QueryBuilder::for('users')->orderByDesc('created_at')->toSql(),
         );
     }
@@ -404,14 +404,14 @@ final class QueryBuilderTest extends TestCase
             ->having('total', '>', 5)
             ->compile();
 
-        self::assertSame('SELECT customer_id, COUNT(*) AS total FROM orders GROUP BY customer_id HAVING total > ?', $sql);
+        self::assertSame('SELECT "customer_id", COUNT(*) AS total FROM "orders" GROUP BY "customer_id" HAVING "total" > ?', $sql);
         self::assertSame([5], $bindings);
     }
 
     public function testGroupByMultipleColumns(): void
     {
         self::assertSame(
-            'SELECT * FROM orders GROUP BY customer_id, status',
+            'SELECT * FROM "orders" GROUP BY "customer_id", "status"',
             QueryBuilder::for('orders')->groupBy('customer_id', 'status')->toSql(),
         );
     }
@@ -424,7 +424,7 @@ final class QueryBuilderTest extends TestCase
             ->orHaving('total', '<', 2)
             ->compile();
 
-        self::assertSame('SELECT * FROM orders GROUP BY status HAVING total = ? OR total < ?', $sql);
+        self::assertSame('SELECT * FROM "orders" GROUP BY "status" HAVING "total" = ? OR "total" < ?', $sql);
         self::assertSame([10, 2], $bindings);
     }
 
@@ -439,7 +439,7 @@ final class QueryBuilderTest extends TestCase
             ->compile();
 
         self::assertSame(
-            'SELECT * FROM orders WHERE active = ? GROUP BY customer_id HAVING total > ? ORDER BY total desc LIMIT 10',
+            'SELECT * FROM "orders" WHERE "active" = ? GROUP BY "customer_id" HAVING "total" > ? ORDER BY "total" desc LIMIT 10',
             $sql,
         );
         self::assertSame([1, 5], $bindings);
@@ -451,14 +451,14 @@ final class QueryBuilderTest extends TestCase
             ->union(QueryBuilder::for('b')->where('y', 2))
             ->compile();
 
-        self::assertSame('SELECT * FROM a WHERE x = ? UNION SELECT * FROM b WHERE y = ?', $sql);
+        self::assertSame('SELECT * FROM "a" WHERE "x" = ? UNION SELECT * FROM "b" WHERE "y" = ?', $sql);
         self::assertSame([1, 2], $bindings);
     }
 
     public function testUnionAll(): void
     {
         self::assertSame(
-            'SELECT * FROM a UNION ALL SELECT * FROM b',
+            'SELECT * FROM "a" UNION ALL SELECT * FROM "b"',
             QueryBuilder::for('a')->unionAll(QueryBuilder::for('b'))->toSql(),
         );
     }
@@ -660,7 +660,7 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->where('a', 1)->orWhere('b', '>', 2)->compile();
 
-        self::assertSame('SELECT * FROM users WHERE a = ? OR b > ?', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "a" = ? OR "b" > ?', $sql);
         self::assertSame([1, 2], $bindings);
     }
 
@@ -671,7 +671,7 @@ final class QueryBuilderTest extends TestCase
             ->orWhere(static fn (QueryBuilder $q): QueryBuilder => $q->where('b', 2)->where('c', 3))
             ->compile();
 
-        self::assertSame('SELECT * FROM users WHERE a = ? OR (b = ? AND c = ?)', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "a" = ? OR ("b" = ? AND "c" = ?)', $sql);
         self::assertSame([1, 2, 3], $bindings);
     }
 
@@ -685,7 +685,7 @@ final class QueryBuilderTest extends TestCase
     {
         [$sql, $bindings] = QueryBuilder::for('users')->where('a', 1)->orWhereIn('id', [7, 8])->compile();
 
-        self::assertSame('SELECT * FROM users WHERE a = ? OR id IN (?, ?)', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE "a" = ? OR "id" IN (?, ?)', $sql);
         self::assertSame([1, 7, 8], $bindings);
     }
 
@@ -698,22 +698,22 @@ final class QueryBuilderTest extends TestCase
     public function testOrWhereColumnTwoAndThreeArg(): void
     {
         $two = QueryBuilder::for('users')->where('x', 1)->orWhereColumn('a', 'b')->toSql();
-        self::assertSame('SELECT * FROM users WHERE x = ? OR a = b', $two);
+        self::assertSame('SELECT * FROM "users" WHERE "x" = ? OR "a" = "b"', $two);
 
         $three = QueryBuilder::for('users')->where('x', 1)->orWhereColumn('a', '>', 'b')->toSql();
-        self::assertSame('SELECT * FROM users WHERE x = ? OR a > b', $three);
+        self::assertSame('SELECT * FROM "users" WHERE "x" = ? OR "a" > "b"', $three);
     }
 
     public function testAddSelectAppendsColumns(): void
     {
-        self::assertSame('SELECT a, b, c FROM users', QueryBuilder::for('users')->select('a')->addSelect('b', 'c')->toSql());
+        self::assertSame('SELECT "a", "b", "c" FROM "users"', QueryBuilder::for('users')->select('a')->addSelect('b', 'c')->toSql());
         // From the bare `*` baseline, addSelect replaces the star.
-        self::assertSame('SELECT a FROM users', QueryBuilder::for('users')->addSelect('a')->toSql());
+        self::assertSame('SELECT "a" FROM "users"', QueryBuilder::for('users')->addSelect('a')->toSql());
     }
 
     public function testLatestOrdersByColumnDescending(): void
     {
-        self::assertSame('SELECT * FROM users ORDER BY created desc', QueryBuilder::for('users')->latest('created')->toSql());
+        self::assertSame('SELECT * FROM "users" ORDER BY "created" desc', QueryBuilder::for('users')->latest('created')->toSql());
     }
 
     public function testOrderByRejectsUnknownDirection(): void
@@ -731,8 +731,8 @@ final class QueryBuilderTest extends TestCase
             ->orHaving('c', '=', 0)
             ->compile();
 
-        self::assertStringContainsString('GROUP BY active', $sql);
-        self::assertStringContainsString('HAVING c > ? OR c = ?', $sql);
+        self::assertStringContainsString('GROUP BY "active"', $sql);
+        self::assertStringContainsString('HAVING "c" > ? OR "c" = ?', $sql);
         self::assertSame([1, 0], $bindings);
     }
 
@@ -827,7 +827,7 @@ final class QueryBuilderTest extends TestCase
 
     public function testOldestOrdersAscending(): void
     {
-        self::assertSame('SELECT * FROM users ORDER BY created asc', QueryBuilder::for('users')->oldest('created')->toSql());
+        self::assertSame('SELECT * FROM "users" ORDER BY "created" asc', QueryBuilder::for('users')->oldest('created')->toSql());
     }
 
     public function testGetTableExposesTheTable(): void
@@ -835,10 +835,26 @@ final class QueryBuilderTest extends TestCase
         self::assertSame('users', QueryBuilder::for('users')->getTable());
     }
 
+    public function testChunkWithoutAnOrderIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('chunk() requires an order');
+
+        $this->seededUsers()->chunk(2, static function (): void {});
+    }
+
+    public function testLazyWithoutAnOrderIsRefusedWhenCalled(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('lazy() requires an order');
+
+        $this->seededUsers()->lazy(2);
+    }
+
     public function testChunkStopsImmediatelyOnAnEmptyResult(): void
     {
         $called = false;
-        $result = $this->seededUsers()->where('id', 999)->chunk(2, function () use (&$called): bool {
+        $result = $this->seededUsers()->where('id', 999)->orderBy('id')->chunk(2, function () use (&$called): bool {
             $called = true;
 
             return true;
@@ -854,7 +870,7 @@ final class QueryBuilderTest extends TestCase
             $q->where('a', 1);
         })->toSql();
 
-        self::assertSame('SELECT * FROM users WHERE (a = ?)', $sql);
+        self::assertSame('SELECT * FROM "users" WHERE ("a" = ?)', $sql);
     }
 
     public function testUpdateOrInsertOnMatchWithNoValuesReturnsTrue(): void
@@ -877,8 +893,44 @@ final class QueryBuilderTest extends TestCase
             ->orHaving('c', 2)
             ->compile();
 
-        self::assertStringContainsString('HAVING c = ? OR c = ?', $sql);
+        self::assertStringContainsString('HAVING "c" = ? OR "c" = ?', $sql);
         self::assertSame([1, 2], $bindings);
+    }
+
+    public function testCountAndPaginateCountGroupsNotRows(): void
+    {
+        $grouped = $this->seededUsers()->select('active')->groupBy('active');
+
+        self::assertSame(2, $grouped->count());
+        self::assertSame(2, $grouped->clone()->orderBy('active')->paginate(1, 1)->total());
+
+        $having = $this->seededUsers()->select('active')->groupBy('active')->having(new Expression('COUNT(*)'), '>', 1);
+
+        self::assertSame(1, $having->count());
+        self::assertSame(1, $having->clone()->paginate(1, 5)->total());
+        self::assertSame(1, count($having->get()));
+    }
+
+    public function testUnionPartsWithOrderOrLimitAreWrappedAndTheUnionKeepsItsOwnOrderAndLimit(): void
+    {
+        $part = QueryBuilder::for('b')->orderBy('y', 'desc')->limit(2);
+        $sql = QueryBuilder::for('a')->union($part)->orderBy('x')->limit(5)->toSql();
+
+        self::assertSame(
+            'SELECT * FROM "a" UNION SELECT * FROM (SELECT * FROM "b" ORDER BY "y" desc LIMIT 2) AS "union_part_1" ORDER BY "x" asc LIMIT 5',
+            $sql,
+        );
+    }
+
+    public function testUnionRunsWithPartLimitsFirstAndCount(): void
+    {
+        $oldest = QueryBuilder::for('users')->select('name')->where('active', 1)->orderBy('age', 'desc')->limit(1);
+        $union = $this->seededUsers()->select('name')->where('active', 0)->union($oldest);
+
+        self::assertSame(['Ada', 'Grace'], array_column($union->clone()->orderBy('name')->get(), 'name'));
+        self::assertSame('Ada', $union->clone()->orderBy('name')->first()['name'] ?? null);
+        self::assertSame(2, $union->count());
+        self::assertSame(2, $union->clone()->paginate(1, 1)->total());
     }
 
     private function seededUsers(): QueryBuilder

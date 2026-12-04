@@ -27,7 +27,7 @@ use RuntimeException;
  * `fetchAll()` with bound parameters; `transaction()` commits, and rolls back
  * and rethrows the same `Throwable`; `supports()` answers a boolean for every
  * capability and never claims a row lock or an upsert its dialect cannot write;
- * and the dialect's `inClause()`, `limitOffset()` and `upsertClause()` build SQL
+ * and the dialect's `quoteIdentifier()`, `inClause()`, `limitOffset()` and `upsertClause()` build SQL
  * that runs against the connection. The kit creates and drops one scratch table
  * through `dialect()->table()`.
  *
@@ -146,6 +146,44 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
 
         [$sql, $params] = $connection->dialect()->inClause([]);
         $this->assertSame([], $connection->fetchAll("SELECT id FROM {$table} WHERE id {$sql}", $params));
+    }
+
+    #[Test]
+    final public function theDialectQuotesAnIdentifierThatStillNamesTheColumn(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $dialect = $connection->dialect();
+
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'quoted')");
+
+        $quotedName = $dialect->quoteIdentifier('name');
+        $quotedId = $dialect->quoteIdentifier('id');
+        $row = $connection->fetch("SELECT {$quotedName} FROM {$table} WHERE {$quotedId} = :id", ['id' => 1]);
+
+        $this->assertNotNull($row);
+        $this->assertSame('quoted', array_values($row)[0]);
+    }
+
+    #[Test]
+    final public function theDialectBuildsRowLocksThatRunInATransaction(): void
+    {
+        $connection = $this->connection();
+
+        if (!$connection->supports(Capability::RowLock)) {
+            $this->markTestSkipped('The connection does not claim Capability::RowLock.');
+        }
+
+        $table = $this->table();
+        $dialect = $connection->dialect();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'locked')");
+
+        $names = $connection->transaction(static fn (ConnectionAdapterInterface $c): array => [
+            $c->fetch("SELECT name FROM {$table} WHERE id = 1" . $dialect->lockClause('update'))['name'] ?? null,
+            $c->fetch("SELECT name FROM {$table} WHERE id = 1" . $dialect->lockClause('share'))['name'] ?? null,
+        ]);
+
+        $this->assertSame(['locked', 'locked'], $names);
     }
 
     #[Test]

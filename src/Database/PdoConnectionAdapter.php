@@ -33,7 +33,8 @@ use Throwable;
  * The record helpers (insert, update, delete, find, findAll) bind every value
  * and check every identifier before building SQL: the table must be `table` or
  * `schema.table` and each column key a bare `[A-Za-z_][A-Za-z0-9_]*` name, or
- * an {@see \InvalidArgumentException} is thrown. The raw-SQL methods (execute,
+ * an {@see \InvalidArgumentException} is thrown. Every checked name is then
+ * quoted through the dialect's `quoteIdentifier()`. The raw-SQL methods (execute,
  * fetch, fetchAll, cursor) run the SQL they are given unchanged: never build
  * that SQL from user input; pass values as parameters.
  *
@@ -137,8 +138,8 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
         $sql = sprintf(
             'INSERT INTO %s (%s) VALUES (%s)',
-            $table,
-            implode(', ', $columns),
+            $this->quotePath($table),
+            implode(', ', array_map($this->quoteIdentifier(...), $columns)),
             implode(', ', $placeholders),
         );
 
@@ -146,7 +147,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             $stmt = $this->pdo->prepare($sql);
             $this->bindAndExecute($stmt, $record);
 
-            return $this->lastInsertId($table);
+            return $this->lastInsertId($this->quotePath($table));
         } catch (PDOException $pdoException) {
             throw new MiddagPersistenceException('SQL insert failed: ' . $pdoException->getMessage(), 0, $pdoException);
         }
@@ -166,9 +167,9 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         }
 
         $table = SqlIdentifier::table($table);
-        $assignments = array_map(static fn (string $column): string => sprintf('%s = :%s', $column, $column), $this->columnNames($record));
+        $assignments = array_map(fn (string $column): string => sprintf('%s = :%s', $this->quoteIdentifier($column), $column), $this->columnNames($record));
 
-        $sql = sprintf('UPDATE %s SET %s WHERE id = :id', $table, implode(', ', $assignments));
+        $sql = sprintf('UPDATE %s SET %s WHERE %s = :id', $this->quotePath($table), implode(', ', $assignments), $this->quoteIdentifier('id'));
 
         $params = $record;
         $params['id'] = $id;
@@ -193,7 +194,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         $table = SqlIdentifier::table($table);
         [$where, $params] = $this->buildWhere($conditions);
 
-        $sql = sprintf('DELETE FROM %s%s', $table, $where);
+        $sql = sprintf('DELETE FROM %s%s', $this->quotePath($table), $where);
 
         try {
             $stmt = $this->pdo->prepare($sql);
@@ -208,7 +209,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         $table = SqlIdentifier::table($table);
         [$where, $params] = $this->buildWhere($conditions);
 
-        return $this->fetch(sprintf('SELECT * FROM %s%s', $table, $where), $params);
+        return $this->fetch(sprintf('SELECT * FROM %s%s', $this->quotePath($table), $where), $params);
     }
 
     public function findAll(string $table, array $conditions = []): array
@@ -216,7 +217,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         $table = SqlIdentifier::table($table);
         [$where, $params] = $this->buildWhere($conditions);
 
-        return $this->fetchAll(sprintf('SELECT * FROM %s%s', $table, $where), $params);
+        return $this->fetchAll(sprintf('SELECT * FROM %s%s', $this->quotePath($table), $where), $params);
     }
 
     public function cursor(string $sql, array $params = []): iterable
@@ -257,10 +258,15 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             return (int) $this->pdo->lastInsertId();
         }
 
-        // No row when the table has no `id` column; a NULL when `id` is not serial.
+        // The sequence behind the table's generated key (serial or identity),
+        // whatever the column is called; the primary-key column wins when
+        // several columns own a sequence. No row when the table has none.
         $stmt = $this->pdo->prepare(
-            'SELECT pg_get_serial_sequence(CAST(:table AS text), a.attname) FROM pg_attribute a'
-            . " WHERE a.attrelid = CAST(CAST(:table AS text) AS regclass) AND a.attname = 'id' AND NOT a.attisdropped",
+            'SELECT pg_get_serial_sequence(CAST(:table AS text), a.attname) AS sequence FROM pg_attribute a'
+            . ' LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)'
+            . ' WHERE a.attrelid = CAST(CAST(:table AS text) AS regclass) AND a.attnum > 0 AND NOT a.attisdropped'
+            . ' AND pg_get_serial_sequence(CAST(:table AS text), a.attname) IS NOT NULL'
+            . ' ORDER BY (i.indrelid IS NOT NULL) DESC, a.attnum LIMIT 1',
         );
         $this->bindAndExecute($stmt, ['table' => $table]);
         $sequence = $stmt->fetchColumn();
@@ -281,9 +287,23 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             return ['', []];
         }
 
-        $clauses = array_map(static fn (string $column): string => sprintf('%s = :%s', $column, $column), $this->columnNames($conditions));
+        $clauses = array_map(fn (string $column): string => sprintf('%s = :%s', $this->quoteIdentifier($column), $column), $this->columnNames($conditions));
 
         return [' WHERE ' . implode(' AND ', $clauses), $conditions];
+    }
+
+    private function quoteIdentifier(string $segment): string
+    {
+        return $this->dialect->quoteIdentifier($segment);
+    }
+
+    /**
+     * The physical name the dialect gives a validated logical table name
+     * (its prefix, for one), with each dotted segment quoted.
+     */
+    private function quotePath(string $table): string
+    {
+        return implode('.', array_map($this->quoteIdentifier(...), explode('.', $this->dialect->table($table))));
     }
 
     /**

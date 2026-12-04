@@ -45,6 +45,11 @@ final readonly class PrefixingSqlDialect implements SqlDialectInterface
         return $this->inner->table($this->prefix . $logicalName);
     }
 
+    public function quoteIdentifier(string $segment): string
+    {
+        return $this->inner->quoteIdentifier($segment);
+    }
+
     public function inClause(array $values, string $prefix = 'p'): array
     {
         return $this->inner->inClause($values, $prefix);

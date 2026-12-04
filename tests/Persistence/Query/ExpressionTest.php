@@ -64,9 +64,9 @@ final class ExpressionTest extends TestCase
             ->compile();
 
         self::assertSame(
-            'SELECT customer_id, SUM(amount) AS spent, COUNT(DISTINCT product_id) AS products FROM orders '
+            'SELECT "customer_id", SUM(amount) AS spent, COUNT(DISTINCT product_id) AS products FROM "orders" '
             . 'WHERE LOWER(status) = ? OR LOWER(status) = ? '
-            . 'GROUP BY customer_id, LOWER(status) HAVING SUM(amount) > ? OR COUNT(*) = ? '
+            . 'GROUP BY "customer_id", LOWER(status) HAVING SUM(amount) > ? OR COUNT(*) = ? '
             . 'ORDER BY SUM(amount) desc, COUNT(*) desc',
             $sql,
         );

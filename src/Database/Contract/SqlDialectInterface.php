@@ -34,6 +34,22 @@ interface SqlDialectInterface
     public function table(string $logicalName): string;
 
     /**
+     * Quote one identifier segment (a table, schema, column or alias name,
+     * never a dotted path) for use inside a raw SQL string.
+     *
+     * The query layer validates every name against a closed grammar and then
+     * quotes each dotted segment through this method, so a name that is a
+     * reserved word (`user`, `order`, `group`) or that has upper-case letters
+     * (`createdAt`) means the same column on every engine. ANSI, SQLite and
+     * PostgreSQL use double quotes (a `"` doubled), MySQL and MariaDB use
+     * backticks (a backtick doubled). A host adapter whose own API owns the
+     * quoting (Moodle DML, `$wpdb`) may return the segment unchanged.
+     *
+     * @since 2.0.0 required method; external implementers must add it
+     */
+    public function quoteIdentifier(string $segment): string;
+
+    /**
      * Build a parameterized IN clause for the given values.
      *
      * @param array<int, mixed> $values Values to match
@@ -92,10 +108,11 @@ interface SqlDialectInterface
      * Standard/SQLite/PostgreSQL: ` ON CONFLICT (a) DO UPDATE SET b = excluded.b`;
      * MySQL dialects emit ` ON DUPLICATE KEY UPDATE b = VALUES(b)` instead.
      *
-     * The column names are written into the SQL text. The query builder only
-     * passes bare `[A-Za-z_][A-Za-z0-9_]*` names; the bundled dialects throw
-     * an InvalidArgumentException for anything else, and an implementer should
-     * do the same.
+     * The column names are written into the SQL text, each through
+     * {@see self::quoteIdentifier()}. The query builder only passes bare
+     * `[A-Za-z_][A-Za-z0-9_]*` names; the bundled dialects throw an
+     * InvalidArgumentException for anything else, and an implementer should do
+     * the same.
      *
      * @param list<string> $uniqueBy
      * @param list<string> $update

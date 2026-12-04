@@ -31,6 +31,11 @@ final readonly class StandardSqlDialect implements SqlDialectInterface
         return $logicalName;
     }
 
+    public function quoteIdentifier(string $segment): string
+    {
+        return '"' . str_replace('"', '""', $segment) . '"';
+    }
+
     public function inClause(array $values, string $prefix = 'p'): array
     {
         if ($values === []) {
@@ -88,8 +93,8 @@ final readonly class StandardSqlDialect implements SqlDialectInterface
     {
         // Column names are written into the SQL text; refuse anything that is
         // not a bare identifier (throws InvalidArgumentException).
-        $uniqueBy = array_map(SqlIdentifier::name(...), $uniqueBy);
-        $update = array_map(SqlIdentifier::name(...), $update);
+        $uniqueBy = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $uniqueBy);
+        $update = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $update);
 
         $conflict = implode(', ', $uniqueBy);
 
