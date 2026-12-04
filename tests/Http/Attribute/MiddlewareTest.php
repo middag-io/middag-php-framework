@@ -43,7 +43,7 @@ final class MiddlewareTest extends TestCase
     }
 
     #[Test]
-    public function isARepeatableReadonlyAttributeTargetingMethodsAndClasses(): void
+    public function isARepeatableReadonlyAttributeTargetingMethodsClassesAndFunctions(): void
     {
         $reflection = new ReflectionClass(Middleware::class);
         $attributes = $reflection->getAttributes(Attribute::class);
@@ -51,7 +51,7 @@ final class MiddlewareTest extends TestCase
         $this->assertCount(1, $attributes);
         $this->assertTrue($reflection->isReadOnly());
         $this->assertSame(
-            Attribute::TARGET_METHOD | Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE,
+            Attribute::TARGET_METHOD | Attribute::TARGET_CLASS | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE,
             $attributes[0]->newInstance()->flags,
         );
     }
