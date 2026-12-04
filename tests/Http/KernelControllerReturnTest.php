@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use Composer\InstalledVersions;
 use JsonSerializable;
 use LogicException;
 use Middag\Framework\Http\EventListener\ControllerResultListener;
@@ -26,7 +27,6 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -99,7 +99,7 @@ final class KernelControllerReturnTest extends TestCase
     {
         $response = $this->call('declaredVoid', true);
 
-        if (version_compare(Kernel::VERSION, '8.2', '>=')) {
+        if (version_compare((string) InstalledVersions::getVersion('symfony/http-kernel'), '8.2.0', '>=')) {
             self::assertSame(204, $response->getStatusCode());
 
             return;
