@@ -359,7 +359,7 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | The listener is on `kernel.controller` at priority 128 | tests/Http/EventListener/RouteAccessListenerTest (subscribesToKernelControllerAtPriority128) | implemented |
 | The gate applies to sub-requests | tests/Http/EventListener/RouteAccessListenerTest (theGateAppliesToSubRequests) | implemented |
 | Order is gate, route middleware, arguments | tests/Http/KernelListenerOrderTest (gateThenMiddlewareThenArguments) | implemented |
-| The resolver, the middleware and the action do not run before login, capability and CSRF are decided | tests/Conformance/AccessInvariantTest | planned |
+| The resolver, the middleware and the action do not run before login, capability and CSRF are decided | tests/Conformance/AccessInvariantTest | implemented |
 | A refused request skips middleware and argument validation | tests/Http/KernelListenerOrderTest (anAnonymousCallerGets401NotAValidationError) | implemented |
 | The ports reach the listener by constructor only | tests/Http/EventListener/RouteAccessListenerTest (receivesPortsByConstructorAndNeverReadsTheContainer) | implemented |
 | A private authenticator survives the compile and guards the route | tests/Kernel/Container/PrivateAuthenticatorTest (aPrivateAuthenticatorStillGuardsTheRoute) | implemented |
@@ -392,8 +392,8 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | One function decides whether a request expects JSON | tests/Http/Request/ExpectsJsonTest (xhrPreferredFormatAndRouteFormatDecideInOnePlace) | implemented |
 | The user id is `int\|string` through the authenticator | tests/Http/Auth/SessionAuthenticatorTest (aUuidIdentityIsKeptAsAString) | implemented |
 | `UserContextStamp` carries `int\|string` and refuses an empty string | tests/Bus/Context/UserContextStampTest (carriesIntOrStringAndRefusesEmpty) | implemented |
-| `CommandSerializer` keeps the id type, with no cast | tests/Bus/CommandSerializerTest (userContextIdKeepsItsTypeForIntAndUuid) | implemented |
-| `CommandSerializer` rejects an id that is not `null`, int or non-empty string | tests/Bus/CommandSerializerTest (userContextIdOfAnotherTypeIsRejected) | implemented |
+| `CommandSerializer` keeps the id type, with no cast | tests/Bus/CommandSerializerTest (testUserContextIdKeepsItsTypeForIntAndUuid) | implemented |
+| `CommandSerializer` rejects an id that is not `null`, int or non-empty string | tests/Bus/CommandSerializerTest (testUserContextIdOfAnotherTypeIsRejected) | implemented |
 | A command with an int id and one with a UUID cross a transport with the same type and value; `''`, an array and a float are rejected | tests/Bus/UserIdRoundTripTest | implemented |
 | The route report lists the routes whose access changes | tests/Http/Console/RoutesAccessCommandTest (changedListsRoutesWithDefaultSource) | implemented |
 | The report has a `csrf` column and `--strict` prints the exempt routes | tests/Http/Console/RoutesAccessCommandTest (theReportShowsCsrfStateAndStrictListsExemptRoutes) | planned |
@@ -408,7 +408,7 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 - Implements `AuthenticatorInterface` and `CapabilityCheckerInterface`, and the CSRF verifier of FW-021 (sesskey). `check()` is false for the Moodle guest user. `loginPath()` returns the full login URL. `id()` returns `?int`. The capability checker resolves the scope with `$requirement->scope($definition)` and denies on `null`.
 - The Moodle kernel calls `AccessGate::decide()` through the listener. The controller base drops its `setRequireLogin()` and `setRequireCapabilities()` implementations and the login, capability and CSRF steps of `preHandle()`.
 - Routes without `#[Auth]` become login-required. Run `middag:routes:access --changed` before upgrading and declare `#[Auth]` or `#[Auth(login: false)]` on each route.
-- Moodle declares `preHandle()` and `handle()` on `MoodleControllerInterface` (FW-014) and its adapter listener calls `preHandle()` after the gate, at priority 40. The enrolment check of `require_login($course, $cm)` runs in `preHandle()`, before the arguments and the action, and `handle()` only sets up `$PAGE`. The Moodle test `tests/Http/Controller/PreHandleEnrolmentTest (theEnrolmentCheckRunsBeforeArgumentsAndAction)` proves it. An entry that builds a form outside a kernel route calls `AccessRequirementReader` and `AccessGate::decide()` itself.
+- Moodle declares `preHandle()` and `handle()` on `MoodleControllerInterface` (FW-014) and its adapter listener calls `preHandle()` after the gate, at priority 40, registered after the framework's lifecycle listener. The enrolment check of `require_login($course, $cm)` runs in `preHandle()`, before the arguments and the action, and `handle()` only sets up `$PAGE`. The Moodle test `tests/Http/Controller/PreHandleEnrolmentTest (theEnrolmentCheckRunsBeforeArgumentsAndAction)` proves it. An entry that builds a form outside a kernel route calls `AccessRequirementReader` and `AccessGate::decide()` itself.
 - The Moodle implementation of `UserContextResolverInterface::getCurrentUserId()` narrows the return to `?int`. Code that reads `UserContextStamp` accepts `int|string|null`.
 - The Moodle test suite extends `AccessConformanceTestCase`.
 

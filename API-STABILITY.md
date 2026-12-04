@@ -714,9 +714,15 @@ and the conformance test `tests/Conformance/AccessInvariantTest`.
 How a refusal is answered: an Inertia visit gets a 409 with `X-Inertia-Location`
 set to the login URL; a client that expects JSON gets a 401 with
 `WWW-Authenticate` (`Session` by default; the parameter `middag.auth_challenge`
-sets another scheme); a browser gets a 303 to the login URL and the requested
-page is saved in the session under `TargetPath::KEY`; a refused capability is a
-403 with the code `forbidden`. A login path that starts with `/` is relative to
+sets another scheme, and it is read when the container compiles, so a value set
+after `HttpKernelFactory::register()` still applies); a browser gets a 303 to the
+login URL, and when the request carries a Symfony session the requested page is
+saved in it under `TargetPath::KEY` (a request built from PSR-7 carries none
+until the session listeners arrive (FW-021), so nothing is saved there); a refused capability is a
+403 with the code `forbidden`. Each of these is raised through
+`RefuseController`, so the answer is the same on Symfony 7.4 and 8.x. The
+controller and the services it injects are built before the gate decides, as in
+Symfony, so a constructor must do no work with effects. A login path that starts with `/` is relative to
 the application entry point and gets the request's base URL; a value with a
 scheme and a host is used as given.
 
@@ -984,7 +990,10 @@ for a route closure.
   absolute and has the scheme, host and port of the request, and then only its
   path and query, which must be a local path (one leading `/`, no `//`, no `\`,
   no control character); anything else goes to `$fallback`. The 303 after a
-  failed validation applies the same rule.
+  failed validation applies the same rule, and its fallback is `/` with no base
+  path. Behind a proxy that ends TLS without trusted proxies the request has the
+  `http` scheme while the `Referer` has `https`, so every `Referer` goes to the
+  fallback: safe, and fixed by configuring the trusted proxies.
   `render()` is not part of the base: each host adapter renders its own way.
 - `setContainer()` (`#[Required]`) only stores the container and returns the
   previous one, as Symfony's; `ContainerAwareInterface::setContainer()` has

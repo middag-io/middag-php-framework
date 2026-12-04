@@ -32,7 +32,7 @@ Routing, auth requirements and route middleware are declared as PHP attributes o
 
 - **Route.** The route is Symfony's `#[Route]` (FW-001). The framework adds no routing attribute of its own.
 - **Auth.** `#[Auth]` carries `login`, `capabilities`, `context`, `instanceId` and `requirements`. It is repeatable. Declarations on the class, its ancestors, its traits and the method are joined, and every requirement must be granted. The semantics, the default for an undeclared route and the failure modes live in FW-020. The scope that a requirement carries is fixed in FW-018.
-- **Middleware.** `#[Middleware]` declares route middleware. It runs after the access decision and before argument resolution (refusal phase) and on the response (response phase), as FW-001 fixes. Middleware are class-strings resolved through the `middag.route_middleware` locator, with no `new` fallback. A `#[Middleware]` class that does not exist, does not implement `RouteMiddlewareInterface` or is not in that locator fails at boot, when the routes load, with a `LogicException` that names the route and the class (FW-001). It is never skipped and never found out on the first request. Only a route added after the compile reaches the runtime, where the same `LogicException` aborts the request.
+- **Middleware.** `#[Middleware]` declares route middleware. It runs after the access decision and before argument resolution (refusal phase) and on the response (response phase), as FW-001 fixes. Middleware are class-strings resolved through the `middag.route_middleware` locator, with no `new` fallback. A `#[Middleware]` class that does not exist, does not implement `RouteMiddlewareInterface` or is not in that locator fails at boot, when the routes load, with a `LogicException` that names the route and the class (FW-001). It is never skipped and never found out on the first request. Only a route added after the compile reaches the runtime, where the same `LogicException` aborts the request. The attribute targets classes, methods and functions, and the kernel refuses it on a function handler (a closure, a first-class callable or a named function routed by its name) with its own message, because route middleware is read from controller actions only. Without the function target PHP would raise its own attribute-target `Error` instead, which says less about the cause.
 - **Capability checks.** The framework calls the host's `CapabilityCheckerInterface` (FW-020). It does not call a kernel hook that a host overrides.
 - **No Symfony firewall.** The framework does not use the firewall, the voters, `#[IsGranted]` or `AccessListener` of `symfony/security-http`. It uses `symfony/security-csrf` for the CSRF token manager only (FW-021).
 - **Stage order.** Access decision, then route middleware, then arguments, then the action (FW-020).
@@ -74,12 +74,12 @@ Other exceptions:
 | Clause | Test | State |
 |---|---|---|
 | Declarations are joined across class, ancestors, traits and method | tests/Http/AuthResolutionTest (threeLevelsInheritTheTopLoginAndCapabilities) | coded |
-| `#[Auth]` is repeatable | tests/Http/Attribute/AuthTest (isRepeatableAndTargetsFunctions) | planned |
-| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest (anUnresolvableMiddlewareClassFailsAtBoot) | planned |
-| The access decision runs before the middleware and the arguments | tests/Http/KernelListenerOrderTest (gateThenMiddlewareThenArguments) | planned |
-| Capability checks go through the host port | tests/Http/Security/AccessGateTest (everyRequirementGoesToTheCheckerAndAllMustPass) | planned |
-| The framework has no `#[IsGranted]` reader and no firewall | tests/Http/Security/NoSymfonyFirewallTest (noClassOfTheFrameworkUsesTheSecurityHttpFirewall) | planned |
-| `#[Auth]` has none of the arguments listed above | tests/Http/Attribute/AuthTest (hasNoIsGrantedOnlyArguments) | planned |
+| `#[Auth]` is repeatable | tests/Http/Attribute/AuthTest (isRepeatableAndTargetsFunctions) | implemented |
+| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest (anUnknownMiddlewareFailsNamingTheRouteAndTheId, aClassThatIsNotARouteMiddlewareFailsNamingTheRouteAndTheClass, aMiddlewareThatIsNotAServiceFailsNamingTheRouteAndTheClass) | implemented |
+| The access decision runs before the middleware and the arguments | tests/Http/KernelListenerOrderTest (gateThenMiddlewareThenArguments) | implemented |
+| Capability checks go through the host port | tests/Http/Security/AccessGateTest (everyRequirementGoesToTheCheckerAndAllMustPass) | implemented |
+| The framework has no `#[IsGranted]` reader and no firewall | tests/Http/Security/NoSymfonyFirewallTest (noClassOfTheFrameworkUsesTheSecurityHttpFirewall) | implemented |
+| `#[Auth]` has none of the arguments listed above | tests/Http/Attribute/AuthArgumentsTest (hasNoIsGrantedOnlyArguments) | implemented |
 
 ## Consumer impact
 
