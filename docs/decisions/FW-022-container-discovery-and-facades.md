@@ -177,7 +177,7 @@ Without a swap, the accessor resolves to the same shared instance on every call.
 2. clears the slot as `clearResolvedInstances()` does: its cached instances, and the swaps made through it, which leave the registry of the previous container;
 3. binds the new container.
 
- `FrameworkDefaults` tags the logger `middag.host_entry`, so it is readable by id. Binding the same container again, or `null`, clears nothing and logs nothing; a caller that unbinds calls `clearResolvedInstances()` first.
+`FrameworkDefaults` tags the logger `middag.host_entry`, so it is readable by id. Binding the same container again, or `null`, clears nothing and logs nothing; a caller that unbinds calls `clearResolvedInstances()` first.
 
 **Magic calls.** `__callStatic()` forwards to a public method of the root. A method that is missing or not public goes to the root's `__call()` when it has one. Without `__call()`, it throws `BadMethodCallException`, never a visibility `Error`.
 
