@@ -26,7 +26,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\EventListener\ControllerAttributesListener;
+use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -90,15 +90,16 @@ final class KernelControllerReturnTest extends TestCase
     }
 
     /**
-     * A `void` action is Symfony's call: 8.x answers 204 for it, 7.4 treats it
-     * as a forgotten return. The framework adds nothing on top.
+     * A `void` action is Symfony's call: 8.2 and later answer 204 for it,
+     * 7.4 and 8.1 treat it as a forgotten return. The framework adds nothing
+     * on top.
      */
     #[Test]
     public function aVoidActionFollowsSymfony(): void
     {
         $response = $this->call('declaredVoid', true);
 
-        if (class_exists(ControllerAttributesListener::class)) {
+        if (version_compare(Kernel::VERSION, '8.2', '>=')) {
             self::assertSame(204, $response->getStatusCode());
 
             return;
