@@ -88,13 +88,13 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | A form hydrates, validates and exposes only its declared fields | `tests/Form/AbstractFormTest` | coded |
 | `FormValidator` enforces required, length, pattern and custom constraints; a field is optional by default; `NotBlank` makes it required | `tests/Form/FormValidatorTest` | coded |
 | `FieldSchemaReader` builds the schema from `#[Field]` properties and the validator enforces their constraints | `tests/Form/FieldSchemaReaderTest` | coded |
-| `FieldSchemaReader` names a field by `#[SerializedName]`, then snake_case, and `#[MapRequestPayload]` reads the same name | `tests/Form/FieldSchemaReaderTest` (`serializedName`) | planned |
+| `FieldSchemaReader` names a field by `#[SerializedName]`, then snake_case, and `#[MapRequestPayload]` reads the same name | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | implemented |
 | A constraint that needs the object runs for a mapped DTO and is left out of the form | `tests/Form/FieldSchemaReaderTest` | coded |
-| A mapped DTO is validated before the action and a failure is the shared error | `tests/Http/ArgumentResolver/RequestPayloadMappingTest` | planned |
-| One error shape: 422 body, or flash and 303; same messages in both | `tests/Http/EventListener/ValidationFailedListenerTest`, `tests/Http/Validation/ValidationErrorBagTest` | planned |
+| A mapped DTO is validated before the action and a failure is the shared error | `tests/Http/ArgumentResolver/RequestPayloadMappingTest` | implemented |
+| One error shape: 422 body, or flash and 303; same messages in both | `tests/Http/EventListener/ValidationFailedListenerTest`, `tests/Http/Validation/ValidationErrorBagTest` | implemented |
 | An invalid form stays in its state and does not throw | `tests/Http/FormSubmissionKernelTest` | coded |
 | A form request validates through `rules()` and throws the validation exception | `tests/Http/Request/AbstractFormRequestTest` | coded |
-| A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | planned |
+| A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | implemented |
 | Conditional behaviour is schema data | `tests/Form/ConditionEvaluatorTest` | coded |
 | The lifecycle, field catalog and escalation rules are documented | `docs-middag-dev:docs/framework/reference/form-lifecycle-and-validation.md` | coded |
 

@@ -293,7 +293,7 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 | Clause | Test | State |
 |---|---|---|
 | The kernel uses the Symfony `ArgumentResolver`; the list and priorities are the table above; no resolver reads a service by id from the full container | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` | implemented |
-| A product resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | planned |
+| A product resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | implemented |
 | `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`valueResolverPinsAndDisablesAResolverPerArgument`) | implemented |
 | Route scalars: `06` is `6`, `abc` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | implemented |
 | `InertiaValueResolver` returns the entry point, also for a closure | `tests/Http/ArgumentResolver/InertiaValueResolverTest` | implemented |
@@ -301,25 +301,25 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 | `FormRequestValueResolver`: service with dependencies, `initialize()`, `validate()`, near miss | `tests/Http/ArgumentResolver/FormRequestValueResolverTest` | implemented |
 | A form that is invalid stays in its state and does not throw | `tests/Http/FormSubmissionKernelTest` | coded |
 | `#[MapRequestPayload]` reads the body only; `#[MapQueryString]` reads the query only; snake_case names; `#[SerializedName]` wins; JSON, form and 415 for XML | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` | implemented |
-| `#[MapUploadedFile]` maps a named upload and a list | `tests/Http/ArgumentResolver/MapUploadedFileTest` | planned |
-| `SerializerFactory::create()` takes encoders; the request serializer decodes JSON and refuses XML with 415; the Inertia serializer has none | `tests/Http/Serializer/SerializerFactoryTest` | planned |
+| `#[MapUploadedFile]` maps a named upload and a list | `tests/Http/ArgumentResolver/MapUploadedFileTest` | implemented |
+| `SerializerFactory::create()` takes encoders; the request serializer decodes JSON and refuses XML with 415; the Inertia serializer has none | `tests/Http/Serializer/SerializerFactoryTest` | implemented |
 | `InertiaValueResolver` resolves only classes tagged `middag.inertia_entry` | `tests/Http/ArgumentResolver/InertiaValueResolverTest` (`taggedOnly`) | implemented |
 | The mapping gives the same result on 7.4 and 8.1, apart from the listed differences | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` (the case table of Symfony's `RequestPayloadValueResolverTest` on 7.4 and 8.1) | implemented |
 | A 422 from `#[Map*]` is the JSON 422 body, or the Inertia flash and a 303 back; another status passes through; a 400 is not converted | `tests/Http/EventListener/ValidationFailedListenerTest` | implemented |
-| The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | planned |
+| The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | implemented |
 | A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | planned |
-| `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | planned |
+| `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | implemented |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
-| `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | planned |
+| `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | implemented |
 | `AbstractFormRequest`: malformed JSON is a 400, an empty body falls back to the query | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | Every controller is a tagged service; discovery, `#[AsController]`, `#[Route]` and `ControllerInterface` add the tag | `tests/Kernel/ControllerRegistrationTest` | implemented |
-| A routed controller that is not a service fails at route load, with a `LogicException` that names the class (the load-time check, not the resolver's); a static action fails the same way | `tests/Http/Routing/UnregisteredControllerTest` (`unregisteredClass`, `staticAction`) | planned |
+| A routed controller that is not a service fails at route load, with a `LogicException` that names the class (the load-time check, not the resolver's); a static action fails the same way | `tests/Http/Routing/UnregisteredControllerTest` (`unregisteredClass`, `staticAction`) | implemented |
 | The controller resolver refuses an unregistered class (the clause lives in FW-001); a static action never reaches the resolver because the route loader refuses it | `tests/Http/Controller/LocatorControllerResolverTest` | implemented |
 | A service argument reaches an action through the argument locator; a closure or an unregistered controller with a service argument is an explicit `LogicException` that names the class and the argument; a closure with `#[Map*]`, the request and route values works | `tests/Http/ArgumentResolver/ServiceArgumentRegistrationTest` | implemented |
 | Argument resolution runs after the access gate: a refused request is not parsed | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`aRequestRefusedOnKernelControllerNeverReachesAnyResolverOrParsesTheBody`) | implemented |
 | The form engine: `required` is false by default, `NotBlank` makes a field required | `tests/Form/FormValidatorTest` | coded |
 | Hydrate, validate and read the declared fields of a form | `tests/Form/AbstractFormTest` | coded |
-| `#[Field]` names follow `#[SerializedName]`, then snake_case | `tests/Form/FieldSchemaReaderTest` (`serializedName`) | planned |
+| `#[Field]` names follow `#[SerializedName]`, then snake_case | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | implemented |
 
 ## Consumer impact
 
