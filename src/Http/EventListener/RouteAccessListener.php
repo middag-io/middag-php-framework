@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\EventListener;
 use LogicException;
 use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
+use Middag\Framework\Exception\MiddagCsrfTokenMismatchException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Security\AccessGate;
@@ -44,6 +45,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * | `LoginRequired`, browser | 303 to the login URL, the requested page saved in {@see TargetPath} |
  * | `LoginRequired`, no authenticator bound | 401 for every client, never a redirect |
  * | `CapabilityDenied` | {@see MiddagAuthorizationException} (403) |
+ * | `CsrfRejected` | {@see MiddagCsrfTokenMismatchException} (403, code `csrf_token_mismatch`) |
  *
  * Every refusal, a redirect or a 401/403 exception, answers through
  * {@see RefuseController}, so the arguments of the refused action are never
@@ -90,6 +92,11 @@ final readonly class RouteAccessListener
 
             case AccessOutcome::CapabilityDenied:
                 RefuseController::fail($event, new MiddagAuthorizationException('Access denied.'));
+
+                return;
+
+            case AccessOutcome::CsrfRejected:
+                RefuseController::fail($event, new MiddagCsrfTokenMismatchException('CSRF token mismatch.'));
 
                 return;
 

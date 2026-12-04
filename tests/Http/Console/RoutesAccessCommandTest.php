@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Console;
 
+use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Console\RoutesAccessCommand;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\HttpKernelFactory;
@@ -132,6 +133,67 @@ final class RoutesAccessCommandTest extends TestCase
         self::assertSame(RoutesAccessCommand::class, $definition->getClass());
         self::assertSame([['command' => 'middag:routes:access']], $definition->getTag('console.command'));
         self::assertTrue($definition->getArgument('$authenticatorBound'), 'the command knows an authenticator is bound');
+    }
+
+    #[Test]
+    public function theCsrfColumnIsCheckedExemptOrNone(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('checked', new Route('/checked', ['_controller' => [AccessMatrixController::class, 'login']]));
+        $routes->add('exempt', new Route('/hook', ['_controller' => #[Csrf(disabled: true)] static fn (): null => null]));
+
+        $byName = static function (array $rows): array {
+            $byName = [];
+
+            foreach ($rows as $row) {
+                $byName[$row->name] = $row->csrf;
+            }
+
+            return $byName;
+        };
+
+        self::assertSame(['checked' => 'checked', 'exempt' => 'exempt'], $byName(RouteAccessReport::fromRoutes($routes, new AccessRequirementReader(), true)), 'an authenticator is bound');
+        self::assertSame(['checked' => 'checked', 'exempt' => 'exempt'], $byName(RouteAccessReport::fromRoutes($routes, new AccessRequirementReader(), false, true)), 'a session alone is enough');
+        self::assertSame(['checked' => 'none', 'exempt' => 'none'], $byName(RouteAccessReport::fromRoutes($routes, new AccessRequirementReader(), false, false)), 'no authenticator and no session: no CSRF step');
+    }
+
+    #[Test]
+    public function theCsrfColumnIsInTheJsonAndTheTable(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('exempt', new Route('/hook', ['_controller' => #[Csrf(disabled: true)] static fn (): null => null]));
+
+        $tester = new CommandTester(new RoutesAccessCommand($routes, new AccessRequirementReader(), false, true));
+
+        $tester->execute(['--format' => 'json']);
+        self::assertSame('exempt', json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR)['routes'][0]['csrf']);
+
+        $tester->execute([]);
+        self::assertStringContainsString('CSRF', $tester->getDisplay());
+        self::assertStringContainsString('exempt', $tester->getDisplay());
+    }
+
+    #[Test]
+    public function strictPrintsTheExemptRoutesAndDoesNotFailForThem(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('webhook', new Route('/hook', ['_controller' => #[Csrf(disabled: true)] static fn (): null => null]));
+        $routes->add('login', new Route('/login-area', ['_controller' => [AccessMatrixController::class, 'login']]));
+
+        $tester = new CommandTester(new RoutesAccessCommand($routes, new AccessRequirementReader(), true, true));
+
+        $exit = $tester->execute(['--strict' => true, '--format' => 'json']);
+
+        self::assertStringContainsString('CSRF exempt: webhook (/hook)', $tester->getDisplay());
+        self::assertStringNotContainsString('CSRF exempt: login', $tester->getDisplay());
+        self::assertSame(1, $exit, 'the closure declares no access, so it depends on the default; the exemption alone does not fail');
+
+        $explicit = new RouteCollection();
+        $explicit->add('login', new Route('/login-area', ['_controller' => [AccessMatrixController::class, 'login']]));
+
+        $tester = new CommandTester(new RoutesAccessCommand($explicit, new AccessRequirementReader(), true, true));
+        self::assertSame(0, $tester->execute(['--strict' => true]));
+        self::assertStringNotContainsString('CSRF exempt', $tester->getDisplay());
     }
 
     private function tester(bool $authenticatorBound): CommandTester

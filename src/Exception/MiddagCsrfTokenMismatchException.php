@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Exception;
+
+/**
+ * The request carries no CSRF token, or one that does not validate, or comes
+ * from another origin.
+ *
+ * It is a 403 with the envelope code `csrf_token_mismatch`; the framework does
+ * not answer 419. The access gate raises it through the route access listener,
+ * so the response goes through the exception renderer on every target.
+ *
+ * @api
+ */
+final class MiddagCsrfTokenMismatchException extends MiddagAuthorizationException
+{
+    /** The `error` code of the envelope, a row of the one code table. */
+    public const string ERROR_CODE = 'csrf_token_mismatch';
+
+    public function getErrorCode(): string
+    {
+        return self::ERROR_CODE;
+    }
+}

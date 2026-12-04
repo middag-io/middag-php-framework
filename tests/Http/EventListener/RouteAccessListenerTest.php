@@ -19,11 +19,13 @@ use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Security\TargetPath;
 use Middag\Framework\Tests\Http\Fixture\AccessMatrixController;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
+use Middag\Framework\Tests\Http\Support\StubCsrfVerifier;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -176,6 +178,31 @@ final class RouteAccessListenerTest extends TestCase
 
         $json = $this->send('capability', authenticator: new StubAuthenticator(true), checker: new StubCapabilityChecker([]), headers: ['Accept' => 'application/json']);
         self::assertSame('forbidden', json_decode((string) $json->getBody(), true)['error'] ?? null);
+    }
+
+    #[Test]
+    public function aCsrfRefusalIsA403WithTheCsrfTokenMismatchCode(): void
+    {
+        foreach ([['Accept', 'application/json'], ['Accept', 'text/html'], ['X-Inertia', 'true']] as [$header, $value]) {
+            $request = Request::create('/login-action', 'POST');
+            $request->headers->set($header, $value);
+
+            $response = $this->harness('login', new StubAuthenticator(true), configure: static function (ContainerBuilder $container): void {
+                $container->register(CsrfTokenVerifierInterface::class, StubCsrfVerifier::class)->setArguments([false]);
+            })->handleRequest($request);
+
+            self::assertSame(403, $response->getStatusCode(), $header . ': ' . $value);
+            self::assertSame('', $response->headers->get('Location', ''), 'never a redirect');
+        }
+
+        $request = Request::create('/login-action', 'POST');
+        $request->headers->set('Accept', 'application/json');
+
+        $json = $this->harness('login', new StubAuthenticator(true), configure: static function (ContainerBuilder $container): void {
+            $container->register(CsrfTokenVerifierInterface::class, StubCsrfVerifier::class)->setArguments([false]);
+        })->handleRequest($request);
+
+        self::assertSame('csrf_token_mismatch', json_decode((string) $json->getContent(), true)['error'] ?? null);
     }
 
     #[Test]

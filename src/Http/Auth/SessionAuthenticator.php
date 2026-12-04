@@ -14,17 +14,22 @@ namespace Middag\Framework\Http\Auth;
 
 use InvalidArgumentException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
-use Middag\Framework\Http\Contract\SessionInterface;
+use Symfony\Component\HttpFoundation\Session\SessionInterface;
+use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
 
 /**
  * Session-backed authenticator — the batteries-included {@see AuthenticatorInterface}.
  *
  * Persists the authenticated identity under a single reserved session key;
- * login rotates the session id and logout invalidates the session. Holds
+ * login migrates the session and logout invalidates it, and both clear the
+ * CSRF token storage, as Symfony's `SessionAuthenticationStrategy` does. Holds
  * no credential logic: the application verifies the password (or token, OIDC,
  * …) against its own user store, then calls {@see self::login()} with the
- * resolved id. Swap the {@see SessionInterface} backend (native vs in-memory)
- * without touching this class.
+ * resolved id. The session is the Symfony {@see SessionInterface}; the storage
+ * backend (native, mock) is chosen by the composition.
+ *
+ * This is the standalone path only. A host rotates its own session and token
+ * and does not use this class.
  *
  * @api
  */
@@ -37,6 +42,7 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
 
     public function __construct(
         private SessionInterface $session,
+        private ClearableTokenStorageInterface $csrfStorage,
         private string $loginPath = '/login',
     ) {}
 
@@ -49,10 +55,11 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
             throw new InvalidArgumentException('The user id of a login cannot be an empty string.');
         }
 
-        // Rotate the session id before persisting the identity to defeat
-        // session fixation: any id fixed by an attacker pre-login must not
-        // carry over into the authenticated session.
-        $this->session->regenerate();
+        // Migrate the session (new id, old one destroyed) before persisting
+        // the identity to defeat session fixation, and drop the CSRF tokens so
+        // a token read before the login does not validate after it.
+        $this->session->migrate(true);
+        $this->csrfStorage->clear();
 
         $this->session->set(self::SESSION_KEY, [
             'id' => $userId,
@@ -62,7 +69,8 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
 
     /**
      * Invalidate the whole session, as Symfony's logout does by default
-     * (Session::invalidate(): clear, then migrate to a new id).
+     * (Session::invalidate(): clear, then migrate to a new id), then clear the
+     * CSRF tokens.
      *
      * Dropping only the identity would leave the previous user's flash
      * messages, CSRF token and any other data readable under the same id.
@@ -71,8 +79,8 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
      */
     public function logout(): void
     {
-        $this->session->clear();
-        $this->session->regenerate();
+        $this->session->invalidate();
+        $this->csrfStorage->clear();
     }
 
     public function check(): bool

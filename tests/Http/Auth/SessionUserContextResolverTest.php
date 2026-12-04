@@ -13,9 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Auth;
 
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Auth\SessionUserContextResolver;
-use Middag\Framework\Http\Session\ArraySession;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +28,7 @@ final class SessionUserContextResolverTest extends TestCase
     #[Test]
     public function satisfiesTheBusContract(): void
     {
-        $resolver = new SessionUserContextResolver(new SessionAuthenticator(new ArraySession()));
+        $resolver = new SessionUserContextResolver(StandaloneSession::authenticator());
 
         $this->assertInstanceOf(UserContextResolverInterface::class, $resolver);
     }
@@ -37,7 +36,7 @@ final class SessionUserContextResolverTest extends TestCase
     #[Test]
     public function returnsNullWhenUnauthenticated(): void
     {
-        $resolver = new SessionUserContextResolver(new SessionAuthenticator(new ArraySession()));
+        $resolver = new SessionUserContextResolver(StandaloneSession::authenticator());
 
         $this->assertNull($resolver->getCurrentUserId());
     }
@@ -45,7 +44,7 @@ final class SessionUserContextResolverTest extends TestCase
     #[Test]
     public function returnsAuthenticatedUserId(): void
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login(1234);
 
         $this->assertSame(1234, (new SessionUserContextResolver($auth))->getCurrentUserId());
@@ -54,7 +53,7 @@ final class SessionUserContextResolverTest extends TestCase
     #[Test]
     public function keepsAStringIdAsAString(): void
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login('0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44');
 
         $this->assertSame('0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44', (new SessionUserContextResolver($auth))->getCurrentUserId());

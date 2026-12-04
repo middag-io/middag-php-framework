@@ -14,9 +14,8 @@ namespace Middag\Framework\Tests\Http\Auth;
 
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
-use Middag\Framework\Http\Session\ArraySession;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -39,7 +38,7 @@ final class SessionCapabilityCheckerTest extends TestCase
     #[Test]
     public function deniesAnAnonymousCaller(): void
     {
-        $checker = new SessionCapabilityChecker(new SessionAuthenticator(new ArraySession()));
+        $checker = new SessionCapabilityChecker(StandaloneSession::authenticator());
 
         $this->assertFalse($checker->isGranted(CapabilityRequirement::from('reports.view')));
     }
@@ -68,7 +67,7 @@ final class SessionCapabilityCheckerTest extends TestCase
     #[Test]
     public function deniesWhenTheSessionListsNoCapabilities(): void
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login(1);
 
         $this->assertFalse((new SessionCapabilityChecker($auth))->isGranted(CapabilityRequirement::from('reports.view')));
@@ -83,7 +82,7 @@ final class SessionCapabilityCheckerTest extends TestCase
      */
     private function checkerFor(array $keys): SessionCapabilityChecker
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login(1, ['capabilities' => $keys]);
 
         return new SessionCapabilityChecker($auth);

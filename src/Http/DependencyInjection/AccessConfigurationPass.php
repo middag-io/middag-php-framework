@@ -19,11 +19,14 @@ use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
 use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use ReflectionClass;
 use ReflectionMethod;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 use Throwable;
 
 /**
@@ -43,7 +46,15 @@ use Throwable;
  *   one bound, or `RequireLogin` without one. The default is the
  *   `middag.access_default` parameter when the composition set it (an
  *   {@see AccessDefault} or a case name), else the value the access gate was
- *   registered with.
+ *   registered with;
+ * - the CSRF step applies ({@see AccessGate::csrfApplies()}: an authenticator or
+ *   a session is bound) and no {@see CsrfTokenVerifierInterface} definition or
+ *   alias exists.
+ *
+ * It also gives the gate and the console command the values only the compiled
+ * container knows: the default, the CSRF verifier and whether a session is bound
+ * (the gate definition's `$sessionBound` argument, or the parameter that
+ * {@see CsrfServices} sets).
  *
  * It runs in `TYPE_BEFORE_OPTIMIZATION` at priority 0: after the
  * autoconfiguration passes that tag the controllers, and before the passes that
@@ -68,8 +79,11 @@ final class AccessConfigurationPass implements CompilerPassInterface
         $authenticator = $container->has(AuthenticatorInterface::class);
         $checker = $container->has(CapabilityCheckerInterface::class);
 
+        $sessionBound = $this->sessionBound($container);
+
         $this->checkDefault($container, $authenticator);
-        $this->bindDerivedValues($container, $authenticator);
+        $this->checkCsrfVerifier($container, $authenticator, $sessionBound);
+        $this->bindDerivedValues($container, $authenticator, $sessionBound);
 
         $reader = new AccessRequirementReader();
 
@@ -123,6 +137,32 @@ final class AccessConfigurationPass implements CompilerPassInterface
         }
     }
 
+    /**
+     * The one condition lives in {@see AccessGate::csrfApplies()}; this only
+     * asks it and names the missing port.
+     */
+    private function checkCsrfVerifier(ContainerBuilder $container, bool $authenticator, bool $sessionBound): void
+    {
+        if (AccessGate::csrfApplies($authenticator, $sessionBound) && !$container->has(CsrfTokenVerifierInterface::class)) {
+            throw new LogicException(sprintf('The CSRF step applies (%s) but no %s is bound, so every unsafe request would be refused; bind one, or call the session registration, which binds the Symfony verifier.', $authenticator ? 'an authenticator is bound' : 'a session is bound', CsrfTokenVerifierInterface::class));
+        }
+    }
+
+    /**
+     * Whether a session is bound: the `$sessionBound` argument of the gate
+     * definition, or the parameter the session registration sets.
+     */
+    private function sessionBound(ContainerBuilder $container): bool
+    {
+        if ($container->hasDefinition(HttpKernelFactory::ACCESS_GATE_ID)
+            && true === ($container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArguments()['$sessionBound'] ?? false)) {
+            return true;
+        }
+
+        return $container->hasParameter(CsrfServices::SESSION_BOUND_PARAMETER)
+            && true === $container->getParameter(CsrfServices::SESSION_BOUND_PARAMETER);
+    }
+
     private function declaredDefault(ContainerBuilder $container): ?AccessDefault
     {
         if ($container->hasParameter(self::DEFAULT_PARAMETER)) {
@@ -165,16 +205,19 @@ final class AccessConfigurationPass implements CompilerPassInterface
      * known. Derive their values again from the container as it is when this
      * pass runs, so a port bound after the registration is seen.
      */
-    private function bindDerivedValues(ContainerBuilder $container, bool $authenticator): void
+    private function bindDerivedValues(ContainerBuilder $container, bool $authenticator, bool $sessionBound): void
     {
         if ($container->hasDefinition(HttpKernelFactory::ACCESS_GATE_ID)) {
             $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)
-                ->setArgument('$default', AccessDefault::forAuthenticator($authenticator));
+                ->setArgument('$default', AccessDefault::forAuthenticator($authenticator))
+                ->setArgument('$csrf', new Reference(CsrfTokenVerifierInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
+                ->setArgument('$sessionBound', $sessionBound);
         }
 
         if ($container->hasDefinition(HttpKernelFactory::ROUTES_ACCESS_COMMAND_ID)) {
             $container->getDefinition(HttpKernelFactory::ROUTES_ACCESS_COMMAND_ID)
-                ->setArgument('$authenticatorBound', $authenticator);
+                ->setArgument('$authenticatorBound', $authenticator)
+                ->setArgument('$sessionBound', $sessionBound);
         }
     }
 

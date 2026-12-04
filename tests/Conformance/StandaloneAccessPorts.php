@@ -19,16 +19,22 @@ use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
-use Middag\Framework\Http\Session\ArraySession;
+use Middag\Framework\Http\Security\CsrfTokenVerifierFactory;
+use Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
 
 /**
  * The standalone runtime's own ports, for the conformance kit: the session
- * authenticator over an in-memory session and the session capability checker.
+ * authenticator over an in-memory session, the session capability checker and the Symfony
+ * CSRF verifier over the same session.
  */
 trait StandaloneAccessPorts
 {
     private ?SessionAuthenticator $standaloneAuthenticator = null;
+
+    private ?Session $standaloneSession = null;
 
     protected function createGate(
         ?AuthenticatorInterface $authenticator = null,
@@ -38,12 +44,14 @@ trait StandaloneAccessPorts
             $authenticator,
             $capabilities,
             AccessDefault::forAuthenticator($authenticator instanceof AuthenticatorInterface),
+            null,
+            new SymfonyCsrfTokenVerifier(new CsrfTokenVerifierFactory(StandaloneSession::storage($this->standaloneSession()))),
         );
     }
 
     protected function authenticator(): AuthenticatorInterface
     {
-        return $this->standaloneAuthenticator ??= new SessionAuthenticator(new ArraySession());
+        return $this->standaloneAuthenticator ??= StandaloneSession::authenticator($this->standaloneSession());
     }
 
     protected function capabilityChecker(): CapabilityCheckerInterface
@@ -69,5 +77,10 @@ trait StandaloneAccessPorts
     protected function request(string $method): Request
     {
         return Request::create('/resource', $method);
+    }
+
+    private function standaloneSession(): Session
+    {
+        return $this->standaloneSession ??= StandaloneSession::session();
     }
 }

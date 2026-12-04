@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Response;
 
+use Middag\Framework\Exception\MiddagCsrfTokenMismatchException;
 use Middag\Framework\Http\Controller\ApiResponses;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Symfony\Component\HttpFoundation\Request;
@@ -49,10 +50,11 @@ final class ErrorEnvelope
     public const string HTTP_ERROR = 'http_error';
 
     /**
-     * Reserved for the 403 of a request whose CSRF token does not match. No
-     * status maps to it: the CSRF check writes it explicitly.
+     * The 403 of a request whose CSRF token is missing or does not match. No
+     * status maps to it: {@see MiddagCsrfTokenMismatchException} declares it
+     * through `getErrorCode()`, which the renderer honours on a 4xx.
      */
-    public const string CSRF_TOKEN_MISMATCH = 'csrf_token_mismatch';
+    public const string CSRF_TOKEN_MISMATCH = MiddagCsrfTokenMismatchException::ERROR_CODE;
 
     /**
      * The requests dispatched by a kernel running with debug on. Weak keys:

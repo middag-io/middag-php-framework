@@ -17,8 +17,10 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
+use Middag\Framework\Http\DependencyInjection\CsrfServices;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Tests\Http\Fixture\AccessMatrixController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
@@ -26,12 +28,14 @@ use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Fixture\PlainActionController;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
+use Middag\Framework\Tests\Http\Support\StubCsrfVerifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * The boot check: an action that declares access no bound port can decide
@@ -156,6 +160,7 @@ final class AccessConfigurationPassTest extends TestCase
         self::assertSame(AccessDefault::Public, $gate->getArgument('$default'), 'nothing was bound at the registration');
 
         $container->register(AuthenticatorInterface::class, StubAuthenticator::class);
+        $container->register(CsrfTokenVerifierInterface::class, StubCsrfVerifier::class);
         (new AccessConfigurationPass())->process($container);
 
         self::assertSame(AccessDefault::RequireLogin, $gate->getArgument('$default'));
@@ -209,10 +214,69 @@ final class AccessConfigurationPassTest extends TestCase
         (new AccessConfigurationPass())->process($container);
     }
 
+    #[Test]
+    public function failsWithoutACsrfVerifier(): void
+    {
+        $container = $this->container(PlainActionController::class, authenticator: true, csrf: false);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/' . preg_quote(CsrfTokenVerifierInterface::class, '/') . '/');
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    public function aBoundSessionAloneNeedsAVerifierToo(): void
+    {
+        $container = $this->container(PlainActionController::class);
+        $container->setParameter(CsrfServices::SESSION_BOUND_PARAMETER, true);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/a session is bound.*' . preg_quote(CsrfTokenVerifierInterface::class, '/') . '/');
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    public function theSessionBoundArgumentOfTheGateCountsAsABoundSession(): void
+    {
+        $container = $this->container(PlainActionController::class);
+        $container->setDefinition(HttpKernelFactory::ACCESS_GATE_ID, new Definition('stdClass', ['$sessionBound' => true]));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/' . preg_quote(CsrfTokenVerifierInterface::class, '/') . '/');
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function noAuthenticatorAndNoSessionNeedsNoVerifier(): void
+    {
+        (new AccessConfigurationPass())->process($this->container(PlainActionController::class));
+    }
+
+    #[Test]
+    public function theGateGetsTheVerifierAndTheSessionFlagFromTheCompiledContainer(): void
+    {
+        $container = new ContainerBuilder();
+        HttpKernelFactory::register($container);
+        $container->register(AuthenticatorInterface::class, StubAuthenticator::class);
+        $container->register(CsrfTokenVerifierInterface::class, StubCsrfVerifier::class);
+        $container->setParameter(CsrfServices::SESSION_BOUND_PARAMETER, true);
+
+        (new AccessConfigurationPass())->process($container);
+
+        $gate = $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID);
+        self::assertTrue($gate->getArgument('$sessionBound'));
+        self::assertInstanceOf(Reference::class, $gate->getArgument('$csrf'));
+        self::assertSame(CsrfTokenVerifierInterface::class, (string) $gate->getArgument('$csrf'));
+    }
+
     /**
      * @param class-string $controller
      */
-    private function container(string $controller, bool $authenticator = false, bool $checker = false): ContainerBuilder
+    private function container(string $controller, bool $authenticator = false, bool $checker = false, bool $csrf = true): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->register($controller, $controller)->addTag(ControllerLocatorPass::TAG);
@@ -223,6 +287,10 @@ final class AccessConfigurationPassTest extends TestCase
 
         if ($checker) {
             $container->register(CapabilityCheckerInterface::class, StubCapabilityChecker::class);
+        }
+
+        if ($authenticator && $csrf) {
+            $container->register(CsrfTokenVerifierInterface::class, StubCsrfVerifier::class);
         }
 
         return $container;

@@ -15,10 +15,9 @@ namespace Middag\Framework\Tests\Http;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Cors;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Controller\AbstractController;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -90,7 +89,7 @@ final class ErrorResponseHeadersTest extends TestCase
             ->route('secret', '/secret', [ErrorHeadersProbe::class, 'secret'], ['GET'])
             ->route('invalid', '/invalid', [ErrorHeadersProbe::class, 'invalid'], ['GET'])
             ->route('broken', '/broken', [ErrorHeadersProbe::class, 'broken'], ['GET'])
-            ->authenticator(new SessionAuthenticator(new ArraySession()))
+            ->authenticator(StandaloneSession::authenticator())
             ->handle((new ServerRequest('GET', $path))->withHeader('Accept', 'application/json')->withHeader('Origin', self::ORIGIN));
     }
 }

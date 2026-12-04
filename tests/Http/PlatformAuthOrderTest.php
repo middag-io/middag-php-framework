@@ -12,12 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\PlatformAuthController;
 use Middag\Framework\Tests\Http\Fixture\PlatformCheckOptOut;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -74,7 +73,7 @@ final class PlatformAuthOrderTest extends TestCase
     private function dispatch(string $action): array
     {
         // A logged-in user: the gate fails closed without an authenticator.
-        $authenticator = new SessionAuthenticator(new ArraySession());
+        $authenticator = StandaloneSession::authenticator();
         $authenticator->login(42);
 
         $harness = KernelHarness::create()

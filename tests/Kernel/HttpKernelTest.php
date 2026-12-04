@@ -20,7 +20,6 @@ use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Psr15\Psr15RequestHandler;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\AuthPolicyController;
 use Middag\Framework\Tests\Http\Fixture\BogusMiddlewareController;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
@@ -29,6 +28,7 @@ use Middag\Framework\Tests\Http\Fixture\MiddlewareController;
 use Middag\Framework\Tests\Http\Fixture\OuterMiddleware;
 use Middag\Framework\Tests\Http\Fixture\PlainActionController;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -346,7 +346,7 @@ final class HttpKernelTest extends TestCase
         // A logged-out caller, no capability checker: the class-level #[Auth]
         // would refuse both, the opt-out on the action wins. The missing checker
         // is the point of the test, so the boot check, which refuses it, is off.
-        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => new SessionAuthenticator(new ArraySession())], accessBootCheck: false)
+        $response = $this->kernel($routes, [AuthPolicyController::class], instances: [AuthenticatorInterface::class => StandaloneSession::authenticator()], accessBootCheck: false)
             ->handle(new ServerRequest('GET', '/open'));
 
         self::assertSame(200, $response->getStatusCode());
@@ -440,7 +440,7 @@ final class HttpKernelTest extends TestCase
 
     private function loggedIn(): SessionAuthenticator
     {
-        $authenticator = new SessionAuthenticator(new ArraySession());
+        $authenticator = StandaloneSession::authenticator();
         $authenticator->login(42);
 
         return $authenticator;

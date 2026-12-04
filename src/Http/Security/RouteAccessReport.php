@@ -36,15 +36,16 @@ final class RouteAccessReport
 
     /**
      * @param bool $authenticatorBound whether an authenticator is bound: a route that declares nothing is then login-required, else public
+     * @param bool $sessionBound       whether a session is bound; with an authenticator it decides whether the CSRF step applies ({@see AccessGate::csrfApplies()})
      *
      * @return list<RouteAccessRow>
      */
-    public static function fromRoutes(RouteCollection $routes, AccessRequirementReader $reader, bool $authenticatorBound): array
+    public static function fromRoutes(RouteCollection $routes, AccessRequirementReader $reader, bool $authenticatorBound, bool $sessionBound = false): array
     {
         $rows = [];
 
         foreach ($routes->all() as $name => $route) {
-            $rows[] = self::row((string) $name, $route, $reader, $authenticatorBound);
+            $rows[] = self::row((string) $name, $route, $reader, $authenticatorBound, $sessionBound);
         }
 
         usort($rows, static fn (RouteAccessRow $a, RouteAccessRow $b): int => $a->name <=> $b->name);
@@ -52,7 +53,7 @@ final class RouteAccessReport
         return $rows;
     }
 
-    private static function row(string $name, Route $route, AccessRequirementReader $reader, bool $authenticatorBound): RouteAccessRow
+    private static function row(string $name, Route $route, AccessRequirementReader $reader, bool $authenticatorBound, bool $sessionBound): RouteAccessRow
     {
         $controller = $route->getDefault('_controller');
         $action = self::describe($controller);
@@ -60,7 +61,7 @@ final class RouteAccessReport
         try {
             $requirements = $reader->forCallable(self::callable($controller));
         } catch (LogicException) {
-            return new RouteAccessRow($name, $route->getPath(), $route->getMethods(), $action, 'unreadable', 'unreadable', []);
+            return new RouteAccessRow($name, $route->getPath(), $route->getMethods(), $action, 'unreadable', 'unreadable', [], 'unreadable');
         }
 
         [$access, $source] = match ($requirements->source) {
@@ -69,7 +70,13 @@ final class RouteAccessReport
             AccessSource::Undeclared => [$authenticatorBound ? 'login' : 'public', 'default'],
         };
 
-        return new RouteAccessRow($name, $route->getPath(), $route->getMethods(), $action, $access, $source, $requirements->capabilityKeys());
+        $csrf = match (true) {
+            !AccessGate::csrfApplies($authenticatorBound, $sessionBound) => RouteAccessRow::CSRF_NONE,
+            $requirements->csrfExempt => RouteAccessRow::CSRF_EXEMPT,
+            default => RouteAccessRow::CSRF_CHECKED,
+        };
+
+        return new RouteAccessRow($name, $route->getPath(), $route->getMethods(), $action, $access, $source, $requirements->capabilityKeys(), $csrf);
     }
 
     private static function callable(mixed $controller): mixed

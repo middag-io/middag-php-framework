@@ -30,7 +30,11 @@ use Symfony\Component\Routing\RouteCollection;
  * - `--changed` lists only the routes whose access changes because an
  *   authenticator is bound: every route whose source is `default`.
  * - `--strict` makes the exit status 1 when that list is not empty, so a CI job
- *   can require an explicit `#[Auth]` or `#[Auth(login: false)]` on every route.
+ *   can require an explicit `#[Auth]` or `#[Auth(login: false)]` on every route,
+ *   and prints the routes that opted out of CSRF with `#[Csrf(disabled: true)]`.
+ *
+ * The `csrf` column is `checked`, `exempt`, or `none` when no CSRF step applies
+ * (no authenticator and no session is bound).
  *
  * Registered only when `symfony/console` is installed.
  *
@@ -43,6 +47,7 @@ final class RoutesAccessCommand extends Command
         private readonly RouteCollection $routes,
         private readonly AccessRequirementReader $reader,
         private readonly bool $authenticatorBound,
+        private readonly bool $sessionBound = false,
     ) {
         parent::__construct();
     }
@@ -65,7 +70,8 @@ final class RoutesAccessCommand extends Command
             return Command::INVALID;
         }
 
-        $rows = RouteAccessReport::fromRoutes($this->routes, $this->reader, $this->authenticatorBound);
+        $rows = RouteAccessReport::fromRoutes($this->routes, $this->reader, $this->authenticatorBound, $this->sessionBound);
+        $all = $rows;
         $changed = array_values(array_filter($rows, static fn (RouteAccessRow $row): bool => $row->dependsOnTheDefault()));
 
         if (true === $input->getOption('changed')) {
@@ -79,6 +85,14 @@ final class RoutesAccessCommand extends Command
             ));
         } else {
             $this->table($output, $rows);
+        }
+
+        if (true === $input->getOption('strict')) {
+            foreach ($all as $row) {
+                if ($row->isCsrfExempt()) {
+                    $output->writeln(sprintf('<comment>CSRF exempt: %s (%s) %s</comment>', $row->name, $row->path, $row->action), OutputInterface::VERBOSITY_QUIET);
+                }
+            }
         }
 
         if (true === $input->getOption('strict') && [] !== $changed) {
@@ -96,7 +110,7 @@ final class RoutesAccessCommand extends Command
     private function table(OutputInterface $output, array $rows): void
     {
         $table = new Table($output);
-        $table->setHeaders(['Route', 'Path', 'Methods', 'Action', 'Access', 'Source', 'Capabilities']);
+        $table->setHeaders(['Route', 'Path', 'Methods', 'Action', 'Access', 'Source', 'Capabilities', 'CSRF']);
 
         foreach ($rows as $row) {
             $table->addRow([
@@ -107,6 +121,7 @@ final class RoutesAccessCommand extends Command
                 $row->access,
                 $row->source,
                 implode(', ', $row->capabilities),
+                $row->csrf,
             ]);
         }
 

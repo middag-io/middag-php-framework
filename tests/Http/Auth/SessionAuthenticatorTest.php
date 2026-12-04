@@ -14,11 +14,13 @@ namespace Middag\Framework\Tests\Http\Auth;
 
 use InvalidArgumentException;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
-use Middag\Framework\Http\Contract\SessionInterface;
-use Middag\Framework\Http\Session\ArraySession;
+use Middag\Framework\Http\Security\SessionCsrfTokenStorage;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
 
 /**
  * @internal
@@ -29,7 +31,7 @@ final class SessionAuthenticatorTest extends TestCase
     #[Test]
     public function startsUnauthenticated(): void
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
 
         $this->assertFalse($auth->check());
         $this->assertNull($auth->id());
@@ -39,7 +41,7 @@ final class SessionAuthenticatorTest extends TestCase
     #[Test]
     public function anEmptyUserIdIsRefusedAndNothingIsSaved(): void
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
 
         try {
             $auth->login('');
@@ -53,7 +55,7 @@ final class SessionAuthenticatorTest extends TestCase
     #[Test]
     public function loginEstablishesIdentityAndAttributes(): void
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login(7, ['name' => 'Grace', 'email' => 'grace@example.test']);
 
         $this->assertTrue($auth->check());
@@ -68,7 +70,7 @@ final class SessionAuthenticatorTest extends TestCase
     public function aUuidIdentityIsKeptAsAString(): void
     {
         $uuid = '0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44';
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login($uuid);
 
         $this->assertTrue($auth->check());
@@ -81,7 +83,7 @@ final class SessionAuthenticatorTest extends TestCase
     #[Test]
     public function logoutClearsIdentity(): void
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login(7);
         $auth->logout();
 
@@ -92,109 +94,107 @@ final class SessionAuthenticatorTest extends TestCase
     #[Test]
     public function identityPersistsAcrossAuthenticatorInstancesSharingTheSession(): void
     {
-        $session = new ArraySession();
-        (new SessionAuthenticator($session))->login(99);
+        $session = StandaloneSession::session();
+        StandaloneSession::authenticator($session)->login(99);
 
-        $this->assertSame(99, (new SessionAuthenticator($session))->id());
+        $this->assertSame(99, StandaloneSession::authenticator($session)->id());
     }
 
     #[Test]
     public function exposesConfiguredLoginPath(): void
     {
-        $this->assertSame('/login', (new SessionAuthenticator(new ArraySession()))->loginPath());
-        $this->assertSame('/auth/sign-in', (new SessionAuthenticator(new ArraySession(), '/auth/sign-in'))->loginPath());
+        $this->assertSame('/login', StandaloneSession::authenticator()->loginPath());
+        $this->assertSame('/auth/sign-in', StandaloneSession::authenticator(loginPath: '/auth/sign-in')->loginPath());
     }
 
     #[Test]
-    public function loginRegeneratesSessionIdBeforePersistingIdentity(): void
+    public function loginMigratesTheSessionBeforePersistingTheIdentityAndThenClearsTheTokens(): void
     {
-        $session = $this->recordingSession();
+        $session = StandaloneSession::session();
+        $session->start();
 
-        (new SessionAuthenticator($session))->login(42, ['role' => 'admin']);
+        $before = $session->getId();
+        $session->set('anonymous', 'value');
+        $storage = $this->recordingStorage($session);
 
-        // Order matters: the id must rotate BEFORE the identity is written, or
-        // an attacker-fixed id still carries into the authenticated session.
-        $this->assertSame(['regenerate', 'set'], $session->calls);
-        $this->assertSame(42, (new SessionAuthenticator($session))->id());
+        (new SessionAuthenticator($session, $storage))->login(42, ['role' => 'admin']);
+
+        // The id changed before the tokens were cleared, and the identity is
+        // written after both: an id fixed by an attacker before the login does
+        // not carry into the authenticated session.
+        $this->assertNotSame($before, $session->getId());
+        $this->assertSame([$session->getId()], $storage->clearedUnderId);
+        $this->assertSame(42, StandaloneSession::authenticator($session)->id());
     }
 
     #[Test]
-    public function logoutDropsEverySessionValueNotOnlyTheIdentity(): void
+    public function logoutInvalidatesTheWholeSessionAndClearsTheTokens(): void
     {
-        $session = new ArraySession(['_csrf_token' => 'abc', '_flash' => ['success' => ['Saved']]]);
-        $auth = new SessionAuthenticator($session);
+        $session = StandaloneSession::session();
+        $storage = new SessionCsrfTokenStorage($session);
+        $auth = new SessionAuthenticator($session, $storage);
         $auth->login(7);
+        $session->getFlashBag()->add('success', 'Saved');
+        $session->set('other', 'value');
+        $storage->setToken('middag', 'stored-token');
 
         $auth->logout();
 
         $this->assertFalse($auth->check());
-        $this->assertFalse($session->has('_csrf_token'));
-        $this->assertFalse($session->has('_flash'));
+        $this->assertSame([], $session->all(), 'not only the identity: every value is gone');
+        $this->assertFalse($storage->hasToken('middag'));
+        $this->assertSame([], $session->getFlashBag()->peekAll());
     }
 
     #[Test]
-    public function logoutClearsThenRegeneratesTheSessionId(): void
+    public function logoutMovesTheSessionToAFreshIdBeforeClearingTheTokens(): void
     {
-        $session = $this->recordingSession();
-        $auth = new SessionAuthenticator($session);
+        $session = StandaloneSession::session();
+        $storage = $this->recordingStorage($session);
+        $auth = new SessionAuthenticator($session, $storage);
         $auth->login(42);
 
-        $session->set('other', 'value');
-        $session->calls = [];
+        $storage->clearedUnderId = [];
+        $before = $session->getId();
 
         $auth->logout();
 
-        // Same order as Symfony's Session::invalidate(): wipe the data, then
-        // move to a fresh id so the old one carries nothing forward.
-        $this->assertSame(['clear', 'regenerate'], $session->calls);
-        $this->assertFalse($session->has('other'));
+        $this->assertNotSame($before, $session->getId());
+        $this->assertSame([$session->getId()], $storage->clearedUnderId);
         $this->assertNull($auth->id());
     }
 
     /**
-     * @return object{calls: list<string>}&SessionInterface
+     * A token storage that records the session id at the moment it is cleared.
      */
-    private function recordingSession(): SessionInterface
+    private function recordingStorage(Session $session): ClearableTokenStorageInterface
     {
-        return new class implements SessionInterface {
+        return new class($session) implements ClearableTokenStorageInterface {
             /** @var list<string> */
-            public array $calls = [];
+            public array $clearedUnderId = [];
 
-            /** @var array<string, mixed> */
-            private array $data = [];
+            public function __construct(private readonly Session $session) {}
 
-            public function start(): void {}
-
-            public function has(string $key): bool
+            public function getToken(string $tokenId): string
             {
-                return array_key_exists($key, $this->data);
+                return '';
             }
 
-            public function get(string $key, mixed $default = null): mixed
+            public function setToken(string $tokenId, string $token): void {}
+
+            public function removeToken(string $tokenId): ?string
             {
-                return $this->data[$key] ?? $default;
+                return null;
             }
 
-            public function set(string $key, mixed $value): void
+            public function hasToken(string $tokenId): bool
             {
-                $this->calls[] = 'set';
-                $this->data[$key] = $value;
-            }
-
-            public function remove(string $key): void
-            {
-                unset($this->data[$key]);
+                return false;
             }
 
             public function clear(): void
             {
-                $this->calls[] = 'clear';
-                $this->data = [];
-            }
-
-            public function regenerate(bool $deleteOld = true): void
-            {
-                $this->calls[] = 'regenerate';
+                $this->clearedUnderId[] = $this->session->getId();
             }
         };
     }
