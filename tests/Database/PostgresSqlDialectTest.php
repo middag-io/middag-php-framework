@@ -70,17 +70,18 @@ final class PostgresSqlDialectTest extends TestCase
     }
 
     #[Test]
-    public function identifiersAreWrittenVerbatimNeverQuoted(): void
+    public function identifiersAreQuotedByQuoteIdentifierOnly(): void
     {
         $dialect = new PostgresSqlDialect();
 
-        // Quoting only here would make PostgreSQL fold bare names in the rest of
-        // the query differently from quoted ones (a mixed-case column would no
-        // longer match), so identifiers stay bare, as in every other dialect.
-        self::assertStringNotContainsString('"', $dialect->table('public.AppItems'));
-        self::assertStringNotContainsString('"', $dialect->compareText('Body'));
-        self::assertStringNotContainsString('"', $dialect->upsertClause(['Id'], ['Name']));
-        self::assertSame(' ON CONFLICT (Id) DO UPDATE SET Name = EXCLUDED.Name', $dialect->upsertClause(['Id'], ['Name']));
+        // table() and compareText() stay verbatim: the query layer quotes the
+        // dotted segments of a table name itself, and a column is compared as is.
+        self::assertSame('public.AppItems', $dialect->table('public.AppItems'));
+        self::assertSame('Body', $dialect->compareText('Body'));
+        self::assertSame('"user"', $dialect->quoteIdentifier('user'));
+        self::assertSame('"createdAt"', $dialect->quoteIdentifier('createdAt'));
+        self::assertSame('"a""b"', $dialect->quoteIdentifier('a"b'));
+        self::assertSame(' ON CONFLICT ("Id") DO UPDATE SET "Name" = EXCLUDED."Name"', $dialect->upsertClause(['Id'], ['Name']));
     }
 
     #[Test]
@@ -114,7 +115,7 @@ final class PostgresSqlDialectTest extends TestCase
     public function upsertClauseEmitsOnConflictDoUpdateWithExcluded(): void
     {
         self::assertSame(
-            ' ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, age = EXCLUDED.age',
+            ' ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name", "age" = EXCLUDED."age"',
             (new PostgresSqlDialect())->upsertClause(['id'], ['name', 'age']),
         );
     }
@@ -123,7 +124,7 @@ final class PostgresSqlDialectTest extends TestCase
     public function upsertClauseDoesNothingWhenThereIsNothingToUpdate(): void
     {
         self::assertSame(
-            ' ON CONFLICT (email, tenant) DO NOTHING',
+            ' ON CONFLICT ("email", "tenant") DO NOTHING',
             (new PostgresSqlDialect())->upsertClause(['email', 'tenant'], []),
         );
     }

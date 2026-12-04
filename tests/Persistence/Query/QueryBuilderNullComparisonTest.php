@@ -31,21 +31,21 @@ final class QueryBuilderNullComparisonTest extends TestCase
     {
         $q = QueryBuilder::for('t')->where('a', null);
 
-        self::assertSame('SELECT * FROM t WHERE a IS NULL', $q->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE "a" IS NULL', $q->toSql());
         self::assertSame([], $q->getBindings());
     }
 
     #[Test]
     public function aNullValueWithAnExplicitEqualsIsIsNull(): void
     {
-        self::assertSame('SELECT * FROM t WHERE a IS NULL', QueryBuilder::for('t')->where('a', '=', null)->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE "a" IS NULL', QueryBuilder::for('t')->where('a', '=', null)->toSql());
     }
 
     #[Test]
     public function aNullValueWithNotEqualIsIsNotNull(): void
     {
-        self::assertSame('SELECT * FROM t WHERE a IS NOT NULL', QueryBuilder::for('t')->where('a', '<>', null)->toSql());
-        self::assertSame('SELECT * FROM t WHERE a IS NOT NULL', QueryBuilder::for('t')->where('a', '!=', null)->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE "a" IS NOT NULL', QueryBuilder::for('t')->where('a', '<>', null)->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE "a" IS NOT NULL', QueryBuilder::for('t')->where('a', '!=', null)->toSql());
     }
 
     #[Test]
@@ -53,7 +53,7 @@ final class QueryBuilderNullComparisonTest extends TestCase
     {
         $q = QueryBuilder::for('t')->where('a', 1)->orWhere('b', null)->orWhere('c', '<>', null);
 
-        self::assertSame('SELECT * FROM t WHERE a = ? OR b IS NULL OR c IS NOT NULL', $q->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE "a" = ? OR "b" IS NULL OR "c" IS NOT NULL', $q->toSql());
         self::assertSame([1], $q->getBindings());
     }
 }

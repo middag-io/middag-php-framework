@@ -78,7 +78,7 @@ final class QueryBuilder implements QueryBuilderInterface
         Operator::Like->value => true,
     ];
 
-    /** @var array<int, string> */
+    /** @var array<int, Expression|string> */
     private array $columns = ['*'];
 
     private bool $distinct = false;
@@ -94,7 +94,7 @@ final class QueryBuilder implements QueryBuilderInterface
     private array $joins = [];
 
     /**
-     * @var array<int, array{column: string, direction: string}>
+     * @var array<int, array{column: Expression|string, direction: string}>
      */
     private array $orders = [];
 
@@ -105,11 +105,11 @@ final class QueryBuilder implements QueryBuilderInterface
     /** Row-lock mode: 'update' (FOR UPDATE), 'share' (FOR SHARE), or null (no lock). */
     private ?string $lockMode = null;
 
-    /** @var array<int, string> */
+    /** @var array<int, Expression|string> */
     private array $groups = [];
 
     /**
-     * @var array<int, array{boolean: string, column: string, operator: string, value: mixed}>
+     * @var array<int, array{boolean: string, column: Expression|string, operator: string, value: mixed}>
      */
     private array $havings = [];
 
@@ -544,23 +544,23 @@ final class QueryBuilder implements QueryBuilderInterface
     {
         $dialect = $this->dialect();
 
-        $columns = ($this->distinct ? 'DISTINCT ' : '') . implode(', ', $this->columns);
+        $columns = ($this->distinct ? 'DISTINCT ' : '') . $this->compileColumns($dialect);
         $sql = 'SELECT ' . $columns . ' FROM ' . $this->compileFrom($dialect);
 
-        [$whereSql, $bindings] = $this->compileWheresBody();
+        [$whereSql, $bindings] = $this->compileWheresBody($dialect);
         if ($whereSql !== '') {
             $sql .= ' WHERE ' . $whereSql;
         }
 
-        $sql .= $this->compileGroups();
+        $sql .= $this->compileGroups($dialect);
 
-        [$havingSql, $havingBindings] = $this->compileHavingsBody();
+        [$havingSql, $havingBindings] = $this->compileHavingsBody($dialect);
         if ($havingSql !== '') {
             $sql .= ' HAVING ' . $havingSql;
             array_push($bindings, ...$havingBindings);
         }
 
-        $sql .= $this->compileOrders();
+        $sql .= $this->compileOrders($dialect);
         $sql .= $this->compileLimitOffset($dialect);
         $sql .= $this->compileLock($dialect);
 
@@ -656,7 +656,7 @@ final class QueryBuilder implements QueryBuilderInterface
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
 
-        [$whereSql, $bindings] = $this->compileWheresBody();
+        [$whereSql, $bindings] = $this->compileWheresBody($dialect);
         $where = $whereSql !== '' ? ' WHERE ' . $whereSql : '';
         $from = $this->compileFrom($dialect);
 
@@ -666,7 +666,7 @@ final class QueryBuilder implements QueryBuilderInterface
             // works for one column or many, portably across engines.
             $sql = sprintf(
                 'SELECT COUNT(*) AS aggregate FROM (SELECT DISTINCT %s FROM %s%s) AS aggregate_sub',
-                implode(', ', $this->columns),
+                $this->compileColumns($dialect),
                 $from,
                 $where,
             );
@@ -739,13 +739,13 @@ final class QueryBuilder implements QueryBuilderInterface
         $assignments = [];
         $bindings = [];
         foreach ($values as $column => $value) {
-            $assignments[] = SqlIdentifier::column((string) $column) . ' = ?';
+            $assignments[] = $this->wrapPath($dialect, SqlIdentifier::column((string) $column)) . ' = ?';
             $bindings[] = $value;
         }
 
-        $sql = 'UPDATE ' . $dialect->table($this->table) . ' SET ' . implode(', ', $assignments);
+        $sql = 'UPDATE ' . $this->wrapTable($dialect, $this->table) . ' SET ' . implode(', ', $assignments);
 
-        [$whereSql, $whereBindings] = $this->compileWheresBody();
+        [$whereSql, $whereBindings] = $this->compileWheresBody($dialect);
         if ($whereSql !== '') {
             $sql .= ' WHERE ' . $whereSql;
             array_push($bindings, ...$whereBindings);
@@ -766,9 +766,9 @@ final class QueryBuilder implements QueryBuilderInterface
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
 
-        $sql = 'DELETE FROM ' . $dialect->table($this->table);
+        $sql = 'DELETE FROM ' . $this->wrapTable($dialect, $this->table);
 
-        [$whereSql, $bindings] = $this->compileWheresBody();
+        [$whereSql, $bindings] = $this->compileWheresBody($dialect);
         if ($whereSql !== '') {
             $sql .= ' WHERE ' . $whereSql;
         }
@@ -865,8 +865,8 @@ final class QueryBuilder implements QueryBuilderInterface
 
         $sql = sprintf(
             'INSERT INTO %s (%s) VALUES %s%s',
-            $dialect->table($this->table),
-            implode(', ', $columns),
+            $this->wrapTable($dialect, $this->table),
+            implode(', ', array_map($dialect->quoteIdentifier(...), $columns)),
             $valuesSql,
             $dialect->upsertClause($uniqueBy, $update),
         );
@@ -1072,18 +1072,72 @@ final class QueryBuilder implements QueryBuilderInterface
      * A column reference checked against the allowlist, or an Expression's
      * text as given.
      */
-    private function columnOrExpression(Expression|string $column): string
+    private function columnOrExpression(Expression|string $column): Expression|string
     {
-        return $column instanceof Expression ? $column->getValue() : SqlIdentifier::column($column);
+        return $column instanceof Expression ? $column : SqlIdentifier::column($column);
     }
 
     /**
      * A select item checked against the allowlist, or an Expression's text as
      * given.
      */
-    private function selectItem(Expression|string $item): string
+    private function selectItem(Expression|string $item): Expression|string
     {
-        return $item instanceof Expression ? $item->getValue() : SqlIdentifier::selectItem($item);
+        return $item instanceof Expression ? $item : SqlIdentifier::selectItem($item);
+    }
+
+    /**
+     * A validated dotted path with each segment quoted by the dialect; a `*`
+     * segment stays bare (`*`, `table.*`).
+     */
+    private function wrapPath(SqlDialectInterface $dialect, string $path): string
+    {
+        return implode('.', array_map(
+            static fn (string $segment): string => $segment === '*' ? '*' : $dialect->quoteIdentifier($segment),
+            explode('.', $path),
+        ));
+    }
+
+    /**
+     * A table name as the dialect writes it, each dotted segment quoted.
+     */
+    private function wrapTable(SqlDialectInterface $dialect, string $logicalName): string
+    {
+        return $this->wrapPath($dialect, $dialect->table($logicalName));
+    }
+
+    /**
+     * A column reference quoted per segment, or an Expression written verbatim.
+     */
+    private function wrapRef(SqlDialectInterface $dialect, Expression|string $ref): string
+    {
+        return $ref instanceof Expression ? $ref->getValue() : $this->wrapPath($dialect, $ref);
+    }
+
+    /**
+     * A select item: an Expression verbatim, otherwise the checked path (or
+     * `*`) with its optional alias, each name quoted by the dialect.
+     */
+    private function wrapSelectItem(SqlDialectInterface $dialect, Expression|string $item): string
+    {
+        if ($item instanceof Expression) {
+            return $item->getValue();
+        }
+
+        if (preg_match('/^(\S+?)(?:\s+(?:AS\s+)?(\S+))?$/Di', $item, $matches) !== 1) {
+            return $this->wrapPath($dialect, $item);
+        }
+
+        $wrapped = $this->wrapPath($dialect, $matches[1]);
+
+        return isset($matches[2]) && $matches[2] !== ''
+            ? $wrapped . ' AS ' . $dialect->quoteIdentifier($matches[2])
+            : $wrapped;
+    }
+
+    private function compileColumns(SqlDialectInterface $dialect): string
+    {
+        return implode(', ', array_map(fn (Expression|string $item): string => $this->wrapSelectItem($dialect, $item), $this->columns));
     }
 
     private function addJoin(string $type, string $table, string $first, string $operator, string $second, ?string $alias = null): static
@@ -1123,21 +1177,21 @@ final class QueryBuilder implements QueryBuilderInterface
 
     private function compileFrom(SqlDialectInterface $dialect): string
     {
-        $from = $dialect->table($this->table);
+        $from = $this->wrapTable($dialect, $this->table);
 
         foreach ($this->joins as $join) {
-            $table = $dialect->table($join['table']);
+            $table = $this->wrapTable($dialect, $join['table']);
             if (isset($join['alias'])) {
-                $table .= ' ' . $join['alias'];
+                $table .= ' ' . $dialect->quoteIdentifier($join['alias']);
             }
 
             $from .= sprintf(
                 ' %s JOIN %s ON %s %s %s',
                 strtoupper($join['type']),
                 $table,
-                $join['first'],
+                $this->wrapPath($dialect, $join['first']),
                 $join['operator'],
-                $join['second'],
+                $this->wrapPath($dialect, $join['second']),
             );
         }
 
@@ -1147,7 +1201,7 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * @return array{0: string, 1: array<int, mixed>}
      */
-    private function compileWheresBody(): array
+    private function compileWheresBody(SqlDialectInterface $dialect): array
     {
         if ($this->wheres === []) {
             return ['', []];
@@ -1157,7 +1211,7 @@ final class QueryBuilder implements QueryBuilderInterface
         $bindings = [];
 
         foreach ($this->wheres as $index => $where) {
-            [$fragment, $fragmentBindings] = $this->compileWhere($where);
+            [$fragment, $fragmentBindings] = $this->compileWhere($dialect, $where);
             $prefix = $index === 0 ? '' : strtoupper((string) $where['boolean']) . ' ';
             $parts[] = $prefix . $fragment;
             array_push($bindings, ...$fragmentBindings);
@@ -1171,15 +1225,15 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * @return array{0: string, 1: array<int, mixed>}
      */
-    private function compileWhere(array $where): array
+    private function compileWhere(SqlDialectInterface $dialect, array $where): array
     {
         return match ($where['type']) {
-            'basic' => $this->compileBasicWhere($where),
-            'in' => $this->compileInWhere($where),
-            'between' => $this->compileBetweenWhere($where),
-            'null' => [sprintf('%s IS %sNULL', $where['column'], $where['not'] ? 'NOT ' : ''), []],
-            'column' => [sprintf('%s %s %s', $where['first'], $where['operator'], $where['second']), []],
-            'nested' => $this->compileNestedWhere($where),
+            'basic' => $this->compileBasicWhere($dialect, $where),
+            'in' => $this->compileInWhere($dialect, $where),
+            'between' => $this->compileBetweenWhere($dialect, $where),
+            'null' => [sprintf('%s IS %sNULL', $this->wrapRef($dialect, $where['column']), $where['not'] ? 'NOT ' : ''), []],
+            'column' => [sprintf('%s %s %s', $this->wrapRef($dialect, $where['first']), $where['operator'], $this->wrapRef($dialect, $where['second'])), []],
+            'nested' => $this->compileNestedWhere($dialect, $where),
             default => throw new LogicException(sprintf('Unknown where type "%s".', (string) $where['type'])),
         };
     }
@@ -1189,12 +1243,12 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * @return array{0: string, 1: array<int, mixed>}
      */
-    private function compileBasicWhere(array $where): array
+    private function compileBasicWhere(SqlDialectInterface $dialect, array $where): array
     {
         $operator = $where['operator'];
         $sqlOperator = $operator instanceof Operator ? $operator->value : (string) $operator;
 
-        return [sprintf('%s %s ?', $where['column'], $sqlOperator), [$where['value']]];
+        return [sprintf('%s %s ?', $this->wrapRef($dialect, $where['column']), $sqlOperator), [$where['value']]];
     }
 
     /**
@@ -1202,7 +1256,7 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * @return array{0: string, 1: array<int, mixed>}
      */
-    private function compileInWhere(array $where): array
+    private function compileInWhere(SqlDialectInterface $dialect, array $where): array
     {
         /** @var array<int, mixed> $values */
         $values = $where['values'];
@@ -1216,7 +1270,7 @@ final class QueryBuilder implements QueryBuilderInterface
         $placeholders = implode(', ', array_fill(0, count($values), '?'));
         $keyword = $where['not'] ? 'NOT IN' : 'IN';
 
-        return [sprintf('%s %s (%s)', $where['column'], $keyword, $placeholders), $values];
+        return [sprintf('%s %s (%s)', $this->wrapRef($dialect, $where['column']), $keyword, $placeholders), $values];
     }
 
     /**
@@ -1224,11 +1278,11 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * @return array{0: string, 1: array<int, mixed>}
      */
-    private function compileBetweenWhere(array $where): array
+    private function compileBetweenWhere(SqlDialectInterface $dialect, array $where): array
     {
         $keyword = $where['not'] ? 'NOT BETWEEN' : 'BETWEEN';
 
-        return [sprintf('%s %s ? AND ?', $where['column'], $keyword), [$where['min'], $where['max']]];
+        return [sprintf('%s %s ? AND ?', $this->wrapRef($dialect, $where['column']), $keyword), [$where['min'], $where['max']]];
     }
 
     /**
@@ -1236,26 +1290,26 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * @return array{0: string, 1: array<int, mixed>}
      */
-    private function compileNestedWhere(array $where): array
+    private function compileNestedWhere(SqlDialectInterface $dialect, array $where): array
     {
         $nested = $where['query'];
         if (!$nested instanceof self) {
             throw new LogicException('Nested where must hold a QueryBuilder.');
         }
 
-        [$body, $bindings] = $nested->compileWheresBody();
+        [$body, $bindings] = $nested->compileWheresBody($dialect);
 
         return ['(' . $body . ')', $bindings];
     }
 
-    private function compileOrders(): string
+    private function compileOrders(SqlDialectInterface $dialect): string
     {
         if ($this->orders === []) {
             return '';
         }
 
         $parts = array_map(
-            static fn (array $order): string => $order['column'] . ' ' . $order['direction'],
+            fn (array $order): string => $this->wrapRef($dialect, $order['column']) . ' ' . $order['direction'],
             $this->orders,
         );
 
@@ -1272,15 +1326,15 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->lockMode === null ? '' : $dialect->lockClause($this->lockMode);
     }
 
-    private function compileGroups(): string
+    private function compileGroups(SqlDialectInterface $dialect): string
     {
-        return $this->groups === [] ? '' : ' GROUP BY ' . implode(', ', $this->groups);
+        return $this->groups === [] ? '' : ' GROUP BY ' . implode(', ', array_map(fn (Expression|string $group): string => $this->wrapRef($dialect, $group), $this->groups));
     }
 
     /**
      * @return array{0: string, 1: array<int, mixed>}
      */
-    private function compileHavingsBody(): array
+    private function compileHavingsBody(SqlDialectInterface $dialect): array
     {
         if ($this->havings === []) {
             return ['', []];
@@ -1291,7 +1345,7 @@ final class QueryBuilder implements QueryBuilderInterface
 
         foreach ($this->havings as $index => $having) {
             $prefix = $index === 0 ? '' : strtoupper($having['boolean']) . ' ';
-            $parts[] = $prefix . sprintf('%s %s ?', $having['column'], $having['operator']);
+            $parts[] = $prefix . sprintf('%s %s ?', $this->wrapRef($dialect, $having['column']), $having['operator']);
             $bindings[] = $having['value'];
         }
 
@@ -1308,10 +1362,10 @@ final class QueryBuilder implements QueryBuilderInterface
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
 
-        [$whereSql, $bindings] = $this->compileWheresBody();
+        [$whereSql, $bindings] = $this->compileWheresBody($dialect);
         $where = $whereSql !== '' ? ' WHERE ' . $whereSql : '';
 
-        $sql = sprintf('SELECT %s(%s) AS aggregate FROM %s%s', $function, $column, $this->compileFrom($dialect), $where);
+        $sql = sprintf('SELECT %s(%s) AS aggregate FROM %s%s', $function, $this->wrapPath($dialect, $column), $this->compileFrom($dialect), $where);
 
         $row = $connection->fetch($sql, $bindings);
 

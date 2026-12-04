@@ -104,7 +104,7 @@ final class PdoConnectionAdapterTest extends TestCase
     #[Test]
     public function fetchAllReturnsAllRows(): void
     {
-        self::assertCount(2, $this->seeded()->fetchAll('SELECT * FROM t'));
+        self::assertCount(2, $this->seeded()->fetchAll('SELECT * FROM "t"'));
     }
 
     #[Test]

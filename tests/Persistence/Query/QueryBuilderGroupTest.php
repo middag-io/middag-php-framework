@@ -53,7 +53,7 @@ final class QueryBuilderGroupTest extends TestCase
             return 'ignored';
         });
 
-        self::assertSame('SELECT * FROM t WHERE (a = ? OR b = ?)', $void->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE ("a" = ? OR "b" = ?)', $void->toSql());
         self::assertSame($void->toSql(), $returning->toSql());
         self::assertSame($void->toSql(), $other->toSql());
         self::assertSame([1, 2], $void->getBindings());
@@ -66,9 +66,9 @@ final class QueryBuilderGroupTest extends TestCase
         $q->where(static function (QueryBuilder $g): void {});
         $q->orWhere(static fn (QueryBuilder $g): null => null);
 
-        self::assertSame('SELECT * FROM t WHERE a = ?', $q->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE "a" = ?', $q->toSql());
         self::assertSame([1], $q->getBindings());
-        self::assertSame('SELECT * FROM t', QueryBuilder::for('t')->where(static function (): void {})->toSql());
+        self::assertSame('SELECT * FROM "t"', QueryBuilder::for('t')->where(static function (): void {})->toSql());
     }
 
     #[Test]
@@ -80,6 +80,6 @@ final class QueryBuilderGroupTest extends TestCase
             });
         });
 
-        self::assertSame('SELECT * FROM t WHERE x = ? OR (a = ? AND (b = ? OR c = ?))', $q->toSql());
+        self::assertSame('SELECT * FROM "t" WHERE "x" = ? OR ("a" = ? AND ("b" = ? OR "c" = ?))', $q->toSql());
     }
 }

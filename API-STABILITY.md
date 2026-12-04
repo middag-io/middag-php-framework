@@ -659,11 +659,18 @@ builds any SQL, and throws an `InvalidArgumentException` for anything else:
   `delete()`, `find()`, `findAll()`) check the table and require every
   record or condition key to be a bare name. An adapter that implements
   `RecordConnectionInterface` and writes record or condition keys into SQL
-  must check them the same way: a caller may pass keys it did not choose. `StandardSqlDialect` and
-  `MysqlSqlDialect` check the column names given to `upsertClause()`.
-- Identifiers are validated, not quoted. A column or table named after a
-  reserved word (`order`, `group`, `user`...) is not usable as a plain
-  string: write it through an `Expression` with the engine's own quoting.
+  must check them the same way: a caller may pass keys it did not choose. `StandardSqlDialect`, `PostgresSqlDialect` and
+  `MysqlSqlDialect` check, then quote, the column names given to `upsertClause()`.
+- Identifiers are validated and then quoted. Every checked name is written
+  through `SqlDialectInterface::quoteIdentifier()`, one dotted segment at a
+  time: double quotes in `StandardSqlDialect` and `PostgresSqlDialect`
+  (a `"` doubled), backticks in `MysqlSqlDialect` (a backtick doubled).
+  `*` stays bare (`table.*` quotes the table only). A column or table named
+  after a reserved word (`order`, `group`, `user`) therefore works as a plain
+  string, and a mixed-case name (`createdAt`) means that exact name on
+  PostgreSQL. A host adapter whose own API owns the quoting (Moodle, WordPress)
+  may return the segment unchanged. `quoteIdentifier()` is a required method
+  of `SqlDialectInterface` from 2.0.0: an external dialect must add it.
 - An identifier outside the allowlist is a programming error: the
   `InvalidArgumentException` is not mapped to a client status, so through
   the HTTP kernel it answers 500. A column that comes from input (a sort or

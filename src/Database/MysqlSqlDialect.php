@@ -41,6 +41,11 @@ readonly class MysqlSqlDialect implements SqlDialectInterface
         return $logicalName;
     }
 
+    public function quoteIdentifier(string $segment): string
+    {
+        return '`' . str_replace('`', '``', $segment) . '`';
+    }
+
     public function inClause(array $values, string $prefix = 'p'): array
     {
         if ($values === []) {
@@ -99,8 +104,8 @@ readonly class MysqlSqlDialect implements SqlDialectInterface
     {
         // Column names are written into the SQL text; refuse anything that is
         // not a bare identifier (throws InvalidArgumentException).
-        $uniqueBy = array_map(SqlIdentifier::name(...), $uniqueBy);
-        $update = array_map(SqlIdentifier::name(...), $update);
+        $uniqueBy = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $uniqueBy);
+        $update = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $update);
 
         if ($update === []) {
             // "do nothing" on conflict — MySQL has no NOTHING, so no-op the PK column.

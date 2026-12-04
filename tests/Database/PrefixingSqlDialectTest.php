@@ -98,8 +98,16 @@ final class PrefixingSqlDialectTest extends TestCase
         $dialect = new PrefixingSqlDialect(new StandardSqlDialect(), 'x_');
 
         self::assertSame(
-            ' ON CONFLICT (id) DO UPDATE SET name = excluded.name',
+            ' ON CONFLICT ("id") DO UPDATE SET "name" = excluded."name"',
             $dialect->upsertClause(['id'], ['name']),
         );
+    }
+
+    #[Test]
+    public function quoteIdentifierDelegatesToTheInnerDialectWithoutPrefixing(): void
+    {
+        $dialect = new PrefixingSqlDialect(new StandardSqlDialect(), 'wp_');
+
+        self::assertSame('"user"', $dialect->quoteIdentifier('user'));
     }
 }

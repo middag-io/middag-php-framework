@@ -106,7 +106,7 @@ final class MysqlSqlDialectTest extends TestCase
     public function upsertClauseEmitsOnDuplicateKeyUpdate(): void
     {
         self::assertSame(
-            ' ON DUPLICATE KEY UPDATE name = VALUES(name), age = VALUES(age)',
+            ' ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `age` = VALUES(`age`)',
             (new MysqlSqlDialect())->upsertClause(['id'], ['name', 'age']),
         );
     }
@@ -115,7 +115,7 @@ final class MysqlSqlDialectTest extends TestCase
     public function upsertClauseNoOpsThePkColumnWhenNoUpdateColumns(): void
     {
         self::assertSame(
-            ' ON DUPLICATE KEY UPDATE email = email',
+            ' ON DUPLICATE KEY UPDATE `email` = `email`',
             (new MysqlSqlDialect())->upsertClause(['email'], []),
         );
     }
@@ -138,5 +138,15 @@ final class MysqlSqlDialectTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         (new MysqlSqlDialect())->upsertClause(['id'], ['name = 1, role']);
+    }
+
+    #[Test]
+    public function quoteIdentifierUsesBackticksAndDoublesEmbeddedOnes(): void
+    {
+        $dialect = new MysqlSqlDialect();
+
+        self::assertSame('`order`', $dialect->quoteIdentifier('order'));
+        self::assertSame('`a``b`', $dialect->quoteIdentifier('a`b'));
+        self::assertSame('`a"b`', $dialect->quoteIdentifier('a"b'));
     }
 }

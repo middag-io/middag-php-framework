@@ -35,7 +35,7 @@ final class QueryBuilderMutabilityTest extends TestCase
         $q->where('a', 1);
         $q->where('b', 2);
 
-        self::assertSame('SELECT * FROM orders WHERE a = ? AND b = ?', $q->toSql());
+        self::assertSame('SELECT * FROM "orders" WHERE "a" = ? AND "b" = ?', $q->toSql());
         self::assertSame([1, 2], $q->getBindings());
         self::assertSame($q, $q->orderBy('a'));
     }
@@ -48,7 +48,7 @@ final class QueryBuilderMutabilityTest extends TestCase
         $paid = $base->clone()->where('status', '=', 'paid');
 
         self::assertNotSame($base, $open);
-        self::assertSame('SELECT * FROM orders WHERE tenant = ?', $base->toSql());
+        self::assertSame('SELECT * FROM "orders" WHERE "tenant" = ?', $base->toSql());
         self::assertSame([7, 'open'], $open->getBindings());
         self::assertSame([7, 'paid'], $paid->getBindings());
     }

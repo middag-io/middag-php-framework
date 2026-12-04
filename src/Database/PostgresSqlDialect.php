@@ -26,10 +26,11 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
  *  - `upsertClause()` writes `ON CONFLICT (...) DO UPDATE SET c = EXCLUDED.c`,
  *    or `DO NOTHING` when there is nothing to update.
  *
- * Identifiers are validated by {@see SqlIdentifier}, not quoted: quoting a
- * table while columns stay bare would make PostgreSQL treat them
- * case-sensitively and differently from one another. `table()`, `compareText()`
- * and `inClause()` are therefore the ANSI defaults with named placeholders.
+ * Identifiers are validated by {@see SqlIdentifier} and then quoted with
+ * double quotes by `quoteIdentifier()`, so a reserved word (`user`) and a
+ * mixed-case name (`createdAt`) are the column they name, not a function or a
+ * folded lower-case name. `table()`, `compareText()` and `inClause()` are the
+ * ANSI defaults with named placeholders.
  *
  * @api
  */
@@ -38,6 +39,11 @@ readonly class PostgresSqlDialect implements SqlDialectInterface
     public function table(string $logicalName): string
     {
         return $logicalName;
+    }
+
+    public function quoteIdentifier(string $segment): string
+    {
+        return '"' . str_replace('"', '""', $segment) . '"';
     }
 
     public function inClause(array $values, string $prefix = 'p'): array
@@ -96,8 +102,8 @@ readonly class PostgresSqlDialect implements SqlDialectInterface
     {
         // Column names are written into the SQL text; refuse anything that is
         // not a bare identifier (throws InvalidArgumentException).
-        $uniqueBy = array_map(SqlIdentifier::name(...), $uniqueBy);
-        $update = array_map(SqlIdentifier::name(...), $update);
+        $uniqueBy = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $uniqueBy);
+        $update = array_map(fn (string $column): string => $this->quoteIdentifier(SqlIdentifier::name($column)), $update);
 
         $conflict = implode(', ', $uniqueBy);
 

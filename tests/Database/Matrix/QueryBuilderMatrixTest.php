@@ -21,6 +21,7 @@ use Middag\Framework\Database\PostgresSqlDialect;
 use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
 use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
@@ -134,6 +135,50 @@ final class QueryBuilderMatrixTest extends TestCase
             $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_books');
             $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_ident');
             $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_plain');
+        }
+    }
+
+    #[Test]
+    public function reservedWordsAndMixedCaseNamesAreQuotedAndReachable(): void
+    {
+        $q = static fn (string $name): string => MatrixConnection::driver() === 'mysql' ? '`' . $name . '`' : '"' . $name . '"';
+        $table = 'middag_matrix_reserved';
+
+        $this->connection->execute('DROP TABLE IF EXISTS ' . $table);
+        $this->connection->execute(sprintf(
+            'CREATE TABLE %s (id INTEGER NOT NULL PRIMARY KEY, %s VARCHAR(20), %s INTEGER, %s INTEGER, %s VARCHAR(20), %s INTEGER)',
+            $table,
+            $q('user'),
+            $q('order'),
+            $q('group'),
+            $q('key'),
+            $q('createdAt'),
+        ));
+
+        try {
+            $builder = static fn (): QueryBuilder => QueryBuilder::on(
+                new PdoConnectionAdapter(MatrixConnection::pdo()),
+                $table,
+            );
+
+            $builder()->insert(['id' => 1, 'user' => 'alice', 'order' => 3, 'group' => 1, 'key' => 'k1', 'createdAt' => 10]);
+            $builder()->insert(['id' => 2, 'user' => 'bob', 'order' => 1, 'group' => 1, 'key' => 'k2', 'createdAt' => 20]);
+
+            self::assertSame([['id' => 1, 'user' => 'alice']], $builder()->select('id', 'user')->where('id', 1)->get());
+            self::assertSame(1, $builder()->where('user', 'alice')->count());
+            self::assertSame(['bob', 'alice'], $builder()->orderBy('order')->pluck('user'));
+            self::assertSame(['k1', 'k2'], $builder()->orderBy('key')->pluck('key'));
+            self::assertSame(['alice', 'bob'], $builder()->orderBy('createdAt')->pluck('user'));
+            self::assertSame(1, $builder()->where('createdAt', '>', 15)->count());
+            self::assertSame([['group' => 1]], $builder()->select('group')->groupBy('group')->having(new Expression('COUNT(*)'), '>', 1)->get());
+            self::assertSame(1, $builder()->where('id', 2)->update(['order' => 7, 'createdAt' => 30]));
+            self::assertSame([7], $builder()->where('id', 2)->pluck('order'));
+            self::assertSame(10, $builder()->sum('order'));
+            $builder()->upsert([['id' => 1, 'user' => 'carol', 'order' => 9]], 'id', ['user', 'order']);
+            self::assertSame(['carol'], $builder()->where('id', 1)->pluck('user'));
+            self::assertSame(['carol'], array_column($builder()->orderBy('id')->limit(1)->get(), 'user'));
+        } finally {
+            $this->connection->execute('DROP TABLE IF EXISTS ' . $table);
         }
     }
 
