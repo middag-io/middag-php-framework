@@ -12,8 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Validation;
 
-use Middag\Framework\Http\Request\ValidationErrorBag;
 use Middag\Framework\Http\Session\FlashedErrors;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Tests\Http\Fixture\SerializerParityController;
 use Middag\Framework\Tests\Http\Session\Fixture\AttachSessionListener;

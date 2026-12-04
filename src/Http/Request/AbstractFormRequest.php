@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Request;
 use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\FormRequestInterface;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Validator\Constraint;

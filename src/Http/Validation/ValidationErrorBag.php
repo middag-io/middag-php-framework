@@ -10,9 +10,10 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Http\Request;
+namespace Middag\Framework\Http\Validation;
 
 use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Http\Request\AbstractFormRequest;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use ReflectionNamedType;
@@ -89,26 +90,6 @@ final readonly class ValidationErrorBag
     }
 
     /**
-     * @param array<string, mixed> $params
-     */
-    private function comparesToAnotherField(array $params): bool
-    {
-        return array_key_exists('{{ compared_value }}', $params) && array_key_exists('{{ compared_value_path }}', $params);
-    }
-
-    /**
-     * @param array<string, mixed> $params
-     *
-     * @return array<string, mixed>
-     */
-    private function withoutComparedValue(array $params): array
-    {
-        $params['{{ compared_value }}'] = $params['{{ compared_value_path }}'];
-
-        return $params;
-    }
-
-    /**
      * The fallback message for a denormalization (type-coercion) error, which is
      * not a constraint violation and so has no template of its own.
      */
@@ -181,6 +162,26 @@ final readonly class ValidationErrorBag
         }
 
         return implode('.', $names);
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    private function comparesToAnotherField(array $params): bool
+    {
+        return array_key_exists('{{ compared_value }}', $params) && array_key_exists('{{ compared_value_path }}', $params);
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     *
+     * @return array<string, mixed>
+     */
+    private function withoutComparedValue(array $params): array
+    {
+        $params['{{ compared_value }}'] = $params['{{ compared_value_path }}'];
+
+        return $params;
     }
 
     /**

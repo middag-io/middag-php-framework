@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use InvalidArgumentException;
-use Middag\Framework\Http\Request\ValidationErrorBag;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\TranslationProbeInterface;
