@@ -144,7 +144,11 @@ metadata of the controller that was running.
 | -64 | `ExceptionRenderListener` | the envelope, problem+json or the host's renderer; an Inertia validation failure is the flash and a 303 back |
 | -128 | `ErrorListener::onKernelException` | Symfony's: a no-op, its controller is `null` |
 
-The renderer never logs, so a 5xx is logged in one place. The body is the
+The renderer never logs, so a 5xx is logged in one place. The one other log
+line is `StandaloneKernel`'s, for a throwable that escapes its PSR-15 pipeline
+before the kernel (no `ErrorListener` saw it); it goes through the same
+`FailSafeLogger(RedactingLogger(...))`, and it leaves with `StandaloneKernel` in
+the session/CSRF lot. The body is the
 envelope of [API-STABILITY](../API-STABILITY.md#error-responses): `{success,
 error, message}`, or RFC 9457 when the request asks for
 `application/problem+json`.
@@ -157,7 +161,9 @@ response to `ResponseEmitterInterface::emit()` (`SapiResponseEmitter` calls
 `Response::send()`, which streams a `StreamedResponse` and a
 `BinaryFileResponse`) and calls `terminate()`. A host that speaks PSR-15 wraps
 the kernel in `Psr15RequestHandler`, which converts the request and the response
-and leaves `terminate()` to the host.
+and leaves `terminate()` to the host. A PSR-7 response cannot stream, so a
+`StreamedResponse` is buffered on the PSR-15 edge and through
+`StandaloneKernel`; streaming code enters through the HttpFoundation entry.
 
 To plug into the lifecycle an adapter registers, with the container's tags, a
 listener on `kernel.controller` below 64 (it runs after the gate), subscribers

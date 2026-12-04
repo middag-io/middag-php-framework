@@ -107,6 +107,18 @@ final class StandaloneKernelTest extends TestCase
     }
 
     #[Test]
+    public function aServerErrorIsLoggedThroughTheRedactingLogger(): void
+    {
+        $kernel = new StandaloneKernel($this->throwingInner('connect failed: password=hunter2'), debug: false);
+
+        $kernel->handle(SfRequest::create('/'));
+
+        $log = (string) file_get_contents($this->errorLog);
+        $this->assertStringContainsString('Unhandled exception rendered as 500: connect failed: password=[REDACTED]', $log);
+        $this->assertStringNotContainsString('hunter2', $log);
+    }
+
+    #[Test]
     public function aSymfonyHttpExceptionKeepsItsStatusAndHeaders(): void
     {
         $kernel = new StandaloneKernel($this->innerThrowing(new HttpException(503, 'down', null, ['Retry-After' => '30'])));

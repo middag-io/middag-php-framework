@@ -14,9 +14,14 @@ namespace Middag\Framework\Http;
 
 use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Response\ErrorEnvelope;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\RedactingLogger;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Psr\Http\Server\RequestHandlerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
@@ -64,10 +69,18 @@ final readonly class StandaloneKernel implements SfHttpKernelInterface
 
     private PsrHttpFactory $toPsr;
 
+    private LoggerInterface $errorLogger;
+
+    /**
+     * @param null|LoggerInterface $logger the host's PSR-3 logger (the PHP error log when null); this class wraps it as the kernel wraps the logger of its `ErrorListener`, in `FailSafeLogger(RedactingLogger(...))`
+     */
     public function __construct(
         private RequestHandlerInterface $inner,
         private bool $debug = false,
+        ?LoggerInterface $logger = null,
+        ?SecretRedactorInterface $redactor = null,
     ) {
+        $this->errorLogger = new FailSafeLogger(new RedactingLogger($logger ?? new ErrorLogFallbackLogger(), $redactor ?? new DefaultSecretRedactor()));
         $this->psr17 = new Psr17Factory();
         $this->toFoundation = new HttpFoundationFactory();
         $this->toPsr = new PsrHttpFactory($this->psr17, $this->psr17, $this->psr17, $this->psr17);
@@ -86,8 +99,10 @@ final readonly class StandaloneKernel implements SfHttpKernelInterface
      * failure: a typed MiddagException or a Symfony HTTP exception keeps its
      * status (and headers), a request exception is a 400, anything else a 500,
      * rendered by {@see DefaultExceptionRenderer} with this kernel's debug flag
-     * (JSON for a client that asks for it). A 5xx is logged to the PHP error log
-     * through {@see ErrorLogFallbackLogger}.
+     * (JSON for a client that asks for it). A 5xx is logged through the
+     * redacting, fail-safe error logger: the host's logger, or the PHP error log
+     * ({@see ErrorLogFallbackLogger}) when none was given, behind
+     * {@see RedactingLogger} and {@see FailSafeLogger}.
      *
      * With `$catch` false nothing is caught, as in Symfony's HttpKernel: the
      * throwable propagates (a request exception as a BadRequestHttpException).
@@ -135,10 +150,10 @@ final readonly class StandaloneKernel implements SfHttpKernelInterface
         }
 
         if ($status >= SfResponse::HTTP_INTERNAL_SERVER_ERROR) {
-            (new ErrorLogFallbackLogger())->error('Unhandled exception rendered as {status}: {message}', [
+            // The exception message is in the log message, not in a
+            // placeholder, so the redaction of the message reaches it.
+            $this->errorLogger->error(sprintf('Unhandled exception rendered as %d: %s', $status, $throwable->getMessage()), [
                 'exception' => $throwable,
-                'status' => $status,
-                'message' => $throwable->getMessage(),
             ]);
         }
 
