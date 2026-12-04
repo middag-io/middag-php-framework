@@ -42,7 +42,7 @@ The decision below avoids all four.
 ### Composition root and identity
 
 - The consumer, a product plugin or an application, owns the composition root and decides what to bind. The host-facing libraries ship no composition root. `Middag\Framework\Runtime\StandaloneApp` is the one standalone composition, with closed options (FW-025), and it is optional.
-- Component identity (name, version, base path, prefixes) reaches the libraries only through `HostComponentContextInterface`, injected by the consumer. The process-wide `HostContext` slot is for static host entry points that cannot receive a service, and no library reads it (FW-016). It models one component per process, which holds for Moodle and not for WordPress, so a WordPress product injects its own context and never reads the slot.
+- Component identity (name, version, base path, prefixes) reaches the libraries only through `HostComponentContextInterface`, injected by the consumer. The process-wide `HostContext` slot models one component per process, which only the standalone runtime has, and no library reads it (FW-016). Every host product boots its own kernel and injects its own context, on Moodle and on WordPress, and never reads the slot. A static host entry point takes the context from the container of its product's kernel.
 - Framework and adapter defaults stay neutral. A default may carry only a name the framework owns: the reserved `_middag_` prefix of its internal keys (session, request attributes, schema table), the `middag.` namespace of its container ids (tags, locators and parameters, and the `.middag.facade.inner.` decorator ids), the `middag_profiling` middleware id (FW-008), and the environment variable `MIDDAG_ENV`. It never carries the name of a consumer product, a plugin, a customer or a brand. Where a default needs a name, it is `app`, or a framework-neutral word (`core`, `system`, `framework`). The fallback error-log logger's channel is `app`.
 
 ### Logging and observability
@@ -93,7 +93,7 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 ## Deliberate exceptions
 
 - **The framework keeps its own interfaces for host concepts no Symfony contract covers.** `ConnectionAdapterInterface`, `SqlDialectInterface`, `FilesystemInterface`, `ConfigResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface`, `HostComponentContextInterface` and `BootstrapInterface` have no Symfony equivalent. Inventing one would not help a host.
-- **`HostContext` is a process-wide slot.** Static host entry points (a Moodle `lib.php` callback, a hook callback) cannot receive a service. FW-016 bounds it, and the WordPress rule above keeps it out of shared processes.
+- **`HostContext` is a process-wide slot.** It is kept for the standalone runtime, where one component runs per process. FW-016 bounds it, and the per-product injection above keeps it out of every host process; a static host entry point takes the context from its product's kernel.
 - **`_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV` are allowed names.** The framework's internal keys need a reserved prefix that cannot clash with a host key, and its container ids need a namespace that cannot clash with a product's services. The names identify the framework, not a product, and the guard test holds the list closed.
 - **Class B ports and the class E loader `ServiceLoaderInterface` have no OSS default.** Host-side ports that cannot work without the host (transaction manager, component name resolver, facade loader) are left unbound, and the framework does not call them unless a consumer binds them. The ports that the composition or the host binds in class A (authenticator, CSRF token verifier, host session storage) are on the same closed list, which matches the matrix in FW-024.
 - **Adapters stay in other repositories.** An `Adapter/` directory in the framework would dissolve the boundary, even for a standalone one. The standalone runtime is host-free and lives in `Runtime/`.
@@ -118,10 +118,10 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 
 - **middag-io/moodle:**
   - implements the class A ports it has a host answer for, and the host ports of class B, through the Symfony contracts where the table above names one (mail transport, translator, cache adapter, HTTP decorator, session storage);
-  - injects component identity through `HostComponentContextInterface` and does not rely on `HostContext` outside host entry points;
+  - injects component identity through `HostComponentContextInterface`, one per product, and never reads `HostContext`; a `lib.php` callback takes it from its product's kernel;
   - sets no product name in any default.
 - **middag-io/wordpress:**
-  - the same, with one `HostComponentContextInterface` per product, never the process-wide slot, because several products share a process;
+  - the same, with one `HostComponentContextInterface` per product, never the process-wide slot;
   - its adapter defaults carry no product prefix.
 - **Demo:**
   - `domain/` depends on ports and Symfony contracts only;

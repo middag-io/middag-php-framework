@@ -38,10 +38,11 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
 ### Session
 
 - **Type.** Every signature uses `Symfony\Component\HttpFoundation\Session\SessionInterface`. Code that reads flash asks for `FlashBagAwareSessionInterface`. The framework has no session interface of its own: `Http\Contract\SessionInterface`, `NativeSession`, `ArraySession`, `StartSessionMiddleware` and a framework `FlashBag` do not exist, and no alias stands in for them.
-- **One `Session` service.** The composition builds `new Session($storage, null, $flashBag, null)`. It does not use `SessionFactory`, because that factory builds a lazy session from the request on the stack and the composition wants one `Session` over the hardened options it resolved. The same instance is injected into the session listener, the CSRF token storage, the authenticator and the flash listener.
+- **One `Session` service.** The composition builds `new Session($storage, $attributeBag, $flashBag, null)`. It does not use `SessionFactory`, because that factory builds a lazy session from the request on the stack and the composition wants one `Session` over the hardened options it resolved. The same instance is injected into the session listener, the CSRF token storage, the authenticator and the flash listener.
+- **Bag storage keys per product.** The bags take their storage key by constructor, as Symfony's `AttributeBag::__construct(string $storageKey)` and `FlashBag::__construct(string $storageKey)` do. The standalone composition keeps Symfony's default keys. On a host, where the products share the user's session, the adapter builds both bags with keys of the product, `_middag_<component>_attributes` and `_middag_<component>_flashes`, so the flash messages, the flashed validation errors and the intended URL of one product are never read or consumed by another (FW-016, session bags). The host's own token and notification queue stay site-wide.
 - **`Middag\Framework\Http\Session\RequestSessionListener`.**
   - Subscribes to `kernel.request` at priority 128, the priority of Symfony's `AbstractSessionListener`.
-  - On the main request it calls `$request->setSession($this->session)`, unless `$request->hasSession()` is already true (a host that set its own session wins).
+  - On every request type it calls `$request->setSession($this->session)`, unless `$request->hasSession()` is already true (a host that set its own session wins). The `Session` belongs to the product, not to the process, so a sub-request of a guest product (FW-016, serving product) has its session too; the adapter's entry also attaches it before such a sub-request is handled.
   - The `Session` object is cheap: it opens the storage on first use, so the listener does not start a session.
 - **`Middag\Framework\Http\Session\FlashShareListener`.** Subscribes to `kernel.request` at priority 120, main request only. It runs after the session listener (128) and before the router (32), and shares the flash messages (see Flash).
 - **`Middag\Framework\Http\Session\SessionOptionsResolver`** computes the `NativeSessionStorage` constructor options and never loosens a value:
@@ -74,7 +75,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
 - **`Middag\Framework\Http\Session\SaveSessionListener`** (standalone composition only).
   - `kernel.response`, priority -1001, main request: if the session is started, call `$session->save()`.
   - It runs after every other response listener, as Symfony's does, so a redirect never races the next request on a handler without locking.
-  - Host kernels do not register it: the host owns the write and the close. An adapter whose storage persists on `save()` registers its own listener.
+  - Host kernels do not register it: the host owns the write and the close. An adapter whose storage persists on `save()` registers its own listener, which saves on every request type, or once at the host's shutdown, because on a host a product can run only as a sub-request (FW-016) and what a sub-request wrote must persist too.
 - **Cache-Control.** `Middag\Framework\Http\Session\SessionCacheControlListener`:
   - `kernel.response`, priority -1000, main request only, registered on every target (standalone, Moodle and WordPress).
   - Reads `AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER`, always removes it from the response, and does nothing when it was set.
@@ -148,6 +149,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
   - `kernel.controller`, priority 118 (the gate is at 128, FW-020), main request only, so it runs after the gate accepted the request. It is registered whenever `AccessGate::csrfApplies()` is true, which is always the case in the standalone composition.
   - For every route that did not opt out, safe or not, public or not, it asks the verifier for the token of the route's id once, shares it as the Inertia prop `csrfToken`, and puts it in the request attribute `_middag_csrf_token`. An anonymous GET of a public route therefore opens a session (see Deliberate exceptions). A route that opted out never touches the session through CSRF.
   - It does not decide anything: a request that reaches it was already accepted.
+  - A sub-request gets no `csrfToken` prop and no `_middag_csrf_token` attribute from it; a guest product (FW-016) that renders a form in another product's page takes the token from its verifier.
 - **Failure.** `Middag\Framework\Exception\MiddagCsrfTokenMismatchException extends MiddagAuthorizationException`. It maps to 403, and its envelope code is `csrf_token_mismatch` (a row of the single code table, FW-010). The response is `error=csrf_token_mismatch` on every target. 419 is not used.
 - **`XSRF-TOKEN` cookie (Inertia layer).** `Middag\Framework\Http\Inertia\XsrfCookieListener`:
   - `kernel.response`, priority -100, main request, only when the request attribute `_middag_csrf_token` exists;
@@ -238,6 +240,7 @@ Symfony 7.4: `symfony/*` v7.4.25. Symfony 8.1: `symfony/http-foundation`, `symfo
 
 ## Deliberate exceptions
 
+- **The session listener also attaches the session on a sub-request.** Symfony's `AbstractSessionListener` skips a sub-request, because whoever creates one copies the session. On a host, a guest product's request is new and not a copy of the main one (FW-016, serving product), so `RequestSessionListener` attaches the product's `Session` on any request type, next to the adapter's entry, which also attaches it.
 - **Own listeners, not `SessionListener`.** `AbstractSessionListener` marks its constructor and handlers `@internal`, builds the session from a container service `session_factory` that needs a `RequestStack`, and also writes the session cookie to the response for long-running runtimes. The framework wants none of that. It splits the work into three small listeners and keeps Symfony's priorities and its opt-out header.
 - **The save step is its own listener and is standalone only.** Symfony saves inside the same response handler. On hosts the host owns the write, so the step is not registered there.
 - **`max-age` is always 0 on a response that used the session.** Symfony keeps a private `max-age` that the response already had. The framework takes the stricter value, so no proxy can hold a response that carries session data, and leaves the opt-out header to anyone who needs more.
@@ -262,7 +265,7 @@ Symfony 7.4: `symfony/*` v7.4.25. Symfony 8.1: `symfony/http-foundation`, `symfo
 
 | Clause | Test | State |
 |---|---|---|
-| `Session` from Symfony, `setSession()` in the listener, `$request->getSession()` works, a host session is kept, main request only | `tests/Http/Session/RequestSessionListenerTest` | planned |
+| `Session` from Symfony, `setSession()` in the listener, `$request->getSession()` works, a host session is kept, a sub-request has its session too | `tests/Http/Session/RequestSessionListenerTest` | planned |
 | Resolver never loosens a hardened ini value (the stricter `SameSite` wins, `None` only by explicit option with `Secure`), states `cache_limiter` and `cache_expire`, resolves `cookie_secure` from `isSecure()` behind a trusted proxy, passes no `use_only_cookies` and no `use_trans_sid`, and forces both outside the storage | `tests/Http/Session/SessionOptionsResolverTest` | planned |
 | Storage choice per target; an active session on the standalone target throws; headers already sent throws; the mock storage only in environment `test` or by explicit option, and a CLI SAPI otherwise throws | `tests/Http/Session/SessionStorageFactoryTest` | planned |
 | Native storage opens with the resolved options in a real web SAPI (new case `nativeStorageUsesResolvedOptions`) | `tests/Http/Session/NativeSessionWebSapiTest` | planned |
@@ -273,6 +276,7 @@ Symfony 7.4: `symfony/*` v7.4.25. Symfony 8.1: `symfony/http-foundation`, `symfo
 | A response with the session cookie or the CSRF cookie is never cacheable by a shared cache; a Moodle or WordPress response that carries `_middag_csrf_token` and used no `Session` is `private` | `tests/Http/Session/SessionResponseCachingTest` | planned |
 | `FlashBag::add()` appends; `FlashMessages::fromArray()` accepts `all()`; `AutoExpireFlashBag` expires after one request; no session started without a previous session | `tests/Http/Session/FlashBagSemanticsTest` | planned |
 | Validation errors survive one redirect, with and without a bag name, and are deleted on read | `tests/Http/Session/FlashedErrorsTest` | planned |
+| On a host the attribute and flash bags use storage keys of the product, so the flash messages, flashed errors and intended URL of one product are not consumed by another; the standalone composition keeps Symfony's keys | `tests/Http/Session/SessionBagKeysTest` (`aHostSessionUsesTheProductBagKeys`, `theStandaloneSessionKeepsTheDefaultKeys`), `tests/Kernel/TwoProductsOneProcessTest` (`flashOfOneProductIsNotConsumedByTheOther`, FW-016) | planned |
 | Host storage and session: with `supportsRegenerate()` false, `regenerate`, `invalidate`, `migrate` throw before any change; with it true they change the id and keep the data; `start()` and `getBag()` throw when the host session is closed; `save()` is empty or persists according to `supportsSave()` | `tests/Http/Session/HostSessionStorageTest` | planned |
 | Same host-storage cases as the reusable kit that adapters extend (`Http\Session\Conformance\HostSessionStorageConformanceTestCase`, FW-024) | `tests/Conformance/HostSessionStorageDefaultsTest` | planned |
 | `src/` has no own session interface, `NativeSession`, `ArraySession` or start middleware | `tests/Architecture/SessionContractRemovalTest` | planned |
@@ -308,11 +312,12 @@ Symfony 7.4: `symfony/*` v7.4.25. Symfony 8.1: `symfony/http-foundation`, `symfo
   - registers `SessionCacheControlListener`, so a response that embeds the sesskey token is `private`;
   - the Moodle session class that lives in the boilerplate moves into the adapter, built on this storage;
   - binds a verifier that extends `AbstractCsrfTokenVerifier` over `sesskey` and adds the `sesskey` value to `candidates()`, so a native form that posts `sesskey` is accepted; the framework gives the same 403 and `csrf_token_mismatch` code;
+  - builds each product's attribute and flash bags with storage keys of the product;
   - the flash sharing step also merges the host notification queue into the `flash` prop;
   - route attributes `#[Csrf(id:)]` have no effect there beyond opt-out;
   - test classes extend `HostSessionStorageConformanceTestCase` and `CsrfTokenVerifierConformanceTestCase` (FW-024).
 - **middag-io/wordpress:**
-  - ships a host session storage over its own persistence (user meta, or a transient for an anonymous visitor), with no native `session_start()`, and implements `HostSessionStorage` with `supportsRegenerate()` and `supportsSave()` set by what that store does; the Symfony `Session` (a `HostSession`) and the Symfony `FlashBag` ride on it, and validation takes the 303 path;
+  - ships a host session storage over its own persistence (user meta, or a transient for an anonymous visitor), with no native `session_start()`, and implements `HostSessionStorage` with `supportsRegenerate()` and `supportsSave()` set by what that store does; the Symfony `Session` (a `HostSession`) and the Symfony `FlashBag` ride on it, with bag storage keys of the product, and validation takes the 303 path; its save listener persists on every request type, so what a sub-request wrote is kept (adapter test `aSubRequestPersistsItsSessionWrites`);
   - registers `SessionCacheControlListener`, so a response that embeds the nonce token is `private`;
   - binds a verifier that extends `AbstractCsrfTokenVerifier` over the nonce, with the token id as the nonce action, adds `_wpnonce` and `X-WP-Nonce` to `candidates()`, and gets the same gate, 403 and `XSRF-TOKEN` cookie;
   - sets trusted proxies and hosts through the composition when it runs behind a proxy;
