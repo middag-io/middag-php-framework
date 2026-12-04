@@ -25,9 +25,11 @@ use function getenv;
  * MySQL, MariaDB or PostgreSQL server named by the environment.
  *
  * `MIDDAG_TEST_DSN` is a PDO DSN (`mysql:host=127.0.0.1;port=3306;dbname=test`,
- * `pgsql:host=127.0.0.1;dbname=test`, or `sqlite::memory:` for a local dry run),
- * `MIDDAG_TEST_USER` and `MIDDAG_TEST_PASSWORD` its credentials. Without a DSN
- * every matrix test skips cleanly, so a plain `composer test` is unaffected.
+ * or `pgsql:host=127.0.0.1;dbname=test`), `MIDDAG_TEST_USER` and
+ * `MIDDAG_TEST_PASSWORD` its credentials. SQLite is not a matrix engine: the
+ * PDO and DBAL connections opened here are separate, so `sqlite::memory:` would
+ * give each its own empty database. Without a DSN every matrix test skips
+ * cleanly, so a plain `composer test` is unaffected.
  *
  * @internal
  */
@@ -78,6 +80,9 @@ final class MatrixConnection
         $dsn = self::requireDsn();
         $driver = self::driver();
 
+        // pdo() and dbal() open separate connections, so an in-memory SQLite
+        // database is two different databases here: tests that use both sides
+        // cannot run on it, and the matrix does not target SQLite.
         if ($driver === 'sqlite') {
             return DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         }
