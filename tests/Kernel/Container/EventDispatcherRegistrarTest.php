@@ -23,6 +23,7 @@ use Psr\EventDispatcher\EventDispatcherInterface as PsrEventDispatcherInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\EventDispatcher\DependencyInjection\RegisterListenersPass;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as ComponentEventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -51,11 +52,33 @@ final class EventDispatcherRegistrarTest extends TestCase
         $dispatcher = EventDispatcherRegistrar::resolve($container);
 
         self::assertInstanceOf(EventDispatcher::class, $dispatcher);
-        $container->setAlias('t.component', ComponentEventDispatcherInterface::class);
 
         foreach ([ComponentEventDispatcherInterface::class, EventDispatcherInterface::class, PsrEventDispatcherInterface::class] as $alias) {
             self::assertSame($dispatcher, $this->publicAlias($alias));
         }
+    }
+
+    #[Test]
+    public function theServiceTagsAndTheListenerPassTypeAreSymfonys(): void
+    {
+        $container = new ContainerBuilder();
+        EventDispatcherRegistrar::register($container);
+
+        $definition = $container->getDefinition(EventDispatcherRegistrar::SERVICE_ID);
+        self::assertTrue($definition->hasTag('container.hot_path'));
+        self::assertSame([['name' => EventDispatcherRegistrar::SERVICE_ID]], $definition->getTag('event_dispatcher.dispatcher'));
+
+        $beforeRemoving = array_filter(
+            $container->getCompilerPassConfig()->getBeforeRemovingPasses(),
+            static fn (object $pass): bool => $pass instanceof RegisterListenersPass,
+        );
+        self::assertCount(1, $beforeRemoving, 'RegisterListenersPass runs in TYPE_BEFORE_REMOVING');
+
+        $beforeOptimization = array_filter(
+            $container->getCompilerPassConfig()->getBeforeOptimizationPasses(),
+            static fn (object $pass): bool => $pass instanceof RegisterListenersPass,
+        );
+        self::assertSame([], $beforeOptimization);
     }
 
     #[Test]

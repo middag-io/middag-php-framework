@@ -47,6 +47,7 @@ use Middag\Framework\Tests\Fixture\DiscoveryRules\src\PaymentGatewayInterface;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ReportInterface;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\StripeGatewayService;
 use Middag\Framework\Tests\Fixture\DiscoveryUnwirable\src\MailerService;
+use Middag\Framework\Tests\Fixture\DiscoveryUnwirableExcluded\src\MailerService as ExcludedMailerService;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -275,6 +276,16 @@ final class ServiceDiscoveryTest extends TestCase
         $excluded->compile();
 
         self::assertFalse($this->isService($excluded, MailerService::class));
+    }
+
+    #[Test]
+    public function aClassThatCannotBeAutowiredCompilesOnceMarkedWithExclude(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, __DIR__ . '/../Fixture/DiscoveryUnwirableExcluded', 'Middag\Framework\Tests\Fixture\DiscoveryUnwirableExcluded\src');
+        $container->compile();
+
+        self::assertFalse($container->has(ExcludedMailerService::class));
     }
 
     /**
