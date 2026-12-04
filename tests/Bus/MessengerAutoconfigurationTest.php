@@ -28,11 +28,13 @@ use Middag\Framework\Tests\Bus\Fixture\ScheduleProviderFixture;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\Attribute\AsMessage;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 /**
  * One call to `MessengerDefinitions::register()` gives a container the service
@@ -59,7 +61,22 @@ final class MessengerAutoconfigurationTest extends TestCase
         self::assertNull($tag[0]['handles']);
         self::assertNull($tag[0]['method']);
         self::assertNull($tag[0]['bus']);
-        self::assertSame(0, $tag[0]['priority']);
+
+        // FrameworkBundle copies the attribute properties as they are: 7.4 declares
+        // `int $priority = 0`, 8.2 declares `?int $priority = null` (no declared priority,
+        // the before/after constraints decide). MessengerPass reads `$tag['priority'] ?? 0`
+        // on both lines, so either value orders the handler at 0.
+        $nullablePriority = false;
+
+        foreach ((new ReflectionClass(AsMessageHandler::class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+            if ($parameter->getName() === 'priority') {
+                $nullablePriority = $parameter->allowsNull();
+            }
+        }
+
+        self::assertArrayHasKey('priority', $tag[0]);
+        self::assertSame($nullablePriority ? null : 0, $tag[0]['priority']);
+        self::assertSame(0, $tag[0]['priority'] ?? 0, 'MessengerPass treats the tag priority as 0');
         self::assertArrayHasKey('from_transport', $tag[0]);
         self::assertSame('low', $this->tags[FromTransportHandler::class]['messenger.message_handler'][0]['from_transport'], 'fromTransport becomes from_transport');
         self::assertArrayNotHasKey('fromTransport', $this->tags[FromTransportHandler::class]['messenger.message_handler'][0]);
