@@ -162,13 +162,13 @@ final class FormPatternParityTest extends TestCase
     public static function ecmaScriptCases(): iterable
     {
         $cases = [
-            ['\\s', "\u{A0}", true], ['\\s', "\u{FEFF}", true], ['\\s', "\u{2003}", true], ['\\s', ' ', true],
-            ['\\s', "\u{85}", false], ['\\s', "\u{180E}", false], ['\\s', 'a', false],
+            ['\s', "\u{A0}", true], ['\s', "\u{FEFF}", true], ['\s', "\u{2003}", true], ['\s', ' ', true],
+            ['\s', "\u{85}", false], ['\s', "\u{180E}", false], ['\s', 'a', false],
             ['.', "\n", false], ['.', "\r", false], ['.', "\u{2028}", false], ['.', "\u{2029}", false],
             ['.', 'a', true], ['.', "\u{1F600}", true], ['.', "\u{85}", true],
-            ['\\u0041', 'A', true], ['\\u{41}', 'A', true], ['\\u{1F600}', "\u{1F600}", true],
-            ['\\uD83D\\uDE00', "\u{1F600}", true],
-            ['[\\u0041-\\u0043]+', 'ABC', true], ['[\\u{41}-\\u{43}]+', 'ABD', false],
+            ['\u0041', 'A', true], ['\u{41}', 'A', true], ['\u{1F600}', "\u{1F600}", true],
+            ['\uD83D\uDE00', "\u{1F600}", true],
+            ['[\u0041-\u0043]+', 'ABC', true], ['[\u{41}-\u{43}]+', 'ABD', false],
             ['[^]', "\n", true], ['[^]', 'x', true], ['[^]', "\u{1F600}", true],
             ['[]', 'a', false],
         ];
@@ -192,7 +192,7 @@ final class FormPatternParityTest extends TestCase
      */
     public static function untranslatablePatterns(): iterable
     {
-        foreach (['(?i)abc', '\\Aabc', '\\p{L}+', '(*UTF)a', 'a++', '\\u{110000}', '\\uD83D', '(unclosed', '[a-'] as $pattern) {
+        foreach (['(?i)abc', '\Aabc', '\p{L}+', '(*UTF)a', 'a++', '\u{110000}', '\uD83D', '(unclosed', '[a-'] as $pattern) {
             yield $pattern => [$pattern];
         }
     }

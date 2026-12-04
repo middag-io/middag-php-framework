@@ -125,7 +125,7 @@ final class ViolationParamsTest extends TestCase
     #[Test]
     public function aPatternViolationNamesTheFieldPatternNotTheCompiledOne(): void
     {
-        foreach (['^[a-z]+$', "a/b"] as $pattern) {
+        foreach (['^[a-z]+$', 'a/b'] as $pattern) {
             $message = $this->messageFor(FieldFactory::text('code')->pattern($pattern), 'ZZZ-no');
 
             self::assertSame('validation.regex', $message->key);

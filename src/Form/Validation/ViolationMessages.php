@@ -90,7 +90,7 @@ final readonly class ViolationMessages
         foreach ($violation->getParameters() as $name => $value) {
             $name = trim((string) $name, '{}% ');
 
-            if (in_array($name, self::private($violation), true)) {
+            if (in_array($name, $this->privateNames($violation), true)) {
                 continue;
             }
 
@@ -118,7 +118,7 @@ final readonly class ViolationMessages
         $message = (string) $violation->getMessage();
 
         foreach ($violation->getParameters() as $name => $value) {
-            if (in_array(trim((string) $name, '{}% '), self::private($violation), true) && is_scalar($value) && (string) $value !== '') {
+            if (in_array(trim((string) $name, '{}% '), $this->privateNames($violation), true) && is_scalar($value) && (string) $value !== '') {
                 $message = str_replace((string) $value, '…', $message);
             }
         }
@@ -131,13 +131,14 @@ final readonly class ViolationMessages
      *
      * @return list<string>
      */
-    private static function private(ConstraintViolationInterface $violation): array
+    private function privateNames(ConstraintViolationInterface $violation): array
     {
         $names = ['value', 'file'];
         $constraint = $violation->getConstraint();
 
         if ($constraint instanceof AbstractComparison && $constraint->propertyPath !== null) {
-            array_push($names, 'compared_value', 'compared_value_type');
+            $names[] = 'compared_value';
+            $names[] = 'compared_value_type';
         }
 
         return $names;

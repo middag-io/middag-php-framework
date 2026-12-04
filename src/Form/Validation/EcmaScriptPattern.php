@@ -12,12 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Form\Validation;
 
+use Middag\Framework\Form\ConditionEvaluator;
+
 /**
  * Translates an ECMAScript pattern (no delimiters, no flags) to the PCRE
  * pattern that matches the same strings, or refuses it.
  *
  * The one implementation behind the `matches` condition
- * ({@see \Middag\Framework\Form\ConditionEvaluator}) and the field
+ * ({@see ConditionEvaluator}) and the field
  * `pattern` ({@see PatternCompiler}), so the server reads a pattern as the
  * client's `RegExp` does: `\d`, `\w` and `\b` are ASCII-only, `\s` and `.` use
  * the ECMAScript sets, `\uXXXX` (and a surrogate pair of them) is a code point,
