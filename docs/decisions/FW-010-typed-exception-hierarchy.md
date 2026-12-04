@@ -241,7 +241,7 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | 5xx detail never reaches the client; 4xx keeps the typed message; debug only on host `true` | `tests/Http/DefaultExceptionRendererTest`, `tests/Http/KernelMiddagExceptionMessageTest` | coded |
 | Wrapped foreign exception shows the status text, not its message | `tests/Http/EventListener/ExceptionRenderListenerTest` (`foreignMessage`) | planned |
 | problem+json by `Accept`, with `violations` (`propertyPath`, `title`) and the `code` member on a 422; the JSON envelope keeps `errors`; Inertia never gets JSON; `$isJson` is the detection of FW-020 | `tests/Http/ProblemJsonRendererTest` | implemented |
-| CSRF failure is 403 `csrf_token_mismatch` | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | planned |
+| CSRF failure is 403 `csrf_token_mismatch` | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | implemented |
 | Fatal-error response uses the envelope, `server_error` and `reference` | `tests/Http/FatalErrorHandlerTest` (new case `fatalResponseUsesTheEnvelope`) | planned |
 
 ## Consumer impact

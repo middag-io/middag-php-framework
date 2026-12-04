@@ -217,8 +217,8 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | No framework class depends on the `Conformance` layer | deptrac layer rule in `composer check:portability` | planned |
 | Every kit class has one subclass in `tests/Conformance/` that passes on the OSS default or a fixture | `tests/Conformance/KitCoverageTest` | planned |
 | Every kit class fails against a deliberately wrong fixture | `tests/Conformance/KitDetectsViolationsTest` | planned |
-| Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | planned |
-| CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | planned |
+| Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | implemented |
+| CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | implemented |
 | Access kit | `tests/Conformance/AccessDefaultsTest` | planned |
 | Mail transport kit | `tests/Conformance/MailTransportDefaultsTest` | planned |
 | HTTP decorator kit (SSRF, `resolve` on every hop) | `tests/Conformance/HttpClientDecoratorDefaultsTest` | planned |

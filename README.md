@@ -165,13 +165,13 @@ A preflight from an origin or for a method the policy does not allow gets a 204 
 
 ### Sessions
 
-`NativeSession` starts the PHP session with strict mode, cookies only, `HttpOnly`, `SameSite=Lax`, and `Secure` when `$_SERVER['HTTPS']` is on; a value the host set in php.ini is kept. It takes no options in `2.0`: behind a TLS-terminating proxy, set `session.cookie_secure=1` in php.ini. Logout clears the session and rotates its id.
+The session is Symfony's `Session` over a storage chosen per target. On the standalone target it starts with strict mode, cookies only, `HttpOnly`, `SameSite=Lax` (a stricter php.ini value is kept) and `Secure` when the request is secure, which honours a trusted proxy. A response that used the session is `private`. Login rotates the session id and the CSRF token, and logout invalidates the session. A host supplies its own session storage. See [Session](API-STABILITY.md#session) and [CSRF](API-STABILITY.md#csrf).
 
 ### Where `#[Auth]` is enforced
 
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
 
-- **Standalone:** the framework's HTTP kernel decides access in one place, `AccessGate`, before the controller runs: with an `AuthenticatorInterface` registered in the container a route requires login unless it declares `#[Auth(login: false)]`, and the capabilities of `#[Auth]` are checked through a `CapabilityCheckerInterface`. A declaration whose port is missing fails the boot. The controller carries no access code. See [Security defaults](API-STABILITY.md#security-defaults) and `middag:routes:access`.
+- **Standalone:** the framework's HTTP kernel decides access in one place, `AccessGate`, before the controller runs: with an `AuthenticatorInterface` registered in the container a route requires login unless it declares `#[Auth(login: false)]`, and the capabilities of `#[Auth]` are checked through a `CapabilityCheckerInterface`. A declaration whose port is missing fails the boot, and a request that changes state needs a valid CSRF token (a 403 with the code `csrf_token_mismatch` otherwise). The controller carries no access code. See [Security defaults](API-STABILITY.md#security-defaults) and `middag:routes:access`.
 - **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. From `middag-io/moodle` `2.0.0-rc.5` and `middag-io/wordpress` `2.0.0-rc.2`, the adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
 - **Platform attributes:** the adapter registers a `kernel.controller` listener below priority 64, which runs after the framework's gate for every dispatched route, a public route (`#[Auth(login: false)]`) included, so a platform attribute on a public action (a CSRF opt-out, say) still reaches the controller.
 

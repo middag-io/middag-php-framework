@@ -61,9 +61,9 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
     - `use_strict_mode=1`, `use_cookies=1`, `lazy_write=1`, `cookie_httponly=1`;
     - `cookie_samesite`: the stricter of the ini value and `Cookie::SAMESITE_LAX`, in the order `strict`, `lax`, `none`. An ini of `Strict` stays `Strict`; an empty ini or `None` gives `Lax`. `None` is kept only when the caller passes `$allowSameSiteNone` (an explicit composition option) and `$secure` is true;
     - `cookie_secure=1` when the ini is on or `$secure` is true; omitted otherwise (the storage skips `auto`);
-    - `cache_limiter=''` and `cache_expire=0`, always stated, never inherited from the constructor default.
+    - `cache_limiter='0'` and `cache_expire=0`, always stated, never inherited from the constructor default.
   - `$secure` is `$request->isSecure()`, so it honours trusted proxies. It is not a read of `$_SERVER['HTTPS']`.
-  - `cache_limiter=''` is stated on purpose. With it, PHP sends no cache headers and the Cache-Control listener below owns the one `Cache-Control` header. Keeping PHP's `nocache` would send a second `Cache-Control` and an `Expires` in the past next to the response's own.
+  - `cache_limiter='0'` is stated on purpose, and it is not the empty string. With `'0'`, PHP sends no cache headers (it is not one of its limiter names) and Symfony's `AbstractSessionHandler` sends none either, so the Cache-Control listener below owns the one `Cache-Control` header. With `''`, `AbstractSessionHandler` sends a `Cache-Control` of its own when the session starts. Keeping PHP's `nocache` would send a second `Cache-Control` and an `Expires` in the past next to the response's own. A real HTTP request proves the single header (`SymfonySessionIntegrationTest`).
   - `directivesOutsideStorage()` returns `use_only_cookies=1` when the ini has it off, and `use_trans_sid=0` when the ini has it on. `NativeSessionStorage` triggers a deprecation for both options on 7.4 and does not accept them on 8.x, so the factory applies them with `ini_set()` and never passes them to the storage. A session id never travels in a URL.
 - **`Middag\Framework\Http\Session\SessionStorageFactory`** builds the storage for a target. It takes the target (`Standalone` or `Host`) and the environment, and the composition calls it when the `Session` service is first requested, so a console command that never touches the session builds no storage.
   - Standalone, `PHP_SESSION_NONE` and headers not sent: `new NativeSessionStorage($resolver->resolve(...))`.
@@ -92,11 +92,12 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
   - `HostSessionStorage` is an interface that extends `SessionStorageInterface`. It holds no PHP-session code, so a host picks the base that fits its store: Moodle extends `PhpBridgeSessionStorage`, and WordPress writes a storage over user meta or a transient.
     - `public function hostSessionActive(): bool`.
     - `public function supportsRegenerate(): bool` and `public function supportsSave(): bool`.
-    - `start()` and `getBag()` throw `HostSessionInactiveException` (extends `LogicException`) when `hostSessionActive()` is false. After the host closes its session, a write fails loud and is never lost.
-    - With `supportsRegenerate()` false, `regenerate()` throws `HostSessionOwnedException` (extends `LogicException`): the id belongs to the host. With it true, `regenerate()` changes the id and keeps the data.
+    - `start()` and `getBag()` throw `HostSessionInactiveException` (extends `MiddagException`, the root of every framework exception) when `hostSessionActive()` is false. After the host closes its session, a write fails loud and is never lost.
+    - With `supportsRegenerate()` false, `regenerate()` throws `HostSessionOwnedException` (extends `MiddagException`): the id belongs to the host. With it true, `regenerate()` changes the id and keeps the data.
     - With `supportsSave()` false, `save()` does nothing and the host closes the session. With it true, `save()` persists the bags to the host store.
   - `HostSession extends Session`. When `supportsRegenerate()` is false, its `invalidate()` and `migrate()` throw `HostSessionOwnedException` before they touch the storage. `Session::invalidate()` clears the storage first and fails later in `regenerate()`, which would leave a wiped session behind a failed call.
   - `invalidate()` and `migrate()` run exactly as in Symfony on the standalone `Session`, and on a `HostSession` whose storage answers `supportsRegenerate()` true.
+- **Session bag keys are options.** The keys under which the session stores its data are options of `HttpKernelFactory::registerSession()`, so a host passes the keys of its product and no class changes: `flash_key` (the flash bag, default `_middag_flash`), `errors_key` (the flashed validation errors, default `_middag_errors`) and `csrf_namespace` (the CSRF token storage, default `_csrf`). The standalone values are the defaults, and the three are parameters (`middag.session.flash_key`, `middag.session.errors_key`, `middag.session.csrf_namespace`) that the flash, errors and CSRF services read. An empty value is refused. The other options are `flash_bag`, `environment`, `mock_storage`, `allow_same_site_none` and `host_storage`.
 - **Limit.** The native storage is the PHP request model: one request per process (FPM, CGI, built-in server). A long-running worker builds the kernel per request or does not use the native storage. The framework does not reset the `Session` service between requests.
 
 ### CSRF
@@ -112,7 +113,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
   ```
 
 - **`Middag\Framework\Http\Security\SessionCsrfTokenStorage implements ClearableTokenStorageInterface`.**
-  - Constructed with the injected `SessionInterface` and the namespace `_csrf`. It needs no `RequestStack`.
+  - Constructed with the injected `SessionInterface` and the namespace (an option of `registerSession()`, default `_csrf`). It needs no `RequestStack`.
   - It stores `$session->set('_csrf/' . $tokenId, $token)`, the layout of Symfony's `SessionTokenStorage`.
   - It reads and writes through `Session`, so the first token opens the session with the hardened storage options. Symfony's `NativeSessionTokenStorage` is never used.
   - `clear()` removes every key under `_csrf/`.
@@ -173,7 +174,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
 - **Same-origin check.** `Middag\Framework\Http\Security\RequestOriginChecker::check(Request): ?bool` follows the private `isValidOrigin()` of `SameOriginCsrfTokenManager`:
   - `Sec-Fetch-Site` present: `true` only for `same-origin`; anything else (`same-site`, `cross-site`, `none`) is `false`;
   - otherwise the target is `getSchemeAndHttpHost() . '/'`; `Origin` then `Referer` are compared with `str_starts_with($source . '/', $target)`; a match is `true`;
-  - a header that is present and does not match is `false`;
+  - a header that is present and does not match is `false`; a present `Origin` decides alone, as in `SameOriginCsrfTokenManager`: a matching `Referer` never rescues a mismatching `Origin`, and `Referer` is read only when there is no `Origin`;
   - no header at all is `null`.
   - `AbstractCsrfTokenVerifier` rejects on `false`. On `true` or `null` it still requires a valid token. Origin alone never replaces the token.
   - `Origin: null` (the literal string) is `false`. Symfony treats it as missing.
@@ -241,7 +242,7 @@ Symfony 7.4: `symfony/*` v7.4.25. Symfony 8.1: `symfony/http-foundation`, `symfo
 - **Own listeners, not `SessionListener`.** `AbstractSessionListener` marks its constructor and handlers `@internal`, builds the session from a container service `session_factory` that needs a `RequestStack`, and also writes the session cookie to the response for long-running runtimes. The framework wants none of that. It splits the work into three small listeners and keeps Symfony's priorities and its opt-out header.
 - **The save step is its own listener and is standalone only.** Symfony saves inside the same response handler. On hosts the host owns the write, so the step is not registered there.
 - **`max-age` is always 0 on a response that used the session.** Symfony keeps a private `max-age` that the response already had. The framework takes the stricter value, so no proxy can hold a response that carries session data, and leaves the opt-out header to anyone who needs more.
-- **`cache_limiter` is stated, not kept from the ini.** Keeping `nocache` would produce two `Cache-Control` headers. The listener is the single owner.
+- **`cache_limiter` is stated, not kept from the ini.** It is `'0'`, not `''`: the empty string makes Symfony's session handler send its own `Cache-Control`, and keeping `nocache` would produce two. The listener is the single owner.
 - **`use_only_cookies` and `use_trans_sid` go through `ini_set()`.** The storage options are deprecated on 7.4 and gone on 8.x.
 - **`HostSession` and `HostSessionStorage` have no Symfony counterpart.** Symfony expects to own the session id. A host that owns it needs `regenerate()`, `invalidate()` and `migrate()` blocked, `start()` loud and `save()` empty. A host whose store lets the framework own the id or flush on `save()` says so through `supportsRegenerate()` and `supportsSave()`, and the kit asserts the behaviour that matches the answer. The storage is an interface, not a class that extends `PhpBridgeSessionStorage`, because a WordPress storage over user meta or a transient has no PHP session to bridge.
 - **The token is shared on an anonymous GET of a public route.** `CsrfTokenShareListener` asks for the token of every route that did not opt out, so an anonymous GET opens a session, sets the session cookie and the `XSRF-TOKEN` cookie, and makes the response `private`. Laravel does the same: the `web` group starts the session on every request and `PreventRequestForgery` adds the cookie on a read. The cost is accepted, because a login or contact form on a public page needs the token before its first POST, and a composition with no authenticator applies the same rule: its public form posts with the token it received on the GET, and a POST without one gets 403. A route that does not want it opts out with `#[Csrf(disabled: true)]`.
@@ -262,43 +263,43 @@ Symfony 7.4: `symfony/*` v7.4.25. Symfony 8.1: `symfony/http-foundation`, `symfo
 
 | Clause | Test | State |
 |---|---|---|
-| `Session` from Symfony, `setSession()` in the listener, `$request->getSession()` works, a host session is kept, main request only | `tests/Http/Session/RequestSessionListenerTest` | planned |
-| Resolver never loosens a hardened ini value (the stricter `SameSite` wins, `None` only by explicit option with `Secure`), states `cache_limiter` and `cache_expire`, resolves `cookie_secure` from `isSecure()` behind a trusted proxy, passes no `use_only_cookies` and no `use_trans_sid`, and forces both outside the storage | `tests/Http/Session/SessionOptionsResolverTest` | planned |
-| Storage choice per target; an active session on the standalone target throws; headers already sent throws; the mock storage only in environment `test` or by explicit option, and a CLI SAPI otherwise throws | `tests/Http/Session/SessionStorageFactoryTest` | planned |
-| Native storage opens with the resolved options in a real web SAPI (new case `nativeStorageUsesResolvedOptions`) | `tests/Http/Session/NativeSessionWebSapiTest` | planned |
-| Over real HTTP: the session cookie is `HttpOnly` and `SameSite=Lax`, `Secure` on HTTPS and behind a trusted proxy and not on HTTP, a used session answers `Cache-Control: private`, and a stricter ini value is not loosened | `tests/Http/Session/SymfonySessionIntegrationTest` | planned |
-| No `new PhpBridgeSessionStorage` in `src/`; a standalone with an active session throws; a host gets only a `HostSessionStorage` | `tests/Architecture/NoRawPhpBridgeStorageTest` | planned |
-| Save step runs last and only when the session is started | `tests/Http/Session/SaveSessionListenerTest` | planned |
-| Private, must-revalidate, max-age 0 on a used session; untouched when unused; opt-out header honoured and always removed | `tests/Http/Session/SessionCacheControlListenerTest` | planned |
-| A response with the session cookie or the CSRF cookie is never cacheable by a shared cache; a Moodle or WordPress response that carries `_middag_csrf_token` and used no `Session` is `private` | `tests/Http/Session/SessionResponseCachingTest` | planned |
-| `FlashBag::add()` appends; `FlashMessages::fromArray()` accepts `all()`; `AutoExpireFlashBag` expires after one request; no session started without a previous session | `tests/Http/Session/FlashBagSemanticsTest` | planned |
-| Validation errors survive one redirect, with and without a bag name, and are deleted on read | `tests/Http/Session/FlashedErrorsTest` | planned |
-| Host storage and session: with `supportsRegenerate()` false, `regenerate`, `invalidate`, `migrate` throw before any change; with it true they change the id and keep the data; `start()` and `getBag()` throw when the host session is closed; `save()` is empty or persists according to `supportsSave()` | `tests/Http/Session/HostSessionStorageTest` | planned |
-| Same host-storage cases as the reusable kit that adapters extend (`Http\Session\Conformance\HostSessionStorageConformanceTestCase`, FW-024) | `tests/Conformance/HostSessionStorageDefaultsTest` | planned |
-| `src/` has no own session interface, `NativeSession`, `ArraySession` or start middleware | `tests/Architecture/SessionContractRemovalTest` | planned |
+| `Session` from Symfony, `setSession()` in the listener, `$request->getSession()` works, a host session is kept, main request only | `tests/Http/Session/RequestSessionListenerTest` | implemented |
+| Resolver never loosens a hardened ini value (the stricter `SameSite` wins, `None` only by explicit option with `Secure`), states `cache_limiter` and `cache_expire`, resolves `cookie_secure` from `isSecure()` behind a trusted proxy, passes no `use_only_cookies` and no `use_trans_sid`, and forces both outside the storage | `tests/Http/Session/SessionOptionsResolverTest` | implemented |
+| Storage choice per target; an active session on the standalone target throws; headers already sent throws; the mock storage only in environment `test` or by explicit option, and a CLI SAPI otherwise throws | `tests/Http/Session/SessionStorageFactoryTest` | implemented |
+| Native storage opens with the resolved options in a real web SAPI (new case `nativeStorageUsesResolvedOptions`) | `tests/Http/Session/NativeSessionWebSapiTest` | implemented |
+| Over real HTTP: the session cookie is `HttpOnly` and `SameSite=Lax`, `Secure` on HTTPS and behind a trusted proxy and not on HTTP, a used session answers `Cache-Control: private`, and a stricter ini value is not loosened | `tests/Http/Session/SymfonySessionIntegrationTest` | implemented |
+| No `new PhpBridgeSessionStorage` in `src/`; a standalone with an active session throws; a host gets only a `HostSessionStorage` | `tests/Architecture/NoRawPhpBridgeStorageTest` | implemented |
+| Save step runs last and only when the session is started | `tests/Http/Session/SaveSessionListenerTest` | implemented |
+| Private, must-revalidate, max-age 0 on a used session; untouched when unused; opt-out header honoured and always removed | `tests/Http/Session/SessionCacheControlListenerTest` | implemented |
+| A response with the session cookie or the CSRF cookie is never cacheable by a shared cache; a Moodle or WordPress response that carries `_middag_csrf_token` and used no `Session` is `private` | `tests/Http/Session/SymfonySessionIntegrationTest (aUsedSessionAnswersPrivateWithASingleCacheControlHeader)`, `tests/Http/Session/SessionCacheControlListenerTest (aCsrfTokenAttributeMakesAResponseThatUsedNoSessionPrivate)`, `tests/Http/Inertia/XsrfCookieListenerTest` | implemented |
+| `FlashBag::add()` appends; `FlashMessages::fromArray()` accepts `all()`; `AutoExpireFlashBag` expires after one request; no session started without a previous session | `tests/Http/Session/FlashBagSemanticsTest` | implemented |
+| Validation errors survive one redirect, with and without a bag name, and are deleted on read | `tests/Http/Session/FlashedErrorsTest` | implemented |
+| Host storage and session: with `supportsRegenerate()` false, `regenerate`, `invalidate`, `migrate` throw before any change; with it true they change the id and keep the data; `start()` and `getBag()` throw when the host session is closed; `save()` is empty or persists according to `supportsSave()` | `tests/Http/Session/HostSessionTest` | implemented |
+| Same host-storage cases as the reusable kit that adapters extend (`Http\Session\Conformance\HostSessionStorageConformanceTestCase`, FW-024) | `tests/Conformance/HostSessionStorageDefaultsTest` | implemented |
+| `src/` has no own session interface, `NativeSession`, `ArraySession` or start middleware | `tests/Architecture/SessionContractRemovalTest` | implemented |
 | Session and CSRF run as listeners and pass the same security cases as the verifier port | `tests/Http/Session/SessionCsrfListenerParityTest` | planned |
-| Token storage works over the injected `Session` without a `RequestStack`; `clear()` removes only `_csrf/` keys | `tests/Http/Security/SessionCsrfTokenStorageTest` | planned |
-| The manager is never built with defaults; namespace follows `isSecure()` behind a trusted proxy; the session opens with the hardened options | `tests/Http/Security/CsrfTokenVerifierFactoryTest` | planned |
-| Token is masked differently on every call and validates; the stored value is fixed until `clear()`; the cookie value is never the stored token | `tests/Http/Security/CsrfMaskingTest` | planned |
-| A token made on HTTP is refused on HTTPS | `tests/Http/Security/CsrfMaskingTest (aTokenMadeOnHttpIsRefusedOnHttps)` | planned |
-| No `new CsrfTokenManager()` without all three arguments, and no `NativeSessionTokenStorage`, in `src/` | `tests/Architecture/CsrfNoDefaultsTest` | planned |
-| Login and logout rotate the token through `storage->clear()` | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest` | planned |
-| A session cookie from before logout does not authenticate after it | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (anOldSessionCookieDoesNotAuthenticateAfterLogout)` | planned |
-| Gate order login, capability, CSRF with the verifier port; the CSRF token id of the route (FW-020) | `tests/Http/Security/AccessGateTest` (`loginThenCapabilityThenCsrf`, `csrfUsesTheTokenIdOfTheRoute`) | planned |
-| Unsafe methods only; token read from both headers and from `_token` in form and JSON bodies | `tests/Http/Security/CsrfTokenReaderTest (readsBothHeadersAndTheTokenFieldOfFormAndJsonBodies)` | planned |
-| A POST overridden to a safe method is not safe | `tests/Http/Security/CsrfTokenReaderTest (anOverriddenPostIsNotSafe)` | planned |
-| A host `candidates()` adds its own sources, and any valid candidate wins over an invalid one | `tests/Http/Security/CsrfTokenReaderTest (aHostCandidateIsAcceptedAndAValidCandidateBeatsAnInvalidOne)` | planned |
-| An `X-XSRF-TOKEN` of another id does not hide a correct `_token` | `tests/Http/Security/CsrfTokenReaderTest (anAutomaticXsrfHeaderDoesNotMaskTheCorrectToken)` | planned |
-| Token shared as prop and request attribute after the gate, never on an opted-out route | `tests/Http/Security/CsrfTokenShareListenerTest` | planned |
-| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | planned |
-| An anonymous GET of a public route opens a session and shares the token | `tests/Http/Security/CsrfTokenShareListenerTest (anAnonymousGetOfAPublicRouteOpensASessionAndSharesTheToken)` | planned |
-| 403 with `error=csrf_token_mismatch` on the three targets | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | planned |
-| `#[Csrf(disabled: true)]` skips the check and never starts the session; `#[Csrf(id:)]` checks that id; method beats class | `tests/Http/Attribute/CsrfTest` | planned |
-| An opt-out on an ancestor, in a trait or on an inherited method is ignored; a closure can carry the attribute | `tests/Http/Attribute/CsrfTest (anAncestorOrTraitOptOutIsIgnored)` | planned |
-| Origin check: `Sec-Fetch-Site`, `Origin`, `Referer`, `Origin: null`, `same-site`, no header; a mismatch with a valid token is refused; a match without a token is refused | `tests/Http/Security/CsrfSameOriginTest` | planned |
-| `XSRF-TOKEN` cookie: `Secure` on HTTPS and behind a trusted proxy, `SameSite`, `Path`, not `HttpOnly`, one cookie, same value as the prop | `tests/Http/Inertia/XsrfCookieListenerTest` | planned |
-| Verifier port: an authenticator with no verifier fails the boot (FW-020); kit for Moodle sesskey and WordPress nonce verifiers, including `isRequestValid()` for a safe method, a missing token and a divergent origin (`Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase`, FW-024) | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | planned |
-| `symfony/security-csrf` and `symfony/security-core` in `require`, same constraint `^7.4 \|\| ^8.1` | `tests/Architecture/CsrfDependencyConstraintTest` | planned |
+| Token storage works over the injected `Session` without a `RequestStack`; `clear()` removes only `_csrf/` keys | `tests/Http/Security/SessionCsrfTokenStorageTest` | implemented |
+| The manager is never built with defaults; namespace follows `isSecure()` behind a trusted proxy; the session opens with the hardened options | `tests/Http/Security/CsrfTokenVerifierFactoryTest` | implemented |
+| Token is masked differently on every call and validates; the stored value is fixed until `clear()`; the cookie value is never the stored token | `tests/Http/Security/CsrfMaskingTest` | implemented |
+| A token made on HTTP is refused on HTTPS | `tests/Http/Security/CsrfMaskingTest (aTokenMadeOnHttpIsRefusedOnHttps)` | implemented |
+| No `new CsrfTokenManager()` without all three arguments, and no `NativeSessionTokenStorage`, in `src/` | `tests/Architecture/CsrfNoDefaultsTest` | implemented |
+| Login and logout rotate the token through `storage->clear()` | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest` | implemented |
+| A session cookie from before logout does not authenticate after it | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (anOldSessionCookieDoesNotAuthenticateAfterLogout)` | implemented |
+| Gate order login, capability, CSRF with the verifier port; the CSRF token id of the route (FW-020) | `tests/Http/Security/AccessGateTest` (`loginThenCapabilityThenCsrf`, `csrfUsesTheTokenIdOfTheRoute`) | implemented |
+| Unsafe methods only; token read from both headers and from `_token` in form and JSON bodies | `tests/Http/Security/CsrfTokenReaderTest (readsBothHeadersAndTheTokenFieldOfFormAndJsonBodies)` | implemented |
+| A POST overridden to a safe method is not safe | `tests/Http/Security/CsrfTokenReaderTest (anOverriddenPostIsNotSafe)` | implemented |
+| A host `candidates()` adds its own sources, and any valid candidate wins over an invalid one | `tests/Http/Security/CsrfTokenReaderTest (aHostCandidateIsAcceptedAndAValidCandidateBeatsAnInvalidOne)` | implemented |
+| An `X-XSRF-TOKEN` of another id does not hide a correct `_token` | `tests/Http/Security/CsrfTokenReaderTest (anAutomaticXsrfHeaderDoesNotMaskTheCorrectToken)` | implemented |
+| Token shared as prop and request attribute after the gate, never on an opted-out route | `tests/Http/Security/CsrfTokenShareListenerTest` | implemented |
+| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | implemented |
+| An anonymous GET of a public route opens a session and shares the token | `tests/Http/Security/CsrfTokenShareListenerTest (anAnonymousGetOfAPublicRouteOpensASessionAndSharesTheToken)` | implemented |
+| 403 with `error=csrf_token_mismatch` on the three targets | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | implemented |
+| `#[Csrf(disabled: true)]` skips the check and never starts the session; `#[Csrf(id:)]` checks that id; method beats class | `tests/Http/Attribute/CsrfTest` | implemented |
+| An opt-out on an ancestor, in a trait or on an inherited method is ignored; a closure can carry the attribute | `tests/Http/Attribute/CsrfTest (anAncestorOrTraitOptOutIsIgnored)` | implemented |
+| Origin check: `Sec-Fetch-Site`, `Origin`, `Referer`, `Origin: null`, `same-site`, no header; a mismatch with a valid token is refused; a match without a token is refused | `tests/Http/Security/CsrfSameOriginTest` | implemented |
+| `XSRF-TOKEN` cookie: `Secure` on HTTPS and behind a trusted proxy, `SameSite`, `Path`, not `HttpOnly`, one cookie, same value as the prop | `tests/Http/Inertia/XsrfCookieListenerTest` | implemented |
+| Verifier port: an authenticator with no verifier fails the boot (FW-020); kit for Moodle sesskey and WordPress nonce verifiers, including `isRequestValid()` for a safe method, a missing token and a divergent origin (`Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase`, FW-024) | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | implemented |
+| `symfony/security-csrf` and `symfony/security-core` in `require`, same constraint `^7.4 \|\| ^8.1` | `tests/Architecture/CsrfDependencyConstraintTest` | implemented |
 | All of the above pass on Symfony 7.4 (PHP 8.3) and Symfony 8.1 (PHP 8.4) | CI matrix jobs `php-8.3-symfony-7.4` and `php-8.4-symfony-8.1` | planned |
 
 ## Consumer impact
