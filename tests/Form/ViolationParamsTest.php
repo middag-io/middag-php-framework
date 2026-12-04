@@ -18,6 +18,7 @@ use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Validation\PatternCompiler;
 use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Form\Validation\WholeValuePattern;
+use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
 use Middag\Ui\Form\FieldMessage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -124,6 +125,35 @@ final class ViolationParamsTest extends TestCase
         self::assertArrayNotHasKey('compared_value', $message->params);
         self::assertArrayNotHasKey('compared_value_type', $message->params);
         self::assertStringNotContainsString('hunter2-posted', (string) json_encode($message));
+    }
+
+    #[Test]
+    public function anAtLeastOneOfMessageCarriesNoNestedMessageWithTheSecret(): void
+    {
+        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::atLeastOneOf());
+
+        self::assertSame('This value should satisfy at least one of the following constraints:', $message->message);
+        self::assertStringNotContainsString(PrivateViolations::SECRET, (string) json_encode($message));
+    }
+
+    #[Test]
+    public function aBicAgainstAnotherFieldNamesTheFieldAndDropsItsValue(): void
+    {
+        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::bicAgainstAnotherField());
+
+        self::assertSame('This Business Identifier Code (BIC) is not associated with IBAN iban.', $message->message);
+        self::assertArrayNotHasKey('iban', $message->params);
+        self::assertStringNotContainsString('DE89370400440532013000', (string) json_encode($message));
+    }
+
+    #[Test]
+    public function aFileViolationNeverCarriesTheClientFileName(): void
+    {
+        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::fileWithClientName());
+
+        self::assertArrayNotHasKey('name', $message->params);
+        self::assertArrayNotHasKey('extension', $message->params);
+        self::assertStringNotContainsString(PrivateViolations::FILE_SECRET, (string) json_encode($message));
     }
 
     #[Test]
