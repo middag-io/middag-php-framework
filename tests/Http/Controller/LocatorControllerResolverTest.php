@@ -14,14 +14,19 @@ namespace Middag\Framework\Tests\Http\Controller;
 
 use LogicException;
 use Middag\Framework\Http\Controller\LocatorControllerResolver;
+use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ContainerlessController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\Greeter;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\RouteCollection;
 
 /**
  * @internal
@@ -103,6 +108,20 @@ final class LocatorControllerResolverTest extends TestCase
         self::assertSame($controller, $callable[0]);
     }
 
+    /**
+     * Symfony's resolver would return `Class::method` for a static action of a
+     * class it cannot build, so the resolver cannot refuse it; the route loader
+     * does, naming the route.
+     */
+    #[Test]
+    public function aStaticActionIsRefusedAtRouteLoad(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Route "static_action": the action');
+
+        (new RouteLoader())->loadRoutes(new RouteCollection(), new ContainerBuilder(), StaticActionController::class);
+    }
+
     #[Test]
     public function aClosureIsReturnedAsIs(): void
     {
@@ -110,5 +129,17 @@ final class LocatorControllerResolverTest extends TestCase
         $resolver = new LocatorControllerResolver(new ServiceLocator([]));
 
         self::assertSame($closure, $resolver->getController(new Request(attributes: ['_controller' => $closure])));
+    }
+}
+
+/**
+ * @internal
+ */
+final class StaticActionController
+{
+    #[Route('/static', name: 'static_action')]
+    public static function action(): Response
+    {
+        return new Response('static');
     }
 }

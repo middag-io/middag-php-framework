@@ -15,7 +15,7 @@ namespace Middag\Framework\Tests\Http\Request;
 use Closure;
 use DateTimeImmutable;
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Tests\Http\Fixture\ValidatedTicketDto;
+use Middag\Framework\Tests\Http\Fixture\MappedTicketDto;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Translation\TranslatableMessage;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -36,7 +36,7 @@ use Throwable;
  * @internal
  */
 #[CoversNothing]
-final class DtoHydratorTest extends TestCase
+final class MapRequestPayloadScalarsTest extends TestCase
 {
     #[Test]
     public function hydratesAndCoercesScalarTypes(): void
@@ -47,7 +47,7 @@ final class DtoHydratorTest extends TestCase
             'customer_id' => '42', // a numeric string coerces into the int property
         ]);
 
-        self::assertInstanceOf(ValidatedTicketDto::class, $dto);
+        self::assertInstanceOf(MappedTicketDto::class, $dto);
         self::assertSame('Printer down', $dto->subject);
         self::assertSame('high', $dto->priority);
         self::assertSame(42, $dto->customerId);
@@ -64,7 +64,7 @@ final class DtoHydratorTest extends TestCase
             'agent_id' => 9,
         ]);
 
-        self::assertInstanceOf(ValidatedTicketDto::class, $dto);
+        self::assertInstanceOf(MappedTicketDto::class, $dto);
         self::assertSame(9, $dto->agentId);
     }
 
@@ -133,7 +133,7 @@ final class DtoHydratorTest extends TestCase
             'enabled' => 'true',   // truthy string → bool
         ]);
 
-        self::assertInstanceOf(DtoHydratorScalars::class, $dto);
+        self::assertInstanceOf(PayloadScalarsScalars::class, $dto);
         self::assertSame(3.5, $dto->ratio);
         self::assertTrue($dto->enabled);
         self::assertNull($dto->at);
@@ -181,14 +181,14 @@ final class DtoHydratorTest extends TestCase
      */
     private function submit(string $action, array $input): array
     {
-        $controller = new DtoHydratorController();
+        $controller = new PayloadScalarsController();
         $thrown = null;
 
         $response = KernelHarness::create()
-            ->controller(DtoHydratorController::class, $controller)
-            ->route($action, '/dto', [DtoHydratorController::class, $action], ['POST'])
+            ->controller(PayloadScalarsController::class, $controller)
+            ->route($action, '/dto', [PayloadScalarsController::class, $action], ['POST'])
             ->build(static function (ContainerBuilder $container) use (&$thrown): void {
-                $container->register('test.capture', DtoHydratorCapture::class)
+                $container->register('test.capture', PayloadScalarsCapture::class)
                     ->setArguments([static function (Throwable $throwable) use (&$thrown): void {
                         $thrown = $throwable;
                     }])
@@ -203,7 +203,7 @@ final class DtoHydratorTest extends TestCase
 /**
  * @internal
  */
-final readonly class DtoHydratorCapture
+final readonly class PayloadScalarsCapture
 {
     /**
      * @param Closure(Throwable): void $sink
@@ -219,7 +219,7 @@ final readonly class DtoHydratorCapture
 /**
  * @internal
  */
-final class DtoHydratorScalars
+final class PayloadScalarsScalars
 {
     public float $ratio = 0.0;
 
@@ -233,7 +233,7 @@ final class DtoHydratorScalars
 /**
  * @internal
  */
-final class DtoHydratorQuantity
+final class PayloadScalarsQuantity
 {
     public function __construct(public int $quantity) {}
 }
@@ -241,25 +241,25 @@ final class DtoHydratorQuantity
 /**
  * @internal
  */
-final class DtoHydratorController
+final class PayloadScalarsController
 {
     public ?object $received = null;
 
-    public function ticket(#[MapRequestPayload] ValidatedTicketDto $dto): Response
+    public function ticket(#[MapRequestPayload] MappedTicketDto $dto): Response
     {
         $this->received = $dto;
 
         return new Response('ok');
     }
 
-    public function scalars(#[MapRequestPayload] DtoHydratorScalars $dto): Response
+    public function scalars(#[MapRequestPayload] PayloadScalarsScalars $dto): Response
     {
         $this->received = $dto;
 
         return new Response('ok');
     }
 
-    public function quantity(#[MapRequestPayload] DtoHydratorQuantity $dto): Response
+    public function quantity(#[MapRequestPayload] PayloadScalarsQuantity $dto): Response
     {
         $this->received = $dto;
 

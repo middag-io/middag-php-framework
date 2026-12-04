@@ -30,7 +30,7 @@ use Symfony\Component\HttpKernel\Attribute\AsController;
  * @internal
  */
 #[CoversNothing]
-final class ContainerResolverTest extends TestCase
+final class ServiceArgumentSourcesTest extends TestCase
 {
     #[Test]
     public function aClassTypeThatTheContainerCanProvideIsInjected(): void
@@ -39,7 +39,7 @@ final class ContainerResolverTest extends TestCase
 
         $arguments = $this->arguments($harness, ['count' => '3', 'union' => 'x']);
 
-        $this->assertSame($harness->container->get(ContainerResolverService::class), $arguments[0]);
+        $this->assertSame($harness->container->get(ServiceArgumentSourcesService::class), $arguments[0]);
     }
 
     #[Test]
@@ -73,10 +73,10 @@ final class ContainerResolverTest extends TestCase
     {
         return ResolverHarness::build(static function (ContainerBuilder $container) use ($withService): void {
             if ($withService) {
-                $container->register(ContainerResolverService::class, ContainerResolverService::class)->setPublic(true);
+                $container->register(ServiceArgumentSourcesService::class, ServiceArgumentSourcesService::class)->setPublic(true);
             }
 
-            $container->register(ContainerResolverController::class, ContainerResolverController::class)->setAutoconfigured(true);
+            $container->register(ServiceArgumentSourcesController::class, ServiceArgumentSourcesController::class)->setAutoconfigured(true);
         });
     }
 
@@ -87,16 +87,16 @@ final class ContainerResolverTest extends TestCase
      */
     private function arguments(ResolverHarness $harness, array $route): array
     {
-        $request = new Request(attributes: ['_controller' => ContainerResolverController::class . '::action'] + $route);
+        $request = new Request(attributes: ['_controller' => ServiceArgumentSourcesController::class . '::action'] + $route);
 
-        return $harness->argumentResolver()->getArguments($request, [new ContainerResolverController(), 'action']);
+        return $harness->argumentResolver()->getArguments($request, [new ServiceArgumentSourcesController(), 'action']);
     }
 }
 
-final class ContainerResolverService {}
+final class ServiceArgumentSourcesService {}
 
 #[AsController]
-final class ContainerResolverController
+final class ServiceArgumentSourcesController
 {
-    public function action(ContainerResolverService $svc, int $count, int|string $union): void {}
+    public function action(ServiceArgumentSourcesService $svc, int $count, int|string $union): void {}
 }

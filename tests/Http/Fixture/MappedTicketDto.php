@@ -17,13 +17,13 @@ use Middag\Ui\Shared\Enum\FieldType;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
- * Plain DTO fixture for the `#[ValidatedDto]` path.
+ * Plain DTO fixture for the `#[MapRequestPayload]` path.
  *
  * Proves the design claim: the same class carries `#[Field]` (form schema) and
  * `#[Assert]` (validation) on its properties, with no framework base — snake_case
  * request input (`customer_id`, `agent_id`) maps onto the camelCase properties.
  */
-final class ValidatedTicketDto
+final class MappedTicketDto
 {
     #[Field(type: FieldType::Text)]
     #[Assert\NotBlank]

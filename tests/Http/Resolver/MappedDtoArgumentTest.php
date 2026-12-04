@@ -14,7 +14,7 @@ namespace Middag\Framework\Tests\Http\Resolver;
 
 use Closure;
 use Middag\Framework\Exception\MiddagValidationException;
-use Middag\Framework\Tests\Http\Fixture\ValidatedTicketDto;
+use Middag\Framework\Tests\Http\Fixture\MappedTicketDto;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
@@ -33,9 +33,9 @@ use Throwable;
  * @internal
  */
 #[CoversNothing]
-final class ValidatedDtoResolverTest extends TestCase
+final class MappedDtoArgumentTest extends TestCase
 {
-    private ValidatedDtoController $controller;
+    private MappedDtoController $controller;
 
     #[Test]
     public function supportsAnnotatedClassParameter(): void
@@ -54,7 +54,7 @@ final class ValidatedDtoResolverTest extends TestCase
     }
 
     #[Test]
-    public function resolveReturnsHydratedValidatedDto(): void
+    public function resolveReturnsTheMappedDto(): void
     {
         $response = $this->post([
             'subject' => 'Network down',
@@ -64,7 +64,7 @@ final class ValidatedDtoResolverTest extends TestCase
 
         $controller = $this->controller;
 
-        self::assertInstanceOf(ValidatedTicketDto::class, $controller->ticket);
+        self::assertInstanceOf(MappedTicketDto::class, $controller->ticket);
         self::assertSame('Network down', $controller->ticket->subject);
         self::assertSame(3, $controller->ticket->customerId);
         self::assertSame(200, $response->getStatusCode());
@@ -76,10 +76,10 @@ final class ValidatedDtoResolverTest extends TestCase
         $thrown = null;
 
         $harness = KernelHarness::create()
-            ->controller(ValidatedDtoController::class)
-            ->route('store', '/api/tickets', [ValidatedDtoController::class, 'store'], ['POST'])
+            ->controller(MappedDtoController::class)
+            ->route('store', '/api/tickets', [MappedDtoController::class, 'store'], ['POST'])
             ->build(static function ($container) use (&$thrown): void {
-                $container->register('test.capture', ValidatedDtoCapture::class)
+                $container->register('test.capture', MappedDtoCapture::class)
                     ->setArguments([static function (Throwable $throwable) use (&$thrown): void {
                         $thrown = $throwable;
                     }])
@@ -97,11 +97,11 @@ final class ValidatedDtoResolverTest extends TestCase
      */
     private function post(array $parameters, string $action): Response
     {
-        $this->controller = new ValidatedDtoController();
+        $this->controller = new MappedDtoController();
 
         return KernelHarness::create()
-            ->controller(ValidatedDtoController::class, $this->controller)
-            ->route($action, '/api/tickets', [ValidatedDtoController::class, $action], ['POST'])
+            ->controller(MappedDtoController::class, $this->controller)
+            ->route($action, '/api/tickets', [MappedDtoController::class, $action], ['POST'])
             ->handleRequest(Request::create('/api/tickets', 'POST', $parameters));
     }
 }
@@ -109,7 +109,7 @@ final class ValidatedDtoResolverTest extends TestCase
 /**
  * @internal
  */
-final readonly class ValidatedDtoCapture
+final readonly class MappedDtoCapture
 {
     /**
      * @param Closure(Throwable): void $sink
@@ -125,11 +125,11 @@ final readonly class ValidatedDtoCapture
 /**
  * @internal
  */
-final class ValidatedDtoController
+final class MappedDtoController
 {
-    public ?ValidatedTicketDto $ticket = null;
+    public ?MappedTicketDto $ticket = null;
 
-    public function store(#[MapRequestPayload] ValidatedTicketDto $ticket): Response
+    public function store(#[MapRequestPayload] MappedTicketDto $ticket): Response
     {
         $this->ticket = $ticket;
 

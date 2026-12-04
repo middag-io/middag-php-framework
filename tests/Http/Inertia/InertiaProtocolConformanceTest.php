@@ -83,6 +83,32 @@ final class InertiaProtocolConformanceTest extends TestCase
         self::assertSame('v1', $page['version']);
     }
 
+    /**
+     * The protocol is read from the dispatched request, never from the PHP
+     * globals: an `X-Inertia` header in `$_SERVER` does not make a plain request
+     * an Inertia visit, and a visit on the dispatched request needs no global.
+     */
+    #[Test]
+    public function usesTheDispatchedRequest(): void
+    {
+        $previous = $_SERVER;
+
+        try {
+            $_SERVER['HTTP_X_INERTIA'] = 'true';
+            $plain = $this->page('Users/Index', ['count' => 2], []);
+
+            self::assertFalse($plain->headers->has('X-Inertia'), 'a global header is not the request');
+            self::assertStringContainsString('data-page="app"', (string) $plain->getContent());
+
+            unset($_SERVER['HTTP_X_INERTIA']);
+            $visit = $this->page('Users/Index', ['count' => 2], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+
+            self::assertSame('true', $visit->headers->get('X-Inertia'));
+        } finally {
+            $_SERVER = $previous;
+        }
+    }
+
     /** Spec "Asset versioning": a GET with an outdated `X-Inertia-Version` is a 409 with `X-Inertia-Location`. */
     #[Test]
     public function staleAssetVersionOnGetIsA409WithLocation(): void

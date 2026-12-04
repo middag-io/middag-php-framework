@@ -32,7 +32,7 @@ use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
  * @internal
  */
 #[CoversNothing]
-final class MethodParameterResolverTest extends TestCase
+final class ArgumentResolverChainTest extends TestCase
 {
     #[Test]
     public function resolvesEveryArgumentInDeclarationOrder(): void
@@ -119,7 +119,7 @@ final class MethodParameterResolverTest extends TestCase
             }
 
             $container->register('test.recorder', MethodParameterRecorder::class)->setPublic(true)->setAutoconfigured(true);
-            $container->register(MethodParameterResolverController::class, MethodParameterResolverController::class)->setAutoconfigured(true);
+            $container->register(ArgumentResolverChainController::class, ArgumentResolverChainController::class)->setAutoconfigured(true);
         });
     }
 
@@ -130,9 +130,9 @@ final class MethodParameterResolverTest extends TestCase
      */
     private function arguments(ResolverHarness $harness, string $method, array $route = []): array
     {
-        $request = new Request(attributes: ['_controller' => MethodParameterResolverController::class . '::' . $method] + $route);
+        $request = new Request(attributes: ['_controller' => ArgumentResolverChainController::class . '::' . $method] + $route);
 
-        return $harness->argumentResolver()->getArguments($request, [new MethodParameterResolverController(), $method]);
+        return $harness->argumentResolver()->getArguments($request, [new ArgumentResolverChainController(), $method]);
     }
 }
 
@@ -163,7 +163,7 @@ final class MethodParameterRecorder implements ValueResolverInterface
 }
 
 #[AsController]
-final class MethodParameterResolverController
+final class ArgumentResolverChainController
 {
     /** @return array<int, mixed> */
     public function handle(string $name, int $count = 3): array
