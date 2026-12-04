@@ -171,7 +171,13 @@ Without a swap, the accessor resolves to the same shared instance on every call.
 - there is no list of protected services: every facade accessor is swappable;
 - `setFacadeContainer()` with another container on a slot that already holds one replaces it and logs a warning (see below); it never throws.
 
-**Binding a slot.** `setFacadeContainer($container)` binds the container to the slot of the calling facade base, as Laravel's `Facade::setFacadeApplication()` does. When the slot already holds a different container, it first clears the slot (its cached instances and the swaps made through it, as `clearResolvedInstances()` does), then binds the new container and logs a warning naming the slot and both container classes through the `Psr\Log\LoggerInterface` of the new container, when that container has one; `FrameworkDefaults` tags the logger `middag.host_entry`, so it is readable by id. Binding the same container again, or `null`, clears nothing and logs nothing; a caller that unbinds calls `clearResolvedInstances()` first.
+**Binding a slot.** `setFacadeContainer($container)` binds the container to the slot of the calling facade base, as Laravel's `Facade::setFacadeApplication()` does. When the slot already holds a different container, it:
+
+1. logs a warning naming the slot and both container classes through the `Psr\Log\LoggerInterface` of the new container, when that container has one;
+2. clears the slot as `clearResolvedInstances()` does: its cached instances, and the swaps made through it, which leave the registry of the previous container;
+3. binds the new container.
+
+ `FrameworkDefaults` tags the logger `middag.host_entry`, so it is readable by id. Binding the same container again, or `null`, clears nothing and logs nothing; a caller that unbinds calls `clearResolvedInstances()` first.
 
 **Magic calls.** `__callStatic()` forwards to a public method of the root. A method that is missing or not public goes to the root's `__call()` when it has one. Without `__call()`, it throws `BadMethodCallException`, never a visibility `Error`.
 
@@ -329,7 +335,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | `kernel.reset` on an accessor still resets the real service | `tests/Kernel/Facade/FacadeSwapPassTest` (`resetTag`) | planned |
 | Swap holds on the dumped container | `tests/Kernel/CachedContainerParityTest` (`swap`) | planned |
 | Slot per facade base; `ProductHookFacade` in a product slot; two kernels do not collide; `clearResolvedInstances()` limited to its slot | `tests/Kernel/Facade/FacadeSlotTest` | planned |
-| An occupied slot is cleared (cache and swaps), gets the new container and a warning; the same container or null clears and logs nothing | `tests/Kernel/Facade/FacadeSlotTest` (`anOccupiedSlotGetsTheNewContainerAndAWarning`, `theSameContainerOrNullLogsNothing`) | planned |
+| An occupied slot logs a warning, is cleared (cache and swaps, which leave the previous registry) and gets the new container; the same container keeps the cache and the swap; the same container or null logs nothing | `tests/Kernel/Facade/FacadeSlotTest` (`anOccupiedSlotGetsTheNewContainerAndAWarning`, `aReplacedContainerLeavesNoInstanceOrSwapOfThePreviousOne`, `theSameContainerKeepsTheCacheAndTheSwap`, `theSameContainerOrNullLogsNothing`) | planned |
 | `getDefinitions()` of a host loader feeds the accessor list | `tests/Kernel/Container/KernelPassesTest` (`hostLoader`) | planned |
 | Private by default: a handler without injection is still found; route middleware resolves; the authenticator stays and a protected route answers 401; a module hook fires; `has()` of a discovered service is false from outside; `HookFacade::addAction()` and a product facade work in the standalone composition; swap still holds (facade, id, action argument); `container()` sees only subscribed ids | `tests/Kernel/PrivateByDefaultTest` | planned |
 | Only the visibility pass makes services public (besides Symfony's controller pass); the registry is a host entry | `tests/Kernel/Container/HostVisibilityPassTest` | planned |
