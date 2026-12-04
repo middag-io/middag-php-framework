@@ -23,6 +23,7 @@ use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
@@ -53,6 +54,7 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -254,17 +256,13 @@ final class FrameworkDefaults
                 ->setPublic(true);
         }
 
+        // The one validator of the container (translated through the bound
+        // TranslatorInterface, domain `validators`); a host binding wins.
+        RequestSerializerDefinitions::registerValidator($container);
+
         if (!$container->has(FormValidator::class)) {
-            $arguments = [new Reference(ConditionEvaluator::class)];
-
-            // Route validation messages through the host translator when one is
-            // bound; standalone apps without it keep the default English messages.
-            if ($container->has(TranslatorInterface::class)) {
-                $arguments[] = new Reference(TranslatorInterface::class);
-            }
-
             $container->register(FormValidator::class, FormValidator::class)
-                ->setArguments($arguments)
+                ->setArguments([new Reference(ConditionEvaluator::class), new Reference(ValidatorInterface::class)])
                 ->setPublic(true);
         }
 

@@ -20,6 +20,7 @@ use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Tests\Form\Fixture\ProfileDto;
 use Middag\Framework\Tests\Form\Fixture\StatusDto;
+use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Shared\Enum\FieldType;
@@ -27,7 +28,13 @@ use Middag\Ui\Shared\ValueObject\Translatable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Serializer\Attribute\SerializedName;
+use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
+use Symfony\Component\Serializer\Mapping\Loader\AttributeLoader;
+use Symfony\Component\Serializer\NameConverter\CamelCaseToSnakeCaseNameConverter;
+use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\Validation;
 
 /**
  * #[Field] turns DTO properties into a form field schema: name in snake_case,
@@ -146,7 +153,7 @@ final class FieldSchemaReaderTest extends TestCase
         };
 
         $fields = (new FieldSchemaReader())->read($dto::class);
-        $validator = new FormValidator(new ConditionEvaluator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
 
         self::assertTrue($fields[1]->toDefinition()->constraints->required);
 
@@ -169,7 +176,7 @@ final class FieldSchemaReaderTest extends TestCase
         };
 
         $fields = (new FieldSchemaReader())->read($dto::class);
-        $validator = new FormValidator(new ConditionEvaluator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
 
         self::assertSame([], $validator->validate($fields, ['age' => '42']));
 
@@ -184,7 +191,7 @@ final class FieldSchemaReaderTest extends TestCase
     public function testAChoiceCallbackNamingAStaticMethodIsBoundToTheClass(): void
     {
         $fields = (new FieldSchemaReader())->read(StatusDto::class);
-        $validator = new FormValidator(new ConditionEvaluator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
 
         self::assertSame([], $validator->validate($fields, ['status' => 'open']));
 
@@ -215,7 +222,34 @@ final class FieldSchemaReaderTest extends TestCase
         self::assertIsArray($rules);
         self::assertCount(1, $rules);
         self::assertInstanceOf(Assert\Length::class, $rules[0]);
-        self::assertSame([], (new FormValidator(new ConditionEvaluator()))->validate($fields, ['password' => 'secret', 'repeat' => 'other']));
+        self::assertSame([], (new FormValidator(new ConditionEvaluator(), Validation::createValidator()))->validate($fields, ['password' => 'secret', 'repeat' => 'other']));
+    }
+
+    public function testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName(): void
+    {
+        $dto = new class {
+            #[Field]
+            public string $fullName = '';
+
+            #[Field]
+            #[SerializedName('mail')]
+            public string $emailAddress = '';
+
+            #[Field]
+            #[SerializedName('x_ref')]
+            public int $someReference = 0;
+        };
+
+        $names = array_map(static fn (FieldInterface $field): string => $field->toDefinition()->name, (new FieldSchemaReader())->read($dto::class));
+
+        self::assertSame(['full_name', 'mail', 'x_ref'], $names);
+
+        // The request serializer (FW-019) reads the same wire names.
+        $converter = new MetadataAwareNameConverter(new ClassMetadataFactory(new AttributeLoader()), new CamelCaseToSnakeCaseNameConverter());
+        self::assertSame(
+            $names,
+            array_map(static fn (string $property): string => $converter->normalize($property, $dto::class), ['fullName', 'emailAddress', 'someReference']),
+        );
     }
 
     /**

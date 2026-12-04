@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Form;
+
+use Middag\Framework\Form\ConditionEvaluator;
+use Middag\Framework\Form\FieldFactory;
+use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Ui\Form\FieldMessage;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\Validation;
+
+/**
+ * A violation reaches the client as a {@see FieldMessage} whose params are
+ * keyed by placeholder name, with none of the delimiters Symfony uses:
+ * `{{ limit }}` is `limit` and `%count%` is `count`.
+ *
+ * @internal
+ */
+#[CoversClass(ViolationMessages::class)]
+#[CoversClass(FormValidator::class)]
+final class ViolationParamsTest extends TestCase
+{
+    #[Test]
+    public function aLengthViolationGivesTheLimitWithoutDelimiters(): void
+    {
+        $message = $this->messageFor(FieldFactory::text('name')->max(3), 'abcdef');
+
+        self::assertSame('validation.length.too_long', $message->key);
+        self::assertSame('validators', $message->domain);
+        self::assertSame(3, $message->params['limit']);
+        self::assertSame(3, $message->params['count']);
+    }
+
+    #[Test]
+    public function noParamKeyCarriesADelimiter(): void
+    {
+        $message = $this->messageFor(FieldFactory::text('name')->max(3), 'abcdef');
+
+        foreach (array_keys($message->params) as $key) {
+            self::assertMatchesRegularExpression('/^[a-z][a-z0-9_]*$/', (string) $key);
+        }
+    }
+
+    #[Test]
+    public function aRangeStyleViolationKeepsItsNamedParams(): void
+    {
+        $message = $this->messageFor(FieldFactory::integer('qty')->min(5), '4');
+
+        self::assertSame('validation.greater_than_or_equal', $message->key);
+        self::assertSame('5', $message->params['compared_value']);
+        self::assertArrayNotHasKey('{{ compared_value }}', $message->params);
+    }
+
+    #[Test]
+    public function aBlankViolationCarriesOnlyTheNamedValue(): void
+    {
+        $message = $this->messageFor(FieldFactory::text('name')->required(), '');
+
+        self::assertSame('validation.not_blank', $message->key);
+        self::assertSame(['value' => 'null'], $message->params);
+        self::assertSame(['message', 'key', 'domain', 'params'], array_keys($message->jsonSerialize()));
+    }
+
+    #[Test]
+    public function theParamsOfACustomRuleAreNamedToo(): void
+    {
+        $message = $this->messageFor(FieldFactory::text('name')->rule(new Assert\Choice(choices: ['a', 'b'])), 'c');
+
+        self::assertSame('validation.choice', $message->key);
+        foreach (array_keys($message->params) as $key) {
+            self::assertStringNotContainsString('{', (string) $key);
+            self::assertStringNotContainsString('%', (string) $key);
+        }
+    }
+
+    private function messageFor(object $field, string $value): FieldMessage
+    {
+        $name = $field->name();
+        $errors = (new FormValidator(new ConditionEvaluator(), Validation::createValidator()))->validate([$field], [$name => $value]);
+
+        self::assertArrayHasKey($name, $errors);
+        $message = $errors[$name];
+        self::assertInstanceOf(FieldMessage::class, $message);
+
+        return $message;
+    }
+}

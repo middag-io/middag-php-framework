@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Form;
 
 use Middag\Framework\Form\Contract\FormValidatorInterface;
+use Middag\Framework\Form\Input\InputNormalizer;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -52,10 +53,17 @@ abstract class AbstractForm implements FormInterface
      */
     abstract public function schema(): array;
 
-    /** {@inheritdoc} */
+    /**
+     * {@inheritdoc}
+     *
+     * The input is normalized against the schema first
+     * ({@see InputNormalizer}): strings trimmed, `''` as `null`, values
+     * typed, a checkbox or switch a `bool` (absent is `false`), and the value
+     * posted for a read-only field discarded.
+     */
     public function hydrate(array $input): void
     {
-        $this->state = $this->state->withValues($input);
+        $this->state = $this->state->withValues((new InputNormalizer())->normalize($this->schema(), $input));
     }
 
     /** {@inheritdoc} */

@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Form\Validation;
+
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
+use Middag\Ui\Form\FieldMessage;
+use Symfony\Component\Validator\Constraints\File;
+use Symfony\Component\Validator\ConstraintViolationInterface;
+
+/**
+ * Turns a Symfony constraint violation into the ui {@see FieldMessage}.
+ *
+ * The message is the violation message as the validator resolved it (already
+ * translated when the validator has a translator), next to a short dotted key
+ * in the `validators` domain and the placeholder values by name, never with the
+ * delimiters Symfony uses: `{{ limit }}` is `limit` and `%count%` is `count`
+ * (`FieldMessage::$params` is name-keyed, per the ui contract).
+ *
+ * @internal
+ */
+final readonly class ViolationMessages
+{
+    /** Violation code of a value that is not a multiple of the field step. */
+    public const string STEP_ERROR = 'b5a5e0c9-6f6c-4f1a-9a52-2a3c8b4d7a10';
+
+    /**
+     * Keys for the codes the form validator raises itself.
+     *
+     * @var array<string, string>
+     */
+    private const array CODE_KEYS = [
+        File::TOO_LARGE_ERROR => 'validation.file.too_large',
+        File::INVALID_MIME_TYPE_ERROR => 'validation.file.invalid_type',
+        File::NOT_READABLE_ERROR => 'validation.file.not_readable',
+        self::STEP_ERROR => 'validation.step',
+    ];
+
+    /**
+     * Placeholders that carry a number. Symfony hands every parameter over as
+     * a string; these go on the wire as numbers.
+     */
+    private const array NUMERIC = ['limit', 'min', 'max', 'step', 'count', 'value_length'];
+
+    public function __construct(
+        private ViolationKeyMap $keyMap = new ViolationKeyMap(),
+    ) {}
+
+    public function fieldMessage(ConstraintViolationInterface $violation): FieldMessage
+    {
+        $code = $violation->getCode();
+        $key = $code !== null && isset(self::CODE_KEYS[$code]) ? self::CODE_KEYS[$code] : $this->keyMap->keyFor($violation);
+
+        return new FieldMessage((string) $violation->getMessage(), $key, 'validators', $this->params($violation));
+    }
+
+    /**
+     * The placeholder values by name: delimiters stripped, plus `count` when
+     * the message is pluralized.
+     *
+     * @return array<string, mixed>
+     */
+    private function params(ConstraintViolationInterface $violation): array
+    {
+        $params = [];
+
+        foreach ($violation->getParameters() as $name => $value) {
+            $name = trim((string) $name, '{}% ');
+            $params[$name] = in_array($name, self::NUMERIC, true) ? $this->number($value) : $value;
+        }
+
+        if ($violation->getPlural() !== null) {
+            $params['count'] = $violation->getPlural();
+        }
+
+        return $params;
+    }
+
+    private function number(mixed $value): mixed
+    {
+        if (!is_string($value) || !is_numeric($value)) {
+            return $value;
+        }
+
+        $number = $value + 0;
+
+        return (string) $number === $value ? $number : $value;
+    }
+}

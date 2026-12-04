@@ -24,6 +24,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Translation\Translator;
+use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -79,7 +80,7 @@ final class TranslatorBindingTest extends TestCase
         self::assertInstanceOf(Translator::class, $translator);
         $translator->setLocale('pt_BR');
 
-        $errors = (new FormValidator(new ConditionEvaluator(), $translator))
+        $errors = (new FormValidator(new ConditionEvaluator(), Validation::createValidatorBuilder()->setTranslator($translator)->setTranslationDomain('validators')->getValidator()))
             ->validate([(new TextField('name'))->required()], []);
 
         $message = $errors['name'];

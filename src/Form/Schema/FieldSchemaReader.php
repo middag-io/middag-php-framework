@@ -21,6 +21,7 @@ use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionNamedType;
 use ReflectionProperty;
+use Symfony\Component\Serializer\Attribute\SerializedName;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints\AbstractComparison;
 use Symfony\Component\Validator\Constraints\Callback;
@@ -36,7 +37,8 @@ use Symfony\Component\Validator\Constraints\When;
  *
  * Call {@see self::read()} from an `AbstractForm::schema()` to declare fields on
  * a DTO instead of hand-building them with the `FieldFactory`. Each annotated
- * property becomes a field whose name is the property name in snake_case, with
+ * property becomes a field whose name is its `#[SerializedName]`, else the
+ * property name in snake_case, with
  * the type taken from the attribute or inferred from the property's PHP type.
  * The property's Symfony constraints (`#[Assert\*]`) travel with the field as
  * custom rules, so the form validator enforces them on the server; a
@@ -83,7 +85,7 @@ final class FieldSchemaReader
     private function build(ReflectionProperty $property, Field $field): GenericField
     {
         $instance = new GenericField(
-            $this->toSnakeCase($property->getName()),
+            $this->wireName($property),
             $field->type ?? $this->inferType($property),
         );
 
@@ -205,6 +207,23 @@ final class FieldSchemaReader
             'DateTimeInterface', 'DateTime', 'DateTimeImmutable' => FieldType::Date,
             default => FieldType::Text,
         };
+    }
+
+    /**
+     * The wire name of a property: its `#[SerializedName]`, else the snake_case
+     * property name. It is the name `#[MapRequestPayload]` reads through the
+     * request serializer (`MetadataAwareNameConverter` over camel-to-snake), so
+     * a DTO has the same names in its form and in the mapped request.
+     */
+    private function wireName(ReflectionProperty $property): string
+    {
+        $attributes = $property->getAttributes(SerializedName::class);
+
+        if ($attributes !== []) {
+            return $attributes[0]->newInstance()->serializedName;
+        }
+
+        return $this->toSnakeCase($property->getName());
     }
 
     private function toSnakeCase(string $name): string
