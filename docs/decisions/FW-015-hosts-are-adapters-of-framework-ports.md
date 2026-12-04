@@ -6,8 +6,8 @@ last-updated: 2026-12-04
 lang: en
 domains: [framework, adapters, portability]
 deciders: [leadership]
-decision: 'Hosts enter only through adapters that implement framework ports (a Symfony contract where one fits); every port has an OSS default or is bound by the host; the consumer owns the composition root and injects identity; defaults carry no product name.'
-related: [FW-011, FW-014, FW-016, FW-017, FW-022, FW-023, FW-024, FW-025, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002, middag-php-wordpress:WP-003]
+decision: 'Hosts enter only through adapters that implement framework ports (a Symfony contract where one fits); every port has an OSS default or is on a closed list of ports that the composition or the host binds; the consumer owns the composition root and injects identity; defaults carry no product name.'
+related: [FW-001, FW-002, FW-004, FW-007, FW-008, FW-009, FW-011, FW-014, FW-016, FW-017, FW-018, FW-021, FW-022, FW-023, FW-024, FW-025, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002, middag-php-wordpress:WP-003]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/bridge-contracts.md]
@@ -34,7 +34,7 @@ The decision below avoids all four.
 
 - Every host capability the framework needs is a **port**: an interface the framework defines, or a Symfony contract when one does the job (mail transport, translator, cache adapter, HTTP client, session storage, password hasher).
 - A host enters only through a separate OSS adapter package that implements those ports. The framework has no adapter directory and never names a host namespace or calls a host function.
-- Every port has a working OSS default, so the same code runs standalone with no adapter, or it is bound by the host and says so. A port that needs a host by nature (a transaction manager over the host database) has no default, and the framework works without it.
+- Every port has a working OSS default, so the same code runs standalone with no adapter, or it is on a closed list of ports that the composition or the host binds. The list is the one in FW-024: the authenticator with its capability checker, which the composition passes in (FW-020); the CSRF token verifier (FW-021); the host session storage (FW-021); and the class B ports and `ServiceLoaderInterface`, which need a host by nature (a transaction manager over the host database). A port on the list has no default, and the framework works without the ones that are optional.
 - Adapters supply implementations, not product wiring. An adapter never imports proprietary code.
 - When a Symfony contract is the port, the adapter promise falls on the part a host writes: the mail **transport**, the **translator**, the cache **adapter**, the HTTP client **decorator** and the session **storage**. The framework builds the rest (the `Mailer`, the PSR-16 view of the cache, the PSR-18 client) from them.
 - The five port classes (A to E), what each promises and which types are `@experimental` are in FW-024. The kit that proves an adapter implements a port is in FW-024 too.
@@ -43,7 +43,7 @@ The decision below avoids all four.
 
 - The consumer, a product plugin or an application, owns the composition root and decides what to bind. The host-facing libraries ship no composition root. `Middag\Framework\Runtime\StandaloneApp` is the one standalone composition, with closed options (FW-025), and it is optional.
 - Component identity (name, version, base path, prefixes) reaches the libraries only through `HostComponentContextInterface`, injected by the consumer. The process-wide `HostContext` slot is for static host entry points that cannot receive a service, and no library reads it (FW-016). It models one component per process, which holds for Moodle and not for WordPress, so a WordPress product injects its own context and never reads the slot.
-- Framework and adapter defaults stay neutral. A default may carry only a name the framework owns: the reserved `_middag_` prefix of its internal keys (session, request attributes, schema table) and the environment variable `MIDDAG_ENV`. It never carries the name of a consumer product, a plugin, a customer or a brand. Where a default needs a name, it is `app`, or a framework-neutral word (`core`, `system`, `framework`). The fallback error-log logger's channel is `app`.
+- Framework and adapter defaults stay neutral. A default may carry only a name the framework owns: the reserved `_middag_` prefix of its internal keys (session, request attributes, schema table), the `middag.` namespace of its container ids (tags, locators and parameters, and the `.middag.facade.inner.` decorator ids), the `middag_profiling` middleware id (FW-008), and the environment variable `MIDDAG_ENV`. It never carries the name of a consumer product, a plugin, a customer or a brand. Where a default needs a name, it is `app`, or a framework-neutral word (`core`, `system`, `framework`). The fallback error-log logger's channel is `app`.
 
 ### Logging and observability
 
@@ -86,7 +86,7 @@ Packages and versions (7.4 / 8.1): `symfony/mailer` v7.4.24 / v8.1.12, `symfony/
 | The translation port is the Contracts interface | translation-contracts `TranslatorInterface.php:19`, `:64`, `:69` | none |
 | The cache port is the pool; a host writes the adapter | cache `Adapter/AdapterInterface.php:25`; `Adapter/AbstractAdapter.php:27`, `:39` | none |
 | The HTTP client port is the contract; a host writes a decorator | http-client `NoPrivateNetworkHttpClient.php` 7.4 `:34`, 8.1 `:30` (the Symfony decorator as the model) | line shift only |
-| The session port is the storage; a host with its own session extends the PHP bridge | http-foundation `Session/Storage/SessionStorageInterface.php:22`; `PhpBridgeSessionStorage.php:21`, `:33` | none |
+| The session port is the storage; a host with its own session implements `HostSessionStorage` (FW-021), on the PHP bridge where its session is a PHP session | http-foundation `Session/Storage/SessionStorageInterface.php:22`; `PhpBridgeSessionStorage.php:21`, `:33` | none |
 
 No Laravel name is used in this record. The per-port reasoning and the rest of the references are in FW-023 and FW-024.
 
@@ -94,8 +94,8 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 
 - **The framework keeps its own interfaces for host concepts no Symfony contract covers.** `ConnectionAdapterInterface`, `SqlDialectInterface`, `FilesystemInterface`, `ConfigResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface`, `HostComponentContextInterface` and `BootstrapInterface` have no Symfony equivalent. Inventing one would not help a host.
 - **`HostContext` is a process-wide slot.** Static host entry points (a Moodle `lib.php` callback, a hook callback) cannot receive a service. FW-016 bounds it, and the WordPress rule above keeps it out of shared processes.
-- **`_middag_` keys and `MIDDAG_ENV` are allowed names.** The framework's internal keys need a reserved prefix that cannot clash with a host key. The prefix names the framework, not a product, and the guard test holds the list closed.
-- **Two classes of port have no OSS default.** Host-side ports that cannot work without the host (transaction manager, component name resolver) are left unbound, and the framework does not call them unless a consumer binds them.
+- **`_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV` are allowed names.** The framework's internal keys need a reserved prefix that cannot clash with a host key, and its container ids need a namespace that cannot clash with a product's services. The names identify the framework, not a product, and the guard test holds the list closed.
+- **Class B ports and the class E loader `ServiceLoaderInterface` have no OSS default.** Host-side ports that cannot work without the host (transaction manager, component name resolver, facade loader) are left unbound, and the framework does not call them unless a consumer binds them. The ports that the composition or the host binds in class A (authenticator, CSRF token verifier, host session storage) are on the same closed list, which matches the matrix in FW-024.
 - **Adapters stay in other repositories.** An `Adapter/` directory in the framework would dissolve the boundary, even for a standalone one. The standalone runtime is host-free and lives in `Runtime/`.
 
 ## Tests that prove it
@@ -105,11 +105,11 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 | No adapter directory in `src/` | `tests/Architecture/NoHostAdapterDirectoryTest` (`thereIsNoAdapterDirectoryInSrc`) | coded |
 | No source file names a host namespace | `tests/Architecture/NoHostAdapterDirectoryTest` (`noSourceFileReferencesAHostNamespace`) | coded |
 | No host layer dependency, no host global or function | deptrac `Host` layer and `bin/portability-scan.php`, both in `composer check:portability` | coded |
-| The framework runs standalone: a command goes through the bus with no adapter | `tests/Runtime/StandaloneRuntimeTest` | coded |
-| The standalone runtime resolves the OSS default of every class A and class C port with no adapter bound | `tests/Runtime/StandaloneRuntimeDefaultsTest` | planned |
-| Every class A and class C port has a default binding, and every other port is on the closed host-bound list | `tests/Architecture/PortDefaultsTest` | planned |
+| The framework runs standalone: a command goes through the bus with no adapter | `tests/Runtime/StandaloneCompositionTest` (`commandThroughTheBus`) | planned |
+| The standalone composition resolves the OSS default of every class A and class C port that is not on the closed list, with no adapter bound | `tests/Runtime/StandaloneCompositionTest` (`portDefaults`) | planned |
+| Every class C port has a default binding, and every other port has one or is on the closed list of ports bound by the composition or the host (authenticator and capability checker, CSRF token verifier, `HostSessionStorage`, class B ports, `ServiceLoaderInterface`) | `tests/Architecture/PortDefaultsTest` | planned |
 | Each logging and observability port resolves to its OSS default, and an adapter's binding replaces it | `tests/Logging/LoggingPortsDefaultsTest` | planned |
-| No product-named default in `src/`: a string-literal default that holds `middag` (any case) is outside the closed list of `_middag_` keys and `MIDDAG_ENV`; the fallback logger channel is `app` | `tests/Architecture/NoProductIdentityDefaultTest` | planned |
+| No product-named default in `src/`: a string-literal default that holds `middag` (any case) is outside the closed list of `_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV`; the fallback logger channel is `app` | `tests/Architecture/NoProductIdentityDefaultTest` | planned |
 | Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | planned |
 | Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | planned |
 | Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | planned |

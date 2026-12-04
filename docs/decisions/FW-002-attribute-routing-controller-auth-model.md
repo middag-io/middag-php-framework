@@ -7,7 +7,7 @@ lang: en
 domains: [framework, http]
 deciders: [leadership]
 decision: 'Route, auth and middleware are attributes read before the action; Symfony''s #[Route] declares the route, #[Auth] declares login and capability requirements, and the access decision is made once, by the function and listener of FW-020; the framework does not use the Symfony firewall, voters or #[IsGranted].'
-related: [FW-001, FW-010, FW-015, FW-018, FW-020]
+related: [FW-001, FW-003, FW-005, FW-010, FW-014, FW-015, FW-018, FW-020, FW-021]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/attribute-routing-and-auth-model.md]

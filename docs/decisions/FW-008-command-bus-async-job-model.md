@@ -7,13 +7,13 @@ lang: en
 domains: [framework, bus]
 deciders: [leadership]
 decision: 'One Symfony Messenger bus assembled by definitions that mirror FrameworkBundle, handlers by #[AsMessageHandler], routing by #[AsMessage(transport:)], the Symfony Worker built by a framework factory with the official listeners plus one idle-stop listener, a serializer that keeps the payload contract, host tasks that never rethrow, and symfony/scheduler driven by #[RecurringCommand].'
-related: [FW-007, FW-012, FW-015, FW-017, FW-022, FW-024, FW-025]
+related: [FW-007, FW-012, FW-015, FW-017, FW-022, FW-023, FW-024, FW-025]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/command-bus.md]
 ---
 
-# FW-008: Messenger and scheduler
+# FW-008: Messenger and scheduler: one bus, the Symfony worker, routing by attribute, recurring commands
 
 ## Context
 
@@ -35,7 +35,7 @@ Facts that shape the design:
 ### Handlers
 
 - `#[AsMessageHandler]` (`handles`, `method`, `priority`, `fromTransport`, `bus`) is the only way to declare a handler. The framework has no handler attribute, no convention locator and no explicit-map locator of its own.
-- `Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration::register(ContainerBuilder $container)` adds the autoconfiguration FrameworkBundle adds:
+- `Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration::register(ContainerBuilder $container)` adds the autoconfiguration FrameworkBundle adds. `MessengerDefinitions::register()` calls it, so one call to the definitions gives a container the service definitions and the markers below, and `#[AsMessageHandler]` always produces its tag:
 
   | Marker | Effect |
   |---|---|
@@ -49,15 +49,15 @@ Facts that shape the design:
   | `#[RecurringCommand]` | resource tag `middag.recurring_command` |
 
 - A sync-only message class that carries none of these markers is kept out of the services the Symfony way: `#[Exclude]` or the discovery `exclude` glob (FW-022).
-- `KernelPasses::register()` (FW-022) adds `MessengerPass` and `AddScheduleMessengerPass`, both in `PassConfig::TYPE_BEFORE_OPTIMIZATION` at priority 0, with `AddScheduleMessengerPass` first, as FrameworkBundle does, because it registers the schedule receivers that `MessengerPass` reads. ``MessageRoutingPass` (`TYPE_BEFORE_OPTIMIZATION`, priority 10) and `RecurringCommandPass` (`TYPE_BEFORE_OPTIMIZATION`, priority 10, below) run before both. The two do not depend on each other, and both run below Symfony's autoconfiguration at 100, so they see the `messenger.message` tags it adds.
+- `KernelPasses::register()` (FW-022) is the one owner of the passes of this record. It adds `AddScheduleMessengerPass` and `MessengerPass` in `PassConfig::TYPE_BEFORE_OPTIMIZATION` at priority 0, `AddScheduleMessengerPass` first as FrameworkBundle does, because it registers the schedule receivers that `MessengerPass` reads, and it adds `MessageRoutingPass` and `RecurringCommandPass` (`TYPE_BEFORE_OPTIMIZATION`, priority 10, below) before both. `MessengerPass` does nothing for a container with no `messenger.bus` tag and no `messenger.receiver_locator` (`MessengerPass::process()`), so adding it for every container is harmless. The two priority-10 passes do not depend on each other and both run below Symfony's autoconfiguration at 100, so they see the `messenger.message` tags it adds. A pass of a module or of the product that tags messages runs at a priority from 11 to 99, so the priority-10 passes see its tags (FW-022, Product composition).
 - A message with no handler fails. `HandleMessageMiddleware` is built with `allowNoHandlers = false`, so a sync dispatch throws `NoHandlerForMessageException`. An async message fails in the worker; `NoHandlerForMessageException` is not unrecoverable, so the retry strategy counts it and the message reaches the failure transport once the retries are spent. Nothing is dropped silently.
 - Handlers stay private. The locator `MessengerPass` builds for each bus (`<bus>.messenger.handlers_locator`) is the only reader (FW-022).
 
 ### Definitions that mirror FrameworkBundle
 
-Two classes in `Middag\Framework\Bus\DependencyInjection` register everything the pass needs. Service ids are FrameworkBundle's, so documentation, tooling and the console commands of FW-025 apply unchanged.
+Two classes in `Middag\Framework\Bus\DependencyInjection` register everything the pass needs. Service ids are FrameworkBundle's, so documentation, tooling and the console commands of FW-025 apply as they are.
 
-`MessengerDefinitions::register(ContainerBuilder $container)` registers the fixed part of `messenger.php`:
+`MessengerDefinitions::register(ContainerBuilder $container)` registers the fixed part of `messenger.php` and then calls `MessengerAutoconfiguration::register($container)`:
 
 | Id | Class | Notes |
 |---|---|---|
@@ -77,7 +77,7 @@ Two classes in `Middag\Framework\Bus\DependencyInjection` register everything th
 | `messenger.retry.abstract_multiplier_retry_strategy` | `MultiplierRetryStrategy` | abstract: `maxRetries`, `delay`, `multiplier`, `maxDelay`, `jitter` |
 | `messenger.retry.send_failed_message_for_retry_listener` | `SendFailedMessageForRetryListener` | tag `kernel.event_subscriber` |
 | `messenger.failure.add_error_details_stamp_listener` | `AddErrorDetailsStampListener` | tag `kernel.event_subscriber` |
-| `messenger.failure.send_failed_message_to_failure_transport_listener` | `SendFailedMessageToFailureTransportListener` | tag `kernel.event_subscriber`; removed when no failure transport is configured |
+| `messenger.failure.send_failed_message_to_failure_transport_listener` | `SendFailedMessageToFailureTransportListener` | tag `kernel.event_subscriber`; registered whenever a failure transport is configured, which is always the case once a transport is not synchronous (see Routing) |
 | `messenger.transport_factory` | `TransportFactory` | `tagged_iterator('messenger.transport_factory')` |
 | `messenger.transport.sync.factory`, `messenger.transport.in_memory.factory` | `SyncTransportFactory`, `InMemoryTransportFactory` | tag `messenger.transport_factory` |
 | `messenger.routable_message_bus` | `RoutableMessageBus` | bus locator filled by `MessengerPass` |
@@ -99,7 +99,7 @@ final readonly class MessengerOptions
      */
     public function __construct(
         public array $transports = [],
-        public ?string $failureTransport = null,
+        public ?string $failureTransport = null,   // required as soon as one transport is not synchronous
         public array $routing = [],
         public array $buses = [],
         public ?string $defaultBus = null,
@@ -137,37 +137,42 @@ A message with no route is handled inline: that is the sync path. 8.1 passes the
 - No attribute and no route means sync. Whether work is inline or queued is decided by routing, never by the caller: there is one dispatch call, `MessageBusInterface::dispatch()`.
 - `Middag\Framework\Bus\DependencyInjection\MessageRoutingPass` fails the compile, naming the class, when:
   - a message tagged `messenger.message` names a transport that is not configured (Symfony fails later, on the first dispatch);
-  - a message routed to a transport whose serializer is `CommandSerializer` does not implement `CommandInterface`.
-- `messenger.default_bus` and the worker factory carry the tag `middag.host_entry` (FW-022), so host code outside the container can read them by id.
+  - a message routed to a transport whose serializer is `CommandSerializer` does not implement `CommandInterface`;
+  - a `scheduler.task` tag with `transports` names a transport whose serializer is `CommandSerializer`: what reaches that transport is a `ServiceCallMessage` or a `RunCommandMessage`, which the serializer refuses (`AddScheduleMessengerPass.php:76-82` on 7.4, `:85-91` on 8.1; `RedispatchMessageHandler.php:26-28` on both);
+  - a `messenger.receiver` that is not synchronous (`sync://`) has neither its own `failureTransport` nor `MessengerOptions::$failureTransport`: without one the `Worker` rejects an unrecoverable message and it is lost.
+- The definition `messenger.bus.default` and the worker factory carry the tag `middag.host_entry` (FW-022), so host code outside the container reads them by id. The alias `messenger.default_bus` carries no tag, because an alias cannot carry one (FW-022); a host reads `messenger.bus.default`.
 
 ### Serialized-payload contract
 
 - `CommandInterface` is the serialized-payload contract and nothing else: `toPayload(): array` (primitives only) and `static fromPayload(array $payload): static`. A message that only runs inline does not implement it.
-- `AbstractCommand` is not part of the framework. It carries no behaviour, and its only job was to anchor an attribute that moves to `#[RecurringCommand]`.
+- `AbstractCommand` is not part of the framework: a command is a plain class that implements `CommandInterface`, and `#[RecurringCommand]` is the attribute that declares its schedule.
 - `ProfilingMiddleware` stays under its name. It records the message class and handling duration into `ProfileCollectorInterface`, which Symfony's `TraceableMiddleware` (it needs the Stopwatch and debug mode) does not. It is registered as `messenger.middleware.middag_profiling` and listed first in the stack when the profiler is enabled.
-- `UserContextStamp`, `UserContextResolverInterface` and `NullUserContextResolver` are unchanged, except that `UserContextStamp::getUserId()` returns `int|string|null`, so a host with string ids keeps them.
+- `UserContextStamp`, `UserContextResolverInterface` and `NullUserContextResolver` carry the user id as `int|string|null`: `UserContextStamp::getUserId()` returns that type, so a host with string ids keeps them.
 
 ### Serialization
 
 `Middag\Framework\Bus\Command\CommandSerializer` is the serializer of every transport (`messenger.default_serializer`). It encodes the payload as JSON and writes the class name in the `type` header. Rules:
 
-- **Contract.** `encode()` accepts a message only if it implements `CommandInterface`, otherwise it throws `MiddagInfrastructureException`. `decode()` accepts a `type` header only if the class is a subclass of `CommandInterface`. Nothing is `unserialize()`d and no other class is instantiated.
+- **Contract.** `encode()` accepts a message only if it implements `CommandInterface`, otherwise it throws `MiddagInfrastructureException`. The one other input is the 8.1 envelope that wraps a decode failure (`MessageDecodingFailedException`): `encode()` re-emits the `body` and the headers (`type` and `Content-Type` included) of its `encodedEnvelope` as they were read, plus the stamps of the list below, as Symfony's `Serializer::encode()` does (8.1 `Serializer.php:174-206`). The body is copied as a string and never decoded, so a row that cannot be decoded reaches the failure transport instead of failing the send. `decode()` accepts a `type` header only if the class is a subclass of `CommandInterface`. Nothing is `unserialize()`d and no other class is instantiated.
 - **Stamps.** A closed list is written and read, each under a stable alias in the header `X-Message-Stamp-<alias>`; the alias is the only key read, a FQCN key is ignored, and any stamp outside the list is neither written nor read back.
 
   | Alias | Stamp | Content |
   |---|---|---|
   | `redelivery` | `RedeliveryStamp` | `retryCount` (int), `redeliveredAt` |
   | `delay` | `DelayStamp` | `delay` in milliseconds (int) |
-  | `error-details` | `ErrorDetailsStamp` | `exceptionClass`, `exceptionCode` (`int|string`), `exceptionMessage`; no `FlattenException`, so no trace is stored |
+  | `error-details` | `ErrorDetailsStamp` | `exceptionClass`, `exceptionCode` (`int\|string`), `exceptionMessage`; no `FlattenException`, so no trace is stored |
   | `sent-to-failure-transport` | `SentToFailureTransportStamp` | `originalReceiverName` |
   | `transport-names` | `TransportNamesStamp` | `transportNames` |
   | `bus-name` | `BusNameStamp` | `busName` |
-  | `user-context` | `UserContextStamp` | `userId` (`int|string|null`; any other type or an empty string is refused, as FW-020 defines) |
+  | `user-context` | `UserContextStamp` | `userId` (`int\|string\|null`; any other type or an empty string is refused, as FW-020 defines) |
+  | `handled` | `HandledStamp` | `handlerName` only: the result is not written and is `null` when read |
 
   The four first rows are the stamps that the official retry and failure listeners add: `SendFailedMessageForRetryListener` adds `DelayStamp` and `RedeliveryStamp`, `AddErrorDetailsStampListener` adds `ErrorDetailsStamp`, `SendFailedMessageToFailureTransportListener` adds `SentToFailureTransportStamp`, `DelayStamp(0)` and `RedeliveryStamp(0)`. Without them a retry on a serialized transport loses its attempt count.
+
+  `handled` is what keeps a retry from repeating a handler that already succeeded: `HandleMessageMiddleware` skips every handler whose name is in a `HandledStamp` (7.4 `HandleMessageMiddleware.php:58-59, 139-147`; 8.1 `:60-61, 141-149`), and Symfony's own serializer writes the stamp with the name only (7.4 `Serializer.php:152-153`; 8.1 `:191-192`). A message with two handlers therefore runs the first one once, though the second one fails and is retried.
 - **Types.** `int|string` values survive the round trip as they were written: JSON keeps `1` and `"1"` apart, and no code casts an id.
 - **Failure.** Every `decode()` failure is a `MessageDecodingFailedException`, with the cause as `previous` and without the raw row.
-- **Handling of a failed decode.** On 8.1 the receiver wraps the failure in an envelope, `DecodeFailedMessageMiddleware` decodes again, and an undecodable row goes to the failure transport as unrecoverable. On 7.4 `DoctrineReceiver` rejects the row and rethrows, so `Worker::run()` ends for that process and the supervisor restarts it. A host receiver follows neither: it rejects the row, logs it and returns nothing for it (see Host contract).
+- **Handling of a failed decode.** On 8.1 the receiver wraps the failure in an envelope and `DecodeFailedMessageMiddleware` decodes again; an undecodable row goes to the failure transport as unrecoverable, with its original body and `type` re-emitted by `encode()` (Contract), and `DoctrineReceiver` does not delete it before that (8.1 `DoctrineReceiver.php:152-159`, `CHANGELOG.md:9`). On 7.4 `DoctrineReceiver` rejects the row and rethrows, so `Worker::run()` ends for that process and the supervisor restarts it. A host receiver follows neither: it rejects the row, logs it and returns nothing for it (see Host contract).
 
 `Middag\Framework\Bus\Transport\DoctrineTransportFactory` implements Symfony's `TransportFactoryInterface` for the `doctrine://` DSN (`doctrine://default?table_name=queue`). It parses the DSN with the bridge's `Connection::buildConfiguration()` and builds the bridge's own `DoctrineTransport` (`PostgreSqlConnection` on PostgreSQL unless `use_notify` is false) over the container's single DBAL `Connection`, with the serializer it is given. The only connection name it accepts is `default`. It is registered (tag `messenger.transport_factory`) only when `doctrine/dbal` and `symfony/doctrine-messenger` are installed; `missingReason()` names the missing package. The framework does not wrap the transport: a transport is the bridge's, and `messenger_messages` holds a row only while the message is in flight.
 
@@ -197,6 +202,7 @@ final readonly class WorkerRunOptions
         public ?int $failureLimit = null,
         public bool $stopWhenIdle = false,
         public int $sleepMicroseconds = 1_000_000,
+        public array $signals = [],          // list<int>, e.g. [SIGTERM, SIGINT]
     ) {}
 
     /** @return array{sleep: int, time_limit: ?int} */
@@ -211,13 +217,13 @@ final readonly class WorkerRunOptions
 - **Services reset.** The reset listener takes any `Symfony\Contracts\Service\ResetInterface`. The framework defines `services_resetter` with the class of the installed line (`Symfony\Component\DependencyInjection\ServicesResetter` on 8.1, `Symfony\Component\HttpKernel\DependencyInjection\ServicesResetter` on 7.4) and registers that line's `ResettableServicePass`, so services tagged `kernel.reset` are reset between messages. The Worker path uses Symfony's `Messenger\EventListener\ResetServicesListener` on `WorkerRunningEvent` and `WorkerStoppedEvent`. The HTTP terminate listener of FW-016 (`HttpResetServicesListener`) is never registered in a worker.
 - **Retry.** The strategy is Symfony's `MultiplierRetryStrategy`, configured per transport. Attempt state is the `RedeliveryStamp` count that the transport carries and the transport's own ack and reject. There is no attempt store, no attempt stamp and no heartbeat. Work that runs outside a `Worker` (an outbox drained by a cron task) keeps its own record in the code that owns it.
 - **Recoverable errors.** `RecoverableMessageHandlingException` is retried whatever `max_retries` says: always on 7.4, and on 8.1 unless the exception is built with `forceRetry: false`. A handler that needs a bound on 8.1 passes that argument; on 7.4 it throws a plain exception and lets the strategy count.
-- **Signals.** Pcntl and restart-signal listeners belong to the console command of the standalone composition (FW-025). The factory registers none: a Moodle or WordPress tick must not install signal handlers.
+- **Signals.** `WorkerRunOptions::$signals` (`list<int>`, default `[]`) names the signals that stop the run. With a non-empty list, `run()` enables asynchronous signals for the run, installs through `pcntl_signal()` one handler per signal that calls `stop()` on that run's `Worker`, and restores the previous handlers in the `finally`; without `pcntl` a non-empty list throws `LogicException`. A tick passes none, so a Moodle or WordPress tick installs no handler. A long-running host worker (a `cli/worker.php` script) passes its signals. The console command of the standalone composition (FW-025) uses Symfony's own `SignalableCommandInterface`, which calls `stop()` the same way (7.4 `ConsumeMessagesCommand.php:322-347`; 8.1 `:358-383`).
 
 ### Host contract
 
 A host (Moodle, WordPress) has its own queue and its own task runner. It plugs into the Symfony worker in three parts.
 
-1. **Host transport.** A class in the host adapter implements Symfony's `TransportInterface`. It is registered as `messenger.transport.<name>` and tagged `messenger.receiver` with `alias`, so the senders locator, the retry strategy locator and the failure transport resolve it by name. `send()` honours `DelayStamp`; `get()` yields only messages that are due.
+1. **Host transport.** A class in the host adapter implements Symfony's `TransportInterface`. It is registered as `messenger.transport.<name>` and tagged `messenger.receiver` with `alias`, so the senders locator, the retry strategy locator and the failure transport resolve it by name. `send()` honours `DelayStamp`; `get()` yields only messages that are due. The adapter also registers a durable failure transport, a `ListableReceiverInterface` so that `messenger:failed:*` can read it, and names it in `MessengerOptions::$failureTransport`. The key of the receiver in `WorkerFactory::run()` is the alias registered with `messenger.receiver`, because the retry and failure listeners resolve the transport by that name.
 2. **Host receiver, per tick.** The host entry point (a Moodle scheduled task, an Action Scheduler action) calls `WorkerFactory::run(['<name>' => $receiver], new WorkerRunOptions(stopWhenIdle: true, timeLimit: N))` over its `ReceiverInterface`. The receiver:
    - yields due messages and nothing else;
    - removes the message from the host queue on `ack()` and on `reject()`;
@@ -244,7 +250,7 @@ The framework runs them against fixtures in `tests/Conformance/` (`HostReceiverD
 
 The scheduler is `symfony/scheduler`. `symfony/scheduler` and `dragonmantank/cron-expression` are in `require`, and so is `symfony/console`, which the standalone composition uses to expose `messenger:consume`, `messenger:failed:*` and `debug:scheduler` (FW-025).
 
-**`#[AsCronTask]` and `#[AsPeriodicTask]`** are available exactly as Symfony defines them, through `AddScheduleMessengerPass`. They call a service method (`ServiceCallMessage`): the schedule carries a call, not a command. Their `transports` option sends a `RedispatchMessage`, which `CommandSerializer` is never asked to encode, because only the inner command reaches a transport.
+**`#[AsCronTask]` and `#[AsPeriodicTask]`** are available exactly as Symfony defines them, through `AddScheduleMessengerPass`. They call a service method (`ServiceCallMessage`): the schedule carries a call, not a command. Their `transports` option wraps the call in a `RedispatchMessage`, and the message that reaches the transport is the inner `ServiceCallMessage` (or `RunCommandMessage` for a console command), which `CommandSerializer` refuses. `transports` on `#[AsCronTask]` or `#[AsPeriodicTask]` therefore works only on a transport without `CommandSerializer`, and `MessageRoutingPass` fails the compile otherwise (Routing). A host adapter fails at boot when the container holds a `scheduler.task` tag, because Moodle and WordPress project only `RecurringCommandCatalog` and no process consumes `scheduler_<name>` there; the standalone composition consumes it.
 
 **`#[RecurringCommand]`** dispatches a command object on a schedule. Symfony has no attribute for that, so the name is ours:
 
@@ -273,7 +279,7 @@ final readonly class RecurringCommand
 - Exactly one of `cron` and `every` is set. The constructor throws `InvalidArgumentException` otherwise, and also for `timezone` with `every`, or `from`/`until` with `cron`. `every` takes what `RecurringMessage::every()` takes (seconds, an ISO 8601 duration, a relative date string); `cron` takes what `RecurringMessage::cron()` takes.
 - **How the command is built.** The command is constructed through its constructor with the named `arguments`. No service is autowired into a command. The default needs no argument: every constructor parameter that has no default must appear in `arguments`, and each value is a scalar, `null` or a list of those. `RecurringCommandPass` checks this at compile time and throws `LogicException` naming the class and the parameter. A command whose constructor needs a service is not schedulable with this attribute.
 - `Middag\Framework\Bus\DependencyInjection\RecurringCommandPass` (`PassConfig::TYPE_BEFORE_OPTIMIZATION`, priority 10) reads the resource tag `middag.recurring_command` with `findTaggedResourceIds()`. For each declaration it validates the cron expression with `Cron\CronExpression::isValidExpression()` (a hashed expression `#...` needs a `Stringable` command, as in `RecurringMessage::cron()`, and is validated by building `CronExpressionTrigger::fromSpec($expression, (string) $command)`), and builds a `RecurringMessage::cron($expression, $command, $timezone)` or `RecurringMessage::every($frequency, $command, $from, $until)`, wrapped in `RedispatchMessage` when `transports` is set, with `withJitter()` when `jitter` is set.
-- The pass groups the messages by schedule name into one `Schedule` service per name, tagged `scheduler.schedule_provider` with `name` (a `ScheduleProvider`). If a provider with that name already exists (a product's own `#[AsSchedule]` class), the pass decorates it with the mechanism `AddScheduleMessengerPass` uses (`setDecoratedService()`, factory `[.inner, 'getSchedule']`), so the product keeps its provider and gains the declared commands. `AddScheduleMessengerPass` then registers the receiver `scheduler_<name>` over `schedule://<name>`. A scheduled message arrives with a `ReceivedStamp`, so `SendMessageMiddleware` does not route it: the process that consumes `scheduler_<name>` handles the command inline, unless `transports` redispatches it.
+- The pass groups the messages by schedule name into one `Schedule` service per name, with the id `middag.recurring_commands.<name>`, tagged `scheduler.schedule_provider` with `name` (a `ScheduleProvider`). The id differs from `scheduler.provider.<name>`, the id `AddScheduleMessengerPass` gives its own `Schedule` (7.4 `AddScheduleMessengerPass.php:110-122`; 8.1 `:119-131`): when a schedule holds both `#[RecurringCommand]` and `#[AsCronTask]`, that pass decorates the provider of this pass instead of replacing it, and neither pass decorates itself. If a provider with that name already exists (a product's own `#[AsSchedule]` class), the pass decorates it with the mechanism `AddScheduleMessengerPass` uses (`setDecoratedService()`, factory `[.inner, 'getSchedule']`), so the product keeps its provider and gains the declared commands. `AddScheduleMessengerPass` then registers the receiver `scheduler_<name>` over `schedule://<name>`. A scheduled message arrives with a `ReceivedStamp`, so `SendMessageMiddleware` does not route it: the process that consumes `scheduler_<name>` handles the command inline, unless `transports` redispatches it.
 - **Read API.** `Middag\Framework\Bus\Schedule\RecurringCommandCatalog` (`final`, `@api`, `middag.host_entry`) is built at compile time from the same declarations, so a host reads it without reflection and without a running scheduler:
 
   ```php
@@ -304,7 +310,7 @@ final readonly class RecurringCommand
   ```
 
 - **Host projection.** A host adapter maps the catalog to its own scheduler and, on each firing, dispatches `$declaration->createCommand()` on the bus, so routing decides sync or queued:
-  - Moodle projects every declaration to `db/tasks.php` and fails the build for one it cannot represent.
+  - Moodle projects each declaration to a task row that the plugin's hand-written `db/tasks.php` returns. No `db/*.php` file is generated, and a declaration the host cannot express throws when the row is built.
   - WordPress projects `RecurrenceKind::Frequency` with a fixed `frequencySeconds()` to WP-Cron intervals. It **requires Action Scheduler for a cron expression** (`as_schedule_cron_action()`), and checks `RecurringCommandCatalog::hasCron()` when the plugin boots. Without Action Scheduler it throws at boot, naming the command class and the missing package. It never drops a declaration and never fails at the first run. A calendar frequency (`frequencySeconds() === null`) takes the same path.
 - A command may carry `#[Exclude]`, `#[When]` and `#[WhenNot]` as any class discovered by FW-022; an excluded class is not scheduled.
 
@@ -357,6 +363,10 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | `Worker::stop()`, no reset of `shouldStop` | messenger `Worker.php` | 51, 399-404 | 55, 419-424 | none |
 | Failure event, retry ack, reject | messenger `Worker.php` | 280-291 | 290-301 | none |
 | Laravel `--stop-when-empty`, `--max-time`, `--max-jobs` | laravel/framework 13.45.0 `Queue/Console/WorkCommand.php`, `Queue/Worker.php` | n/a | n/a | WorkCommand 42, 46, 47; Worker 443-445. `StopWorkerWhenIdleListener` is `--stop-when-empty` |
+| Signals stop the `Worker` | messenger `Command/ConsumeMessagesCommand.php` | 322-347 | 358-383 | the command is the only place Symfony handles signals |
+| Decode failure re-emitted by `encode()`, `HandledStamp` written by name | messenger `Transport/Serialization/Serializer.php` | `encode()` 152-153 (no failure envelope: `decode()` throws) | 174-206, 191-192 | 8.1 only for the failure envelope |
+| Handler skipped when a `HandledStamp` names it | messenger `Middleware/HandleMessageMiddleware.php` | 58-59, 139-147 | 60-61, 141-149 | none |
+| Schedule provider id `scheduler.provider.<name>` | scheduler `DependencyInjection/AddScheduleMessengerPass.php` | 110-122 | 119-131 | line shift only |
 | `StopWorkerOnTimeLimitListener` | messenger `EventListener/StopWorkerOnTimeLimitListener.php` | 24-56 | 20, 26-60 | deprecated on 8.1 (`time_limit` option) |
 | Limit listeners | messenger `EventListener/StopWorkerOnMessageLimitListener.php`, `StopWorkerOnMemoryLimitListener.php` | 27-49, 26-48 | 27-49, 26-48 | none |
 | `ResetServicesListener` | messenger `EventListener/ResetServicesListener.php` | 16, 26-48 | 15, 29-56 | resetter interface moved to dependency-injection |
@@ -366,7 +376,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | Error details listener | messenger `EventListener/AddErrorDetailsStampListener.php` | 20-35 | 20-35 | none |
 | `MultiplierRetryStrategy` | messenger `Retry/MultiplierRetryStrategy.php` | 42-47, 69-90 | 42-47, 69-90 | none |
 | Recoverable exception | messenger `Exception/RecoverableMessageHandlingException.php` | 19-30 | 19-43 | 8.1 adds `forceRetry` |
-| Stamps in the allowed list | messenger `Stamp/DelayStamp.php`, `RedeliveryStamp.php`, `ErrorDetailsStamp.php`, `SentToFailureTransportStamp.php` | 22-27, 23-28, 23-28 (54), 21-26 | 24-29, 24-29, 23-28 (54), 21-26 | `exceptionCode` is `int|string` on both |
+| Stamps in the allowed list | messenger `Stamp/DelayStamp.php`, `RedeliveryStamp.php`, `ErrorDetailsStamp.php`, `SentToFailureTransportStamp.php` | 22-27, 23-28, 23-28 (54), 21-26 | 24-29, 24-29, 23-28 (54), 21-26 | `exceptionCode` is `int\|string` on both |
 | Serializer, non-sendable stamps, decode | messenger `Transport/Serialization/Serializer.php` | 92-114, 149 | 104-139, 188 | 8.1 returns a wrapped envelope instead of throwing |
 | `DecodeFailedMessageMiddleware` | messenger `Middleware/DecodeFailedMessageMiddleware.php` | absent | 30-90 | 8.1 only |
 | Receiver decode failure | doctrine-messenger `Transport/DoctrineReceiver.php` | 148-158 | 146-160 | 7.4 rejects and rethrows; 8.1 wraps |
@@ -391,14 +401,16 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | Exception | Reason |
 |---|---|
 | `CommandSerializer` instead of Symfony's `Serializer` or `PhpSerializer` as `messenger.default_serializer` | A queue row must not choose a class or carry an arbitrary stamp (Serialized-payload contract). The payload contract and the closed stamp list make the decoded envelope something the code already trusts. Symfony's `Serializer` instantiates the class named by the `type` header and every `X-Message-Stamp-*` class; `PhpSerializer` calls `unserialize()`. |
+| `encode()` accepts the envelope that wraps a decode failure | The row cannot be decoded, but it must reach the failure transport. Its body is copied as a string and never decoded or instantiated, which is what Symfony's serializer does on 8.1. |
 | `ErrorDetailsStamp` is written without its `FlattenException` | A trace in a queue row holds file paths and arguments. The class, code and message are enough for `messenger:failed:show`. |
 | `CommandInterface` is required, but only on a message routed to a transport that uses `CommandSerializer` | Symfony accepts any message. A sync-only message stays a plain object. The requirement follows the serializer, so it is a compile-time failure for routed messages and an encode-time failure for dynamic routes. |
 | `MessageRoutingPass` fails at compile time | Symfony fails at the first dispatch, on a transport name it cannot find. Failing at boot is the same rule, earlier. |
 | `StopWorkerWhenIdleListener` | Symfony has no stop on an empty queue. The listener uses the official extension point (`WorkerRunningEvent::isWorkerIdle()`) and nothing else. Laravel's `--stop-when-empty` is the same behaviour. |
 | `WorkerFactory` | Symfony builds its `Worker` inside the console command, which a host tick cannot call. The factory builds the same `Worker` with the same listeners and adds nothing to its behaviour. |
 | A new `Worker` per tick, with per-run listeners added to and removed from the shared dispatcher | `Worker::stop()` is final for that instance, and limit listeners count. Reuse would carry a stopped flag and a counter into the next tick. Symfony's console command adds them once because its process ends. |
-| No pcntl or restart-signal listener in the factory | A host tick must not install signal handlers. The console command of the standalone composition adds them. |
+| Signal handlers only when `WorkerRunOptions::$signals` is not empty | Symfony installs them only in the console command, which a host cannot call. A host tick must not install handlers, so the default is empty; a long-running host worker asks for them and gets the same `stop()` call the command makes. |
 | `#[RecurringCommand]` instead of `#[AsCronTask]` for commands | `#[AsCronTask]` calls a service through `ServiceCallMessage`: it does not build a command, and middleware sees the call, not the command. Symfony has no attribute that dispatches a command object. `RecurringMessage::cron()` and `every()` do the scheduling; only the declaration is ours. `#[AsCronTask]` and `#[AsPeriodicTask]` stay available for service calls. |
+| `#[AsCronTask]` and `#[AsPeriodicTask]` are refused in a host, and `transports` on them is refused with `CommandSerializer` | A host has no scheduler process, so the tag would never fire; the adapter fails at boot instead of dropping it. The serializer accepts only a command, and these attributes send a service call. |
 | `RecurringCommandPass` decorates a product's own provider of the same name | `AddScheduleMessengerPass` refuses two providers for one name. Decorating keeps the product's `#[AsSchedule]` class. |
 | `RecurringCommandCatalog` and `RecurringCommandDeclaration` | Symfony has no read API for the schedule of a host that does not run the scheduler. Moodle and WordPress project the catalog into their own task systems. |
 | Host tasks run a `Worker` per envelope and never rethrow | A rethrow lets the host retry on top of Symfony's retry. The only thing lost is a message whose retry or failure transport could not be written, which is logged at critical level. |
@@ -413,28 +425,30 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | Clause | Test | State |
 |---|---|---|
 | `#[AsMessageHandler]` cases of Symfony's `HandlersLocatorTest` and `MessengerPassTest` (7.4 and 8.1), sync and async dispatch over `InMemoryTransport` and the Doctrine transport | tests/Bus/AsMessageHandlerParityTest | planned |
-| Autoconfiguration tags (handler, batch handler, transport factory, message on both lines with `transports`, command, schedule, tasks) | tests/Bus/MessengerAutoconfigurationTest | planned |
+| Autoconfiguration tags (handler, batch handler, transport factory, message on both lines with `transports`, command, schedule, tasks), all present after `MessengerDefinitions::register()` alone | tests/Bus/MessengerAutoconfigurationTest | planned |
 | Default stack and service ids equal the installed FrameworkBundle `messenger.php` and default middleware list; `MessageBusFactory` builds the same stack | tests/Bus/MessengerDefinitionsParityTest | planned |
 | Handler private, handler locator is the only reader, missing handler throws on sync and fails in the worker | tests/Bus/HandlerResolutionTest | planned |
 | Routing by `#[AsMessage(transport:)]`, repeated attribute, `MessengerOptions::$routing`, unrouted message is sync | tests/Bus/MessageRoutingTest | planned |
-| Compile fails for an unknown transport and for a routed message that is not a `CommandInterface` | tests/Bus/MessageRoutingPassTest | planned |
+| Compile fails for an unknown transport, for a routed message that is not a `CommandInterface`, for a non-synchronous transport without a failure transport, and for `scheduler.task` `transports` on a `CommandSerializer` transport | tests/Bus/MessageRoutingPassTest | planned |
 | `DispatchAfterCurrentBusMiddleware` order in the default stack | tests/Bus/DispatchAfterCurrentBusTest | planned |
 | Worker stops on message limit, on time limit (7.4 and 8.1 jobs), on memory limit, and when idle; `max_retries=5` gives five redeliveries, then the failure transport; unrecoverable exception is not retried; a `ResetInterface` service is reset between messages | tests/Bus/WorkerFactoryTest | planned |
 | Idle listener stops on `isWorkerIdle()` and skips the sleep | tests/Bus/StopWorkerWhenIdleListenerTest | planned |
 | A new `Worker` per call; per-run listeners are removed after the run, also when it throws; counters do not carry over | tests/Bus/WorkerFactoryIsolationTest | planned |
 | `time_limit` run option on both lines, no `StopWorkerOnTimeLimitListener` loaded | tests/Bus/WorkerTimeLimitTest | planned |
-| Allowed stamps round trip, `int|string` ids and codes keep their type, `ErrorDetailsStamp` carries no trace | tests/Bus/CommandSerializerStampsTest | planned |
-| A handler that fails twice is retried on a serialized transport with `DelayStamp` and `RedeliveryStamp` kept, then reaches the failure transport with `ErrorDetailsStamp`; a stamp outside the list stays refused | tests/Bus/SerializedRetryTest | planned |
+| `WorkerRunOptions::$signals`: a signal stops the run, the previous handlers are restored after the run, also when it throws, an empty list installs none, a non-empty list without `pcntl` throws | tests/Bus/WorkerSignalsTest | planned |
+| `messenger.bus.default` carries `middag.host_entry`, the alias does not, and a host reads the bus by that id | tests/Bus/MessengerHostEntryTest | planned |
+| Allowed stamps round trip (`handled` with the name only), `int\|string` ids and codes keep their type, `ErrorDetailsStamp` carries no trace | tests/Bus/CommandSerializerStampsTest | planned |
+| A handler that fails twice is retried on a serialized transport with `DelayStamp` and `RedeliveryStamp` kept, then reaches the failure transport with `ErrorDetailsStamp`; a stamp outside the list stays refused; an undecodable row (8.1) reaches the failure transport with its original body and `type`; a message with two handlers whose second fails does not run the first again | tests/Bus/SerializedRetryTest | planned |
 | Payload round trip, rejected envelopes, non-command message, stamps outside the list not written or read, FQCN stamp key ignored, every decode failure is `MessageDecodingFailedException` | tests/Bus/CommandSerializerTest | coded |
 | Message class outside the contract, or a stamp outside the list, is refused (Serialized-payload contract) | tests/Bus/CommandSerializerSecurityTest | planned |
 | `ProfilingMiddleware` records the class and the duration, also when the handler throws | tests/Bus/ProfilingMiddlewareTest | coded |
-| `doctrine://` DSN built over the shared DBAL connection, tagged only when the packages exist | tests/Bus/Transport/DoctrineTransportFactoryTest (new case `tagsTheFactoryOnlyWhenThePackagesExist`) | planned |
-| Host receiver drains and exits, retries and uses the failure transport, rejects a poison row | tests/Conformance/HostReceiverDefaultsTest | planned |
+| `doctrine://` DSN built over the shared DBAL connection, tagged only when the packages exist | tests/Bus/Transport/DoctrineTransportFactoryTest (case `tagsTheFactoryOnlyWhenThePackagesExist`) | planned |
+| Host receiver drains and exits, retries and uses the failure transport (a `ListableReceiverInterface` registered under the alias the run uses), rejects a poison row | tests/Conformance/HostReceiverDefaultsTest | planned |
 | Host task never rethrows: unrecoverable goes to the failure transport, recoverable is resent with `DelayStamp` and `RedeliveryStamp`, the task completes in every case | tests/Conformance/HostTaskFailureSemanticsDefaultsTest | planned |
 | Cron form dispatches the command at 03:00 on a `MockClock`; frequency form dispatches every hour; the catalog tells them apart | tests/Bus/RecurringCommandTest | planned |
-| Constructor validation, named arguments, missing required argument, invalid cron, decoration of an existing provider | tests/Bus/RecurringCommandPassTest | planned |
+| Constructor validation, named arguments, missing required argument, invalid cron, decoration of an existing provider, provider id `middag.recurring_commands.<name>`, `#[RecurringCommand]` and `#[AsCronTask]` in one schedule | tests/Bus/RecurringCommandPassTest | planned |
 | Catalog read API, `createCommand()`, `frequencySeconds()` for fixed and calendar intervals, `hasCron()` | tests/Bus/RecurringCommandCatalogTest | planned |
-| `#[AsCronTask]` and `#[AsPeriodicTask]` run a service call through `AddScheduleMessengerPass` | tests/Bus/AsCronTaskTest | planned |
+| `#[AsCronTask]` and `#[AsPeriodicTask]` run a service call through `AddScheduleMessengerPass`; `transports` on a `CommandSerializer` transport fails the compile; a host adapter fails at boot on a `scheduler.task` tag | tests/Bus/AsCronTaskTest | planned |
 | Services reset between messages with the resetter of the installed line | tests/Bus/ServicesResetterWiringTest | planned |
 | None of the types in "Not in the framework" exists | tests/Architecture/NoShadowBusTypesTest | planned |
 | `symfony/scheduler`, `dragonmantank/cron-expression` and `symfony/console` are in `require`; `suggest` names no worker, schedule runner or cron engine of the framework | tests/Tooling/ComposerBusRequirementsTest | planned |
@@ -444,20 +458,22 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 **middag-io/moodle**
 - Provides the host transport over `adhoc_task` as a Symfony `TransportInterface` and registers it as `messenger.transport.<name>`; `send()` maps `DelayStamp` to the next run time.
 - Provides the task base. It runs `WorkerFactory::run()` over a one-envelope receiver, never rethrows, and extends `HostTaskFailureSemanticsConformanceTestCase` and `HostReceiverConformanceTestCase`.
-- Builds `db/tasks.php` from `RecurringCommandCatalog` and fails the build for a declaration it cannot express. Each task fires `$declaration->createCommand()` on the bus.
-- Calls `MessengerDefinitions`, `MessengerConfigurator` and `KernelPasses::register()` on the builder it already owns. The Moodle database transport is not used: the host refuses `doctrine://`.
+- Maps `RecurringCommandCatalog` to the task rows that the plugin's hand-written `db/tasks.php` returns. No `db/*.php` file is generated, a declaration it cannot express throws when the row is built, and each task fires `$declaration->createCommand()` on the bus. It throws at boot when the container holds a `scheduler.task` tag.
+- Provides a durable failure transport (`ListableReceiverInterface`) and names it in `MessengerOptions::$failureTransport`.
+- Calls `MessengerDefinitions::register()` (which calls `MessengerAutoconfiguration::register()`), `MessengerConfigurator::configure()` and `KernelPasses::register()` on the builder it already owns. The Moodle database transport is not used: the host refuses `doctrine://`.
 - Uses `MessageBusInterface` from Symfony in its type hints.
 
 **middag-io/wordpress**
 - Provides the host transport over Action Scheduler (WP-Cron as fallback for single actions) and the same task base and conformance tests. `send()` maps `DelayStamp` to `as_schedule_single_action()`.
 - Projects `RecurrenceKind::Frequency` to WP-Cron intervals and `RecurrenceKind::Cron` to Action Scheduler. At boot, when `RecurringCommandCatalog::hasCron()` is true and Action Scheduler is absent, it throws with the command class and the package name.
 - Each plugin that owns a kernel registers its own definitions on its own builder.
+- It throws at boot when the container holds a `scheduler.task` tag, and registers a durable failure transport the same way Moodle does.
 
 **demo**
 - The shared `domain/` declares handlers with `#[AsMessageHandler]`, routing with `#[AsMessage(transport:)]` and schedules with `#[RecurringCommand]`. None of them needs a host class, so the same domain runs on the standalone, Moodle and WordPress shells.
 - The standalone shell consumes with the console commands of FW-025 and runs the queue and the scheduled task in its end-to-end suite.
 
 **boilerplates**
-- The Moodle and WordPress boilerplates call the three registration entry points and ship a worked example: a handler, a routed message with `serialized-payload` methods, and a `#[RecurringCommand]` with a cron expression and one with a frequency.
+- The Moodle and WordPress boilerplates call the three registration entry points (`MessengerDefinitions::register()`, `MessengerConfigurator::configure()`, `KernelPasses::register()`) and ship a worked example: a handler, a routed message with `serialized-payload` methods, and a `#[RecurringCommand]` with a cron expression and one with a frequency.
 - The WordPress boilerplate documents the Action Scheduler requirement for cron expressions.
 - Neither boilerplate keeps a command-worker, a schedule-runner or a `#[Schedule]` attribute.

@@ -7,10 +7,10 @@ lang: en
 domains: [framework, database]
 deciders: [leadership]
 decision: 'One connection seam over the host connection, pluggable dialects, attribute-described schema, forward-only migrations.'
-related: [FW-013, FW-015, FW-008]
+related: [FW-008, FW-013, FW-015, FW-024]
 enforced_by:
   mdgstan: []
-  docs: []
+  docs: [docs-middag-dev:docs/framework/reference/database-schema-and-migrations.md]
 ---
 
 # FW-017: Database abstraction
@@ -38,9 +38,11 @@ Why DBAL is not the required layer:
 - All SQL goes through one connection seam: `Middag\Framework\Database\Contract\ConnectionAdapterInterface` (`@api`). It composes `ConnectionInterface` (raw SQL), `RecordConnectionInterface` (record CRUD and streaming), `supports(Capability): bool` and `dialect(): SqlDialectInterface`. It speaks tables, associative-array records, SQL and bind parameters, and no domain type.
 - Every adapter raises `MiddagPersistenceException`, with the host exception as `previous`, for a failed statement.
 - Each host adapter implements the seam over the host's existing connection, so inside a host the process holds one database connection. The OSS default is `PdoConnectionAdapter`, for standalone use.
-- Differences between SQL engines sit behind `SqlDialectInterface`: `StandardSqlDialect`, `MysqlSqlDialect`, and `PrefixingSqlDialect`, a decorator that prepends a table prefix and delegates the rest. The prefix is a dialect concern, never a caller concern.
+- Differences between SQL engines sit behind `SqlDialectInterface`: `StandardSqlDialect`, `MysqlSqlDialect`, `PostgresSqlDialect`, and `PrefixingSqlDialect`, a decorator that prepends a table prefix and delegates the rest. The prefix is a dialect concern, never a caller concern.
+- `PostgresSqlDialect` implements every method of the interface in PostgreSQL syntax, with the upsert as `ON CONFLICT (...) DO UPDATE`.
+- **Dialect selection.** `PdoConnectionAdapter` takes an explicit `SqlDialectInterface` when it is given one. Without one, it reads `PDO::ATTR_DRIVER_NAME` of its connection: `mysql` (MySQL and MariaDB) selects `MysqlSqlDialect`, `pgsql` selects `PostgresSqlDialect`, and any other driver, `sqlite` included, selects `StandardSqlDialect`. Host adapters do not select by driver name: each returns the dialect of its host.
 - Tables are described with attributes on PHP classes (`#[Table]`, `#[Column]`, `#[Key]`, `#[Index]`). `SchemaAttributeReader` reads them and `SchemaBuilder` holds the descriptors.
-- A `SchemaBuilderAdapterInterface` turns descriptors into DDL. Inside a host, the host's tooling does it, so the host sees the tables. Standalone, `MysqlSchemaBuilderAdapter`, `SqliteSchemaBuilderAdapter` or `DbalSchemaBuilderAdapter` does it. The last one needs `doctrine/dbal`, which is a `suggest`, not a requirement.
+- A `SchemaBuilderAdapterInterface` turns descriptors into DDL. Inside a host, the host's tooling does it, so the host sees the tables. Standalone, `MysqlSchemaBuilderAdapter`, `SqliteSchemaBuilderAdapter` or `DbalSchemaBuilderAdapter` does it, and a standalone PostgreSQL database uses the DBAL one. The last one needs `doctrine/dbal`, which is a `suggest`, not a requirement.
 - Migrations only move forward. `MigrationRunner` has `install()` and `upgrade(int $oldVersion)`, tracked by a `VersionTrackerInterface`. The base upgrade is additive and idempotent: it creates missing tables and adds missing columns and indexes, and never drops or alters an existing column or index. A subclass overrides `onUpgrade()` for anything more. There is no down step. A rollback is a new forward migration.
 - Coverage is the set of dialects and schema builders that exist. A new engine adds a dialect and a schema builder adapter, and touches nothing above the seam.
 - The Model and query-builder layer sits on this seam and is FW-013.
@@ -73,6 +75,8 @@ Difference between 7.4 and 8.1: none in behaviour. `createTable()` moves five li
 |---|---|---|
 | PDO default for the connection seam, failures wrapped in `MiddagPersistenceException` | tests/Database/PdoConnectionAdapterTest | coded |
 | Pluggable dialects, including the prefixing decorator | tests/Database/StandardSqlDialectTest, tests/Database/MysqlSqlDialectTest, tests/Database/PrefixingSqlDialectTest | coded |
+| The PostgreSQL dialect quotes, limits, locks and upserts in PostgreSQL syntax | tests/Database/PostgresSqlDialectTest | planned |
+| `PdoConnectionAdapter` selects the dialect from `PDO::ATTR_DRIVER_NAME` and an explicit dialect wins | tests/Database/PdoConnectionAdapterDialectSelectionTest | planned |
 | Attribute-described schema | tests/Database/Schema/SchemaAttributeReaderTest, tests/Database/Schema/SchemaBuilderTest | coded |
 | Schema builders turn descriptors into DDL | tests/Database/Schema/MysqlSchemaBuilderAdapterTest, tests/Database/Schema/SqliteSchemaBuilderAdapterTest, tests/Database/Schema/DbalSchemaBuilderAdapterTest | coded |
 | Install is idempotent; upgrade is additive and tracks the version | tests/Database/Schema/MigrationRunnerTest, tests/Database/Schema/MysqlMigrationRunnerTest | coded |
@@ -80,7 +84,7 @@ Difference between 7.4 and 8.1: none in behaviour. `createTable()` moves five li
 
 ## Consumer impact
 
-- **middag-io/moodle:** implements `ConnectionAdapterInterface` over Moodle's DML and keeps the `{table}` prefix there. Tables are created by the XMLDB tooling, so backup, restore and uninstall see them.
+- **middag-io/moodle:** implements `ConnectionAdapterInterface` over Moodle's DML, returns its own dialect, and keeps the `{table}` prefix there. Tables are created by the XMLDB tooling, so backup, restore and uninstall see them.
 - **middag-io/wordpress:** implements the seam over `$wpdb`. Schema SQL for the `#[Table]` classes comes from `SchemaAttributeReader` and is applied on activation, with a version tracker.
-- **Demo:** the standalone target uses `PdoConnectionAdapter`. The Moodle and WordPress targets use their adapters. The domain code is the same on all three.
+- **Demo:** the standalone target uses `PdoConnectionAdapter`, which selects its dialect from the PDO driver. The Moodle and WordPress targets use their adapters. The domain code is the same on all three.
 - **Boilerplates:** declare tables with attributes only, write no host SQL, and add migrations as new forward steps.

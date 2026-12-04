@@ -7,7 +7,7 @@ lang: en
 domains: [framework, http, rendering]
 deciders: [leadership]
 decision: 'The framework implements the Inertia server protocol, independent of the frontend framework, with no SSR.'
-related: [FW-001, FW-005, FW-016, middag-php-ui:UI-001]
+related: [FW-001, FW-005, FW-016, FW-019, FW-021, middag-php-ui:UI-001]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/inertia-protocol.md]
@@ -36,10 +36,10 @@ SPA screens need a server-side implementation of a client protocol: global data,
   - partial reloads by `X-Inertia-Partial-Component`, `X-Inertia-Partial-Data` and `X-Inertia-Partial-Except`;
   - optional, deferred (grouped, with an optional rescue) and merge props (`X-Inertia-Reset` honoured);
   - `303 See Other` for a redirect to another Inertia page after `PUT`, `PATCH` or `DELETE` (`InertiaAdapter::redirect()` always sends 303).
-- The protocol is attached at the kernel's response step by `Middag\Framework\Http\EventListener\InertiaResponseListener`, on `kernel.response` at priority 20 (FW-001). It sets `Vary: X-Inertia` and promotes a redirect after `PUT`, `PATCH` or `DELETE` to 303. It reads the request that the kernel dispatched, never one built from globals.
+- The protocol is attached at the kernel's response step by `Middag\Framework\Http\EventListener\InertiaResponseListener`, on `kernel.response` at priority 20 (FW-001). It sets `Vary: X-Inertia` and, on an Inertia request, promotes a redirect after `PUT`, `PATCH` or `DELETE` to 303; a redirect after `POST` and any redirect on a request that is not an Inertia visit keep their status. It reads the request that the kernel dispatched, never one built from globals.
 - **Shared props** are global data. Each shared value that costs anything is registered as a `Closure`. `InertiaManager::getShared()` returns the map raw, and `InertiaResponse` runs each closure once, only when its key is part of the response. A partial reload skips the closures of keys it did not ask for. A shared closure that returns `null` drops its key from the page. A local prop set to `null` keeps its key.
 - A local prop overrides a shared prop of the same key.
-- **The mount id** is validated: `InertiaFactory::setAppId()` accepts only `^[A-Za-z][\w-]*$` and throws otherwise. `InertiaResponse` escapes the id and the `data-page` payload for HTML with `htmlspecialchars(..., ENT_QUOTES)`, and hex-escapes the characters of the props that can break out of a `<script>` tag.
+- **The mount id** must be a plain HTML id, and the framework enforces it when it is set: `InertiaFactory::setAppId()` accepts only `^[A-Za-z][\w-]*$` and throws otherwise (`InertiaAppIdEscapeTest` proves it). `InertiaResponse` escapes the id and the `data-page` payload for HTML with `htmlspecialchars(..., ENT_QUOTES)`, and hex-escapes the characters of the props that can break out of a `<script>` tag.
 - There is no SSR. The first paint needs JavaScript.
 - The static state of the protocol's entry points (`InertiaAdapter`, `InertiaManager`) is covered by FW-016.
 - Shared props, redirect mechanics and the partial-reload wire format are described in the reference page listed in `enforced_by`.
@@ -63,7 +63,7 @@ Difference between 7.4 and 8.1: none in behaviour. Only line numbers move.
 
 - **No SSR.** The first paint needs JavaScript. A host plugin has no Node process to render with.
 - **Shared props are not limited automatically.** They are global data and tend to grow. Laziness is the only guard: a closure costs nothing when its key is not in the response. A size or count limit is not part of the protocol, so the framework adds none.
-- **`303` is chosen by the framework, not left to the caller.** Symfony's `RedirectResponse` defaults to 302. After `PUT`, `PATCH` and `DELETE` the protocol requires 303 so that the client follows with a GET.
+- **`303` is chosen by the framework, not left to the caller.** Symfony's `RedirectResponse` defaults to 302. After `PUT`, `PATCH` and `DELETE` on an Inertia request the protocol requires 303 so that the client follows with a GET.
 - **A hard redirect to a non-SPA location uses `409` with `X-Inertia-Location`** for Inertia clients and a plain 302 for others. This is the protocol's rule, not Symfony's.
 
 ## Tests that prove it
@@ -76,8 +76,8 @@ Difference between 7.4 and 8.1: none in behaviour. Only line numbers move.
 | Asset versioning | tests/Http/Inertia/InertiaVersionManagerTest | coded |
 | Shared props registered as closures stay raw until the response, resolve once and skip on a partial reload | tests/Http/Inertia/InertiaManagerTest (`getSharedReturnsClosurePropsRawWithoutExecutingThem`), tests/Http/Inertia/InertiaResponseTest (`sharedClosureResolvesExactlyOnce`, `partialReloadSkipsComputeOfUnrequestedKeys`) | coded |
 | HTML bootstrap hex-escapes prop metacharacters | tests/Http/Inertia/InertiaResponseTest (`htmlBootstrapHexEscapesPropMetacharacters`) | coded |
-| One line per protocol item, each with the specification section in its docblock, including `303` after `PUT`, `PATCH` and `DELETE` | tests/Http/Inertia/InertiaProtocolConformanceTest | planned |
-| Mount id that breaks out of the attribute or the script is refused or escaped; no path emits an unescaped id | tests/Http/Inertia/InertiaAppIdEscapeTest | planned |
+| One line per protocol item, each with the specification section in its docblock, including `303` after `PUT`, `PATCH` and `DELETE` on an Inertia request, and no promotion after `POST` or on a plain request | tests/Http/Inertia/InertiaProtocolConformanceTest | planned |
+| `setAppId()` throws on an id that is not a plain HTML id; the id and the `data-page` payload are escaped in every output path | tests/Http/Inertia/InertiaAppIdEscapeTest | planned |
 | Protocol runs on the dispatched request, not on globals | tests/Http/Inertia/InertiaProtocolConformanceTest (`usesTheDispatchedRequest`) | planned |
 
 ## Consumer impact

@@ -7,7 +7,7 @@ lang: en
 domains: [framework, kernel]
 deciders: [leadership]
 decision: 'State is per instance. Static mutable state is a closed, named list of points, each with a reset or override seam; an architecture test fails on any new static point; multi-kernel hosts scope the points that matter with a slot per product.'
-related: [FW-001, FW-006, FW-007, FW-012, FW-013, FW-015, FW-022, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002]
+related: [FW-001, FW-006, FW-007, FW-012, FW-013, FW-015, FW-021, FW-022, FW-023, FW-024, FW-025, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/explanation/architecture.md]
@@ -42,7 +42,7 @@ Each key is the path under `src/`, without `.php`, plus the member. The same key
 | `Http/Inertia/InertiaVersionManager::$manualVersion`, `Http/Inertia/InertiaVersionManager::$bundlePath` | A: boot slot | `InertiaVersionManager::setVersion(string)`, `setBundlePath(string)` | `InertiaVersionManager::reset()` |
 | `Http/Inertia/InertiaManager::$shared` | B: request-scoped | `InertiaManager::share(string, mixed)` | `InertiaManager::flush()`, called by the kernel after every main request (see below) |
 | `Persistence/OwnsModelSlot::$resolver`, `$castResolver`, `$castInstances`, `$dispatcher`, `$globalScopes`, `$listeners`, `$mutedEvents` (the Model connection, the cast container, the cast instance cache, the Model event dispatcher, the global scope registry, the listener wrappers added per class, and the counter of `withoutEvents()`) | A: boot slot | `Model::setConnection(ConnectionAdapterInterface)`, `setCastResolver(?ContainerInterface)`, `setEventDispatcher(?Psr\EventDispatcher\EventDispatcherInterface)`, `Model::addGlobalScope()`, the event registration helpers (FW-013), `Model::withoutEvents()` | `Model::unsetEventDispatcher()`, `Model::flushEventListeners()`, `Model::resetSlot()` (clears all seven) |
-| `Kernel/Facade/AbstractFacade::$containers`, `Kernel/Facade/AbstractFacade::$instances` (the facade container slot per facade base, and its resolved-instance cache) | A: boot slot, keyed by slot | `AbstractFacade::setFacadeContainer(?ContainerInterface)` | `AbstractFacade::clearResolvedInstances()` then `AbstractFacade::setFacadeContainer(null)` |
+| `Kernel/Facade/AbstractFacade::$containers`, `Kernel/Facade/AbstractFacade::$instances` (the facade container slot per facade base, and its resolved-instance cache) | A: boot slot, keyed by slot | `AbstractFacade::setFacadeContainer(?ContainerInterface)`; on a slot that holds another container it warns, clears the slot and rebinds (FW-022) | `AbstractFacade::clearResolvedInstances()` then `AbstractFacade::setFacadeContainer(null)` |
 | `Kernel/Facade/AbstractFacade::$cached` | D: declaration | a facade redeclares it as `false` to opt out of the instance cache | none: it is read, never assigned at run time |
 | `Kernel/HostContext::$context` (the host identity registry) | A: boot slot | `HostContext::set(HostComponentContextInterface)` | `HostContext::reset()` |
 | `Shared/Util/Debug::$logger`, `Shared/Util/Debug::$configReader`, `Shared/Util/Debug::$intrace` (the debug tracer runtime) | A: boot slot, plus a reentrancy guard | `Debug::setRuntime(LoggerInterface, Closure)` | `Debug::resetRuntime()` (also clears the guard) |

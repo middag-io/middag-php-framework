@@ -7,7 +7,7 @@ lang: en
 domains: [framework, http, security]
 deciders: [leadership]
 decision: 'A joined capability requirement carries the scope of the #[Auth] that declared it in its own field; its options hold only what the requirement states; the framework resolves the checked scope as one pair, and refuses mixed sources.'
-related: [FW-002, FW-015, FW-020]
+related: [FW-002, FW-015, FW-020, FW-024]
 enforced_by:
   mdgstan: []
   docs: []
@@ -99,7 +99,6 @@ Versions: `symfony/security-core` 7.4.25 and 8.1.13, `symfony/security-http` 7.4
 | The identity covers host, definition, options and scope | tests/Http/AuthResolutionTest (theSameCapabilityUnderTwoScopesIsKeptOncePerScope) | coded |
 | A repeated `#[Auth]` on one target keeps one scope per declaration | tests/Http/Security/AccessRequirementReaderTest (repeatedDeclarationsKeepTheirOwnScopes) | planned |
 | The shared conformance kit refuses a requirement whose scope sources are mixed (`AccessConformanceTestCase::aMixedScopeIsRefused`, FW-024) | tests/Conformance/AccessDefaultsTest | planned |
-| An ancestor without a scope under a scoped child is checked at `system`/`0` | middag-io/moodle tests/Http/Controller/RequirementScopeTest (anAncestorWithoutAScopeIsCheckedAtSystem) | planned |
 
 ## Consumer impact
 
@@ -107,6 +106,7 @@ Versions: `symfony/security-core` 7.4.25 and 8.1.13, `symfony/security-http` 7.4
 
 - Both branches of its requirement check (a requirement with a key, and a definition-class requirement) read the scope through `scope()`, passing the built definition for a definition class, and deny on `null`.
 - The joined string surface (`Auth::$context`, `Auth::$instanceId`) is not a fallback for a requirement that carries a declaration scope.
+- An ancestor without a scope under a scoped child is checked at `system`/`0`. The Moodle test `tests/Http/Controller/RequirementScopeTest (anAncestorWithoutAScopeIsCheckedAtSystem)` proves it.
 
 **middag-io/wordpress**
 

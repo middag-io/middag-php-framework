@@ -56,7 +56,7 @@ Three ways to declare input exist in the framework, and a developer needs to kno
 
 - A mapped DTO and a form request fail with the framework's validation exception, carrying a field-level error map of structured messages. The kernel renders it in two ways (FW-010, FW-019):
   - a JSON or XHR client gets HTTP 422 with `{success, error: 'validation_failed', message, errors}`;
-  - a browser or Inertia client with a session gets the errors stored in `FlashedErrors` (FW-021) and and a redirect back with status 303. The bag name comes from the `X-Inertia-Error-Bag` request header.
+  - a browser or Inertia client with a session gets the errors stored in `FlashedErrors` (FW-021) and a redirect back with status 303. The bag name comes from the `X-Inertia-Error-Bag` request header.
 - The 422 body and the stored errors carry the same messages (`Middag\Framework\Http\Validation\ValidationErrorBag`, FW-019).
 - A form carries its errors in its state (above). A controller that fails a submission throws the same exception with a field map of messages (strings or translatable messages), and the same two renderings apply.
 

@@ -28,7 +28,7 @@ Code that produces markup for a host page (a text-macro or shortcode handler is 
 
 ## Decision
 
-- Output is sanitized by default. The host adapter sanitizes what a handler returns before it reaches the page (on WordPress, with `wp_kses_post()`).
+- Output is sanitized by default. The host adapter sanitizes what a handler returns before it reaches the page, with the host's own sanitizer.
 - A handler that has to emit trusted markup declares it with `Middag\Framework\Shared\Attribute\TrustedOutput` (`@api`, `final readonly`, targets class, function and method). Responsibility for XSS then moves to that handler's author: the handler escapes everything that comes from the content author or the request.
 - The framework owns the marker and applies it nowhere. Each host adapter reads it and skips its sanitizer for a marked handler. The marker has no arguments and no levels: a handler is trusted or it is not.
 - The framework ships no shortcode or macro engine and no class that parses macro syntax. Whether a host offers one is an adapter or product decision.
@@ -60,10 +60,11 @@ There is no Symfony attribute that marks a handler's output as trusted. The near
 | `TrustedOutput` is a final readonly marker with no arguments, targets class, function and method, and is not repeatable | tests/Shared/Attribute/TrustedOutputTest | planned |
 | `TrustedOutput` is listed as `@api` | tests/Tooling/ApiStabilityListTest | coded |
 | No shortcode or macro engine in `src/`: no type, function call or hook registration for shortcodes (comments and docblocks are not scanned), and no composer dependency that provides one | tests/Architecture/NoMacroEngineTest | planned |
+| Each adapter honours the marker: one marked and one unmarked handler give the two outcomes (the test lives in the adapter's repository) | the adapter's own two-handler test | planned |
 
 ## Consumer impact
 
-- **middag-io/wordpress:** its shortcode layer sanitizes handler output with `wp_kses_post()` and skips it for a handler marked `#[TrustedOutput]`. Its own test registers one marked and one unmarked handler and asserts both outcomes.
-- **middag-io/moodle:** if the adapter offers a text-macro layer, it applies the host's output cleaning by default and skips it for a marked handler, with the same two-handler test. If it offers none, nothing changes.
+- **middag-io/wordpress:** its shortcode layer sanitizes handler output with `wp_kses_post()` and skips it for a handler marked `#[TrustedOutput]`. Its own test (planned) registers one marked and one unmarked handler and asserts both outcomes.
+- **middag-io/moodle:** if the adapter offers a text-macro layer, it applies the host's output cleaning by default and skips it for a marked handler, with the same two-handler test (planned). If it offers none, nothing changes.
 - **Demo:** has no handler that emits trusted markup.
 - **Boilerplates:** show an unmarked handler by default. The marker appears only in a documented example where the handler escapes its own input.

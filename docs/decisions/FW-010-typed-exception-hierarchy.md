@@ -7,7 +7,7 @@ lang: en
 domains: [framework, exceptions, http]
 deciders: [leadership]
 decision: 'Every failure crosses layers as a MiddagException, which implements Symfony HttpExceptionInterface; Symfony ErrorListener (controller null) owns status conversion and logging, with the level from #[WithLogLevel]; one own-named listener renders through the pluggable ExceptionRendererInterface and reaches the original class through getPrevious(); one code table gives the envelope error and the problem+json type.'
-related: [FW-001, FW-003, FW-019, FW-021, FW-022]
+related: [FW-001, FW-002, FW-003, FW-019, FW-020, FW-021, FW-022, FW-025]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/exception-hierarchy.md]
@@ -65,15 +65,15 @@ Classes, in the framework:
 | `MiddagValidationException` | 422 | `validation_failed` | `info` |
 | `MiddagAuthenticationException` | 401 | `unauthorized` | `notice` |
 | `MiddagAuthorizationException` | 403 | `forbidden` | `notice` |
-| `MiddagCsrfTokenMismatchException` (new, extends `MiddagAuthorizationException`) | 403 | `csrf_token_mismatch` | `warning` |
+| `MiddagCsrfTokenMismatchException` (extends `MiddagAuthorizationException`) | 403 | `csrf_token_mismatch` | `warning` |
 
 ### Status: Symfony `ErrorListener`
 
 `Symfony\Component\HttpKernel\EventListener\ErrorListener` is registered with `controller: null`, so `onKernelException()` does nothing (it returns at the first line when the controller is null) and the framework renders itself. Its other arguments:
 
-- `logger`: the container's PSR-3 logger, wrapped in `Middag\Framework\Logging\FailSafeLogger`, a decorator that swallows any throwable from the inner logger, so a failing logger never replaces the response. In the standalone composition the inner logger is the redacting default logger (FW-025, Logging and rendering). With no PSR-3 logger bound, nothing is logged, as in Symfony.
+- `logger`: in every composition, `Middag\Framework\Logging\FailSafeLogger(Middag\Framework\Logging\RedactingLogger(inner))`. `RedactingLogger` runs the context and the message through `SecretRedactorInterface` (FW-025, Logging and rendering), so a record with `password` or `token` in its context never reaches the inner logger with the value. `FailSafeLogger` swallows any throwable from what it wraps, so a failing logger never replaces the response. A host binds only `inner` (its PSR-3 logger); the composition adds the two decorators, and a logger without redaction is never passed to `ErrorListener`. The trace in a record carries no argument values. With no PSR-3 logger bound, nothing is logged, as in Symfony.
 - `debug`: the host's debug decision. Only `true` counts; the environment is never read.
-- `exceptionsMapping`: framework defaults merged with the container parameter `middag.exceptions_mapping` (same shape as Symfony's: class to `log_level`, `status_code`, `log_channel`). A host or product adds its foreign exception classes there.
+- `exceptionsMapping`: the entries of the container parameter `middag.exceptions_mapping` first, then the framework defaults (same shape as Symfony's: class to `log_level`, `status_code`, `log_channel`; every entry has the three keys). The first entry whose class matches by `instanceof` wins (`ErrorListener` walks the map in order), so a host entry for a class that a default also matches decides. A host or product adds its foreign exception classes there.
 
 Framework defaults, log level only (no status):
 
@@ -121,7 +121,7 @@ Rules:
 `Middag\Framework\Http\EventListener\ExceptionRenderListener` is tagged on `kernel.exception` at priority `-64`: after `ErrorListener` has converted and logged (priority `0`), before its no-op controller step (priority `-128`). It:
 
 1. returns at once if the event already has a response (a host or security listener above `-64` answered);
-2. reads status and headers from the event's throwable, which is an `HttpExceptionInterface` after `ErrorListener`; a status below 400 counts as 500, so a misdeclared exception never produces a success response;
+2. reads status and headers from the event's throwable when it is an `HttpExceptionInterface`; any other throwable is a 500 with no headers. A throwable that is not an `HttpExceptionInterface` reaches this point only when `ErrorListener` found neither a mapping nor `#[WithHttpStatus]` for it. A status below 400 counts as 500, so a misdeclared exception never produces a success response;
 3. resolves the **origin** (below) and the error code;
 4. calls `ExceptionRendererInterface::render($origin, $request, $status, $errorCode, $message, $isJson)`, whose signature does not change, and adds the throwable's headers to the response;
 5. calls `$event->setResponse()`, which stops propagation;
@@ -133,15 +133,15 @@ A `MiddagValidationException` goes to the validation response of the form decisi
 
 **Message.** For status below 500 the body carries the exception's message only when the origin is a `MiddagException` or an `HttpException` with no previous (thrown on purpose). Otherwise it carries the status text, because the message may echo client input or a driver error. For 500 and above the body carries the status text (`Server Error` for 500), whatever the message, unless debug is on.
 
-**Format.** `isJson` follows this rule: an Inertia visit is never JSON; an XHR or an `Accept: application/json` is. `DefaultExceptionRenderer` emits:
+**Format.** `$isJson` comes from the single JSON-client detection of FW-020 (Refusal), `Middag\Framework\Http\Request\ExpectsJson::check()`: an Inertia visit is never JSON, and any other request is when `isXmlHttpRequest()`, `getPreferredFormat(null) === 'json'` or the route default `_format` is `json`. This record has no rule of its own, and `AbstractApiController` answers JSON whatever the request says (FW-005). `DefaultExceptionRenderer` emits:
 
 - the JSON envelope `{"success": false, "error": <code>, "message": <text>}`; with host debug `true` and status 500 or more it adds a `debug` member; a 4xx never has one;
-- `application/problem+json` when the request's `Accept` lists it: `{"type", "title", "status", "detail", "code"}`, plus `errors` for a 422. `title` is the status text, `detail` follows the message rule, `code` is the error code, and `type` is `urn:middag:error:<code>`. An Inertia visit never gets JSON;
+- `application/problem+json` when the request's `Accept` lists it: `{"type", "title", "status", "detail", "code"}`, plus `violations` for a 422, a list of `{"propertyPath", "title"}` entries in the shape of Symfony's `ConstraintViolationListNormalizer`. `title` is the status text, `detail` follows the message rule, `code` is the error code (an extension member that RFC 9457 allows), and `type` is `urn:middag:error:<code>`. The JSON envelope keeps `errors` for a 422: it is a different body with its own readers. An Inertia visit never gets JSON;
 - a minimal HTML page otherwise, escaped; `renderHtmlPage()` is the override point for a host layout.
 
 ### One code table
 
-`Middag\Framework\Exception\ErrorCode` is a final class with constants and two functions: `resolve(int $status, ?string $declared): string` and `problemType(string $code): string`. It is the only place that lists codes, and every layer reads it: the renderer, the validation response, the CSRF listener and the fatal-error handler.
+`Middag\Framework\Exception\ErrorCode` is a final class with constants and two functions: `resolve(int $status, ?string $declared): string` and `problemType(string $code): string`. It is the only place that lists codes, and every layer reads it: the renderer, the validation response, the access gate and the fatal-error handler.
 
 | Condition | `error` |
 |---|---|
@@ -156,7 +156,7 @@ A `MiddagValidationException` goes to the validation response of the form decisi
 
 - `resolve()` honours a declared code only on a 4xx and only when it matches `^[a-z][a-z0-9_]*$`; otherwise it falls back to the status row.
 - The problem `type` is `urn:middag:error:` plus the resolved code, so it differs per class exactly when the class declares a code. A consumer exception class gets its own `type` by overriding `getErrorCode()`.
-- The CSRF listener throws `MiddagCsrfTokenMismatchException`; the failed check is a 403 with `error=csrf_token_mismatch` on every target.
+- The access gate (FW-020) throws `MiddagCsrfTokenMismatchException`; the failed check is a 403 with `error=csrf_token_mismatch` on every target.
 - `FatalErrorHandler` runs on PHP shutdown, outside the kernel, so it cannot use the listener. It uses the same envelope with `error` set to `server_error`, and keeps its correlation id as a `reference` member next to `message`.
 
 ### Listener order on `kernel.exception`
@@ -196,6 +196,8 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | A security exception carries its status as an attribute | security-core `Exception/AccessDeniedException.php` 7.4 and 8.1 `:22` |
 | Symfony's CSRF failure is an authentication exception | security-core `Exception/InvalidCsrfTokenException.php` 7.4 and 8.1 `:20`; thrown at security-http `EventListener/CsrfProtectionListener.php` 7.4 and 8.1 `:49` |
 | Problem body fields and default `type` (overridable by context) | serializer `Normalizer/ProblemNormalizer.php` fields 7.4 and 8.1 `:36-38`; body 7.4 `:96-101`, 8.1 `:108-113`; `detail` is the status text unless debug (7.4 `:100`, 8.1 `:112`) |
+| Violation list as a problem body: `violations` with `propertyPath` and `title` per entry, after the problem members | serializer `Normalizer/ConstraintViolationListNormalizer.php` 7.4 and 8.1 `:60-71`, `:90`, `:98`, `:110` |
+| The mapping is walked in order and the first `instanceof` match with a `status_code` wins; a throwable that is not an `HttpExceptionInterface` and has no attribute stays as it is | `ErrorListener.php` 7.4 and 8.1 `:53-69` |
 | Problem body, validation branch (not used by the framework) | `ProblemNormalizer.php` 7.4 `:67-87` reads `getErrors()`; 8.1 `:67-99` reads `getNotNormalizableValueErrors()` and adds extra-attribute violations |
 | Laravel: exception to HTTP exception with the original as previous | `Illuminate/Foundation/Exceptions/Handler.php` `prepareException()` `:769-785` |
 | Laravel: CSRF failure is 419 | `Handler.php` `:779`; `Illuminate/Foundation/Http/Middleware/PreventRequestForgery.php` `:111` |
@@ -209,7 +211,7 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 - **`#[WithHttpStatus]` does not apply to framework exceptions.** `ErrorListener` skips it for an `HttpExceptionInterface`. The attribute is for foreign exceptions only, and a test refuses it on a `MiddagException` subclass.
 - **Framework 5xx exceptions log at `error`, not `critical`.** Symfony's default for a 500 is `critical`. A typed infrastructure failure is expected and handled; `critical` stays for a failure nobody typed.
 - **The `ErrorListener` controller is `null`.** Symfony renders by running an error controller as a sub-request (`:96-99`). The hosts render without a sub-request (a host layout, a PSR-7 bridge), so the framework renders through its own listener and the renderer port.
-- **The JSON envelope is `{success, error, message}`.** Clients read it. problem+json is added by content negotiation. `ProblemNormalizer` is not used: it needs a `FlattenException` and the serializer, and its validation branch reads different methods in 7.4 and 8.1 (`:67-87` against `:67-99`). The `type` is a URN per code, where Symfony's default is the RFC 2616 link (7.4 `:97`, 8.1 `:109`).
+- **The JSON envelope is `{success, error, message}`.** Clients read it. problem+json is added by content negotiation. `ProblemNormalizer` is not used: it needs a `FlattenException` and the serializer, and its validation branch reads different methods in 7.4 and 8.1 (`:67-87` against `:67-99`). The `type` is a URN per code, where Symfony's default is the RFC 2616 link (7.4 `:97`, 8.1 `:109`). The 422 lists `violations`, as the violation list normalizer does, and carries the framework's own `code` member as a declared extension: RFC 9457 allows extension members, and clients that branch on the error code read it there.
 - **CSRF is 403 `csrf_token_mismatch`, not 419 and not an authentication failure.** Laravel answers 419 (`Handler.php:779`), which is not an IANA status; Symfony's `InvalidCsrfTokenException` is an `AuthenticationException` that a firewall turns into a login redirect. A refused token is an authorization failure that the client must not answer by logging in again.
 - **The framework unwraps a Messenger failure.** Neither the kernel nor `HandleTrait` (`:36-57`) opens `HandlerFailedException`. A single command bus wraps every handler exception, so the framework peels it, with the declared rule of highest status, first on a tie.
 - **4xx failures are logged.** Laravel never reports HTTP exceptions (`Handler.php:170-174`). Here a refusal is a log line at `info`, `notice` or `warning`, so denied access and CSRF mismatches leave a trail. The rule that keeps it quiet is the level, not silence.
@@ -227,7 +229,8 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | Code table: 5xx always `server_error`, 404, 405, 401, 403, 422, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | planned |
 | Problem `type` is `urn:middag:error:<code>` and differs only for a declaring class | `tests/Exception/ErrorCodeTest` (`problemType`) | planned |
 | Every concrete subclass declares a log level; 5xx never below `error`; no `#[WithHttpStatus]` on a subclass | `tests/Architecture/ExceptionLogLevelTest` | planned |
-| Status precedence: mapping, own status, `#[WithHttpStatus]` on a foreign class, 500 | `tests/Http/EventListener/ErrorListenerStatusPrecedenceTest` | planned |
+| Status precedence: mapping, own status, `#[WithHttpStatus]` on a foreign class, 500; `MiddagException` with status 409 is 409, `#[WithHttpStatus(418)]` is 418, a `RequestExceptionInterface` is 400, a 5xx is logged once; a mapping entry of the host decides before a framework default; a foreign exception with neither mapping nor attribute is a 500 with no headers | `tests/Http/EventListener/ErrorStatusPrecedenceTest` | planned |
+| In every composition the `ErrorListener` logger is `FailSafeLogger(RedactingLogger(inner))`: a 5xx with `password` and `token` in its context reaches the test logger redacted, and the trace has no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest` | planned |
 | One log line per failure; level from mapping, then attribute, then default; a failing logger does not change the response | `tests/Http/EventListener/ErrorListenerLoggingTest` | planned |
 | Renderers do not log | `tests/Http/DefaultExceptionRendererTest` (`noLogLine`) | planned |
 | `HandlerFailedException` unwrapped: nested bus, highest status, tie goes to the first | `tests/Http/EventListener/WrappedExceptionUnwrapListenerTest` | planned |
@@ -237,8 +240,8 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | Symfony HTTP exception keeps its status and headers | `tests/Http/KernelSymfonyHttpExceptionTest` | coded |
 | 5xx detail never reaches the client; 4xx keeps the typed message; debug only on host `true` | `tests/Http/DefaultExceptionRendererTest`, `tests/Http/KernelMiddagExceptionMessageTest` | coded |
 | Wrapped foreign exception shows the status text, not its message | `tests/Http/EventListener/ExceptionRenderListenerTest` (`foreignMessage`) | planned |
-| problem+json by `Accept`, with `errors` on a 422; Inertia never gets JSON | `tests/Http/ProblemJsonRendererTest` | planned |
-| CSRF failure is 403 `csrf_token_mismatch` | `tests/Http/Security/CsrfFailureResponseTest` | planned |
+| problem+json by `Accept`, with `violations` (`propertyPath`, `title`) and the `code` member on a 422; the JSON envelope keeps `errors`; Inertia never gets JSON; `$isJson` is the detection of FW-020 | `tests/Http/ProblemJsonRendererTest` | planned |
+| CSRF failure is 403 `csrf_token_mismatch` | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | planned |
 | Fatal-error response uses the envelope, `server_error` and `reference` | `tests/Http/FatalErrorHandlerTest` (new case `fatalResponseUsesTheEnvelope`) | planned |
 
 ## Consumer impact
@@ -248,11 +251,11 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
   - `MoodleExceptionRenderer` does not log (the listener logs the one line) and passes the resolved `$errorCode` to the inner renderer, so the 401 answer is `unauthorized`;
   - the adapter adds Moodle's own exceptions to `middag.exceptions_mapping` (`required_capability_exception` to 403, `require_login_exception` to 401, both at `notice`), so they do not log at `critical`; the renderer still receives the Moodle class as the origin;
   - the kernel's choice of logger (the container's PSR-3 logger, never `MoodleLogger`, which echoes through `debugging()`) is what it binds to `ErrorListener`;
-  - code that maps a throwable to a response itself goes away.
+  - no adapter code maps a throwable to a response; the listener is the only place.
 - **middag-io/wordpress:**
   - its adapter exceptions follow the rule: `WordPressAdapterException` extends `MiddagInfrastructureException`, and `SettingsRenderException`, `HookRegistrationException` and `WordPressDatabaseException` extend it, so the kernel reads a 500 and `server_error` from them. Nothing to change there;
   - `WpdbConnectionAdapter` throws `WordPressDatabaseException` for a failed query; `wpdb` reports a string, not a throwable, so there is no `previous` to keep;
-  - the CSRF guard throws `MiddagCsrfTokenMismatchException` instead of answering 419.
+  - the CSRF guard throws `MiddagCsrfTokenMismatchException`, which is a 403.
 - **Demo:**
   - `domain/` throws `MiddagNotFoundException`, `MiddagValidationException` and `MiddagAuthorizationException`, and relies on the shared response for all three targets;
   - the CSRF 403 case asserts `error=csrf_token_mismatch` on standalone, Moodle and WordPress.
