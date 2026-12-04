@@ -33,8 +33,13 @@ use Middag\Framework\Shared\Enum\Operator;
  * positional bindings for caching, testing, or feeding another ORM, while the
  * execution terminals throw. "Eloquent to help, not hinder."
  *
- * Immutable: every fluent method returns a fresh copy, so a builder can be
- * branched and reused without aliasing surprises. The read path compiles ANSI
+ * Mutable, as Illuminate\Database\Query\Builder is: every fluent method changes
+ * the receiver and returns $this, so `$q->where('a', 1); $q->where('b', 2);`
+ * accumulates. Branching a shared base needs {@see self::clone()}. The
+ * terminals (get, first, find, value, pluck, count, exists, paginate, chunk,
+ * lazy, cursor and the aggregates) never change the caller's builder; they
+ * work on a clone where they need to add a limit or an offset. The for() /
+ * compile() / toSql() mode is the framework's own extension. The read path compiles ANSI
  * SQL with positional `?` placeholders; the per-row write helpers on the
  * {@see ConnectionAdapterInterface} own their own placeholder style.
  *
@@ -121,6 +126,23 @@ final class QueryBuilder implements QueryBuilderInterface
     }
 
     /**
+     * Nested group builders (and union arguments) are objects: copy them too,
+     * so a clone shares no mutable state with the original.
+     */
+    public function __clone()
+    {
+        foreach ($this->wheres as $i => $where) {
+            if (($where['type'] ?? null) === 'nested' && $where['query'] instanceof self) {
+                $this->wheres[$i]['query'] = $where['query']->clone();
+            }
+        }
+
+        foreach ($this->unions as $i => $union) {
+            $this->unions[$i]['query'] = $union['query']->clone();
+        }
+    }
+
+    /**
      * Build an OFF-mode (connection-less) builder for SQL inspection.
      */
     public static function for(string $table): static
@@ -145,9 +167,10 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * Forms: where(Closure) for a nested AND group; where(col, value) for an
      * equality shortcut; where(col, Operator|opString, value) for an explicit
-     * comparison. Because the builder is immutable, a group Closure receives a
-     * fresh builder and MUST return it, e.g.
-     * where(fn (QueryBuilder $q) => $q->where('a', 1)->orWhere('b', 2)).
+     * comparison. A group Closure receives a new builder on the same table and
+     * connection, as Laravel's does; its return value is ignored and a group
+     * that added no condition adds nothing, e.g.
+     * where(function (QueryBuilder $q) { $q->where('a', 1)->orWhere('b', 2); }).
      * An {@see Expression} column is written verbatim; the value stays bound.
      */
     public function where(Closure|Expression|string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
@@ -491,7 +514,9 @@ final class QueryBuilder implements QueryBuilderInterface
     public function union(self $query, bool $all = false): static
     {
         return $this->copy(function (self $q) use ($query, $all): void {
-            $q->unions[] = ['query' => $query, 'all' => $all];
+            // A clone, so the argument can change afterwards without reaching
+            // this builder (Laravel keeps a reference).
+            $q->unions[] = ['query' => $query->clone(), 'all' => $all];
         });
     }
 
@@ -576,7 +601,7 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function first(): ?array
     {
-        [$sql, $bindings] = $this->limit(1)->compile();
+        [$sql, $bindings] = $this->clone()->limit(1)->compile();
 
         return $this->requireConnection()->fetch($sql, $bindings);
     }
@@ -586,12 +611,12 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function find(mixed $id, string $column = 'id'): ?array
     {
-        return $this->where($column, $id)->first();
+        return $this->clone()->where($column, $id)->first();
     }
 
     public function value(string $column): mixed
     {
-        $row = $this->select($column)->first();
+        $row = $this->clone()->select($column)->first();
 
         return $row[$column] ?? null;
     }
@@ -602,7 +627,7 @@ final class QueryBuilder implements QueryBuilderInterface
     public function pluck(string $column, ?string $key = null): array
     {
         $columns = $key === null ? [$column] : [$column, $key];
-        $rows = $this->select(...$columns)->get();
+        $rows = $this->clone()->select(...$columns)->get();
 
         $result = [];
         foreach ($rows as $row) {
@@ -650,7 +675,7 @@ final class QueryBuilder implements QueryBuilderInterface
 
     public function exists(): bool
     {
-        return $this->limit(1)->get() !== [];
+        return $this->clone()->limit(1)->get() !== [];
     }
 
     /**
@@ -662,7 +687,7 @@ final class QueryBuilder implements QueryBuilderInterface
         $perPage = max(1, $perPage);
 
         $total = $this->count();
-        $items = $this->forPage($page, $perPage)->get();
+        $items = $this->clone()->forPage($page, $perPage)->get();
 
         return new Page($items, $total, $page, $perPage, true);
     }
@@ -765,7 +790,7 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function updateOrInsert(array $attributes, array $values = []): bool
     {
-        $query = $this;
+        $query = $this->clone();
         foreach ($attributes as $column => $value) {
             $query = $query->where($column, $value);
         }
@@ -914,7 +939,7 @@ final class QueryBuilder implements QueryBuilderInterface
         $page = 1;
 
         do {
-            $results = $this->forPage($page, $size)->get();
+            $results = $this->clone()->forPage($page, $size)->get();
             $count = count($results);
 
             if ($count === 0) {
@@ -943,7 +968,7 @@ final class QueryBuilder implements QueryBuilderInterface
         $page = 1;
 
         do {
-            $results = $this->forPage($page, $chunkSize)->get();
+            $results = $this->clone()->forPage($page, $chunkSize)->get();
             $count = count($results);
 
             foreach ($results as $row) {
@@ -964,15 +989,66 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->table;
     }
 
+    /**
+     * A copy that no later call on either builder can affect, as
+     * Illuminate\Database\Query\Builder::clone(). Branch a shared base with it.
+     */
+    public function clone(): static
+    {
+        return clone $this;
+    }
+
+    /**
+     * The number of top-level WHERE conditions.
+     *
+     * @internal used by ModelQuery to group the conditions a scope adds
+     */
+    public function countWheres(): int
+    {
+        return count($this->wheres);
+    }
+
+    /**
+     * Group the conditions added after the first $count, and the ones before
+     * them when those contain an `or`, as Laravel's
+     * `Eloquent\Builder::addNewWheresWithinGroup()`. A caller's `orWhere()`
+     * cannot escape a scope: `where(a)->orWhere(b)` plus a scope `t = ?`
+     * compiles to `(a or b) and t = ?`. Each group joins with `and`.
+     *
+     * @internal used by ModelQuery for global and local scopes
+     */
+    public function nestWheresFrom(int $count): void
+    {
+        $before = array_slice($this->wheres, 0, $count);
+        $after = array_slice($this->wheres, $count);
+
+        $this->wheres = [];
+
+        foreach ([$before, $after] as $slice) {
+            if ($slice === []) {
+                continue;
+            }
+
+            if (!in_array('or', array_column($slice, 'boolean'), true)) {
+                array_push($this->wheres, ...$slice);
+
+                continue;
+            }
+
+            $group = new self($this->table, $this->connection);
+            $group->wheres = $slice;
+            $this->wheres[] = ['type' => 'nested', 'boolean' => 'and', 'query' => $group];
+        }
+    }
+
     private function whereNested(Closure $callback, string $boolean): static
     {
-        $nested = $callback(new self($this->table, $this->connection));
+        $nested = new self($this->table, $this->connection);
+        $callback($nested);
 
-        if (!$nested instanceof self) {
-            throw new InvalidArgumentException(
-                'A where-group closure must return the QueryBuilder it received (the builder is immutable), '
-                . 'e.g. where(fn (QueryBuilder $q) => $q->where(...)->orWhere(...)).'
-            );
+        // As Laravel's addNestedWhereQuery(): an empty group adds nothing.
+        if ($nested->wheres === []) {
+            return $this;
         }
 
         return $this->pushWhere([
@@ -1301,13 +1377,14 @@ final class QueryBuilder implements QueryBuilderInterface
     }
 
     /**
+     * Apply $modifier to the receiver and return it (the builder is mutable).
+     *
      * @param Closure(static): void $modifier
      */
     private function copy(Closure $modifier): static
     {
-        $clone = clone $this;
-        $modifier($clone);
+        $modifier($this);
 
-        return $clone;
+        return $this;
     }
 }

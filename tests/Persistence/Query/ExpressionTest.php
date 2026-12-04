@@ -115,7 +115,7 @@ final class ExpressionTest extends TestCase
         $query = QueryBuilder::on(new PdoConnectionAdapter($pdo), 'orders');
 
         self::assertSame(3, $query->count());
-        self::assertSame(2, $query->distinct()->select('customer_id')->count());
+        self::assertSame(2, $query->clone()->distinct()->select('customer_id')->count());
         self::assertSame(60, $query->sum('amount'));
         self::assertEquals(20, $query->avg('amount'));
         self::assertSame(10, $query->min('amount'));
