@@ -201,7 +201,7 @@ final class FormPatternParityTest extends TestCase
      */
     public static function untranslatablePatterns(): iterable
     {
-        foreach (['(?i)abc', '\Aabc', '\p{L}+', '(*UTF)a', 'a++', '\u{110000}', '\uD83D', '(unclosed', '[a-'] as $pattern) {
+        foreach (['(?i)abc', '\Aabc', '\p{Alphabetic}+', '(*UTF)a', 'a++', '\u{110000}', '\uD83D', '(unclosed', '[a-'] as $pattern) {
             yield $pattern => [$pattern];
         }
     }
