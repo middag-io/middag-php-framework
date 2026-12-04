@@ -73,7 +73,13 @@ final readonly class ReservedListenerPriorityPass implements CompilerPassInterfa
             $id = $this->serviceId($arguments[1] ?? null);
 
             if (null === $id) {
-                continue;
+                throw new LogicException(sprintf(
+                    'A listener with no service id is registered on "%s" at priority %d. Priority %d and above on that event is reserved for the framework (access gate, route middleware, controller lifecycle); register the listener as a service and use a priority below %d so the listener runs after the gate.',
+                    KernelEvents::CONTROLLER,
+                    $priority,
+                    self::RESERVED_FROM,
+                    self::RESERVED_FROM,
+                ));
             }
 
             $class = $this->serviceClass($container, $id);

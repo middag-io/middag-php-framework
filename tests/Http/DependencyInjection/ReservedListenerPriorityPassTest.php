@@ -22,6 +22,7 @@ namespace Middag\Framework\Tests\Http\DependencyInjection {
     use PHPUnit\Framework\TestCase;
     use Symfony\Component\DependencyInjection\Compiler\PassConfig;
     use Symfony\Component\DependencyInjection\ContainerBuilder;
+    use Symfony\Component\DependencyInjection\Definition;
     use Symfony\Component\EventDispatcher\DependencyInjection\AddEventAliasesPass;
     use Symfony\Component\EventDispatcher\DependencyInjection\RegisterListenersPass;
     use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -125,6 +126,22 @@ namespace Middag\Framework\Tests\Http\DependencyInjection {
             $container->compile();
 
             self::assertTrue($container->isCompiled());
+        }
+
+        #[Test]
+        public function aListenerWithNoServiceIdAtAReservedPriorityFails(): void
+        {
+            $container = new ContainerBuilder();
+            $container->register('event_dispatcher', EventDispatcher::class)
+                ->addMethodCall('addListener', [KernelEvents::CONTROLLER, [new Definition(ForeignControllerListener::class), 'onController'], 100]);
+            $container->addCompilerPass(new ReservedListenerPriorityPass(), PassConfig::TYPE_BEFORE_REMOVING, -10);
+
+            $this->expectException(LogicException::class);
+            $this->expectExceptionMessage('no service id');
+            $this->expectExceptionMessage('"kernel.controller"');
+            $this->expectExceptionMessage('priority 100');
+
+            $container->compile();
         }
 
         #[Test]
