@@ -54,12 +54,14 @@ use Symfony\Component\Routing\RouteCollection;
 final readonly class CorsListener
 {
     /**
-     * @param null|ContainerInterface $controllers where a `_controller` that is a service id and not a class is fetched
+     * @param null|ContainerInterface $controllers       where the actual response finds a `_controller` that is a service id and not a class, when the class map does not name it
+     * @param array<string, string>   $controllerClasses controller service id => class, so a preflight reads `#[Cors]` from the class and never builds the controller
      */
     public function __construct(
         private RouteCollection $routes,
         private RequestContext $context,
         private ?ContainerInterface $controllers = null,
+        private array $controllerClasses = [],
     ) {}
 
     #[AsEventListener(event: KernelEvents::REQUEST, method: 'onRequest', priority: 250)]
@@ -130,7 +132,9 @@ final readonly class CorsListener
             return null;
         }
 
-        $target = $this->target($parameters['_controller'] ?? null);
+        // A preflight never builds the controller: it is anonymous and runs
+        // before the gate.
+        $target = $this->target($parameters['_controller'] ?? null, false);
 
         return null === $target ? null : $this->resolve($target[0], $target[1]);
     }
@@ -149,12 +153,14 @@ final readonly class CorsListener
 
     /**
      * The class (or service) and the method whose `#[Cors]` governs a matched
-     * `_controller`, without running it. A class is reflected by name; only a
-     * service id that is not a class is fetched from the container.
+     * `_controller`, without running it. A class is reflected by name, and so
+     * is a service id the class map names. Only for the actual response, a
+     * service id the map does not name is fetched from the container (the
+     * kernel has built that controller already).
      *
      * @return null|array{0: object|string, 1: string}
      */
-    private function target(mixed $controller): ?array
+    private function target(mixed $controller, bool $instantiate = true): ?array
     {
         if (is_string($controller)) {
             $controller = str_contains($controller, '::') ? explode('::', $controller, 2) : [$controller, '__invoke'];
@@ -169,7 +175,11 @@ final readonly class CorsListener
         [$class, $method] = $controller;
 
         if (is_string($class) && !class_exists($class)) {
-            if (!$this->controllers instanceof ContainerInterface || !$this->controllers->has($class)) {
+            if (isset($this->controllerClasses[$class]) && class_exists($this->controllerClasses[$class])) {
+                return [$this->controllerClasses[$class], $method];
+            }
+
+            if (!$instantiate || !$this->controllers instanceof ContainerInterface || !$this->controllers->has($class)) {
                 return null;
             }
 
@@ -260,13 +270,19 @@ final readonly class CorsListener
 
     /**
      * Set `Access-Control-Allow-Origin` and return its value, or null when the
-     * origin is not allowed. A policy with specific origins makes the response
+     * origin is not allowed or the request has no `Origin`. A policy with specific origins makes the response
      * vary on `Origin` either way, so a cache never serves one origin's answer
      * to another.
      */
     private function allowOrigin(Cors $cors, Request $request, Response $response): ?string
     {
         if (in_array('*', $cors->origins, true)) {
+            // A request without an Origin is not a CORS request: no header,
+            // even from a wildcard policy, as browsers and NelmioCors do.
+            if (in_array($request->headers->get('Origin'), [null, ''], true)) {
+                return null;
+            }
+
             $response->headers->set('Access-Control-Allow-Origin', '*');
 
             return '*';

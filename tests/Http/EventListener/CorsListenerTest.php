@@ -17,10 +17,12 @@ use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
+use Middag\Framework\Tests\Http\Support\KernelHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
@@ -186,6 +188,40 @@ final class CorsListenerTest extends TestCase
     }
 
     #[Test]
+    public function aRequestWithoutAnOriginGetsNoCorsHeadersFromAWildcardPolicy(): void
+    {
+        $request = Request::create('/api/wild', 'GET', server: ['HTTP_ACCEPT' => 'application/json']);
+        $response = $this->builder()->build()->handle($request, HttpKernelInterface::MAIN_REQUEST, true);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
+        self::assertFalse($response->headers->has('Access-Control-Expose-Headers'));
+    }
+
+    #[Test]
+    public function aPreflightReadsThePolicyWithoutBuildingTheController(): void
+    {
+        CorsServiceController::$built = 0;
+
+        $harness = KernelHarness::create()
+            ->route('svc', '/svc', ['cors.service_controller', 'action'], ['POST'])
+            ->configure(static function (ContainerBuilder $container): void {
+                $container->register('cors.service_controller', CorsServiceController::class)
+                    ->addTag('controller.service_arguments');
+            })
+            ->build();
+
+        $response = $harness->handleRequest(Request::create('/svc', 'OPTIONS', server: [
+            'HTTP_ORIGIN' => self::ORIGIN,
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST',
+        ]));
+
+        self::assertSame(204, $response->getStatusCode());
+        self::assertSame(self::ORIGIN, $response->headers->get('Access-Control-Allow-Origin'));
+        self::assertSame(0, CorsServiceController::$built, 'the preflight never builds the controller');
+    }
+
+    #[Test]
     public function errorResponsesCarryTheHeadersToo(): void
     {
         foreach (['/api/unauthorized' => 401, '/api/invalid' => 422, '/api/broken' => 500] as $path => $status) {
@@ -293,5 +329,26 @@ final class CorsListenerTest extends TestCase
         $request = Request::create($path, 'GET', server: ['HTTP_ORIGIN' => $origin, 'HTTP_ACCEPT' => 'application/json']);
 
         return $builder->build()->handle($request, HttpKernelInterface::MAIN_REQUEST, true);
+    }
+}
+
+/**
+ * A controller registered under a service id that is not its class.
+ *
+ * @internal
+ */
+final class CorsServiceController
+{
+    public static int $built = 0;
+
+    public function __construct()
+    {
+        ++self::$built;
+    }
+
+    #[Cors(origins: ['https://app.example.test'], methods: ['POST'])]
+    public function action(): Response
+    {
+        return new Response('svc');
     }
 }

@@ -109,7 +109,9 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 
 `CorsListener::onResponse` only adds `Access-Control-*` and `Vary`, so its place below `ResponseListener` (`Response::prepare()`) does not matter: `prepare()` does not read them.
 
-`CorsListener::onRequest` runs before the router, so it finds the policy itself: it matches the path with the `Access-Control-Request-Method` through the same matcher and reads the `#[Cors]` attribute of the matched controller. A route without `#[Cors]` gets no preflight answer.
+`CorsListener::onRequest` runs before the router, so it finds the policy itself: it matches the path with the `Access-Control-Request-Method` through the same matcher and reads the `#[Cors]` attribute of the matched controller. A route without `#[Cors]` gets no preflight answer. The preflight reads the attribute from the class (a service id is mapped to its class by the `middag.controller_classes` parameter that `ControllerLocatorPass` sets) and never builds the controller.
+
+A request without an `Origin` header is not a CORS request: it gets no CORS header, even from a wildcard policy, as browsers and NelmioCors treat it (`CorsListenerTest::aRequestWithoutAnOriginGetsNoCorsHeadersFromAWildcardPolicy`).
 
 `kernel.controller_arguments` has no listener of the framework. A 304 from `#[Cache]` runs at 10 (7.4) or -10000 (8.1), which is before the payload resolver (0 in 7.4, -10100 in 8.1). A validation error never replaces a cache hit. `#[Cache]` headers on the response are applied at -10 in 7.4 and at 10000 in 8.1, so on 8.x a route middleware `after()` (64) and the CORS listener see the cache headers already set.
 

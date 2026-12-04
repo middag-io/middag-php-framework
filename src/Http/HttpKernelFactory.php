@@ -153,6 +153,11 @@ final readonly class HttpKernelFactory
             $container->setParameter('kernel.debug', false);
         }
 
+        // ControllerLocatorPass fills it at compile time.
+        if (!$container->hasParameter(ControllerLocatorPass::CLASSES_PARAMETER)) {
+            $container->setParameter(ControllerLocatorPass::CLASSES_PARAMETER, []);
+        }
+
         if (!$container->has('argument_resolver')) {
             ArgumentResolverDefinitions::register($container);
         }
@@ -319,6 +324,7 @@ final readonly class HttpKernelFactory
             new Reference(RouteCollection::class),
             new Reference(RequestContext::class),
             new Reference(ControllerLocatorPass::LOCATOR_ID),
+            '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
         ]);
         self::listener($container, 'middag.listener.route_access', RouteAccessListener::class, [
             new Reference(AuthenticatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),

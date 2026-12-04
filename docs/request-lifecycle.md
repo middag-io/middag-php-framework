@@ -41,7 +41,7 @@ A failure at any step before the response is built goes to `kernel.exception`
 | Priority | Piece | What it does |
 |---|---|---|
 | 512 | `DebugMarkListener` | marks the request with the kernel's debug flag, for the renderer |
-| 250 | `CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication and before the router: it matches the path with the requested method itself. A route without `#[Cors]` gets no preflight answer. A refused origin or method is still a 204 with no `Access-Control-Allow-*` header |
+| 250 | `CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication and before the router: it matches the path with the requested method itself. A route without `#[Cors]` gets no preflight answer. A refused origin or method is still a 204 with no `Access-Control-Allow-*` header. The policy is read from the controller class, and the preflight never builds the controller |
 | 100 | `LocaleListener::setDefaultLocale` | Symfony's: default locale on the request and the router context |
 | 32 | `RouterListener` | Symfony's: matches the route with `RedirectingUrlMatcher`, sets `_route`, `_controller` and the route values on the request attributes; 404, and 405 with `Allow`. A trailing-slash or scheme redirect is matched as a route whose controller answers the 301 |
 | 16 | `LocaleListener::onKernelRequest` | Symfony's: the route's `_locale` reaches `Request::setLocale()` |
@@ -111,7 +111,7 @@ handled: Symfony raises `ControllerDoesNotReturnResponseException` (a
 | 20 | `InertiaResponseListener::upgradeRedirect` | 303 for a redirect after `PUT`, `PATCH` or `DELETE` on an Inertia request |
 | 0 | `ResponseListener` | `Response::prepare()` |
 | -10 (7.4) | `CacheAttributeListener::onKernelResponse` | `#[Cache]` headers, for a cacheable status only |
-| -15 | `CorsListener::onResponse` | `Access-Control-*` and `Vary: Origin` of the action's `#[Cors]`, on error responses too |
+| -15 | `CorsListener::onResponse` | `Access-Control-*` and `Vary: Origin` of the action's `#[Cors]`, on error responses too. A request without an `Origin` header is not a CORS request and gets no CORS header, even from a wildcard policy |
 | -20 | `InertiaResponseListener::addVary` | `Vary: X-Inertia` on every response |
 | -128 | `ErrorListener::removeCspHeader` | Symfony's: drops the CSP header of the debug error page |
 

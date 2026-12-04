@@ -36,7 +36,10 @@ final class CorsHeaderApplierTest extends TestCase
 {
     public function testWildcardOriginPassesThrough(): void
     {
-        $response = $this->actual(CorsController::class, 'open', null);
+        // Decision: a request without an Origin is not a CORS request and gets
+        // no CORS header, even from a wildcard policy (as browsers and
+        // NelmioCors do), so the wildcard is asserted with an Origin.
+        $response = $this->actual(CorsController::class, 'open', 'https://any.example');
 
         self::assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
         // Allow-Methods belongs to the preflight answer, not the actual response.
@@ -79,7 +82,9 @@ final class CorsHeaderApplierTest extends TestCase
 
     public function testActualResponseEmitsExposeHeadersButNotThePreflightHeaders(): void
     {
-        $response = $this->actual(CorsExposeProbe::class, 'action', null);
+        // With an Origin: without one the response is not a CORS response
+        // (see testWildcardOriginPassesThrough).
+        $response = $this->actual(CorsExposeProbe::class, 'action', 'https://any.example');
 
         self::assertSame('X-Total', $response->headers->get('Access-Control-Expose-Headers'));
         self::assertFalse($response->headers->has('Access-Control-Allow-Headers'));
