@@ -105,6 +105,29 @@ final class KernelRouterParityTest extends TestCase
         self::assertSame('http://example.test:8080/tickets?page=2', $response->getHeaderLine('Location'));
     }
 
+    /**
+     * Symfony's `RedirectableUrlMatcher` decides that a GET with a trailing slash
+     * deserves a redirect; the kernel answers it with the status FrameworkBundle's
+     * redirect controller gives a `permanent: true` redirect, a 301. The status
+     * is the matcher's one constant, not a number repeated in the kernel.
+     */
+    #[Test]
+    public function theTrailingSlashRedirectStatusIsTheMatcherPermanentRedirect(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('tickets', new Route('/tickets', ['_controller' => static fn (): JsonResponse => new JsonResponse([])]));
+
+        $matched = (new RedirectingUrlMatcher($routes, new RequestContext()))->matchRequest(Request::create('/tickets/'));
+        self::assertArrayHasKey(RedirectingUrlMatcher::REDIRECT_URL, $matched);
+        self::assertArrayNotHasKey('_middleware', $matched);
+
+        self::assertSame(301, RedirectingUrlMatcher::REDIRECT_STATUS);
+        self::assertSame(
+            RedirectingUrlMatcher::REDIRECT_STATUS,
+            $this->kernel($routes)->handle(new ServerRequest('GET', 'http://example.test/tickets/'))->getStatusCode(),
+        );
+    }
+
     #[Test]
     public function missingTrailingSlashRedirectsToTheRoute(): void
     {
