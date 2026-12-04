@@ -45,7 +45,7 @@ The default is one value, `Middag\Framework\Http\Security\AccessDefault` (`Requi
 | Bound | `RequireLogin` | Login required (source `Undeclared`) | Login required, plus capabilities | Public |
 | Not bound | `Public` | Public | Boot failure; runtime answer 401 | Public |
 
-- Any other pair fails the boot: `Public` with an authenticator would leave every forgotten route open, and `RequireLogin` without one cannot be enforced. The framework's default wiring derives the value from the authenticator, so a host adapter gets `RequireLogin`. The standalone composition states it explicitly (FW-025), and the boot check refuses a pair that disagrees.
+- Any other pair fails the boot: `Public` with an authenticator would leave every forgotten route open, and `RequireLogin` without one cannot be enforced. The framework's default wiring derives the value from the authenticator, so a host adapter gets `RequireLogin`. The standalone composition states it explicitly (FW-025), and the boot check refuses a pair that disagrees. The `AccessGate` constructor refuses it too, with a `LogicException`, so a gate assembled by hand cannot hold a disagreeing pair.
 - An opt-out counts only where the path rules allow it: in the body of the concrete controller class, on the class or on a method that class itself declares (on the executed method it wins outright; on the class it wins only when no declaration of the action protects it). An opt-out on an ancestor, in a trait or on an inherited method is ignored. `#[Auth]` on an interface is refused with a `LogicException`.
 - A route that is public by opt-out is checked for neither login nor capability. CSRF still applies to it unless the route opts out with `#[Csrf(disabled: true)]` (FW-021).
 
@@ -87,6 +87,7 @@ final readonly class Auth { /* constructor unchanged */ }
 
 - `#[Auth]` is repeatable, as `#[IsGranted]` is. `TARGET_FUNCTION` lets a closure carry its own declaration.
 - Declarations are **joined, never overridden**. Login is required if any declaration requires it. Capability requirements are the union of all declarations, and **every one must be granted** (AND). A nearer declaration never erases an ancestor's requirement.
+- An opt-out never sits next to a protection. `#[Auth(login: false)]` with a capability or a requirement is refused by the attribute's constructor, and an opt-out next to a protecting `#[Auth]` on the same target (a method, a class, a closure), on any target of the path, is refused by the reader. Both are a `LogicException`: an opt-out that would silently drop a capability is a configuration error.
 - The declarations come from the whole path of the action: the executed method and its prototypes (the same method on each ancestor and in each trait, aliases included), the concrete class, its ancestors, and the traits of all of them, nested traits included. PHP does not inherit attributes, and Symfony's own `ControllerEvent::getAttributes()` reads only the class and the method, so the framework reads the path itself.
 - The join de-duplicates and keeps the declaration scope of each requirement as FW-018 fixes.
 
@@ -113,7 +114,7 @@ final readonly class AccessRequirements
 }
 ```
 
-- Any callable the route resolves is read: a controller action, an invokable, a first-class callable, `Closure::fromCallable()` and an anonymous closure. A callable of a controller action is read as that action. An anonymous closure is read from its own attributes only, so it requires login under the default and is made public with `#[Auth(login: false)]` on the closure. A handler that is not a controller is read the same way: nothing is forwarded to a controller, so no handler class needs an interface to be gated.
+- Any callable the route resolves is read: a controller action, an invokable, a first-class callable, `Closure::fromCallable()` and an anonymous closure. A callable of a controller action is read as that action. A first-class callable or `Closure::fromCallable()` of a static action is read through the class it was called on (`getClosureCalledClass()`), so an action a child class inherits reads that child's declarations, exactly as the array form `[Child::class, 'action']` does. An anonymous closure is read from its own attributes only, so it requires login under the default and is made public with `#[Auth(login: false)]` on the closure. A handler that is not a controller is read the same way: nothing is forwarded to a controller, so no handler class needs an interface to be gated.
 - The reader also reads `#[Csrf]` (FW-021) into `csrfExempt` and `csrfTokenId`. The token id is read class first, method last, and the method wins. `#[Csrf(disabled: true)]` follows the path rule of `#[Auth(login: false)]`: it counts only in the body of the concrete controller class, on the class or on a method that class itself declares, or on the closure itself. An opt-out on an ancestor, in a trait or on an inherited method is ignored, so a descendant keeps its check.
 - The WordPress REST kernel and any Moodle entry that runs outside the HTTP kernel call the reader themselves, so their requirements carry the same declaration scopes as the standalone ones.
 
@@ -238,7 +239,7 @@ The 303 that follows a failed validation (FW-019) calls `redirectBack()`, so it 
   - the `AccessDefault` and the authenticator disagree (`Public` with an authenticator, or `RequireLogin` without one).
 
   The verifier condition is the `AccessGate::csrfApplies()` of the gate, so the pass and the gate never disagree. The pass is added with `PassConfig::TYPE_BEFORE_OPTIMIZATION` at the default priority 0, after the autoconfiguration passes (priority 100) that tag the controllers, and before `RemoveUnusedDefinitionsPass` (a removing pass), so it sees definitions that nothing has injected yet.
-- **Runtime.** The pass cannot see closures, routes added after the compile or a gate assembled by hand. The gate and the listener cover them: a missing authenticator gives `LoginRequired` and a 401 with a `critical` log; a missing checker gives `CapabilityDenied`; a missing verifier next to an authenticator or a session gives `CsrfRejected` for an unsafe method, with a `critical` log. No path ends in `Granted` because a port is absent.
+- **Runtime.** The pass cannot see closures or routes added after the compile. A gate assembled by hand refuses a disagreeing default in its constructor, and for the ports the gate and the listener cover what the boot cannot see: a missing authenticator gives `LoginRequired` and a 401 with a `critical` log; a missing checker gives `CapabilityDenied`; a missing verifier next to an authenticator or a session gives `CsrfRejected` for an unsafe method, with a `critical` log. No path ends in `Granted` because a port is absent.
 
 ### The user id is `int|string`
 
@@ -371,6 +372,10 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | Only the gate calls the authenticator and the capability checker | tests/Architecture/AccessDecisionSingleSourceTest | implemented |
 | `#[Auth(login)]` without an authenticator fails closed at runtime | tests/Http/EventListener/RouteAccessListenerTest (aMissingAuthenticatorAnswers401AndNeverGrants) | implemented |
 | A missing checker denies at runtime | tests/Http/Security/AccessGateTest (aMissingCheckerDenies) | implemented |
+| A gate assembled by hand refuses a default that disagrees with the authenticator | tests/Http/Security/AccessGateTest (aDisagreeingPairIsRefusedAtConstruction) | implemented |
+| `#[Auth(login: false)]` with a capability or a requirement is refused | tests/Http/Attribute/AuthTest (anOptOutWithCapabilitiesOrRequirementsIsRefused) | implemented |
+| An opt-out next to a protecting declaration on the same target is refused | tests/Http/Security/AccessRequirementReaderTest (anOptOutNextToAProtectingDeclarationIsRefused) | implemented |
+| A static action reached as a first-class callable or `Closure::fromCallable()` reads as the array form, through the called class | tests/Http/Security/StaticCallableAccessTest (everyFormReadsAsTheArrayForm) | implemented |
 | `Public` with an authenticator, or `RequireLogin` without one, fails the boot | tests/Http/DependencyInjection/AccessConfigurationPassTest (anAccessDefaultThatDisagreesWithTheAuthenticatorFails) | implemented |
 | The standalone capability checker denies what it cannot evaluate | tests/Http/Auth/SessionCapabilityCheckerTest (deniesDefinitionClassNullScopeAndNonSystemScope) | implemented |
 | Login and logout rotate the session and the CSRF token | tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (loginMigratesAndLogoutInvalidates) | planned |

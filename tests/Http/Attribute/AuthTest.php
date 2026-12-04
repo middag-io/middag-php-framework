@@ -64,7 +64,7 @@ final class AuthTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('cannot also declare capabilities or requirements');
 
-        new Auth(login: false, capabilities: ['mod/helico:manage']);
+        new Auth(login: false, capabilities: ['mod/example:manage']);
     }
 
     #[Test]
@@ -72,7 +72,7 @@ final class AuthTest extends TestCase
     {
         $this->expectException(LogicException::class);
 
-        new Auth(login: false, requirements: ['mod/helico:manage']);
+        new Auth(login: false, requirements: ['mod/example:manage']);
     }
 
     #[Test]
