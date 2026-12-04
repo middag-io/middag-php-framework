@@ -428,36 +428,37 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 
 | Clause | Test | State |
 |---|---|---|
-| `#[AsMessageHandler]` cases of Symfony's `HandlersLocatorTest` and `MessengerPassTest` (7.4 and 8.1), sync and async dispatch over `InMemoryTransport` and the Doctrine transport | tests/Bus/AsMessageHandlerParityTest | planned |
-| Autoconfiguration tags (handler, batch handler, transport factory, message on both lines with `transports`, command, schedule, tasks), all present after `MessengerDefinitions::register()` alone | tests/Bus/MessengerAutoconfigurationTest | planned |
-| Default stack and service ids equal the installed FrameworkBundle `messenger.php` and default middleware list; `MessageBusFactory` builds the same stack | tests/Bus/MessengerDefinitionsParityTest | planned |
-| Handler private, handler locator is the only reader, missing handler throws on sync and fails in the worker | tests/Bus/HandlerResolutionTest | planned |
-| Routing by `#[AsMessage(transport:)]`, repeated attribute, `MessengerOptions::$routing`, unrouted message is sync | tests/Bus/MessageRoutingTest | planned |
-| Compile fails for an unknown transport, for a routed message that is not a `CommandInterface`, for a non-synchronous transport without a failure transport, and for `scheduler.task` `transports` on a `CommandSerializer` transport | tests/Bus/MessageRoutingPassTest | planned |
-| `DispatchAfterCurrentBusMiddleware` order in the default stack | tests/Bus/DispatchAfterCurrentBusTest | planned |
-| Worker stops on message limit, on time limit (7.4 and 8.1 jobs), on memory limit, and when idle; `max_retries=5` gives five redeliveries, then the failure transport; unrecoverable exception is not retried; a `ResetInterface` service is reset between messages | tests/Bus/WorkerFactoryTest | planned |
-| Idle listener stops on `isWorkerIdle()` and skips the sleep | tests/Bus/StopWorkerWhenIdleListenerTest | planned |
-| A new `Worker` per call; per-run listeners are removed after the run, also when it throws; counters do not carry over | tests/Bus/WorkerFactoryIsolationTest | planned |
-| `time_limit` run option on both lines, no `StopWorkerOnTimeLimitListener` loaded | tests/Bus/WorkerTimeLimitTest | planned |
-| `WorkerRunOptions::$signals`: a signal stops the run, the previous handlers are restored after the run, also when it throws, an empty list installs none, a non-empty list without `pcntl` throws | tests/Bus/WorkerSignalsTest | planned |
-| `messenger.bus.default` carries `middag.host_entry`, the alias does not, and a host reads the bus by that id | tests/Bus/MessengerHostEntryTest | planned |
-| Allowed stamps round trip (`handled` with the name only), `int\|string` ids and codes keep their type, `ErrorDetailsStamp` carries no trace | tests/Bus/CommandSerializerStampsTest | planned |
+| `#[AsMessageHandler]` cases of Symfony's `HandlersLocatorTest` and `MessengerPassTest` (7.4 and 8.1), sync and async dispatch over `InMemoryTransport` and the Doctrine transport | tests/Bus/AsMessageHandlerParityTest | implemented |
+| Autoconfiguration tags (handler, batch handler, transport factory, message on both lines with `transports`, command, schedule, tasks), all present after `MessengerDefinitions::register()` alone | tests/Bus/MessengerAutoconfigurationTest | implemented |
+| Default stack and service ids equal the installed FrameworkBundle `messenger.php` and default middleware list; `MessageBusFactory` builds the same stack | tests/Bus/MessengerDefinitionsParityTest | implemented |
+| Handler private, handler locator is the only reader, missing handler throws on sync and fails in the worker | tests/Bus/HandlerResolutionTest | implemented |
+| Routing by `#[AsMessage(transport:)]`, repeated attribute, `MessengerOptions::$routing`, unrouted message is sync | tests/Bus/MessageRoutingTest | implemented |
+| Compile fails for an unknown transport, for a routed message that is not a `CommandInterface`, for a non-synchronous transport without a failure transport, and for `scheduler.task` `transports` on a `CommandSerializer` transport | tests/Bus/MessageRoutingPassTest | implemented |
+| `DispatchAfterCurrentBusMiddleware` order in the default stack | tests/Bus/DispatchAfterCurrentBusTest | implemented |
+| Worker stops on message limit, on time limit (7.4 and 8.1 jobs), on memory limit, and when idle; `max_retries=5` gives five redeliveries, then the failure transport; unrecoverable exception is not retried; a `ResetInterface` service is reset between messages | tests/Bus/Worker/WorkerFactoryTest | implemented |
+| Idle listener stops on `isWorkerIdle()` and skips the sleep | tests/Bus/Worker/StopWorkerWhenIdleListenerTest | implemented |
+| A new `Worker` per call; per-run listeners are removed after the run, also when it throws; counters do not carry over | tests/Bus/Worker/WorkerFactoryIsolationTest | implemented |
+| `time_limit` run option on both lines, no `StopWorkerOnTimeLimitListener` loaded | tests/Bus/Worker/WorkerTimeLimitTest | implemented |
+| `WorkerRunOptions::$signals`: a signal stops the run, the previous handlers are restored after the run, also when it throws, an empty list installs none, a non-empty list without `pcntl` throws | tests/Bus/Worker/WorkerSignalsTest | implemented |
+| `messenger.bus.default` carries `middag.host_entry`, the alias does not, and a host reads the bus by that id | tests/Bus/MessengerHostEntryTest | implemented |
+| Allowed stamps round trip (`handled` with the name only), `int\|string` ids and codes keep their type, `ErrorDetailsStamp` carries no trace | tests/Bus/CommandSerializerStampsTest | implemented |
 | A handler that fails twice is retried on a serialized transport with `DelayStamp` and `RedeliveryStamp` kept, then reaches the failure transport with `ErrorDetailsStamp`; a stamp outside the list stays refused; an undecodable row (8.1) reaches the failure transport with its original body and `type`; a message with two handlers whose second fails does not run the first again | tests/Bus/SerializedRetryTest | planned |
-| Payload round trip, rejected envelopes, non-command message, stamps outside the list not written or read, FQCN stamp key ignored, every decode failure is `MessageDecodingFailedException` | tests/Bus/CommandSerializerTest | coded |
-| Message class outside the contract, or a stamp outside the list, is refused (Serialized-payload contract) | tests/Bus/CommandSerializerSecurityTest | planned |
-| `ProfilingMiddleware` records the class and the duration, also when the handler throws | tests/Bus/ProfilingMiddlewareTest | coded |
-| `doctrine://` DSN built over the shared DBAL connection, tagged only when the packages exist | tests/Bus/Transport/DoctrineTransportFactoryTest (case `tagsTheFactoryOnlyWhenThePackagesExist`) | planned |
-| Host receiver drains and exits, retries and uses the failure transport (a `ListableReceiverInterface` registered under the alias the run uses), rejects a poison row | tests/Conformance/HostReceiverDefaultsTest | planned |
-| Host task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered: unrecoverable goes to the failure transport, recoverable is resent with `DelayStamp` and `RedeliveryStamp`, a failing retry or failure send is not acked, rethrown and redelivered | tests/Conformance/HostTaskFailureSemanticsDefaultsTest | planned |
-| A host boot that fails before the Worker runs is the second rethrow case: the task rethrows, writes one `critical` line through the fallback logger with the task id and the exception class, and does not touch the failure transport | tests/Conformance/HostTaskFailureSemanticsDefaultsTest (`aBootFailureRethrowsAndLogsCritical`) | planned |
-| Cron form dispatches the command at 03:00 on a `MockClock`; frequency form dispatches every hour; the catalog tells them apart | tests/Bus/RecurringCommandTest | planned |
-| Constructor validation, named arguments, missing required argument, invalid cron, decoration of an existing provider, provider id `middag.recurring_commands.<name>`, `#[RecurringCommand]` and `#[AsCronTask]` in one schedule | tests/Bus/RecurringCommandPassTest | planned |
-| A middleware id that an adapter inserts into `messenger.bus.default.middleware` before `MessengerPass` runs joins the default bus stack between `failed_message_processing_middleware` and `send_message` | tests/Bus/MessengerConfiguratorTest (`anAdapterMiddlewareInsertedBeforeMessengerPassJoinsTheStack`) | planned |
-| Catalog read API, `createCommand()`, `frequencySeconds()` for fixed and calendar intervals, `hasCron()` | tests/Bus/RecurringCommandCatalogTest | planned |
-| `#[AsCronTask]` and `#[AsPeriodicTask]` run a service call through `AddScheduleMessengerPass`; `transports` on a `CommandSerializer` transport fails the compile; a host adapter fails at boot on a `scheduler.task` tag | tests/Bus/AsCronTaskTest | planned |
-| Services reset between messages with the resetter of the installed line | tests/Bus/ServicesResetterWiringTest | planned |
-| None of the types in "Not in the framework" exists | tests/Architecture/NoShadowBusTypesTest | planned |
-| `symfony/scheduler`, `dragonmantank/cron-expression` and `symfony/console` are in `require`; `suggest` names no worker, schedule runner or cron engine of the framework | tests/Tooling/ComposerBusRequirementsTest | planned |
+| Payload round trip, rejected envelopes, non-command message, stamps outside the list not written or read, FQCN stamp key ignored, every decode failure is `MessageDecodingFailedException` | tests/Bus/CommandSerializerTest | implemented |
+| Message class outside the contract, or a stamp outside the list, is refused (Serialized-payload contract) | tests/Bus/CommandSerializerSecurityTest | implemented |
+| `ProfilingMiddleware` records the class and the duration, also when the handler throws | tests/Bus/ProfilingMiddlewareTest | implemented |
+| `doctrine://` DSN built over the shared DBAL connection, tagged only when the packages exist | tests/Bus/Transport/DoctrineTransportFactoryTest (case `tagsTheFactoryOnlyWhenThePackagesExist`) | implemented |
+| Host receiver drains and exits, retries and uses the failure transport (a `ListableReceiverInterface` registered under the alias the run uses), rejects a poison row | tests/Conformance/HostReceiverDefaultsTest | implemented |
+| Host task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered: unrecoverable goes to the failure transport, recoverable is resent with `DelayStamp` and `RedeliveryStamp`, a failing retry or failure send is not acked, rethrown and redelivered | tests/Conformance/HostTaskFailureSemanticsDefaultsTest | implemented |
+| A host boot that fails before the Worker runs is the second rethrow case: the task rethrows, writes one `critical` line through the fallback logger with the task id and the exception class, and does not touch the failure transport | tests/Conformance/HostTaskFailureSemanticsDefaultsTest (`aBootFailureRethrowsAndLogsCritical`) | implemented |
+| Cron form dispatches the command at 03:00 on a `MockClock`; frequency form dispatches every hour; the catalog tells them apart | tests/Bus/RecurringCommandTest | implemented |
+| Constructor validation, named arguments, missing required argument, invalid cron, decoration of an existing provider, provider id `middag.recurring_commands.<name>`, `#[RecurringCommand]` and `#[AsCronTask]` in one schedule | tests/Bus/RecurringCommandPassTest | implemented |
+| A middleware id that an adapter inserts into `messenger.bus.default.middleware` before `MessengerPass` runs joins the default bus stack between `failed_message_processing_middleware` and `send_message` | tests/Bus/MessengerConfiguratorTest (`anAdapterMiddlewareInsertedBeforeMessengerPassJoinsTheStack`) | implemented |
+| Catalog read API, `createCommand()`, `frequencySeconds()` for fixed and calendar intervals, `hasCron()` | tests/Bus/RecurringCommandCatalogTest | implemented |
+| `#[AsCronTask]` and `#[AsPeriodicTask]` run a service call through `AddScheduleMessengerPass`; `transports` on a `CommandSerializer` transport fails the compile; a host adapter fails at boot on a `scheduler.task` tag | tests/Bus/AsCronTaskTest | implemented |
+| Services reset between messages with the resetter of the installed line | tests/Bus/ServicesResetterWiringTest | implemented |
+| None of the types in "Not in the framework" exists | tests/Architecture/NoShadowBusTypesTest | implemented |
+| `symfony/scheduler`, `dragonmantank/cron-expression` and `symfony/console` are in `require`; `suggest` names no worker, schedule runner or cron engine of the framework | tests/Tooling/ComposerBusRequirementsTest | implemented |
+| Symfony's `messenger:consume`, `messenger:failed:show\|retry\|remove` and `debug:scheduler` are services tagged `console.command` in the compiled container, with the failure transport named on the failed commands | tests/Bus/Console/MessengerConsoleCommandsTest | implemented |
 
 ## Consumer impact
 
