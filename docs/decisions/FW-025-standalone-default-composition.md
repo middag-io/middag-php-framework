@@ -405,7 +405,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | `create()` takes exactly the documented options (`flashBag` included); no array of free options; `debug`, `authenticator` and `accessDefault` are required | `tests/Runtime/StandaloneCompositionTest` (`options`) | planned |
 | `RequireLogin` with `NoAuthenticator::None` fails; `Public` with an authenticator fails; `#[Auth]` route with `None` fails naming route and class | `tests/Runtime/StandaloneCompositionTest` (`access`) | planned |
 | The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | planned |
-| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | planned |
+| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | implemented |
 | `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | planned |
 | `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | planned |
 | Listener table: events, priorities and the order session, flash, access gate (CSRF inside it), token share | `tests/Runtime/StandaloneCompositionTest` (`listenerOrder`) | planned |
@@ -437,7 +437,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | planned |
 | A module pass at priority 11 that tags a controller is seen by `AccessConfigurationPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassTagsAreSeenByFrameworkPasses`) | planned |
 | A module pass at priority 0 or 10 is not seen by `MessengerPass` or `MessageRoutingPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassBelowTheWindowIsNotSeen`) | planned |
-| `CsrfTokenShareListener` shares the token on an anonymous GET of a public route | `tests/Http/EventListener/CsrfTokenShareListenerTest` (`anonymousGetOnPublicRouteSharesToken`) | planned |
+| `CsrfTokenShareListener` shares the token on an anonymous GET of a public route | `tests/Http/Security/CsrfTokenShareListenerTest` (`anAnonymousGetOfAPublicRouteOpensASessionAndSharesTheToken`) | implemented |
 | `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | planned |
 | `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`) | planned |
 | README hello world runs in CI against `tests/Fixtures/App`: `GET /` answers 200 | `tests/Integration/ReadmeHelloWorldTest` | planned |

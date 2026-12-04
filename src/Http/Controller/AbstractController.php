@@ -15,17 +15,17 @@ namespace Middag\Framework\Http\Controller;
 use LogicException;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
-use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
 use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Security\RefererTarget;
 use Middag\Framework\Http\Security\TargetPath;
-use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Http\Session\FlashShareListener;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -105,10 +105,6 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
      * class. A subclass adds its own with
      * `array_merge(parent::getSubscribedServices(), [...])`.
      *
-     * The framework's {@see FlashBag} is read by {@see self::flash()} until
-     * the session moves to Symfony's, when `flash()` reads the flash bag of
-     * the request's session instead.
-     *
      * @return array<string, string>
      */
     public static function getSubscribedServices(): array
@@ -116,7 +112,6 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
         return [
             UrlGeneratorInterface::class => '?' . UrlGeneratorInterface::class,
             RequestStack::class => '?' . RequestStack::class,
-            FlashBag::class => '?' . FlashBag::class,
         ];
     }
 
@@ -260,7 +255,7 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
      * Redirect back to the referring page.
      *
      * The "G" of post-redirect-get. Defaults to 303 so the Inertia client
-     * re-GETs the previous page, where {@see ShareFlashMiddleware}
+     * re-GETs the previous page, where {@see FlashShareListener}
      * surfaces any flashed messages/errors.
      *
      * The `Referer` is followed only when it is absolute and has the scheme,
@@ -280,22 +275,31 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
     /**
      * Queue a one-shot flash message for the next request.
      *
-     * It reads the subscribed {@see FlashBag}, the framework's flash store,
-     * and throws when there is none, as Symfony's `addFlash()` does without
-     * a session.
+     * It writes to the flash bag of the session the request carries
+     * (`RequestStack::getCurrentRequest()->getSession()->getFlashBag()`), the
+     * one the session listener attached and the flash sharing step reads.
+     * `add()` appends, so two calls for a level give a list of two messages. It
+     * throws when there is no session, as Symfony's `addFlash()` does.
      *
-     * @throws LogicException when no {@see FlashBag} is subscribed
+     * @throws LogicException when the current request has no session
      */
     protected function flash(string $key, mixed $value): void
     {
         $container = $this->container();
-        $bag = $container->has(FlashBag::class) ? $container->get(FlashBag::class) : null;
+        $stack = $container->has(RequestStack::class) ? $container->get(RequestStack::class) : null;
+        $request = $stack instanceof RequestStack ? $stack->getCurrentRequest() : null;
 
-        if (!$bag instanceof FlashBag) {
-            throw new LogicException('No FlashBag is subscribed; cannot flash "' . $key . '".');
+        if (!$request instanceof Request || !$request->hasSession()) {
+            throw new LogicException('There is no session on the current request; cannot flash "' . $key . '".');
         }
 
-        $bag->add($key, $value);
+        $session = $request->getSession();
+
+        if (!$session instanceof FlashBagAwareSessionInterface) {
+            throw new LogicException('The session of the current request has no flash bag; cannot flash "' . $key . '".');
+        }
+
+        $session->getFlashBag()->add($key, $value);
     }
 
     /**

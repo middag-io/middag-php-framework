@@ -334,7 +334,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 
 | Clause | Test | State |
 |---|---|---|
-| The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest | planned |
+| The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest; session and CSRF listener priorities: tests/Http/Session/RequestSessionListenerTest (128), tests/Http/Session/SaveSessionListenerTest (-1001), tests/Http/Session/SessionCacheControlListenerTest (-1000), tests/Http/DependencyInjection/CsrfServicesTest (118, -90, -100) | implemented |
 | No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | planned |
 | `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | implemented |
 | `RequestExceptionInterface` is a 400: invalid host, malformed JSON, invalid method override; 404 and 405 with `Allow` | tests/Http/KernelRequestErrorMappingTest | coded |
@@ -358,18 +358,18 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | `LocaleListener` sets the request locale from the route's `_locale` after the router and restores the parent locale on `kernel.finish_request` | tests/Http/KernelLocaleTest | implemented |
 | The kernel matches the Symfony `HttpKernelTest` cases that apply: a controller that does not return a `Response`, `kernel.view`, an exception in a listener | tests/Http/HttpKernelParityTest | implemented |
 | Array, `JsonSerializable` and plain object become JSON; `null` and scalars are a `LogicException` | tests/Http/KernelControllerReturnTest | coded |
-| `#[Cache]` applies etag, last-modified, `if` and 304 on 7.4 and 8.1 | tests/Http/CacheAttributeWiringTest | planned |
+| `#[Cache]` applies etag, last-modified, `if` and 304 on 7.4 and 8.1 | tests/Http/CacheAttributeWiringTest | implemented |
 | `#[Cache]` with an expression and no `symfony/expression-language` fails at route load with a clear message | tests/Http/CacheAttributeExpressionTest | implemented |
 | `Vary: X-Inertia` on every response, error responses included | tests/Http/KernelVaryTest | coded |
 | A redirect after PUT, PATCH or DELETE is promoted to 303 on an Inertia request only; a POST redirect and a non-Inertia request keep their status | tests/Http/Inertia/InertiaProtocolConformanceTest (`redirectAfterPutPatchDeleteIs303`, `otherRedirectsAreUntouched`) | implemented |
 | CORS preflight with the route policy before authentication; CORS and cache headers on error responses | tests/Http/KernelResponseFinalizationTest | coded |
 | The PSR-15 handler converts both ways and does not call `terminate()` | tests/Http/Psr15/Psr15RequestHandlerTest | implemented |
-| The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | planned |
+| The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | implemented |
 | Host emitter rules: first-value replace, `Set-Cookie` append, `sendContent()`, no finish-request, headers already sent (kit `Http\Conformance\ResponseEmitterConformanceTestCase` in `src/Http/Conformance`, FW-024) | tests/Conformance/ResponseEmitterDefaultsTest | planned |
-| `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/StreamedResponseEmitTest | planned |
-| The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | planned |
+| `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/Emitter/StreamedResponseEmitTest | implemented |
+| The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | implemented |
 | No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | implemented |
-| A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | planned |
+| A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | implemented |
 | The vendor dependency set stays closed | `deptrac.yaml` run by `composer check:portability` | coded |
 
 ## Consumer impact

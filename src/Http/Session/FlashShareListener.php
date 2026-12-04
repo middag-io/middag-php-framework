@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Http\Session;
+
+use Middag\Framework\Http\Inertia\InertiaManager;
+use Middag\Ui\Form\FormErrors;
+use Middag\Ui\Shared\ValueObject\FlashMessages;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
+
+/**
+ * Shares the messages and validation errors left by the previous request's
+ * redirect as the Inertia `flash` and `errors` props: the read side of
+ * post-redirect-get.
+ *
+ * It runs on `kernel.request` at priority 120, main request only: after the
+ * session listener (128) and before the router (32). The `flash` prop is
+ * `FlashBag::all()` as it is, a list of messages per level (two
+ * `add('success')` give `{success: ['a', 'b']}`), and `errors` is what
+ * {@see FlashedErrors::pull()} returns.
+ *
+ * It reads the session only when the request carries a session cookie
+ * (`hasPreviousSession()`); an anonymous request never starts a session to look
+ * for messages and gets empty props.
+ *
+ * @api
+ */
+final readonly class FlashShareListener
+{
+    public function __construct(
+        private string $errorsKey = FlashedErrors::DEFAULT_KEY,
+    ) {}
+
+    #[AsEventListener(event: KernelEvents::REQUEST, priority: 120)]
+    public function __invoke(RequestEvent $event): void
+    {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
+        $request = $event->getRequest();
+
+        if (!$request->hasPreviousSession()) {
+            InertiaManager::share('flash', FlashMessages::fromArray([]));
+            InertiaManager::share('errors', new FormErrors());
+
+            return;
+        }
+
+        $session = $request->getSession();
+        $flash = $session instanceof FlashBagAwareSessionInterface ? $session->getFlashBag() : null;
+
+        InertiaManager::share('flash', FlashMessages::fromArray($flash instanceof FlashBagInterface ? $flash->all() : []));
+        InertiaManager::share('errors', (new FlashedErrors($session, $this->errorsKey))->pull());
+    }
+}

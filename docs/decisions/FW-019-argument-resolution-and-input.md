@@ -294,7 +294,7 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 |---|---|---|
 | The kernel uses the Symfony `ArgumentResolver`; the list and priorities are the table above; no resolver reads a service by id from the full container | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` | implemented |
 | A product resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | planned |
-| `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`pinning`) | planned |
+| `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`valueResolverPinsAndDisablesAResolverPerArgument`) | implemented |
 | Route scalars: `06` is `6`, `abc` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | implemented |
 | `InertiaValueResolver` returns the entry point, also for a closure | `tests/Http/ArgumentResolver/InertiaValueResolverTest` | implemented |
 | `FormValueResolver`: new instance per resolution, hydrate and validate on an unsafe method, empty form on a safe one, near miss for an unregistered form | `tests/Http/ArgumentResolver/FormValueResolverTest` | implemented |
@@ -312,11 +312,11 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | planned |
 | `AbstractFormRequest`: malformed JSON is a 400, an empty body falls back to the query | `tests/Http/Request/AbstractFormRequestTest` | coded |
-| Every controller is a tagged service; discovery, `#[AsController]`, `#[Route]` and `ControllerInterface` add the tag | `tests/Kernel/ControllerRegistrationTest` | planned |
+| Every controller is a tagged service; discovery, `#[AsController]`, `#[Route]` and `ControllerInterface` add the tag | `tests/Kernel/ControllerRegistrationTest` | implemented |
 | A routed controller that is not a service fails at route load, with a `LogicException` that names the class (the load-time check, not the resolver's); a static action fails the same way | `tests/Http/Routing/UnregisteredControllerTest` (`unregisteredClass`, `staticAction`) | planned |
 | The controller resolver refuses an unregistered class (the clause lives in FW-001); a static action never reaches the resolver because the route loader refuses it | `tests/Http/Controller/LocatorControllerResolverTest` | implemented |
 | A service argument reaches an action through the argument locator; a closure or an unregistered controller with a service argument is an explicit `LogicException` that names the class and the argument; a closure with `#[Map*]`, the request and route values works | `tests/Http/ArgumentResolver/ServiceArgumentRegistrationTest` | implemented |
-| Argument resolution runs after the access gate: a refused request is not parsed | `tests/Http/ArgumentResolver/ResolutionAfterGateTest` | planned |
+| Argument resolution runs after the access gate: a refused request is not parsed | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`aRequestRefusedOnKernelControllerNeverReachesAnyResolverOrParsesTheBody`) | implemented |
 | The form engine: `required` is false by default, `NotBlank` makes a field required | `tests/Form/FormValidatorTest` | coded |
 | Hydrate, validate and read the declared fields of a form | `tests/Form/AbstractFormTest` | coded |
 | `#[Field]` names follow `#[SerializedName]`, then snake_case | `tests/Form/FieldSchemaReaderTest` (`serializedName`) | planned |

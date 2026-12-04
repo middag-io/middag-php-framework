@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Security\Conformance;
 
 use ArrayObject;
+use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\Security\AccessGate;
@@ -33,7 +34,10 @@ use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
  * The part of the kit about order: no argument resolver, route middleware or
- * action runs before login and capability are decided.
+ * action runs before login, capability and CSRF are decided, in that order.
+ * The CSRF step needs the host's verifier inside the gate that
+ * {@see AccessConformanceFixture::createGate()} builds for a bound
+ * authenticator.
  *
  * It drives a real Symfony `HttpKernel` with the framework's own
  * {@see RouteAccessListener} on
@@ -94,14 +98,65 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
         $this->assertSame(AccessOutcome::LoginRequired, $outcome);
     }
 
+    #[Test]
+    final public function aPostWithoutATokenIsRefusedByTheSameFunctionBeforeAnythingRuns(): void
+    {
+        $this->actAsUser(1, ['known.capability']);
+
+        $outcome = $this->createGate($this->authenticator(), $this->capabilityChecker())->decide(
+            $this->declared($this->requirement('known.capability')),
+            $this->request('POST'),
+        );
+
+        $this->assertSame(AccessOutcome::CsrfRejected, $outcome);
+
+        [$response, $log, $code] = $this->drive('POST');
+
+        $this->assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+        $this->assertSame('csrf_token_mismatch', $code);
+        $this->assertSame([], $log, 'no middleware, resolver or action runs before the CSRF token is decided');
+    }
+
+    #[Test]
+    final public function csrfIsDecidedAfterLoginAndAfterTheCapability(): void
+    {
+        $this->actAsAnonymous();
+        [$response, $log, $code] = $this->drive('POST');
+
+        $this->assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode(), 'an anonymous POST gets the login answer, not the CSRF answer');
+        $this->assertNotSame('csrf_token_mismatch', $code);
+        $this->assertSame([], $log);
+
+        $this->actAsUser(1, []);
+        [$response, $log, $code] = $this->drive('POST');
+
+        $this->assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+        $this->assertNotSame('csrf_token_mismatch', $code, 'a missing capability is refused before the CSRF token is looked at');
+        $this->assertSame([], $log);
+    }
+
+    #[Test]
+    final public function aSafeRequestNeedsNoToken(): void
+    {
+        $this->actAsUser(1, ['known.capability']);
+
+        $outcome = $this->createGate($this->authenticator(), $this->capabilityChecker())->decide(
+            $this->declared($this->requirement('known.capability')),
+            $this->request('GET'),
+        );
+
+        $this->assertSame(AccessOutcome::Granted, $outcome);
+    }
+
     /**
      * Drives the real kernel listener, {@see RouteAccessListener} at priority
      * 128, over an action that declares `#[Auth(capabilities: ['known.capability'])]`.
-     * The caller asks for JSON, so a refusal is the thrown 401 or 403.
+     * The caller asks for JSON, so a refusal is the thrown 401 or 403. The
+     * third element is the envelope code the refusal declares, if any.
      *
-     * @return array{0: Response, 1: list<string>}
+     * @return array{0: Response, 1: list<string>, 2: null|string}
      */
-    private function drive(): array
+    private function drive(string $method = 'GET'): array
     {
         $log = new ArrayObject();
         $authenticator = $this->authenticator();
@@ -129,7 +184,7 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
             }
         };
 
-        $request = $this->request('GET');
+        $request = $this->request($method);
         $request->headers->set('Accept', 'application/json');
         $request->attributes->set('_controller', #[Auth(capabilities: ['known.capability'])] static function (string $probe) use ($log): Response {
             $log->append('action');
@@ -139,12 +194,15 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
 
         $kernel = new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver(null, [$resolver]));
 
+        $code = null;
+
         try {
             $response = $kernel->handle($request, HttpKernelInterface::MAIN_REQUEST, false);
         } catch (HttpExceptionInterface $httpException) {
             $response = new Response('', $httpException->getStatusCode(), $httpException->getHeaders());
+            $code = $httpException instanceof MiddagException ? $httpException->getErrorCode() : null;
         }
 
-        return [$response, $log->getArrayCopy()];
+        return [$response, $log->getArrayCopy(), $code];
     }
 }

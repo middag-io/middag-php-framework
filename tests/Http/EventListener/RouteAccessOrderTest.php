@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Http\EventListener;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Controller\AbstractController;
@@ -23,8 +22,8 @@ use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\Middleware\AbstractRouteMiddleware;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -61,7 +60,7 @@ final class RouteAccessOrderTest extends TestCase
     #[Test]
     public function aRefusedCallerReachesNoMiddlewareNoArgumentServiceNoAction(): void
     {
-        $response = $this->dispatch(new SessionAuthenticator(new ArraySession()));
+        $response = $this->dispatch(StandaloneSession::authenticator());
 
         self::assertSame(401, $response->getStatusCode());
         self::assertSame([], self::$log, 'no middleware, no service construction, no action');
@@ -79,8 +78,8 @@ final class RouteAccessOrderTest extends TestCase
     #[Test]
     public function anAuthenticatedCallerGetsGateThenMiddlewareThenArgumentThenAction(): void
     {
-        $session = new ArraySession();
-        $authenticator = new SessionAuthenticator($session);
+        $session = StandaloneSession::session();
+        $authenticator = StandaloneSession::authenticator($session);
         $authenticator->login(1);
 
         $response = $this->dispatch($authenticator);
@@ -92,8 +91,8 @@ final class RouteAccessOrderTest extends TestCase
     #[Test]
     public function aLoggedInUserWithoutTheCapabilityIsRefusedByTheGateBeforeAnyMiddleware(): void
     {
-        $session = new ArraySession();
-        $authenticator = new SessionAuthenticator($session);
+        $session = StandaloneSession::session();
+        $authenticator = StandaloneSession::authenticator($session);
         $authenticator->login(1);
 
         $response = $this->dispatch($authenticator, CapabilityOrderController::class);
@@ -105,8 +104,8 @@ final class RouteAccessOrderTest extends TestCase
     #[Test]
     public function aLoggedInUserWithTheCapabilityGetsGateThenMiddlewareThenArgumentThenAction(): void
     {
-        $session = new ArraySession();
-        $authenticator = new SessionAuthenticator($session);
+        $session = StandaloneSession::session();
+        $authenticator = StandaloneSession::authenticator($session);
         $authenticator->login(1);
 
         CapabilityOrderController::$granted = ['admin:everything'];
@@ -124,7 +123,7 @@ final class RouteAccessOrderTest extends TestCase
     #[Test]
     public function theControllerIsBuiltBeforeTheGate(): void
     {
-        $response = $this->dispatch(new SessionAuthenticator(new ArraySession()), ConstructedFirstController::class);
+        $response = $this->dispatch(StandaloneSession::authenticator(), ConstructedFirstController::class);
 
         self::assertSame(401, $response->getStatusCode());
         self::assertSame(['controller:construct'], self::$log, 'a refused request still builds the controller, and nothing after it runs');

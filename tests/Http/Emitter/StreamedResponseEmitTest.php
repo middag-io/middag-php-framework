@@ -18,6 +18,7 @@ use Middag\Framework\Http\SapiResponseEmitter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -47,6 +48,22 @@ final class StreamedResponseEmitTest extends TestCase
         $this->emitCollectingWrites(new SapiResponseEmitter(), $response);
 
         self::assertSame(['alpha', 'beta', 'gamma'], $this->writes);
+    }
+
+    #[Test]
+    public function aBinaryFileResponseIsStreamedFromItsFile(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'emit');
+        self::assertNotFalse($file);
+        file_put_contents($file, 'file content');
+
+        try {
+            $this->emitCollectingWrites(new SapiResponseEmitter(), new BinaryFileResponse($file));
+        } finally {
+            unlink($file);
+        }
+
+        self::assertSame('file content', implode('', $this->writes));
     }
 
     #[Test]

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Security;
 
 use InvalidArgumentException;
+use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 
 /**
@@ -32,6 +33,8 @@ final readonly class AccessRequirements
         public bool $login,
         public array $requirements,
         public AccessSource $source,
+        public bool $csrfExempt = false,
+        public string $csrfTokenId = Csrf::DEFAULT_ID,
     ) {
         if (AccessSource::Declared !== $source && ($login || [] !== $requirements)) {
             throw new InvalidArgumentException('Only declared access carries a login flag or capability requirements.');
@@ -40,6 +43,14 @@ final readonly class AccessRequirements
         if (AccessSource::Declared === $source && !$login) {
             throw new InvalidArgumentException('Declared access always requires login; a public route is an opt-out.');
         }
+    }
+
+    /**
+     * The same access with the CSRF declaration of the route.
+     */
+    public function withCsrf(bool $exempt, string $tokenId): self
+    {
+        return new self($this->login, $this->requirements, $this->source, $exempt, $tokenId);
     }
 
     public static function undeclared(): self

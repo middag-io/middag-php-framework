@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Security;
 use Closure;
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
@@ -80,7 +81,9 @@ final readonly class AccessRequirementReader
             $function = $reflector instanceof ReflectionFunction ? $reflector : new ReflectionFunction($controller);
             $action = $this->closureAction($function);
 
-            return null === $action ? $this->fromAttributes($function->getAttributes(Auth::class), 'closure') : $this->forAction($action[0], $action[1]);
+            return null === $action
+                ? $this->fromAttributes($function->getAttributes(Auth::class), 'closure')->withCsrf(...$this->functionCsrf($function))
+                : $this->forAction($action[0], $action[1]);
         }
 
         if (is_object($controller) && method_exists($controller, '__invoke')) {
@@ -88,7 +91,9 @@ final readonly class AccessRequirementReader
         }
 
         if (is_string($controller) && function_exists($controller)) {
-            return $this->fromAttributes((new ReflectionFunction($controller))->getAttributes(Auth::class), sprintf('function %s()', $controller));
+            $function = new ReflectionFunction($controller);
+
+            return $this->fromAttributes($function->getAttributes(Auth::class), sprintf('function %s()', $controller))->withCsrf(...$this->functionCsrf($function));
         }
 
         throw new LogicException(sprintf('The access of a %s handler cannot be read; route a controller action, an invokable or a closure.', get_debug_type($controller)));
@@ -98,6 +103,11 @@ final readonly class AccessRequirementReader
      * @throws LogicException when an implemented interface declares #[Auth], or a target mixes an opt-out with a protecting declaration
      */
     public function forAction(object|string $controller, string $method): AccessRequirements
+    {
+        return $this->accessForAction($controller, $method)->withCsrf(...$this->actionCsrf($controller, $method));
+    }
+
+    private function accessForAction(object|string $controller, string $method): AccessRequirements
     {
         $this->path->refuseInterfaceAttribute($controller, $method, Auth::class);
 
@@ -240,6 +250,58 @@ final readonly class AccessRequirementReader
             $requirement->options,
             $requirement->declarationScope(),
         ]);
+    }
+
+    /**
+     * The `#[Csrf]` of an action: the token id is read class first, method
+     * last, and the method wins (nearest declaration first on each level). The
+     * opt-out follows the path rule of `#[Auth(login: false)]`: it counts only
+     * on the concrete class or on a method that class itself declares.
+     *
+     * @return array{0: bool, 1: string}
+     */
+    private function actionCsrf(object|string $controller, string $method): array
+    {
+        $this->path->refuseInterfaceAttribute($controller, $method, Csrf::class);
+
+        $class = new ReflectionClass($controller);
+        $methods = $this->path->methodPrototypes($class, $method);
+        $id = null;
+        $exempt = false;
+
+        foreach ($methods as $declaration) {
+            foreach ($declaration->getAttributes(Csrf::class) as $attribute) {
+                $csrf = $attribute->newInstance();
+                $id ??= $csrf->id;
+                $exempt = $exempt || ($csrf->disabled && $this->path->declaredInBody($declaration, $class));
+            }
+        }
+
+        foreach ($this->path->classLineage($class) as $declaration) {
+            foreach ($declaration->getAttributes(Csrf::class) as $attribute) {
+                $csrf = $attribute->newInstance();
+                $id ??= $csrf->id;
+                $exempt = $exempt || ($csrf->disabled && $declaration->getName() === $class->getName());
+            }
+        }
+
+        return [$exempt, $id ?? Csrf::DEFAULT_ID];
+    }
+
+    /**
+     * The `#[Csrf]` of a closure or a function, which is its own body.
+     *
+     * @return array{0: bool, 1: string}
+     */
+    private function functionCsrf(ReflectionFunction $function): array
+    {
+        foreach ($function->getAttributes(Csrf::class) as $attribute) {
+            $csrf = $attribute->newInstance();
+
+            return [$csrf->disabled, $csrf->id];
+        }
+
+        return [false, Csrf::DEFAULT_ID];
     }
 
     /**

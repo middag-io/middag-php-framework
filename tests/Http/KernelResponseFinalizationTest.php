@@ -17,13 +17,13 @@ use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\FinalizedResponseController;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Fixture\GroupMiddleware;
 use Middag\Framework\Tests\Http\Fixture\RedirectMiddleware;
 use Middag\Framework\Tests\Http\Fixture\RefusedCachedController;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
 use Nyholm\Psr7\ServerRequest;
@@ -296,7 +296,7 @@ final class KernelResponseFinalizationTest extends TestCase
 
     private function loggedOut(): SessionAuthenticator
     {
-        return new SessionAuthenticator(new ArraySession());
+        return StandaloneSession::authenticator();
     }
 
     private function send(ServerRequest $request, ?AuthenticatorInterface $authenticator = null): ResponseInterface

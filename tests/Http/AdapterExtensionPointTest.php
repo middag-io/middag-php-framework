@@ -14,11 +14,10 @@ namespace Middag\Framework\Tests\Http;
 
 use ArrayObject;
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\HttpKernelFactory;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -121,8 +120,8 @@ final class AdapterExtensionPointTest extends TestCase
      */
     private function send(string $path, bool $loggedIn, ArrayObject $trace, ?ArrayObject $resolved = null): ResponseInterface
     {
-        $session = new ArraySession();
-        $authenticator = new SessionAuthenticator($session);
+        $session = StandaloneSession::session();
+        $authenticator = StandaloneSession::authenticator($session);
 
         if ($loggedIn) {
             $authenticator->login(7);

@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Http\Controller;
 
 use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
-use Middag\Framework\Http\Session\FlashBag;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -44,7 +43,6 @@ final class ControllerServiceSubscriberTest extends TestCase
             [
                 UrlGeneratorInterface::class => '?' . UrlGeneratorInterface::class,
                 RequestStack::class => '?' . RequestStack::class,
-                FlashBag::class => '?' . FlashBag::class,
             ],
             AbstractController::getSubscribedServices(),
         );

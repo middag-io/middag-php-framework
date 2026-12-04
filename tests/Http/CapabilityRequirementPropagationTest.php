@@ -13,14 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Auth\CapabilityRequirement;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\CapabilityAwareController;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -76,7 +75,7 @@ final class CapabilityRequirementPropagationTest extends TestCase
         // An authenticated session is bound: with none, the gate refuses an
         // #[Auth(login)] action with a 401 (it fails closed), so the action
         // would never run.
-        $authenticator = new SessionAuthenticator(new ArraySession());
+        $authenticator = StandaloneSession::authenticator();
         $authenticator->login(42);
 
         $instances = [AuthenticatorInterface::class => $authenticator];

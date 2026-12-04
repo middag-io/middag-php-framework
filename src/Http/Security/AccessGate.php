@@ -30,10 +30,14 @@ use Throwable;
  *    or one that throws, never grants.
  * 2. Capability: every requirement must be granted (AND). A missing checker,
  *    or one that throws, denies.
+ * 3. CSRF (FW-021), when an authenticator or a session is bound
+ *    ({@see self::csrfApplies()}) and the route did not opt out with
+ *    `#[Csrf(disabled: true)]`: the verifier checks the token of the route's
+ *    id. A safe request passes. A missing verifier refuses an unsafe request,
+ *    and a verifier that throws refuses.
  *
- * A route that is public by opt-out is checked for neither. The CSRF step joins
- * this function with the session and CSRF listeners (FW-021); until then CSRF is
- * enforced where it was, by the standalone CSRF middleware.
+ * A route that is public by opt-out is checked for neither login nor
+ * capability; CSRF still applies to it.
  *
  * The default must agree with the authenticator, so a gate assembled by hand
  * cannot leave the routes that declare nothing open while a login exists, nor
@@ -53,6 +57,8 @@ final readonly class AccessGate
         private ?CapabilityCheckerInterface $capabilities,
         private AccessDefault $default,
         private ?LoggerInterface $logger = null,
+        private ?CsrfTokenVerifierInterface $csrf = null,
+        private bool $sessionBound = false,
     ) {
         $bound = $authenticator instanceof AuthenticatorInterface;
 
@@ -68,7 +74,7 @@ final readonly class AccessGate
     public function decide(AccessRequirements $requirements, Request $request): AccessOutcome
     {
         if (AccessSource::OptOut === $requirements->source) {
-            return AccessOutcome::Granted;
+            return $this->csrfAccepted($requirements, $request) ? AccessOutcome::Granted : AccessOutcome::CsrfRejected;
         }
 
         $loginNeeded = $requirements->login
@@ -84,7 +90,27 @@ final readonly class AccessGate
             }
         }
 
-        return AccessOutcome::Granted;
+        return $this->csrfAccepted($requirements, $request) ? AccessOutcome::Granted : AccessOutcome::CsrfRejected;
+    }
+
+    /**
+     * The one condition under which the CSRF step exists: an authenticator or a
+     * session is bound. The gate, the boot check, the registration of the token
+     * share listener and the route access report all call it, and none restates
+     * it.
+     */
+    public static function csrfApplies(bool $authenticatorBound, bool $sessionBound): bool
+    {
+        return $authenticatorBound || $sessionBound;
+    }
+
+    /**
+     * Whether the CSRF step applies to this gate: {@see self::csrfApplies()}
+     * over the ports it holds.
+     */
+    public function appliesCsrf(): bool
+    {
+        return self::csrfApplies($this->authenticator instanceof AuthenticatorInterface, $this->sessionBound);
     }
 
     /**
@@ -94,6 +120,41 @@ final readonly class AccessGate
     public function hasAuthenticator(): bool
     {
         return $this->authenticator instanceof AuthenticatorInterface;
+    }
+
+    /**
+     * Step 3. A missing verifier never opens the gate: an unsafe request is
+     * refused, and the refusal is logged at critical. A verifier that throws
+     * refuses too.
+     */
+    private function csrfAccepted(AccessRequirements $requirements, Request $request): bool
+    {
+        if ($requirements->csrfExempt || !$this->appliesCsrf()) {
+            return true;
+        }
+
+        if (!$this->csrf instanceof CsrfTokenVerifierInterface) {
+            if (SafeRequest::check($request)) {
+                return true;
+            }
+
+            $this->logger?->critical('The route {path} needs a CSRF check and no CSRF verifier is bound; the request is refused.', [
+                'path' => $request->getPathInfo(),
+            ]);
+
+            return false;
+        }
+
+        try {
+            return $this->csrf->isRequestValid($request, $requirements->csrfTokenId);
+        } catch (Throwable $throwable) {
+            $this->logger?->error('The CSRF verifier failed for {path}; the request is refused.', [
+                'path' => $request->getPathInfo(),
+                'exception' => $throwable,
+            ]);
+
+            return false;
+        }
     }
 
     private function authenticated(Request $request): bool

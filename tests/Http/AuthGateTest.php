@@ -15,10 +15,10 @@ namespace Middag\Framework\Tests\Http;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Fixture\InheritingGuardController;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -145,7 +145,7 @@ final class AuthGateTest extends TestCase
 
     private function loggedIn(): SessionAuthenticator
     {
-        $auth = new SessionAuthenticator(new ArraySession());
+        $auth = StandaloneSession::authenticator();
         $auth->login(42, ['name' => 'Ada']);
 
         return $auth;
@@ -153,6 +153,6 @@ final class AuthGateTest extends TestCase
 
     private function loggedOut(): SessionAuthenticator
     {
-        return new SessionAuthenticator(new ArraySession());
+        return StandaloneSession::authenticator();
     }
 }

@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Http\Inertia;
+
+use Middag\Framework\Http\Security\CsrfTokenShareListener;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpFoundation\Cookie;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
+
+/**
+ * Writes the `XSRF-TOKEN` cookie the Inertia client echoes back as the
+ * `X-XSRF-TOKEN` header (FW-021).
+ *
+ * This is the documented exception of the Inertia layer: the name, the cookie
+ * readable by script (not `HttpOnly`) and the header come from the axios
+ * convention. The value is the same masked token as the `csrfToken` prop, so it
+ * changes on every response and is never the stored token.
+ *
+ * It runs on `kernel.response` at priority -100, on the main request, and only
+ * when the request carries {@see CsrfTokenShareListener::REQUEST_ATTRIBUTE}.
+ * `Secure` follows `isSecure()` (trusted proxies apply). `Path` and `SameSite`
+ * are the options of the session cookie, `/` and `lax` by default; the
+ * composition passes its own values through the `middag.session.cookie_path`
+ * and `middag.session.cookie_samesite` parameters.
+ *
+ * @api
+ */
+final readonly class XsrfCookieListener
+{
+    public const string COOKIE = 'XSRF-TOKEN';
+
+    public function __construct(
+        private string $path = '/',
+        private ?string $sameSite = Cookie::SAMESITE_LAX,
+    ) {}
+
+    #[AsEventListener(event: KernelEvents::RESPONSE, priority: -100)]
+    public function __invoke(ResponseEvent $event): void
+    {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
+        $request = $event->getRequest();
+        $token = $request->attributes->get(CsrfTokenShareListener::REQUEST_ATTRIBUTE);
+
+        if (!is_string($token) || '' === $token) {
+            return;
+        }
+
+        $event->getResponse()->headers->setCookie(
+            Cookie::create(self::COOKIE, $token, 0, $this->path, null, $request->isSecure(), false, false, $this->sameSite),
+        );
+    }
+}

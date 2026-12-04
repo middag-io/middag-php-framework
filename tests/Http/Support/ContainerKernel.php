@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Support;
 
 use Closure;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\Psr15\Psr15RequestHandler;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
@@ -100,6 +101,8 @@ final readonly class ContainerKernel
         if ($configure instanceof Closure) {
             $configure($container);
         }
+
+        StubCsrfVerifier::bindWhenMissing($container, AuthenticatorInterface::class);
 
         KernelPasses::register($container);
 

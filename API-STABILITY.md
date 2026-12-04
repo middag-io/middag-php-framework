@@ -179,6 +179,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 - `Middag\Framework\Exception\MiddagAuthenticationException`
 - `Middag\Framework\Exception\MiddagAuthorizationException`
+- `Middag\Framework\Exception\MiddagCsrfTokenMismatchException`
 - `Middag\Framework\Exception\MiddagDomainException`
 - `Middag\Framework\Exception\MiddagException`
 - `Middag\Framework\Exception\MiddagInfrastructureException`
@@ -219,6 +220,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Http
 
 - `Middag\Framework\Http\Attribute\Auth`
+- `Middag\Framework\Http\Attribute\Csrf`
 - `Middag\Framework\Http\Attribute\Cors`
 - `Middag\Framework\Http\Attribute\Middleware`
 - `Middag\Framework\Http\Auth\CapabilityReference`
@@ -243,7 +245,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\RouteLoaderInterface`
 - `Middag\Framework\Http\Contract\RetryPolicyInterface`
 - `Middag\Framework\Http\Contract\RouteMiddlewareInterface`
-- `Middag\Framework\Http\Contract\SessionInterface`
 - `Middag\Framework\Http\Controller\AbstractApiController`
 - `Middag\Framework\Http\Controller\AbstractController`
 - `Middag\Framework\Http\Controller\ApiResponses`
@@ -259,11 +260,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
+- `Middag\Framework\Http\Inertia\XsrfCookieListener`
 - `Middag\Framework\Http\Middleware\AbstractRouteMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
-- `Middag\Framework\Http\Middleware\ShareFlashMiddleware`
-- `Middag\Framework\Http\Middleware\StartSessionMiddleware`
-- `Middag\Framework\Http\Middleware\VerifyCsrfMiddleware`
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Request\ExpectsJson`
 - `Middag\Framework\Http\Retry\RetryPolicy`
@@ -272,6 +271,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
 - `Middag\Framework\Http\SapiResponseEmitter`
+- `Middag\Framework\Http\Security\AbstractCsrfTokenVerifier`
 - `Middag\Framework\Http\Security\AccessDefault`
 - `Middag\Framework\Http\Security\AccessGate`
 - `Middag\Framework\Http\Security\AccessOutcome`
@@ -281,15 +281,32 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Security\Conformance\AccessConformanceFixture`
 - `Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase`
 - `Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase`
+- `Middag\Framework\Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase`
 - `Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase`
-- `Middag\Framework\Http\Security\CsrfTokenManager`
+- `Middag\Framework\Http\Security\CsrfTokenShareListener`
+- `Middag\Framework\Http\Security\CsrfTokenVerifierFactory`
+- `Middag\Framework\Http\Security\CsrfTokenVerifierInterface`
+- `Middag\Framework\Http\Security\RequestOriginChecker`
 - `Middag\Framework\Http\Security\RouteAccessReport`
 - `Middag\Framework\Http\Security\RouteAccessRow`
+- `Middag\Framework\Http\Security\SafeRequest`
+- `Middag\Framework\Http\Security\SessionCsrfTokenStorage`
+- `Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier`
 - `Middag\Framework\Http\Security\TargetPath`
-- `Middag\Framework\Http\Session\ArraySession`
-- `Middag\Framework\Http\Session\FlashBag`
-- `Middag\Framework\Http\Session\NativeSession`
-- `Middag\Framework\Http\StandaloneKernel`
+- `Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestCase`
+- `Middag\Framework\Http\Session\FlashedErrors`
+- `Middag\Framework\Http\Session\FlashShareListener`
+- `Middag\Framework\Http\Session\HostSession`
+- `Middag\Framework\Http\Session\HostSessionInactiveException`
+- `Middag\Framework\Http\Session\HostSessionOwnedException`
+- `Middag\Framework\Http\Session\HostSessionStorage`
+- `Middag\Framework\Http\Session\RequestSessionListener`
+- `Middag\Framework\Http\Session\SaveSessionListener`
+- `Middag\Framework\Http\Session\SessionCacheControlListener`
+- `Middag\Framework\Http\Session\SessionOptionsResolver`
+- `Middag\Framework\Http\Session\SessionRegenerationFailedException`
+- `Middag\Framework\Http\Session\SessionStorageFactory`
+- `Middag\Framework\Http\Session\SessionTarget`
 - `Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver`
 - `Middag\Framework\Http\ArgumentResolver\FormValueResolver`
 - `Middag\Framework\Http\ArgumentResolver\InertiaValueResolver`
@@ -492,13 +509,15 @@ The framework produces validation errors in the `middag-io/ui` shapes
   structured `Middag\Ui\Form\FieldMessage` (or its serialized array). The
   default `FormValidator` emits `FieldMessage`s with the same key, domain and
   params as the request validation path.
-- `FlashBag` has one writer and one reader for validation errors:
-  `setErrors(FormErrors $errors, ?string $bag = null)` and
-  `pullErrors(): FormErrors|FormErrorBags`. Errors queued under a bag name
+- `Http\Session\FlashedErrors` has one writer and one reader for validation
+  errors, and it is not the Symfony flash bag:
+  `flash(FormErrors $errors, ?string $bag = null)` and
+  `pull(): FormErrors|FormErrorBags`. The errors are kept, serialized, in one
+  session attribute that the read deletes. Errors queued under a bag name
   (the `X-Inertia-Error-Bag` header) read back as a `FormErrorBags` with that
-  one bag; otherwise as a `FormErrors`. Nothing queued reads as an empty
-  `FormErrors`.
-- `ShareFlashMiddleware` shares what `pullErrors()` returns as the `errors`
+  one bag; otherwise as a `FormErrors`. Nothing queued, or a value that is not
+  the envelope, reads as an empty `FormErrors`.
+- `FlashShareListener` shares what `pull()` returns as the `errors`
   prop, which matches the ui `SharedProps` `errors` slot in both cases.
 - The 422 body is the error envelope plus the field map:
   `{success: false, error: 'validation_failed', message, errors}`. Each field
@@ -616,10 +635,10 @@ lists the events in order and where each piece of the framework runs.
 - **Optional PSR-15 edge.** `Psr15RequestHandler` adapts the Symfony kernel to a
   PSR-15 `RequestHandlerInterface`: it converts the PSR-7 request in and the
   response out, calls `handle()` as a main request that catches, and never calls
-  `terminate()`. `StandaloneKernel` is a Symfony `HttpKernelInterface` over a
-  PSR-15 pipeline that still carries session, flash and CSRF middleware; it
-  leaves when those move to kernel listeners. The kernel itself does not need
-  PSR-7.
+  `terminate()`. The kernel itself does not need PSR-7, and no class of the
+  framework wraps it for the standalone target: whoever embeds the kernel calls
+  Symfony's `HttpKernel`, `SapiResponseEmitter` and `terminate()` itself, until
+  the standalone composition exists.
 - **Own listeners.** Plain classes under `Http\EventListener`, each declared
   with `#[AsEventListener]`, which is the single source of the event, the method
   and the priority (the Event map of the kernel record lists them):
@@ -627,6 +646,8 @@ lists the events in order and where each piece of the framework runs.
   `ControllerLifecycleListener`, `ControllerResultListener`,
   `InertiaResponseListener`, `WrappedExceptionUnwrapListener`,
   `ValidationFailedListener`, `ExceptionRenderListener` and `DebugMarkListener`.
+  The session, flash, CSRF and cache-control listeners are in
+  [Session](#session) and [CSRF](#csrf).
   `RefuseController` is how a `kernel.controller` listener refuses a request.
 - **Extension point for an adapter.** A host adapter registers its own
   listeners and subscribers with the tags of the event dispatcher and its own
@@ -668,6 +689,192 @@ lists the events in order and where each piece of the framework runs.
   request is the one the kernel dispatched, taken from the request stack; the
   composition entry point is the one place that reads the globals.
 
+## Session
+
+The session is Symfony's `Session` (HttpFoundation), and flash is Symfony's
+`FlashBag`; the framework has no session, flash or session-interface class of
+its own. Code that takes a session asks for
+`Symfony\Component\HttpFoundation\Session\SessionInterface`, and code that
+reads flash asks for `FlashBagAwareSessionInterface`.
+`HttpKernelFactory::registerSession(ContainerBuilder, SessionTarget, array $options = [])`
+registers the `Session` (one instance, shared by the listeners, the CSRF token
+storage and the authenticator) and the listeners below. Until the standalone
+composition exists it is the only entry point for the session: a test
+composition or a host calls it, and nothing else builds a session. A request
+that reaches the kernel carries the session, so `$request->getSession()` works.
+
+- **Listeners** (the order is in [Request lifecycle](docs/request-lifecycle.md)).
+  `RequestSessionListener` (`kernel.request`, 128) calls `Request::setSession()`
+  on the main request, unless the request already has a session, and starts
+  nothing. `FlashShareListener` (`kernel.request`, 120) shares `FlashBag::all()`
+  (a list of messages per level) and the flashed validation errors as Inertia
+  props, only when the request has a previous session, so an anonymous request
+  never opens one. `SessionCacheControlListener` (`kernel.response`, -1000) and
+  `SaveSessionListener` (`kernel.response`, -1001, standalone only) are below.
+- **Storage per target.** `SessionTarget::Standalone` owns the PHP session:
+  `NativeSessionStorage` built from `SessionOptionsResolver`, and
+  `MockArraySessionStorage` only when the environment is `test` or the option
+  `mock_storage` is true. A CLI SAPI that is neither throws a `LogicException`
+  that names the option, so a long-running worker never shares a session
+  between users; a session already active (`session.auto_start=1`) or headers
+  already sent throws too, because the hardened options would be dropped
+  without a word. `SessionTarget::Host` takes the host's
+  `HostSessionStorage` (the option `host_storage` names its service) and builds
+  a `HostSession` over it; a host without one fails loudly.
+- **Cookie hardening.** `SessionOptionsResolver` states `use_strict_mode=1`,
+  `use_cookies=1`, `lazy_write=1`, `cookie_httponly=1`, `cache_expire=0` and
+  `cache_limiter='0'` (not the empty string: with `''` Symfony's session
+  handler sends a `Cache-Control` of its own, and with `'0'` neither PHP nor
+  Symfony sends one, so the listener below owns the one header). `SameSite` is
+  the stricter of the ini value and `Lax`; `None` stands only with the option
+  `allow_same_site_none` and `Secure`. `Secure` follows
+  `Request::isSecure()`, so a trusted proxy counts, and an ini that already
+  asks for it stays. A value the host's php.ini made stricter is never
+  loosened. `use_only_cookies` and `use_trans_sid` are forced with `ini_set()`
+  because the storage no longer accepts them as options: a session id never
+  travels in a URL.
+- **Cache-Control.** `SessionCacheControlListener` runs on every target. A
+  main-request response that used the session, or whose request carries the
+  attribute `_middag_csrf_token` (so a token that did not come from a `Session`,
+  such as a Moodle sesskey or a WordPress nonce, still counts), gets
+  `private, must-revalidate, max-age=0` and an `Expires` of now. A response
+  that used neither is left alone. A route that wants its own header sets
+  Symfony's `AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER`; the
+  listener always removes that header and then does nothing.
+- **Save.** `SaveSessionListener` saves a started session after every other
+  response listener, so a redirect never races the next request. A host owns
+  its own write and close and does not register it.
+- **Flash.** `FlashBag::add()` appends, so two `add('success', ...)` give
+  `['a', 'b']`, and `peek()` does not consume. `AbstractController::flash()`
+  writes to the session of the current request and throws a `LogicException`
+  when the request has none, as Symfony's `addFlash()` does. The option
+  `flash_bag` accepts `AutoExpireFlashBag::class` for messages that live
+  exactly one request, read or not; the default keeps a message until it is
+  read. Validation errors are not flash messages: `FlashedErrors` keeps them
+  (see [Validation errors on the wire](#validation-errors-on-the-wire)).
+- **Bag keys are options.** `registerSession()` takes `attributes_key`
+  (default Symfony's `_sf2_attributes`), `flash_key` (Symfony's
+  `_symfony_flashes`), `errors_key` (`_middag_errors`) and `csrf_namespace`
+  (`_csrf`). On a host, where products share the user's session, the adapter
+  passes keys of the product (`_middag_<component>_attributes`,
+  `_middag_<component>_flashes`), so one product never consumes another's
+  flash, errors or target path; the standalone keeps Symfony's keys. The four
+  are also container parameters (`middag.session.attributes_key`,
+  `middag.session.flash_key`, `middag.session.errors_key`,
+  `middag.session.csrf_namespace`). An empty value, or an option the method
+  does not know, throws an `InvalidArgumentException`.
+- **Host contract.** `HostSessionStorage` extends `SessionStorageInterface` and
+  adds `hostSessionActive()`, `supportsRegenerate()` and `supportsSave()`;
+  `HostSession` is the `Session` built over it. `start()` and `getBag()` throw
+  `HostSessionInactiveException` once the host closed its session, so a write
+  is never lost in silence. When `supportsRegenerate()` is false, `regenerate()`
+  on the storage and `invalidate()` and `migrate()` on the `HostSession` throw
+  `HostSessionOwnedException` before they change anything (the session id
+  belongs to the host); when true they change the id and keep the data. Both
+  exceptions extend `MiddagException`. When `supportsSave()` is false, `save()`
+  does nothing. `Http\Session\Conformance\HostSessionStorageConformanceTestCase`
+  is the kit an adapter extends.
+- **Limit.** The native storage is the PHP request model, one request per
+  process. A long-running worker builds the kernel per request or uses another
+  storage; the framework does not reset the `Session` between requests.
+
+Tests: `tests/Http/Session/RequestSessionListenerTest`,
+`SessionOptionsResolverTest`, `SessionStorageFactoryTest`,
+`NativeSessionWebSapiTest`, `SaveSessionListenerTest`,
+`SessionCacheControlListenerTest`, `FlashBagSemanticsTest`
+(`twoAddsOfALevelAreAList`), `FlashedErrorsTest`, `HostSessionTest`,
+`SessionRegistrationTest`, and, over real HTTP with the built-in server,
+`SymfonySessionIntegrationTest` (cookie flags, one `Cache-Control` header, a
+stricter ini value kept, a planted session id not adopted).
+`tests/Architecture/SessionContractRemovalTest` fails on any session type of
+the framework's own.
+
+## CSRF
+
+CSRF protection is Symfony's `symfony/security-csrf` token manager, built
+explicitly, checked inside the access gate and open to hosts through one
+verification port. The framework does not use Symfony's security firewall.
+
+- **Where it runs.** `AccessGate::decide()` checks login, then capability, then
+  CSRF; the first check that fails ends the decision, so an anonymous request
+  gets the login answer and never a CSRF answer. The step runs when
+  `AccessGate::csrfApplies()` is true, which it is whenever an authenticator or
+  a session is bound, and the route did not opt out. A composition with a
+  session and no authenticator is protected too: a POST without a valid token
+  is refused. A gate that has a session or an authenticator and no verifier
+  refuses every unsafe method, logs at `critical`, and the boot fails for the
+  pair (`AccessConfigurationPass`).
+- **Refusal.** `MiddagCsrfTokenMismatchException` (a
+  `MiddagAuthorizationException`) is a 403 with the code `csrf_token_mismatch`
+  on every target, rendered like any other error (the envelope, problem+json,
+  the host's renderer, a 403 and not a 419 for an Inertia visit).
+- **Safe methods and candidates.** A request is safe only when both its method
+  and its real method are GET, HEAD, OPTIONS, TRACE or QUERY, so a POST that
+  carries `_method=OPTIONS` is checked. For any other request
+  `AbstractCsrfTokenVerifier::isRequestValid()` accepts a valid value among the
+  header `X-CSRF-Token`, the header `X-XSRF-TOKEN` and `_token` from the form or
+  JSON body (a host adds its own in `candidates()`), so the `X-XSRF-TOKEN` an
+  axios client sends on its own does not hide a correct `_token`.
+- **Explicit manager.** `CsrfTokenVerifierFactory` builds the manager with all
+  three arguments, never the constructor defaults: a 256-bit generator,
+  `SessionCsrfTokenStorage` over the injected `Session` (it needs no
+  `RequestStack` and opens the session with the hardened options), and a
+  namespace taken from `isSecure()`, so a token made over HTTP is not valid over
+  HTTPS and a trusted proxy is honoured. `SessionCsrfTokenStorage::clear()`
+  removes only the keys under its namespace. `CsrfNoDefaultsTest` fails on a
+  manager built with defaults or on `NativeSessionTokenStorage`.
+- **Mask.** The value handed to the client is masked afresh on every call, so
+  two responses carry two different strings and both validate; the stored token
+  does not change and is never the value the client sees.
+- **Rotation.** `SessionAuthenticator` (standalone) runs `migrate(true)` and then
+  clears the token storage at login, and `invalidate()` and then clears it at
+  logout, so a token read before a login is refused after it and an old session
+  cookie does not authenticate after logout. A host rotates its own session and
+  token.
+- **Same-origin.** `RequestOriginChecker` is added to the token and never
+  replaces it. `Sec-Fetch-Site` decides when present (only `same-origin` is
+  accepted); otherwise a present `Origin` decides alone, as Symfony's
+  `SameOriginCsrfTokenManager` does, and `Referer` is read only when there is
+  no `Origin`. `Origin: null` is a mismatch. A mismatch is refused even with a
+  valid token; a match or no header still needs a valid token.
+- **Token on the page.** `CsrfTokenShareListener` (`kernel.controller`, 118,
+  after the gate accepted the request) asks the verifier for the token of the
+  route's id, shares it as the Inertia prop `csrfToken` and sets the request
+  attribute `_middag_csrf_token`. It runs for every route that did not opt out,
+  so an anonymous GET of a public route opens a session and gets the token (the
+  response is `private`). `XsrfCookieListener` (`kernel.response`, -100) writes
+  the `XSRF-TOKEN` cookie from that attribute: the masked value of the prop,
+  readable by script (the Inertia client reads it), `Secure` when
+  `isSecure()`, with the `SameSite` and `Path` of the session cookie. It sets one
+  cookie per response.
+- **Opt-out and token id.** `#[Csrf(disabled: true)]` opts a route out (a
+  webhook, an API that authenticates by token); it counts only in the body of
+  the concrete controller class or on a closure, as `#[Auth(login: false)]`
+  does, so a descendant keeps its check. An opted-out route never opens the
+  session through CSRF and never gets a token. `#[Csrf(id: 'delete_user')]`
+  makes the route check the token of that id (the method wins over the class).
+  `middag:routes:access` shows the state in a `csrf` column, and `--strict`
+  lists every exempt route.
+- **Host port.** `CsrfTokenVerifierInterface` (`getToken()` and
+  `isRequestValid()`) is what the gate calls. A host extends
+  `AbstractCsrfTokenVerifier`, implements `isTokenValid()` over its own check (the
+  Moodle sesskey, the WordPress nonce) and adds its own sources to
+  `candidates()`; it gets the gate, the 403 and the cookie with no code of its
+  own. `SymfonyCsrfTokenVerifier` is the standalone one.
+  `Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase` is the kit
+  an adapter extends.
+- **Dependency.** `symfony/security-csrf` and `symfony/security-core` are in
+  `require`, with the same constraint, because the default composition carries
+  the guarantee.
+
+Tests: `tests/Http/Security/CsrfMaskingTest`, `CsrfTokenVerifierFactoryTest`,
+`SessionCsrfTokenStorageTest`, `CsrfTokenReaderTest`, `CsrfSameOriginTest`,
+`CsrfTokenShareListenerTest`, `CsrfFailureRendersForbiddenTest`,
+`AccessGateTest`, `tests/Http/Attribute/CsrfTest`,
+`tests/Http/Inertia/XsrfCookieListenerTest`,
+`tests/Http/Auth/SessionAuthenticatorCsrfRotationTest` and
+`tests/Integration/CsrfWithoutAuthenticatorTest`.
+
 ## Security defaults
 
 Access is decided by one function, `AccessGate::decide()`, which the listener
@@ -675,9 +882,9 @@ Access is decided by one function, `AccessGate::decide()`, which the listener
 route middleware, the controller lifecycle and the resolution of the action's
 arguments. It checks login, then capability, and the first check that fails ends
 the decision: an anonymous caller gets "login required", never a capability
-error. `AccessRequirementReader` is the only code that reads `#[Auth]`. CSRF
-stays where it is (`VerifyCsrfMiddleware` of the standalone kernel) until it
-joins the gate.
+error, and then CSRF is the third check of the same function (see
+[CSRF](#csrf)). `AccessRequirementReader` is the only code that reads `#[Auth]`
+and `#[Csrf]`.
 
 **#1. With an authenticator bound, a route without `#[Auth]` requires login.**
 `#[Auth(login: false)]` in the body of the concrete controller declares a route
@@ -703,6 +910,43 @@ throwing checker is a 403, a throwing authenticator refuses. Tests:
 `tests/Http/DependencyInjection/AccessConfigurationPassTest` and
 `tests/Http/EventListener/RouteAccessListenerTest::aMissingAuthenticatorAnswers401AndNeverGrants`.
 
+**#3. An unsafe request that carries a session is refused without a valid CSRF
+token.** The CSRF step is part of the access gate and runs whenever an
+authenticator or a session is bound, so a composition with a session and no
+login is protected too; a route that authenticates by token opts out with
+`#[Csrf(disabled: true)]`, and `middag:routes:access --strict` lists each
+opt-out. The refusal is a 403 with the code `csrf_token_mismatch`, never a 419.
+An overridden method (`_method=OPTIONS` on a POST) is not safe, and a token that
+is valid but comes from another origin is refused. Tests:
+`tests/Integration/CsrfWithoutAuthenticatorTest::aPostWithoutATokenGets403CsrfTokenMismatch`,
+`tests/Http/Security/AccessGateTest::loginThenCapabilityThenCsrf`,
+`tests/Http/Security/CsrfFailureRendersForbiddenTest::aJsonClientGetsTheEnvelopeWithTheCsrfCode`,
+`tests/Http/Security/CsrfTokenReaderTest::anOverriddenPostIsNotSafe`,
+`tests/Http/Security/CsrfSameOriginTest::aMismatchWithAValidTokenIsRefused`
+and `tests/Http/Attribute/CsrfTest::disabledSkipsTheCheckAndNeverStartsTheSession`.
+
+**#8. Cookies carry their flags.** In the standalone composition the session
+cookie is `HttpOnly`, `SameSite=Lax` (a stricter php.ini value is kept) and
+`Secure` over HTTPS, directly and behind a trusted proxy, and not over HTTP; a
+forwarded protocol from an untrusted peer does not make it `Secure`. On every
+target the `XSRF-TOKEN` cookie is `Secure` when the request is secure. Tests,
+over real HTTP: `tests/Http/Session/SymfonySessionIntegrationTest::theCookieIsHttpOnlyAndLaxAndNotSecureOverHttp`,
+`theCookieIsSecureWhenTlsEndsAtPhp`, `theCookieIsSecureBehindATrustedProxy`,
+`aForwardedProtoFromAnUntrustedPeerDoesNotMakeItSecure` and
+`aStricterIniIsNotLoosened`; and
+`tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme`.
+
+**#9. Login rotates the session and the token, and logout invalidates the
+session (standalone).** `SessionAuthenticator::login()` changes the session id
+and clears the CSRF tokens before it stores the identity; `logout()` invalidates
+the whole session and clears the tokens. The session cookie a client held before
+logout does not authenticate afterwards, and a session id planted by a client is
+not adopted. Tests:
+`tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens`,
+`logoutInvalidatesTheSessionAndClearsTheTokens`,
+`anOldSessionCookieDoesNotAuthenticateAfterLogout`, and
+`tests/Http/Session/SymfonySessionIntegrationTest::aPlantedSessionIdIsNotAdopted`.
+
 **#15. The resolver, the middleware and the action do not run before login and
 capability are decided.** A refused request never reaches the route middleware,
 the controller lifecycle, argument coercion or DTO validation: an anonymous
@@ -717,8 +961,8 @@ set to the login URL; a client that expects JSON gets a 401 with
 sets another scheme, and it is read when the container compiles, so a value set
 after `HttpKernelFactory::register()` still applies); a browser gets a 303 to the
 login URL, and when the request carries a Symfony session the requested page is
-saved in it under `TargetPath::KEY` (a request built from PSR-7 carries none
-until the session listeners arrive (FW-021), so nothing is saved there); a refused capability is a
+saved in it under `TargetPath::KEY` (a request built from PSR-7 carries no
+session, so nothing is saved there); a refused capability is a
 403 with the code `forbidden`. Each of these is raised through
 `RefuseController`, so the answer is the same on Symfony 7.4 and 8.x. The
 controller and the services it injects are built before the gate decides, as in
@@ -972,8 +1216,9 @@ for a route closure.
 - The base implements Symfony's `ServiceSubscriberInterface`, as Symfony's
   `AbstractController`. `getSubscribedServices()` returns optional entries
   keyed by class: `UrlGeneratorInterface`, `RequestStack` and the framework's
-  `FlashBag` (read by `flash()`, which throws a `LogicException` when no flash
-  bag is subscribed, as Symfony's `addFlash()` without a session). A subclass extends the list with
+  `RequestStack` (read by `flash()`, which throws a `LogicException` when the
+  current request has no session or its session has no flash bag, as Symfony's
+  `addFlash()` without a session). A subclass extends the list with
   `array_merge(parent::getSubscribedServices(), [...])`. The helpers read only
   subscribed ids.
 - `container()` is `final protected` and returns the container the helpers
@@ -1056,7 +1301,7 @@ which writes the body. Status, log and body are three separate steps:
   | 405 | `method_not_allowed` |
   | 422 | `validation_failed` |
   | any other 4xx | `http_error` |
-  | reserved for the CSRF check | `csrf_token_mismatch` |
+  | 403 from the CSRF check (`MiddagCsrfTokenMismatchException`) | `csrf_token_mismatch` |
 
   `ApiErrorResponseKernelTest` tests each line of the table.
 - **problem+json.** A request whose `Accept` lists `application/problem+json`
@@ -1085,11 +1330,8 @@ which writes the body. Status, log and body are three separate steps:
   a 5xx JSON body adds a `debug` object (message, class, file, trace) and a
   browser gets the developer page. A 4xx response never carries debug detail,
   and problem+json never does.
-- **A throwable that escapes a PSR-15 pipeline in front of the kernel**
-  (`StandaloneKernel`) is answered with the same renderer and logged to the PHP
-  error log (`ErrorLogFallbackLogger`) when it is a 5xx, because no
-  `ErrorListener` saw it. `handle()` with `$catch` false catches nothing, as
-  Symfony's `HttpKernel` does.
+- `handle()` with `$catch` false catches nothing, as Symfony's `HttpKernel`
+  does.
 
 ## Response finalization
 

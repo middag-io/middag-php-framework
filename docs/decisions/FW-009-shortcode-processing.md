@@ -57,9 +57,9 @@ There is no Symfony attribute that marks a handler's output as trusted. The near
 
 | Clause | Test | State |
 |---|---|---|
-| `TrustedOutput` is a final readonly marker with no arguments, targets class, function and method, and is not repeatable | tests/Shared/Attribute/TrustedOutputTest | planned |
+| `TrustedOutput` is a final readonly marker with no arguments, targets class, function and method, and is not repeatable | tests/Shared/Attribute/TrustedOutputTest | implemented |
 | `TrustedOutput` is listed as `@api` | tests/Tooling/ApiStabilityListTest | coded |
-| No shortcode or macro engine in `src/`: no type, function call or hook registration for shortcodes (comments and docblocks are not scanned), and no composer dependency that provides one | tests/Architecture/NoMacroEngineTest | planned |
+| No shortcode or macro engine in `src/`: no type, function call or hook registration for shortcodes (comments and docblocks are not scanned), and no composer dependency that provides one | tests/Architecture/NoMacroEngineTest | implemented |
 | Each adapter honours the marker: one marked and one unmarked handler give the two outcomes (the test lives in the adapter's repository) | the adapter's own two-handler test | planned |
 
 ## Consumer impact

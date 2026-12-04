@@ -14,11 +14,10 @@ namespace Middag\Framework\Tests\Http;
 
 use ArrayObject;
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
-use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
+use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -71,7 +70,7 @@ final class KernelSubRequestTest extends TestCase
      */
     private function subRequest(string $path, bool $loggedIn, ArrayObject $ran): Response
     {
-        $authenticator = new SessionAuthenticator(new ArraySession());
+        $authenticator = StandaloneSession::authenticator();
 
         if ($loggedIn) {
             $authenticator->login(7);

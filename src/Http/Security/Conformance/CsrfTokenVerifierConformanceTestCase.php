@@ -1,0 +1,225 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Http\Security\Conformance;
+
+use Middag\Framework\Http\Attribute\Csrf;
+use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
+use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
+use Symfony\Component\HttpFoundation\Request;
+
+/**
+ * The CSRF verifier conformance kit (FW-021, FW-024): every host that binds its
+ * own {@see CsrfTokenVerifierInterface} (the Moodle sesskey, the WordPress
+ * nonce) extends this class in its own test suite and supplies the verifier and
+ * the way a client sends a valid token.
+ *
+ * It asserts what the gate relies on: a safe method is valid without a token, a
+ * missing token is refused, a divergent origin is refused even with a valid
+ * token, and a valid token is accepted. A verifier that holds one value per
+ * session (the sesskey) declares it with {@see self::honoursTokenId()} returning
+ * `false`.
+ *
+ * It also asserts that a token with one changed byte, an empty token, a token
+ * of another session and a POST that carries a method override to a safe method
+ * (`X-HTTP-Method-Override: GET`, `_method=GET`) with no token are refused. The
+ * token tampered with is the one {@see CsrfTokenVerifierInterface::getToken()}
+ * hands out, put on the request by {@see self::signWith()}; the other session
+ * comes from the required {@see self::anotherSessionVerifier()}.
+ *
+ * @api
+ */
+abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
+{
+    #[Test]
+    final public function aSafeMethodIsValidWithoutAToken(): void
+    {
+        foreach (['GET', 'HEAD', 'OPTIONS'] as $method) {
+            $this->assertTrue($this->verifier()->isRequestValid($this->request($method), Csrf::DEFAULT_ID), $method);
+        }
+    }
+
+    #[Test]
+    final public function theTokenTheVerifierHandsOutIsAString(): void
+    {
+        $this->assertNotSame('', $this->verifier()->getToken($this->request('GET'), Csrf::DEFAULT_ID));
+    }
+
+    #[Test]
+    final public function aMissingTokenIsRefused(): void
+    {
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            $this->assertFalse($this->verifier()->isRequestValid($this->request($method), Csrf::DEFAULT_ID), $method);
+        }
+    }
+
+    #[Test]
+    final public function aValidTokenIsAccepted(): void
+    {
+        $request = $this->request('POST');
+        $this->sign($request, Csrf::DEFAULT_ID);
+
+        $this->assertTrue($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+    }
+
+    #[Test]
+    final public function aDivergentOriginIsRefusedEvenWithAValidToken(): void
+    {
+        $request = $this->request('POST');
+        $this->sign($request, Csrf::DEFAULT_ID);
+        $request->headers->set('Origin', 'https://evil.example.test');
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+
+        $request = $this->request('POST');
+        $this->sign($request, Csrf::DEFAULT_ID);
+        $request->headers->set('Sec-Fetch-Site', 'cross-site');
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+    }
+
+    #[Test]
+    final public function theTokenIdIsHonouredOrDeclaredIgnored(): void
+    {
+        $request = $this->request('POST');
+        $this->sign($request, 'another_id');
+
+        $this->assertSame(
+            !$this->honoursTokenId(),
+            $this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID),
+            'a token of another id is refused when the verifier honours the id, and accepted when it declares it does not',
+        );
+    }
+
+    #[Test]
+    final public function aTokenWithOneChangedByteIsRefused(): void
+    {
+        $request = $this->request('POST');
+        $token = $this->verifier()->getToken($request, Csrf::DEFAULT_ID);
+        $this->assertNotSame('', $token);
+
+        // A character in the middle: the trailing one of a base64 value may hold only padding bits.
+        $at = intdiv(strlen($token), 2);
+        $this->signWith($request, substr_replace($token, 'A' === $token[$at] ? 'B' : 'A', $at, 1));
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+
+        $request = $this->request('POST');
+        $this->signWith($request, $token);
+
+        $this->assertTrue($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), 'the untouched token is accepted');
+    }
+
+    #[Test]
+    final public function anEmptyTokenIsRefused(): void
+    {
+        $request = $this->request('POST');
+        $this->signWith($request, '');
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+    }
+
+    #[Test]
+    final public function aTokenOfAnotherSessionIsRefused(): void
+    {
+        $other = $this->anotherSessionVerifier();
+
+        $request = $this->request('POST');
+        $token = $other->getToken($request, Csrf::DEFAULT_ID);
+        $this->assertNotSame($token, $this->verifier()->getToken($request, Csrf::DEFAULT_ID), 'the two sessions hand out different tokens');
+
+        $this->signWith($request, $token);
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID));
+    }
+
+    /**
+     * Symfony 7.4 deprecates overriding to a safe method; the case still has to hold.
+     */
+    #[Test]
+    #[IgnoreDeprecations]
+    final public function aMethodOverrideToASafeMethodWithNoTokenIsRefused(): void
+    {
+        $request = $this->request('POST');
+        $request->headers->set('X-HTTP-Method-Override', 'GET');
+
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), 'X-HTTP-Method-Override');
+
+        $override = Request::getHttpMethodParameterOverride();
+
+        try {
+            Request::enableHttpMethodParameterOverride();
+
+            $request = $this->request('POST');
+            $request->request->set('_method', 'GET');
+            $request->query->set('_method', 'GET');
+
+            $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), '_method');
+        } finally {
+            if (!$override) {
+                // Symfony has no public way to turn the override back off.
+                (new ReflectionProperty(Request::class, 'httpMethodParameterOverride'))->setValue(null, false);
+            }
+        }
+    }
+
+    /**
+     * The verifier under test. It must return the same instance, with the same
+     * session, on every call, so a token made by one call validates in the next.
+     */
+    abstract protected function verifier(): CsrfTokenVerifierInterface;
+
+    /**
+     * Puts a valid token for `$tokenId` on the request the way the host's
+     * client sends it (a header, a body field, the sesskey parameter).
+     */
+    abstract protected function sign(Request $request, string $tokenId): void;
+
+    /**
+     * Whether the verifier checks the token id. A verifier with one value per
+     * session returns `false`: a token made for another id is then accepted.
+     */
+    protected function honoursTokenId(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Puts `$token`, any string, on the request where the verifier reads the
+     * client's token. The default is the `X-CSRF-Token` header that
+     * {@see AbstractCsrfTokenVerifier} reads;
+     * a verifier that reads another source overrides it.
+     */
+    protected function signWith(Request $request, string $token): void
+    {
+        $request->headers->set('X-CSRF-Token', $token);
+    }
+
+    /**
+     * A verifier bound to another session than {@see self::verifier()}, whose
+     * tokens must not validate there. Required: a kit that could skip this
+     * case would pass a verifier that accepts any session's token.
+     */
+    abstract protected function anotherSessionVerifier(): CsrfTokenVerifierInterface;
+
+    /**
+     * A same-origin request with the given method and no token.
+     */
+    protected function request(string $method): Request
+    {
+        return Request::create('https://app.example.test/resource', $method);
+    }
+}

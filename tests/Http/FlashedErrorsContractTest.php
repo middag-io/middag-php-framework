@@ -15,8 +15,8 @@ namespace Middag\Framework\Tests\Http;
 use JsonSerializable;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
-use Middag\Framework\Http\Session\ArraySession;
-use Middag\Framework\Http\Session\FlashBag;
+use Middag\Framework\Http\Session\FlashedErrors;
+use Middag\Framework\Tests\Http\Session\Fixture\AttachSessionListener;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Translation\TranslatableMessage;
 use Middag\Ui\Form\FormErrorBags;
@@ -26,10 +26,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 
 /**
  * Contract: the validation errors the kernel flashes to the session, as the
- * middleware shares them, match the `errors` slot of the middag-io/ui shared
+ * flash sharing step shares them, match the `errors` slot of the middag-io/ui shared
  * props (`SharedProps.properties.errors` in `schema/page-contract.json`,
  * shipped with the `middag-io/ui` dependency): a `FormErrors` map, or a
  * `FormErrorBags` map when the request named an error bag.
@@ -44,14 +47,12 @@ final class FlashedErrorsContractTest extends TestCase
     #[Test]
     public function flashedErrorsValidateAgainstTheUiErrorsSlot(): void
     {
-        $flash = $this->submitInvalidForm([
+        $errors = $this->submitInvalidForm([
             'title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.'),
             'tags' => ['Too many tags', new TranslatableMessage('validation.unique', 'validators', ['limit' => 3], 'Tags must be unique.')],
             'address.zip' => 'Invalid zip',
             '_' => 'The form could not be saved.',
         ]);
-
-        $errors = $flash->pullErrors();
 
         $this->assertInstanceOf(FormErrors::class, $errors);
         $this->assertSame(
@@ -68,12 +69,10 @@ final class FlashedErrorsContractTest extends TestCase
     #[Test]
     public function errorsFlashedUnderAnInertiaErrorBagValidateAgainstTheUiErrorsSlot(): void
     {
-        $flash = $this->submitInvalidForm(
+        $errors = $this->submitInvalidForm(
             ['title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.')],
             'createTask',
         );
-
-        $errors = $flash->pullErrors();
 
         $this->assertInstanceOf(FormErrorBags::class, $errors);
         $this->assertSame(
@@ -87,7 +86,7 @@ final class FlashedErrorsContractTest extends TestCase
     #[Test]
     public function anEmptyErrorMapValidatesAgainstTheUiErrorsSlot(): void
     {
-        $errors = $this->submitInvalidForm([])->pullErrors();
+        $errors = $this->submitInvalidForm([]);
 
         $this->assertSame('{}', json_encode($errors, JSON_THROW_ON_ERROR));
         $this->assertMatchesErrorsSlot($errors);
@@ -116,12 +115,13 @@ final class FlashedErrorsContractTest extends TestCase
     /**
      * @param array<string, mixed> $errors
      */
-    private function submitInvalidForm(array $errors, ?string $errorBag = null): FlashBag
+    private function submitInvalidForm(array $errors, ?string $errorBag = null): FormErrorBags|FormErrors
     {
-        $flash = new FlashBag(new ArraySession());
+        $session = new Session(new MockArraySessionStorage());
 
         $harness = KernelHarness::create()
-            ->service(FlashBag::class, $flash)
+            ->service('test.attach_session', new AttachSessionListener($session))
+            ->configure(static fn (ContainerBuilder $container) => AttachSessionListener::tag($container, 'test.attach_session'))
             ->route('store', '/tasks', static function () use ($errors): never {
                 throw new MiddagValidationException('Validation failed', $errors);
             }, ['POST']);
@@ -135,7 +135,7 @@ final class FlashedErrorsContractTest extends TestCase
         $response = $harness->handle($request);
         $this->assertSame(303, $response->getStatusCode());
 
-        return $flash;
+        return (new FlashedErrors($session))->pull();
     }
 
     private function assertMatchesErrorsSlot(JsonSerializable $value): void

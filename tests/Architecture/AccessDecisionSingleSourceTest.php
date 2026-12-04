@@ -22,16 +22,17 @@ use RecursiveIteratorIterator;
 use ReflectionClass;
 
 /**
- * Only the access gate decides access with the authenticator and the capability
- * checker. Two rules, neither of which depends on how the code is written:
+ * Only the access gate decides access with the authenticator, the capability
+ * checker and the CSRF verifier. Two rules, neither of which depends on how the code is written:
  *
  * - **A closed list of files may name the ports.** A file under `src/` that
- *   mentions `AuthenticatorInterface`, `CapabilityCheckerInterface` or one of
- *   their standalone implementations (an import, a class-string, a type, in any
+ *   mentions `AuthenticatorInterface`, `CapabilityCheckerInterface`,
+ *   `CsrfTokenVerifierInterface` or one of the standalone implementations of the
+ *   first two (an import, a class-string, a type, in any
  *   spelling) and is not on the list fails. A new file joins the list by review.
  * - **No other file calls the deciding methods by name.** Outside the gate, the
  *   standalone checker (which answers from the authenticator it is built on) and
- *   the conformance kit, no `->check(` or `->isGranted(` appears under `src/`.
+ *   the conformance kit, no `->check(`, `->isGranted(` or `->isRequestValid(` appears under `src/`.
  *
  * A second place that decides would be a second order of checks.
  *
@@ -73,9 +74,28 @@ final class AccessDecisionSingleSourceTest extends TestCase
         'Http/Security/AccessGate.php',
     ];
 
+    /**
+     * Files allowed to name the CSRF verifier port: the gate that asks it, the
+     * listener that hands its token out, the composition that binds it, and the
+     * pass that gives it to the gate. The verifier implementations and the
+     * conformance kits (`src/**\/Conformance/`) are on top of that.
+     */
+    private const array MAY_NAME_THE_CSRF_VERIFIER = [
+        'Http/DependencyInjection/AccessConfigurationPass.php',
+        'Http/DependencyInjection/CsrfServices.php',
+        'Http/HttpKernelFactory.php',
+        'Http/Security/AbstractCsrfTokenVerifier.php',
+        'Http/Security/AccessGate.php',
+        'Http/Security/CsrfTokenShareListener.php',
+        'Http/Security/CsrfTokenVerifierInterface.php',
+        'Http/Security/SymfonyCsrfTokenVerifier.php',
+    ];
+
+    private const string CSRF_PORT_TOKEN = '/(?<![\w])CsrfTokenVerifierInterface(?![\w])/';
+
     private const string PORT_TOKEN = '/(?<![\w])(?:AuthenticatorInterface|CapabilityCheckerInterface|SessionAuthenticator|SessionCapabilityChecker)(?![\w])/';
 
-    private const string DECIDING_CALL = '/->\s*(?:check|isGranted)\s*\(/';
+    private const string DECIDING_CALL = '/->\s*(?:check|isGranted|isRequestValid)\s*\(/';
 
     #[Test]
     public function onlyTheListedFilesNameThePorts(): void
@@ -89,6 +109,26 @@ final class AccessDecisionSingleSourceTest extends TestCase
         }
 
         self::assertSame([], $offenders, 'a file that names the authenticator or the capability checker must be on the list, or go through AccessGate');
+    }
+
+    #[Test]
+    public function onlyTheListedFilesNameTheCsrfVerifierPort(): void
+    {
+        $offenders = [];
+
+        foreach ($this->sources() as $relative => $code) {
+            if (1 !== preg_match(self::CSRF_PORT_TOKEN, $code)) {
+                continue;
+            }
+
+            if (in_array($relative, self::MAY_NAME_THE_CSRF_VERIFIER, true) || str_contains($relative, 'Conformance/')) {
+                continue;
+            }
+
+            $offenders[] = $relative;
+        }
+
+        self::assertSame([], $offenders, 'a file that names CsrfTokenVerifierInterface must be on the list, or go through AccessGate');
     }
 
     #[Test]
@@ -116,7 +156,7 @@ final class AccessDecisionSingleSourceTest extends TestCase
     {
         $root = dirname(__DIR__, 2) . '/src/';
 
-        foreach ([...self::MAY_NAME_THE_PORTS, ...self::MAY_CALL_THE_DECIDING_METHODS] as $relative) {
+        foreach ([...self::MAY_NAME_THE_PORTS, ...self::MAY_NAME_THE_CSRF_VERIFIER, ...self::MAY_CALL_THE_DECIDING_METHODS] as $relative) {
             self::assertFileExists($root . $relative);
         }
 
@@ -130,8 +170,8 @@ final class AccessDecisionSingleSourceTest extends TestCase
         $code = $this->withoutCommentsAndStrings($source);
 
         self::assertTrue(
-            1 === preg_match(self::PORT_TOKEN, $code) || 1 === preg_match(self::DECIDING_CALL, $code),
-            'a second source of the decision is flagged by one of the two rules',
+            1 === preg_match(self::PORT_TOKEN, $code) || 1 === preg_match(self::CSRF_PORT_TOKEN, $code) || 1 === preg_match(self::DECIDING_CALL, $code),
+            'a second source of the decision is flagged by one of the rules',
         );
     }
 
@@ -149,6 +189,10 @@ final class AccessDecisionSingleSourceTest extends TestCase
         yield 'container lookup' => ['<?php final class X { public function f($c): bool { return $c->get(AuthenticatorInterface::class)->check(); } }'];
 
         yield 'intersection type' => ['<?php final class X { public function __construct(private CapabilityCheckerInterface&\Countable $a) {} }'];
+
+        yield 'csrf verifier port' => ['<?php final class X { public function __construct(private CsrfTokenVerifierInterface $v) {} }'];
+
+        yield 'untyped csrf call' => ['<?php final class X { public function f($v, $r): bool { return $v->isRequestValid($r, \'middag\'); } }'];
 
         yield 'untyped call' => ['<?php final class X { public function f($a): bool { $x = $a; return $x?->isGranted(1); } }'];
     }

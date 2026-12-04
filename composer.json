@@ -61,6 +61,8 @@
     "symfony/property-info": "^7.4 || ^8.1",
     "symfony/psr-http-message-bridge": "^7.4 || ^8.1",
     "symfony/routing": "^7.4 || ^8.1",
+    "symfony/security-core": "^7.4 || ^8.1",
+    "symfony/security-csrf": "^7.4 || ^8.1",
     "symfony/serializer": "^7.4 || ^8.1",
     "symfony/translation-contracts": "^3.0",
     "symfony/uid": "^7.4 || ^8.1",

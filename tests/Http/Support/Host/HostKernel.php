@@ -13,11 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Support\Host;
 
 use Closure;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Psr15\Psr15RequestHandler;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Tests\Http\Support\AccessBootCheck;
+use Middag\Framework\Tests\Http\Support\StubCsrfVerifier;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -87,6 +89,8 @@ final readonly class HostKernel
         if ($configure instanceof Closure) {
             $configure($container);
         }
+
+        StubCsrfVerifier::bindWhenMissing($container, AuthenticatorInterface::class);
 
         KernelPasses::register($container, FrameworkDefaults::register($container));
 

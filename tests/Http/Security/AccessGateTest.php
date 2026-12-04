@@ -21,18 +21,22 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirements;
 use Middag\Framework\Http\Security\AccessSource;
+use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
+use Middag\Framework\Tests\Http\Support\StubCsrfVerifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
 use RuntimeException;
+use Stringable;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * The one function that decides access: login, then capability. The first
- * check that fails ends the decision, and no missing or failing port grants.
+ * The one function that decides access: login, then capability, then CSRF. The
+ * first check that fails ends the decision, and no missing or failing port grants.
  *
  * @internal
  */
@@ -170,6 +174,121 @@ final class AccessGateTest extends TestCase
         // The two pairs that agree are built.
         self::assertTrue((new AccessGate(new StubAuthenticator(true), null, AccessDefault::RequireLogin))->hasAuthenticator());
         self::assertFalse((new AccessGate(null, null, AccessDefault::Public))->hasAuthenticator());
+    }
+
+    #[Test]
+    public function loginThenCapabilityThenCsrf(): void
+    {
+        $verifier = new StubCsrfVerifier(false);
+        $post = Request::create('/', 'POST');
+        $requirements = $this->declared('a:view');
+
+        // Not logged in: login is refused before the checker or the verifier is asked.
+        $checker = new StubCapabilityChecker([]);
+        $gate = new AccessGate(new StubAuthenticator(false), $checker, AccessDefault::RequireLogin, null, $verifier);
+        self::assertSame(AccessOutcome::LoginRequired, $gate->decide($requirements, $post));
+
+        // Logged in without the capability: denied before the verifier is asked.
+        $gate = new AccessGate(new StubAuthenticator(true), $checker, AccessDefault::RequireLogin, null, $verifier);
+        self::assertSame(AccessOutcome::CapabilityDenied, $gate->decide($requirements, $post));
+        self::assertSame([], $verifier->checked, 'the verifier is not asked while login or a capability fails');
+
+        // Login and capability pass: the verifier decides.
+        $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, null, $verifier);
+        self::assertSame(AccessOutcome::CsrfRejected, $gate->decide($requirements, $post));
+        self::assertSame(['middag'], $verifier->checked);
+
+        $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, null, new StubCsrfVerifier(true));
+        self::assertSame(AccessOutcome::Granted, $gate->decide($requirements, $post));
+    }
+
+    #[Test]
+    public function csrfUsesTheTokenIdOfTheRoute(): void
+    {
+        $verifier = new StubCsrfVerifier(true);
+        $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, null, $verifier);
+
+        $gate->decide($this->declared('a:view')->withCsrf(false, 'delete_user'), Request::create('/', 'POST'));
+        $gate->decide(AccessRequirements::undeclared(), Request::create('/', 'POST'));
+
+        self::assertSame(['delete_user', 'middag'], $verifier->checked);
+    }
+
+    #[Test]
+    public function csrfStillAppliesToARouteThatIsPublicByOptOut(): void
+    {
+        $post = Request::create('/hook', 'POST');
+        $gate = new AccessGate(new StubAuthenticator(false), null, AccessDefault::RequireLogin, null, new StubCsrfVerifier(false));
+
+        self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::optOut(), $post), 'public does not mean exempt');
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::optOut()->withCsrf(true, 'middag'), $post), 'only #[Csrf(disabled: true)] exempts');
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::optOut(), Request::create('/hook', 'GET')), 'a safe request needs no token');
+    }
+
+    #[Test]
+    public function aMissingVerifierWithAnAuthenticatorRejectsUnsafeMethods(): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $levels = [];
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                $this->levels[] = (string) $level;
+            }
+        };
+        $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, $logger);
+
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::undeclared(), Request::create('/', $method)), $method);
+        }
+
+        self::assertSame(['critical', 'critical', 'critical', 'critical'], $logger->levels);
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared(), Request::create('/', 'GET')), 'a safe method still passes');
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared()->withCsrf(true, 'middag'), Request::create('/', 'POST')), 'an opted-out route too');
+    }
+
+    #[Test]
+    public function aThrowingVerifierRefuses(): void
+    {
+        $verifier = new class implements CsrfTokenVerifierInterface {
+            public function getToken(Request $request, string $tokenId): string
+            {
+                throw new RuntimeException('down');
+            }
+
+            public function isRequestValid(Request $request, string $tokenId): bool
+            {
+                throw new RuntimeException('down');
+            }
+        };
+        $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, null, $verifier);
+
+        self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::undeclared(), Request::create('/', 'POST')));
+    }
+
+    #[Test]
+    public function csrfAppliesWithAnAuthenticatorOrASession(): void
+    {
+        self::assertTrue(AccessGate::csrfApplies(true, false));
+        self::assertTrue(AccessGate::csrfApplies(false, true));
+        self::assertTrue(AccessGate::csrfApplies(true, true));
+        self::assertFalse(AccessGate::csrfApplies(false, false));
+
+        $post = Request::create('/', 'POST');
+        $verifier = new StubCsrfVerifier(false);
+
+        $withAuthenticator = new AccessGate(new StubAuthenticator(true), null, AccessDefault::RequireLogin, null, $verifier);
+        $withSession = new AccessGate(null, null, AccessDefault::Public, null, $verifier, true);
+        $neither = new AccessGate(null, null, AccessDefault::Public, null, $verifier);
+
+        self::assertTrue($withAuthenticator->appliesCsrf());
+        self::assertTrue($withSession->appliesCsrf());
+        self::assertFalse($neither->appliesCsrf());
+
+        self::assertSame(AccessOutcome::CsrfRejected, $withAuthenticator->decide(AccessRequirements::undeclared(), $post));
+        self::assertSame(AccessOutcome::CsrfRejected, $withSession->decide(AccessRequirements::undeclared(), $post), 'a session alone is enough');
+        self::assertSame(AccessOutcome::Granted, $neither->decide(AccessRequirements::undeclared(), $post), 'no authenticator and no session: no CSRF step');
     }
 
     private function declared(string ...$keys): AccessRequirements

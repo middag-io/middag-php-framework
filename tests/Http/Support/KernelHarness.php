@@ -202,6 +202,8 @@ final class KernelHarness
             }
         }
 
+        StubCsrfVerifier::bindWhenMissing($container, AuthenticatorInterface::class);
+
         KernelPasses::register($container);
 
         if (!$this->accessBootCheck) {

@@ -343,7 +343,7 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 
 | Clause | Test | State |
 |---|---|---|
-| One function decides, in the order login, capability, CSRF | tests/Http/Security/AccessGateTest (loginThenCapabilityThenCsrf) | planned |
+| One function decides, in the order login, capability, CSRF | tests/Http/Security/AccessGateTest (loginThenCapabilityThenCsrf) | implemented |
 | An anonymous caller never reaches a capability or CSRF refusal | tests/Http/Security/AccessGateTest (anAnonymousCallerGetsLoginRequiredBeforeAnyOtherCheck) | implemented |
 | Every pair of authenticator, declaration and caller gets the expected status | tests/Http/Security/AccessDefaultMatrixTest (everyRowOfTheMatrixAnswersItsStatus) | implemented |
 | With an authenticator, a route without `#[Auth]` requires login | tests/Http/EventListener/RouteAccessListenerTest (anUndeclaredRouteRequiresLoginWithAnAuthenticator) | implemented |
@@ -367,9 +367,9 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | Boot fails for `#[Auth]` without an authenticator, and the message names the route and the class | tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest (theBootThrowsAndNamesTheRouteAndTheClass) | implemented |
 | Boot fails for `#[Auth]` without an authenticator | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutAnAuthenticator) | implemented |
 | Boot fails for a capability without a checker | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACapabilityChecker) | implemented |
-| Boot fails for an authenticator without a CSRF verifier | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACsrfVerifier) | planned |
+| Boot fails for an authenticator without a CSRF verifier | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACsrfVerifier) | implemented |
 | A capability the host does not know gives 403, never 200 and never 500 | tests/Conformance/UnknownCapabilityDeniesTest | implemented |
-| Only the gate calls the authenticator and the capability checker | tests/Architecture/AccessDecisionSingleSourceTest | implemented |
+| Only the gate calls the authenticator, capability checker and CSRF verifier | tests/Architecture/AccessDecisionSingleSourceTest | implemented |
 | `#[Auth(login)]` without an authenticator fails closed at runtime | tests/Http/EventListener/RouteAccessListenerTest (aMissingAuthenticatorAnswers401AndNeverGrants) | implemented |
 | A missing checker denies at runtime | tests/Http/Security/AccessGateTest (aMissingCheckerDenies) | implemented |
 | A gate assembled by hand refuses a default that disagrees with the authenticator | tests/Http/Security/AccessGateTest (aDisagreeingPairIsRefusedAtConstruction) | implemented |
@@ -378,12 +378,12 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | A static action reached as a first-class callable or `Closure::fromCallable()` reads as the array form, through the called class | tests/Http/Security/StaticCallableAccessTest (everyFormReadsAsTheArrayForm) | implemented |
 | `Public` with an authenticator, or `RequireLogin` without one, fails the boot | tests/Http/DependencyInjection/AccessConfigurationPassTest (anAccessDefaultThatDisagreesWithTheAuthenticatorFails) | implemented |
 | The standalone capability checker denies what it cannot evaluate | tests/Http/Auth/SessionCapabilityCheckerTest (deniesDefinitionClassNullScopeAndNonSystemScope) | implemented |
-| Login and logout rotate the session and the CSRF token | tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (loginMigratesAndLogoutInvalidates) | planned |
-| CSRF is checked in the gate with the route's token id | tests/Http/Security/AccessGateTest (csrfUsesTheTokenIdOfTheRoute) | planned |
-| CSRF still applies to a route that is public by `#[Auth(login: false)]` | tests/Http/Security/AccessGateTest (csrfStillAppliesToARouteThatIsPublicByOptOut) | planned |
-| An authenticator with no verifier refuses an unsafe method and logs at `critical` | tests/Http/Security/AccessGateTest (aMissingVerifierWithAnAuthenticatorRejectsUnsafeMethods) | planned |
-| `csrfApplies()` is true for an authenticator or a session and is the one condition | tests/Http/Security/AccessGateTest (csrfAppliesWithAnAuthenticatorOrASession) | planned |
-| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | tests/Integration/CsrfWithoutAuthenticatorTest | planned |
+| Login and logout rotate the session and the CSRF token | tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (loginMigratesTheSessionAndClearsTheTokens, logoutInvalidatesTheSessionAndClearsTheTokens) | implemented |
+| CSRF is checked in the gate with the route's token id | tests/Http/Security/AccessGateTest (csrfUsesTheTokenIdOfTheRoute) | implemented |
+| CSRF still applies to a route that is public by `#[Auth(login: false)]` | tests/Http/Security/AccessGateTest (csrfStillAppliesToARouteThatIsPublicByOptOut) | implemented |
+| An authenticator with no verifier refuses an unsafe method and logs at `critical` | tests/Http/Security/AccessGateTest (aMissingVerifierWithAnAuthenticatorRejectsUnsafeMethods) | implemented |
+| `csrfApplies()` is true for an authenticator or a session and is the one condition | tests/Http/Security/AccessGateTest (csrfAppliesWithAnAuthenticatorOrASession) | implemented |
+| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | tests/Integration/CsrfWithoutAuthenticatorTest | implemented |
 | 401 carries `WWW-Authenticate` | tests/Http/EventListener/RouteAccessListenerTest (the401CarriesTheChallenge) | implemented |
 | Unauthenticated JSON request gets 401 | tests/Http/AuthGateTest (unauthenticatedJsonRequestGets401) | coded |
 | Browser login redirect is 303 and uses the base path | tests/Http/EventListener/RouteAccessListenerTest (theLoginRedirectIs303UnderTheBasePath) | implemented |
@@ -401,7 +401,7 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | `CommandSerializer` rejects an id that is not `null`, int or non-empty string | tests/Bus/CommandSerializerTest (testUserContextIdOfAnotherTypeIsRejected) | implemented |
 | A command with an int id and one with a UUID cross a transport with the same type and value; `''`, an array and a float are rejected | tests/Bus/UserIdRoundTripTest | implemented |
 | The route report lists the routes whose access changes | tests/Http/Console/RoutesAccessCommandTest (changedListsRoutesWithDefaultSource) | implemented |
-| The report has a `csrf` column and `--strict` prints the exempt routes | tests/Http/Console/RoutesAccessCommandTest (theReportShowsCsrfStateAndStrictListsExemptRoutes) | planned |
+| The report has a `csrf` column and `--strict` prints the exempt routes | tests/Http/Console/RoutesAccessCommandTest (theCsrfColumnIsCheckedExemptOrNone, strictPrintsTheExemptRoutesAndDoesNotFailForThem) | implemented |
 | The conformance kit passes on the standalone ports (`Http\Security\Conformance\AccessConformanceTestCase`, FW-024) | tests/Conformance/AccessDefaultsTest | implemented |
 | The kit is autoloadable, not in `autoload-dev` | tests/Architecture/ConformanceKitLayoutTest (FW-024) | implemented |
 | The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | implemented |

@@ -24,6 +24,15 @@ namespace Middag\Framework\Http\Security;
  */
 final readonly class RouteAccessRow
 {
+    /** The route's CSRF token is checked by the gate. */
+    public const string CSRF_CHECKED = 'checked';
+
+    /** The route opted out with `#[Csrf(disabled: true)]`. */
+    public const string CSRF_EXEMPT = 'exempt';
+
+    /** No CSRF step applies: no authenticator and no session is bound. */
+    public const string CSRF_NONE = 'none';
+
     /**
      * @param list<string> $methods
      * @param list<string> $capabilities
@@ -36,6 +45,7 @@ final readonly class RouteAccessRow
         public string $access,
         public string $source,
         public array $capabilities,
+        public string $csrf = self::CSRF_NONE,
     ) {}
 
     /**
@@ -47,8 +57,13 @@ final readonly class RouteAccessRow
         return 'default' === $this->source;
     }
 
+    public function isCsrfExempt(): bool
+    {
+        return self::CSRF_EXEMPT === $this->csrf;
+    }
+
     /**
-     * @return array{name: string, path: string, methods: list<string>, action: string, access: string, source: string, capabilities: list<string>}
+     * @return array{name: string, path: string, methods: list<string>, action: string, access: string, source: string, capabilities: list<string>, csrf: string}
      */
     public function toArray(): array
     {
@@ -60,6 +75,7 @@ final readonly class RouteAccessRow
             'access' => $this->access,
             'source' => $this->source,
             'capabilities' => $this->capabilities,
+            'csrf' => $this->csrf,
         ];
     }
 }

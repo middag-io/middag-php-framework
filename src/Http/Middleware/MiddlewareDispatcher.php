@@ -24,10 +24,10 @@ use Psr\Http\Server\RequestHandlerInterface;
  * Composes a stack of {@see MiddlewareInterface} in front of an inner
  * {@see RequestHandlerInterface} (the {@see Psr15RequestHandler} over Symfony's
  * `HttpKernel`). Each middleware wraps the next; the innermost delegate is the kernel. This is
- * the seam the framework's "PSR-15" branding always implied but never shipped —
- * cross-cutting concerns (session start, auth gate, CSRF, flash sharing,
- * logging) now have somewhere to live instead of being copy-pasted into every
- * controller.
+ * the PSR-15 seam of the edge: a product's own cross-cutting concerns (for
+ * example request logging or a body parser) live here, in front of the kernel.
+ * Session, flash, access and CSRF are listeners on Symfony's kernel, not
+ * middleware.
  *
  * Itself a {@see RequestHandlerInterface}, so it is a drop-in replacement for
  * the bare handler and re-entrant for sub-requests: each {@see self::handle()}

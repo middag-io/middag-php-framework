@@ -14,8 +14,6 @@ namespace Middag\Framework\Tests\Http\Controller;
 
 use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
-use Middag\Framework\Http\Session\ArraySession;
-use Middag\Framework\Http\Session\FlashBag;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
@@ -25,7 +23,10 @@ use RuntimeException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
@@ -254,24 +255,49 @@ final class AbstractControllerTest extends TestCase
     }
 
     #[Test]
-    public function flashDelegatesToABoundBag(): void
+    public function flashWritesToTheFlashBagOfTheRequestsSession(): void
     {
-        $bag = new FlashBag(new ArraySession());
+        $session = new Session(new MockArraySessionStorage());
         $controller = new AbstractControllerTestController();
-        $controller->setContainer($this->container([FlashBag::class => $bag]));
+        $controller->setContainer($this->container([RequestStack::class => $this->stackWithSession($session)]));
         $controller->exposeFlash('success', 'Saved.');
+        $controller->exposeFlash('success', 'Again.');
 
-        $this->assertSame(['success' => 'Saved.'], $bag->pull());
+        $this->assertSame(['success' => ['Saved.', 'Again.']], $session->getFlashBag()->all());
     }
 
     #[Test]
-    public function flashWithoutABagThrowsALogicException(): void
+    public function flashWithoutASessionThrowsALogicException(): void
     {
-        $noBag = new AbstractControllerTestController();
-        $noBag->setContainer($this->container());
+        $stack = new RequestStack();
+        $stack->push(new Request());
+
+        $noSession = new AbstractControllerTestController();
+        $noSession->setContainer($this->container([RequestStack::class => $stack]));
 
         $this->expectException(LogicException::class);
-        $noBag->exposeFlash('success', 'Saved.');
+        $noSession->exposeFlash('success', 'Saved.');
+    }
+
+    #[Test]
+    public function flashWithoutARequestStackThrowsALogicException(): void
+    {
+        $noStack = new AbstractControllerTestController();
+        $noStack->setContainer($this->container());
+
+        $this->expectException(LogicException::class);
+        $noStack->exposeFlash('success', 'Saved.');
+    }
+
+    private function stackWithSession(Session $session): RequestStack
+    {
+        $request = new Request();
+        $request->setSession($session);
+
+        $stack = new RequestStack();
+        $stack->push($request);
+
+        return $stack;
     }
 
     private function urlGenerator(): UrlGeneratorInterface

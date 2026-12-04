@@ -24,4 +24,6 @@ enum AccessOutcome
     case LoginRequired;
 
     case CapabilityDenied;
+
+    case CsrfRejected;
 }
