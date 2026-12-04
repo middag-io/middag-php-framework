@@ -17,8 +17,8 @@ host entry          Request built once (the only place that reads the globals)
 kernel.request      debug mark -> CORS preflight -> default locale -> router -> locale
                     (a response set here skips everything up to kernel.response)
 controller          Symfony's controller resolver, over the controller locator
-kernel.controller   access gate -> route middleware before() -> adapter listeners
-                    -> controller lifecycle (setRequest)
+kernel.controller   access gate -> setRequest + preHandle() -> route middleware
+                    before() -> adapter listeners -> setRequest (other handlers)
 arguments           Symfony's ArgumentResolver, with the framework's value resolvers
 kernel.controller_arguments   #[Cache] 304 -> #[Map*] payload resolver
 action              the controller runs
@@ -64,10 +64,11 @@ resolver and stays a 500.
 
 | Priority | Piece | What it does |
 |---|---|---|
-| 128 | `RouteAccessListener` | the gate: login, capability and CSRF. It fails closed: `#[Auth(login)]` without an authenticator is a 401. It refuses through `RefuseController`, so the action's arguments are never resolved and later listeners do not run |
+| 128 | `RouteAccessListener` | the gate checks login. It fails closed: `#[Auth(login)]` without an authenticator is a 401. It forwards the `#[Auth]` of the action to the controller (`setRequireLogin()`, `setRequireCapabilities()`). It refuses through `RefuseController`, so the action's arguments are never resolved and later listeners do not run. Until the access lot, the capability check comes through `preHandle()` (next row); the access lot moves capability and CSRF into the gate |
+| 96 | `ControllerLifecycleListener::preHandle` | a `ControllerInterface` gets the request (`setRequest()`) and then `preHandle()`, before the route middleware, as the earlier kernel did. A host controller base checks the forwarded capabilities there; a `preHandle()` that throws refuses the request before any middleware, argument or action. The access lot removes `preHandle()` from the generic contract and this call together |
 | 64 | `RouteMiddlewareListener::before` | route middleware, first phase: `before()` outermost first, the first `Response` refuses the request |
-| 63 and below | adapter listeners | the extension point of a host adapter: a platform check (a CSRF opt-out, a nonce, `preHandle()` of the host's controller) registered with the tag of the event dispatcher. Priority 64 and above is reserved and refused when the container compiles |
-| 40 | `ControllerLifecycleListener` | hands the request to the controller (`setRequest()`) |
+| 63 and below | adapter listeners | the extension point of a host adapter: a platform check (a CSRF opt-out, a nonce) registered with the tag of the event dispatcher. Priority 64 and above is reserved and refused when the container compiles. An adapter listener that needs the request set on the controller runs below priority 40 |
+| 40 | `ControllerLifecycleListener` | hands the request (`setRequest()`) to a `RequestHandlingInterface` that did not get it at 96 |
 | -10000 | `ControllerAttributesListener` (8.x) | dispatches per-attribute events |
 
 ### Arguments
@@ -123,7 +124,9 @@ same on both lines so the headers are too.
 ### kernel.finish_request and kernel.terminate
 
 `kernel.finish_request` restores the parent request's locale and router context
-after a sub-request. `kernel.terminate` is dispatched only when the host calls
+after a sub-request, and `ControllerLifecycleListener::restore` gives a shared
+controller that the sub-request reached the parent request back
+(`setRequest()`). `kernel.terminate` is dispatched only when the host calls
 `HttpKernel::terminate()` after it emitted the response; `handle()` never does
 it, and neither does `Psr15RequestHandler`.
 

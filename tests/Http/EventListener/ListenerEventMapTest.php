@@ -84,6 +84,10 @@ final class ListenerEventMapTest extends TestCase
 
         yield 'lifecycle' => [ControllerLifecycleListener::class, KernelEvents::CONTROLLER, '__invoke', 40];
 
+        yield 'lifecycle preHandle' => [ControllerLifecycleListener::class, KernelEvents::CONTROLLER, 'preHandle', 96];
+
+        yield 'lifecycle restore' => [ControllerLifecycleListener::class, KernelEvents::FINISH_REQUEST, 'restore', 0];
+
         yield 'middleware before' => [RouteMiddlewareListener::class, KernelEvents::CONTROLLER, 'before', 64];
 
         yield 'middleware after' => [RouteMiddlewareListener::class, KernelEvents::RESPONSE, 'after', 64];

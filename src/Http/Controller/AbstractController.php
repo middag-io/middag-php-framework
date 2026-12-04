@@ -143,10 +143,14 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
     /**
      * Host extension point: runs before every route-matched action.
      *
-     * The kernel calls it after the route's auth flags are applied and before
-     * the action's arguments are resolved. Empty by default; a host adapter
-     * overrides it to run its own checks (login, capabilities, CSRF) or to call
-     * {@see self::handle()}.
+     * The kernel calls it on `kernel.controller` at priority 96, after the
+     * access gate has checked login and forwarded the route's `#[Auth]`
+     * (`setRequireLogin()`, `setRequireCapabilities()`), and before the route
+     * middleware and the action's arguments. Empty by default; a host adapter
+     * overrides it to check the forwarded capabilities and its own platform
+     * rules, or to call {@see self::handle()}. A throw refuses the request.
+     * Until the access lot moves the capability check into the gate, a host
+     * that declares `#[Auth(capabilities: ...)]` relies on this check.
      */
     public function preHandle(): void {}
 

@@ -12,11 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\EventListener;
 
+use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Middleware;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Controller\AbstractController;
+use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\Middleware\AbstractRouteMiddleware;
@@ -44,6 +46,7 @@ use Symfony\Component\Routing\RouteCollection;
  */
 #[CoversClass(RouteAccessListener::class)]
 #[CoversClass(RouteMiddlewareListener::class)]
+#[CoversClass(ControllerLifecycleListener::class)]
 final class RouteAccessOrderTest extends TestCase
 {
     /** @var list<string> */
@@ -85,14 +88,49 @@ final class RouteAccessOrderTest extends TestCase
         self::assertSame(['middleware:before', 'service:construct', 'action'], self::$log);
     }
 
-    private function dispatch(?AuthenticatorInterface $authenticator): ResponseInterface
+    #[Test]
+    public function aLoggedInUserWithoutTheCapabilityIsRefusedByPreHandleBeforeAnyMiddleware(): void
+    {
+        $session = new ArraySession();
+        $authenticator = new SessionAuthenticator($session);
+        $authenticator->login(1);
+
+        $response = $this->dispatch($authenticator, CapabilityOrderController::class);
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame(['preHandle:admin:everything'], self::$log, 'preHandle ran with the declared capability; no middleware, no service, no action');
+    }
+
+    #[Test]
+    public function aLoggedInUserWithTheCapabilityGetsPreHandleThenMiddlewareThenArgumentThenAction(): void
+    {
+        $session = new ArraySession();
+        $authenticator = new SessionAuthenticator($session);
+        $authenticator->login(1);
+
+        CapabilityOrderController::$granted = ['admin:everything'];
+
+        try {
+            $response = $this->dispatch($authenticator, CapabilityOrderController::class);
+        } finally {
+            CapabilityOrderController::$granted = [];
+        }
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(['preHandle:admin:everything', 'middleware:before', 'service:construct', 'action'], self::$log);
+    }
+
+    /**
+     * @param class-string $controller
+     */
+    private function dispatch(?AuthenticatorInterface $authenticator, string $controller = AccessOrderController::class): ResponseInterface
     {
         $routes = new RouteCollection();
-        $routes->add('gated', new Route('/gated', ['_controller' => [AccessOrderController::class, 'show']]));
+        $routes->add('gated', new Route('/gated', ['_controller' => [$controller, 'show']]));
 
         $kernel = ContainerKernel::build(
             $routes,
-            [AccessOrderController::class],
+            [$controller],
             services: [AccessOrderMiddleware::class, AccessOrderService::class],
             instances: $authenticator instanceof AuthenticatorInterface ? [AuthenticatorInterface::class => $authenticator] : [],
         );
@@ -132,6 +170,45 @@ final class AccessOrderMiddleware extends AbstractRouteMiddleware
 #[Middleware(AccessOrderMiddleware::class)]
 final class AccessOrderController extends AbstractController
 {
+    public function show(AccessOrderService $service): JsonResponse
+    {
+        RouteAccessOrderTest::$log[] = 'action';
+
+        return new JsonResponse(['ok' => true]);
+    }
+}
+
+/**
+ * A host controller base as it stands until the access lot: the gate forwards
+ * the capabilities of `#[Auth]` through `setRequireCapabilities()` and
+ * `preHandle()` checks them.
+ *
+ * @internal
+ */
+#[Auth(capabilities: ['admin:everything'])]
+#[Middleware(AccessOrderMiddleware::class)]
+final class CapabilityOrderController extends AbstractController
+{
+    /** @var list<string> */
+    public static array $granted = [];
+
+    /** @var array<int, string> */
+    private array $required = [];
+
+    public function setRequireCapabilities(array $capabilities, string $context = 'system', int $instanceId = 0): void
+    {
+        $this->required = $capabilities;
+    }
+
+    public function preHandle(): void
+    {
+        RouteAccessOrderTest::$log[] = 'preHandle:' . implode(',', $this->required);
+
+        if (array_diff($this->required, self::$granted) !== []) {
+            throw new MiddagAuthorizationException('Missing capability.');
+        }
+    }
+
     public function show(AccessOrderService $service): JsonResponse
     {
         RouteAccessOrderTest::$log[] = 'action';

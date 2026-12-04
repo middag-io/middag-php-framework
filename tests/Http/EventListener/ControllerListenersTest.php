@@ -30,6 +30,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ControllerResolver;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\Event\FinishRequestEvent;
 use Symfony\Component\HttpKernel\Exception\ControllerDoesNotReturnResponseException;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -168,6 +169,40 @@ final class ControllerListenersTest extends TestCase
         self::assertSame([], (new ArgumentResolver())->getArguments(Request::create('/'), $controller), 'the original action argument is never resolved');
     }
 
+    #[Test]
+    public function aSharedControllerGetsTheParentRequestBackWhenASubRequestFinishes(): void
+    {
+        $controller = new LifecycleRecordingController();
+        $listener = new ControllerLifecycleListener();
+        $kernel = new HttpKernel(new EventDispatcher(), new ControllerResolver(), null, new ArgumentResolver());
+        $parent = Request::create('/parent');
+        $child = Request::create('/child');
+
+        $listener(new ControllerEvent($kernel, [$controller, 'action'], $parent, HttpKernelInterface::MAIN_REQUEST));
+        $listener(new ControllerEvent($kernel, [$controller, 'action'], $child, HttpKernelInterface::SUB_REQUEST));
+        self::assertSame($child, $controller->request);
+
+        $listener->restore(new FinishRequestEvent($kernel, $child, HttpKernelInterface::SUB_REQUEST));
+
+        self::assertSame($parent, $controller->request);
+    }
+
+    #[Test]
+    public function aNewMainRequestIsNotRestoredToTheOneBefore(): void
+    {
+        $controller = new LifecycleRecordingController();
+        $listener = new ControllerLifecycleListener();
+        $kernel = new HttpKernel(new EventDispatcher(), new ControllerResolver(), null, new ArgumentResolver());
+        $first = Request::create('/first');
+        $second = Request::create('/second');
+
+        $listener(new ControllerEvent($kernel, [$controller, 'action'], $first, HttpKernelInterface::MAIN_REQUEST));
+        $listener(new ControllerEvent($kernel, [$controller, 'action'], $second, HttpKernelInterface::MAIN_REQUEST));
+        $listener->restore(new FinishRequestEvent($kernel, $second, HttpKernelInterface::MAIN_REQUEST));
+
+        self::assertSame($second, $controller->request);
+    }
+
     private function handleResult(callable $controller): Response
     {
         $builder = (new KernelBuilder())->route('x', '/x', Closure::fromCallable($controller))->withViewListener();
@@ -180,5 +215,27 @@ final class ControllerListenersTest extends TestCase
         $kernel = new HttpKernel(new EventDispatcher(), new ControllerResolver(), null, new ArgumentResolver());
 
         return new ControllerEvent($kernel, $controller, Request::create('/'), HttpKernelInterface::MAIN_REQUEST);
+    }
+}
+
+/**
+ * @internal
+ */
+final class LifecycleRecordingController implements RequestHandlingInterface
+{
+    public ?Request $request = null;
+
+    public function setRequest(Request $request): void
+    {
+        $this->request = $request;
+    }
+
+    public function preHandle(): void {}
+
+    public function handle(): void {}
+
+    public function action(): Response
+    {
+        return new Response('ok');
     }
 }

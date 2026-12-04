@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
-use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\Routing\RouteMiddlewareStack;
 use Middag\Framework\Http\Session\ArraySession;
@@ -30,8 +29,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\HttpKernel\Event\ControllerEvent;
-use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -334,31 +331,9 @@ final class KernelResponseFinalizationTest extends TestCase
                         ->setPublic(true);
                     $container->set(AuthenticatorInterface::class, $authenticator);
                 }
-
-                // The adapter seam: a host listener below the reserved range calls preHandle().
-                $container->register(PreHandleListener::class, PreHandleListener::class)
-                    ->addTag('kernel.event_listener', ['event' => KernelEvents::CONTROLLER, 'priority' => 30]);
             },
         );
 
         return $host->handle($request);
-    }
-}
-
-/**
- * What a host adapter does below the reserved range: run `preHandle()` of the
- * controller about to be called.
- *
- * @internal
- */
-final class PreHandleListener
-{
-    public function __invoke(ControllerEvent $event): void
-    {
-        $controller = $event->getController();
-
-        if (is_array($controller) && $controller[0] instanceof AbstractController) {
-            $controller[0]->preHandle();
-        }
     }
 }
