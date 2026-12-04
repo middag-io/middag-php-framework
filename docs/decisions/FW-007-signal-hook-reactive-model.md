@@ -120,7 +120,7 @@ public static function dispatch(object $event, ?string $eventName = null): objec
 ```
 
 - The signature is the one of `Symfony\Contracts\EventDispatcher\EventDispatcherInterface::dispatch()`.
-- An adapter implements it as `EventDispatcherRegistrar::resolve(self::container())->dispatch($event, $eventName)`.
+- An adapter implements it as `EventDispatcherRegistrar::resolve(static::container())->dispatch($event, $eventName)`, called on the product's own kernel class, so the container is the product's (FW-016, kernel slot).
 - It does not wrap exceptions. A listener exception reaches the caller with its own type and trace. There is no `try/catch` and no `RuntimeException`.
 - When the dispatcher is missing, the failure is the loud one of `resolve()`, and the message names the registrar.
 - The static entry point is a bounded exception to FW-016: host callbacks (a Moodle `lib.php` function, a WordPress hook callback) cannot receive an injected dispatcher.

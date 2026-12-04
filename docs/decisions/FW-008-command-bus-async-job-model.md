@@ -6,8 +6,8 @@ last-updated: 2026-12-04
 lang: en
 domains: [framework, bus]
 deciders: [leadership]
-decision: 'One Symfony Messenger bus assembled by definitions that mirror FrameworkBundle, handlers by #[AsMessageHandler], routing by #[AsMessage(transport:)], the Symfony Worker built by a framework factory with the official listeners plus one idle-stop listener, a serializer that keeps the payload contract, host tasks that never rethrow except when the retry or failure send fails, and symfony/scheduler driven by #[RecurringCommand].'
-related: [FW-007, FW-012, FW-015, FW-017, FW-022, FW-023, FW-024, FW-025]
+decision: 'One Symfony Messenger bus assembled by definitions that mirror FrameworkBundle, handlers by #[AsMessageHandler], routing by #[AsMessage(transport:)], the Symfony Worker built by a framework factory with the official listeners plus one idle-stop listener, a serializer that keeps the payload contract, host tasks that never rethrow except when the retry or failure send fails or the product cannot boot, and symfony/scheduler driven by #[RecurringCommand].'
+related: [FW-007, FW-012, FW-015, FW-016, FW-017, FW-022, FW-023, FW-024, FW-025]
 enforced_by:
   mdgstan: []
   docs: [docs-middag-dev:docs/framework/reference/command-bus.md]
@@ -127,6 +127,8 @@ The default middleware stack of a bus, in this order, is the one FrameworkBundle
 8. `send_message` (`allowNoSenders = true`)
 9. `handle_message` (`allowNoHandlers = false`)
 
+An adapter adds a middleware by defining `messenger.middleware.<id>` and inserting `['id' => '<id>']` into the `messenger.bus.default.middleware` parameter, between `failed_message_processing_middleware` and `send_message`, where FrameworkBundle puts a configured middleware, after `MessengerConfigurator::configure()` and before `MessengerPass` reads it. That is the extension point for adapters; `BusOptions` has no middleware hook.
+
 A message with no route is handled inline: that is the sync path. 8.1 passes the `handle_message` argument by key `index_1`, because its constructor has the clock as the third argument; 7.4 passes it by position. The configurator picks the form by class check.
 
 `MessageBusFactory` is the same stack assembled in plain PHP, for code that has no compiled container. Its signature is `create(HandlersLocatorInterface $handlers, ?SendersLocatorInterface $senders = null, ?EventDispatcherInterface $dispatcher = null, iterable $middleware = []): Symfony\Component\Messenger\MessageBus`. It passes the dispatcher to `SendMessageMiddleware` and omits that middleware when there are no senders. The compiled container never calls it.
@@ -230,20 +232,21 @@ A host (Moodle, WordPress) has its own queue and its own task runner. It plugs i
    - rejects an undecodable row itself, logs it with the transport name and row id, and does not yield it;
    - never calls `exit` or throws out of `get()` for a row-level problem;
    - when the retry or failure send throws, the row is not acked and becomes due again; the exception ends the tick.
-3. **Host task base.** A task that carries one envelope (Moodle `adhoc_task`, an Action Scheduler action) runs `WorkerFactory::run()` over a receiver that yields that envelope once. **The task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered.**
+3. **Host task base.** A task that carries one envelope (Moodle `adhoc_task`, an Action Scheduler action) runs `WorkerFactory::run()` over a receiver that yields that envelope once. **The task never rethrows, except in two cases: when the retry or failure send fails, where the original stays unacknowledged and is redelivered, and when the host cannot boot the product before the Worker runs.**
    - `UnrecoverableMessageHandlingException` (alone or inside `HandlerFailedException`): `SendFailedMessageToFailureTransportListener` sends the envelope to the failure transport, and the task completes.
    - `RecoverableMessageHandlingException`, or any exception the retry strategy accepts: `SendFailedMessageForRetryListener` sends the envelope to the host transport again with `DelayStamp` and `RedeliveryStamp` (a new task), the `Worker` acks the original, and the task completes.
    - An exception the strategy refuses, or one raised once `max_retries` is spent: failure transport, and the task completes.
-   - If the retry or the failure transport cannot be written, the exception is not swallowed: it propagates as in Symfony's Worker, the original message is neither acked nor rejected, and it stays for redelivery. In a one-envelope host task that redelivery is the host's own retry of that task (the only case where the task rethrows), logged at critical level with the message class and the transport message id.
+   - If the retry or the failure transport cannot be written, the exception is not swallowed: it propagates as in Symfony's Worker, the original message is neither acked nor rejected, and it stays for redelivery. In a one-envelope host task that redelivery is the host's own retry of that task (the first of the two cases where the task rethrows), logged at critical level with the message class and the transport message id.
+   - **A host boot that fails is the second rethrow case.** Nothing was decoded, and there is no container, no logger from it and no failure transport, so the task rethrows the boot exception and logs one `critical` line through the fallback error-log logger (FW-015), built without the container, with the task id and the exception class. Within one process the adapter remembers the failed boot (FW-016), so later tasks of that product rethrow it without booting again and the `critical` line is written once. A boot failure of one product does not stop the tasks of another, because each task boots its own product's kernel. What happens next is the host's own behaviour: Moodle reschedules the adhoc task with the fail delay up to the host's own attempt limit. After the last attempt the task no longer runs and its row stays in the host queue until the host's failed-task retention ends (12 attempts and four weeks in Moodle 4.5; the adapter's record gives the numbers per version), so a boot failure that outlasts both loses the message, with no row in the failure transport. The message is not safe from a lasting boot failure.
 
-   Outside that case, the host's own retry (the Moodle fail delay) never fires and never duplicates Symfony's.
+   Outside those two cases, the host's own retry (the Moodle fail delay) never fires and never duplicates Symfony's.
 
 Both parts are proven by abstract test cases that the framework ships in its conformance kit (FW-024), in `Middag\Framework\Bus\Conformance`. Each has the factories a host fills in:
 
 | Kit class | Factories | Cases |
 |---|---|---|
 | `HostReceiverConformanceTestCase` | `createReceiver(): ReceiverInterface` over an empty host queue, `enqueue(Envelope $envelope, int $delayMs = 0): void`, `pendingCount(): int`, `insertUndecodableRow(): void` | drain and exit, a delayed message is not yielded early, retry through `WorkerFactory`, failure transport, poison row rejected and logged, `ack()` and `reject()` empty the queue |
-| `HostTaskFailureSemanticsConformanceTestCase` | `runTask(Envelope $envelope): void` (the host task over one envelope), `hostQueue(): list<Envelope>`, `failureTransport(): InMemoryTransport`, `retryStrategy(): RetryStrategyInterface` | the cases of the task base above: unrecoverable, recoverable, spent retries, plumbing failure: not acked, rethrown, redelivered; the task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered |
+| `HostTaskFailureSemanticsConformanceTestCase` | `runTask(Envelope $envelope): void` (the host task over one envelope), `runTaskWithFailingBoot(Envelope $envelope): void` (the same task over a product whose boot throws), `hostQueue(): list<Envelope>`, `failureTransport(): InMemoryTransport`, `retryStrategy(): RetryStrategyInterface` | the cases of the task base above: unrecoverable, recoverable, spent retries, plumbing failure: not acked, rethrown, redelivered; the task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered, or when the host boot fails |
 
 The framework runs them against fixtures in `tests/Conformance/` (`HostReceiverDefaultsTest`, `HostTaskFailureSemanticsDefaultsTest`); Moodle and WordPress extend them.
 
@@ -446,8 +449,10 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | `doctrine://` DSN built over the shared DBAL connection, tagged only when the packages exist | tests/Bus/Transport/DoctrineTransportFactoryTest (case `tagsTheFactoryOnlyWhenThePackagesExist`) | planned |
 | Host receiver drains and exits, retries and uses the failure transport (a `ListableReceiverInterface` registered under the alias the run uses), rejects a poison row | tests/Conformance/HostReceiverDefaultsTest | planned |
 | Host task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered: unrecoverable goes to the failure transport, recoverable is resent with `DelayStamp` and `RedeliveryStamp`, a failing retry or failure send is not acked, rethrown and redelivered | tests/Conformance/HostTaskFailureSemanticsDefaultsTest | planned |
+| A host boot that fails before the Worker runs is the second rethrow case: the task rethrows, writes one `critical` line through the fallback logger with the task id and the exception class, and does not touch the failure transport | tests/Conformance/HostTaskFailureSemanticsDefaultsTest (`aBootFailureRethrowsAndLogsCritical`) | planned |
 | Cron form dispatches the command at 03:00 on a `MockClock`; frequency form dispatches every hour; the catalog tells them apart | tests/Bus/RecurringCommandTest | planned |
 | Constructor validation, named arguments, missing required argument, invalid cron, decoration of an existing provider, provider id `middag.recurring_commands.<name>`, `#[RecurringCommand]` and `#[AsCronTask]` in one schedule | tests/Bus/RecurringCommandPassTest | planned |
+| A middleware id that an adapter inserts into `messenger.bus.default.middleware` before `MessengerPass` runs joins the default bus stack between `failed_message_processing_middleware` and `send_message` | tests/Bus/MessengerConfiguratorTest (`anAdapterMiddlewareInsertedBeforeMessengerPassJoinsTheStack`) | planned |
 | Catalog read API, `createCommand()`, `frequencySeconds()` for fixed and calendar intervals, `hasCron()` | tests/Bus/RecurringCommandCatalogTest | planned |
 | `#[AsCronTask]` and `#[AsPeriodicTask]` run a service call through `AddScheduleMessengerPass`; `transports` on a `CommandSerializer` transport fails the compile; a host adapter fails at boot on a `scheduler.task` tag | tests/Bus/AsCronTaskTest | planned |
 | Services reset between messages with the resetter of the installed line | tests/Bus/ServicesResetterWiringTest | planned |
@@ -458,8 +463,8 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 
 **middag-io/moodle**
 - Provides the host transport over `adhoc_task` as a Symfony `TransportInterface` and registers it as `messenger.transport.<name>`; `send()` maps `DelayStamp` to the next run time.
-- Provides the task base. It runs `WorkerFactory::run()` over a one-envelope receiver, never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered, and extends `HostTaskFailureSemanticsConformanceTestCase` and `HostReceiverConformanceTestCase`.
-- Maps `RecurringCommandCatalog` to the task rows that the plugin's hand-written `db/tasks.php` returns. No `db/*.php` file is generated, a declaration it cannot express throws when the row is built, and each task fires `$declaration->createCommand()` on the bus. It throws at boot when the container holds a `scheduler.task` tag.
+- Provides the task base. It runs `WorkerFactory::run()` over a one-envelope receiver, never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered, or when the host boot fails, and extends `HostTaskFailureSemanticsConformanceTestCase` and `HostReceiverConformanceTestCase`.
+- Maps each `#[RecurringCommand]` attribute to the task row that the plugin's hand-written `db/tasks.php` returns. The row is read from the attribute of the task's command class by reflection, with no container and no boot, because Moodle includes that file during install and upgrade. No `db/*.php` file is generated, a declaration it cannot express throws when the row is built, and each task dispatches the command its attribute declares on the bus. The rows are checked against `RecurringCommandCatalog` at compile time. It throws at boot when the container holds a `scheduler.task` tag.
 - Provides a durable failure transport (`ListableReceiverInterface`) and names it in `MessengerOptions::$failureTransport`.
 - Calls `MessengerDefinitions::register()` (which calls `MessengerAutoconfiguration::register()`), `MessengerConfigurator::configure()` and `KernelPasses::register()` on the builder it already owns. The Moodle database transport is not used: the host refuses `doctrine://`.
 - Uses `MessageBusInterface` from Symfony in its type hints.

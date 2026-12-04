@@ -62,6 +62,7 @@ final class StandaloneApp
         ?Cors $cors = null,                          // global CORS response headers, never a preflight
         ?RateLimitPolicy $rateLimit = new RateLimitPolicy(),
         SecurityHeaders $securityHeaders = new SecurityHeaders(),
+        ?InertiaConfiguration $inertia = null,      // Inertia pages; null renders none (FW-016)
     ): self;
 
     public function handle(Request $request): Response;       // kernel handle, catch on
@@ -71,6 +72,8 @@ final class StandaloneApp
     public function container(): Psr\Container\ContainerInterface; // public ids only
 }
 ```
+
+The `inertia` option is the one source of the Inertia configuration (FW-016, FW-006): an immutable `Middag\Framework\Http\Inertia\InertiaConfiguration` (bundle path or version, URL generator, HTML bootstrap, mount id, shared props as closures), registered as a service and read by `InertiaRequestListener`. With null, the listener is not registered and an `InertiaResponse` throws a `LogicException`. The composition calls no static Inertia seam at boot.
 
 `terminate()` dispatches `kernel.terminate`, which runs `HttpResetServicesListener` (FW-016), so request-scoped state such as the Inertia shared props does not pass to the next request. `run()` calls it after `send()`. A caller of `handle()`, such as a test or a long-running runtime, calls `terminate()` once per request.
 
@@ -139,6 +142,7 @@ The composition registers its listeners through the official tags (`kernel.event
 
 | Event | Priority | Listener | Defined in |
 |---|---|---|---|
+| `kernel.request` | 384 | `Http\Inertia\InertiaRequestListener` (only with the `inertia` option): resets and writes the Inertia configuration and shared props | FW-016, FW-001 |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (trusted hosts, trusted proxies) | Symfony |
 | `kernel.request` | 252 | `Http\EventListener\RateLimitListener` | this ADR |
 | `kernel.request` | 250 | `Http\EventListener\CorsListener::onRequest` (preflight, only for a route with `#[Cors]`) | this ADR |
@@ -148,6 +152,7 @@ The composition registers its listeners through the official tags (`kernel.event
 | `kernel.controller` | 128 | `RouteAccessListener`: login, then capability, then CSRF (inside the access gate) | FW-020, FW-021 |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` (the gate priority minus 10): shares the token after the gate accepted | FW-021 |
 | `kernel.controller` | 64 | route middleware, refusal phase | FW-001, FW-020 |
+| `kernel.view` | 8 | `Http\Inertia\InertiaRequestListener::onView` (only with the `inertia` option): builds the page for the recorded request | FW-016, FW-001 |
 | `kernel.response` | 0 | `Http\EventListener\CorsListener::onResponse` (CORS headers of the route policy or the `cors` option, every response, errors and 429 included) | this ADR |
 | `kernel.response` | -100 | `XsrfCookieListener` (authenticator only) | FW-021 |
 | `kernel.response` | -200 | `Http\EventListener\SecurityHeadersListener` | this ADR |
@@ -166,7 +171,7 @@ The order session, then flash, then CSRF holds by construction:
 
 Security headers run at -200: after Symfony's `ErrorListener::removeCspHeader` (-128), which removes `Content-Security-Policy` from the debug error page, and after the `XSRF-TOKEN` cookie at -100. They run before the session Cache-Control and save listeners. The header listener never overwrites a header the response already carries.
 
-**Guarantees pass.** `Middag\Framework\Runtime\Container\GuaranteesPass` (`@internal`) is registered in `PassConfig::TYPE_BEFORE_REMOVING` at priority -100, so it runs after `RegisterListenersPass` (FW-007, same type, priority 0) has turned the tags into `addListener` calls on `event_dispatcher`. It inspects those calls, which carry the final event and priority, before unused services are removed. It checks that every listener of the table above is still defined with its event, its priority and its class (the definition's class is the guaranteed class or a subclass of it; the CSRF verifier, `CsrfTokenShareListener` and `XsrfCookieListener` only when `csrfEnabled()` is true), and that the trusted-network setup ran. It also follows the chain of `Symfony\Contracts\HttpClient\HttpClientInterface` through aliases and decorators until it reaches `NoPrivateNetworkHttpClient`, and the chain of `Psr\Log\LoggerInterface` until it reaches `RedactingLogger`. If a module or `config/services.php` removed, re-prioritised or replaced a listener, or broke either chain, the compile fails and names the service. A module can add listeners, decorate services and replace the renderer or logger, but it cannot silently drop a guarantee.
+**Guarantees pass.** `Middag\Framework\Runtime\Container\GuaranteesPass` (`@internal`) is registered in `PassConfig::TYPE_BEFORE_REMOVING` at priority -100, so it runs after `RegisterListenersPass` (FW-007, same type, priority 0) has turned the tags into `addListener` calls on `event_dispatcher`. It inspects those calls, which carry the final event and priority, before unused services are removed. It checks that every listener of the table above is still defined with its event, its priority and its class (the definition's class is the guaranteed class or a subclass of it; the CSRF verifier, `CsrfTokenShareListener` and `XsrfCookieListener` only when `csrfEnabled()` is true; `InertiaRequestListener` only when the `inertia` option is set), and that the trusted-network setup ran. It also follows the chain of `Symfony\Contracts\HttpClient\HttpClientInterface` through aliases and decorators until it reaches `NoPrivateNetworkHttpClient`, and the chain of `Psr\Log\LoggerInterface` until it reaches `RedactingLogger`. If a module or `config/services.php` removed, re-prioritised or replaced a listener, or broke either chain, the compile fails and names the service. A module can add listeners, decorate services and replace the renderer or logger, but it cannot silently drop a guarantee.
 
 ### Access
 
@@ -405,6 +410,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | planned |
 | Listener table: events, priorities and the order session, flash, access gate (CSRF inside it), token share | `tests/Runtime/StandaloneCompositionTest` (`listenerOrder`) | planned |
 | A module that removes, re-prioritises or replaces the class of a guaranteed listener fails the compile | `tests/Runtime/GuaranteesPassTest` | planned |
+| With the `inertia` option the listener writes the configured Inertia settings on the main request; without it no listener is registered and an `InertiaResponse` throws | `tests/Runtime/StandaloneInertiaTest` (`theStandaloneListenerWritesTheConfiguredInertiaSettings`, `withoutTheOptionAnInertiaResponseThrows`) | planned |
 | A decorator chain that drops `NoPrivateNetworkHttpClient`, or a logger chain that drops `RedactingLogger`, fails the compile | `tests/Runtime/GuaranteesPassTest` (`httpClientAndLoggerChains`) | planned |
 | A listener outside `Middag\Framework\` at priority 64 or above on `kernel.controller` fails the compile | `tests/Http/DependencyInjection/ReservedListenerPriorityPassTest` | planned |
 | Cookie object: always `HttpOnly`, `secure` null follows the request, `none` needs `secure: true`, `XSRF-TOKEN` shares the options | `tests/Runtime/SessionCookieOptionsTest` | planned |
@@ -449,6 +455,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
   - `AbstractModule` does not scan for `*Controller` and `*Hooks` files, so its modules rely on the discovery of FW-022 and the `middag.hook_register` tag.
 - **Demo:**
   - the standalone shell replaces its hand-built wiring with one `StandaloneApp::create()` call and a `public/index.php` that calls `run()`;
+  - its Inertia setup moves from static calls at boot to the `inertia` option, and its own configuration listener is removed;
   - the shell supplies the authenticator, the `User` and the database URL, and lists its modules in `modules`;
   - `domain/` is untouched: it uses attributes and services only;
   - it adds a `bin/console` that calls `console()->run()` and runs a worker with `messenger:consume async scheduler_default`;

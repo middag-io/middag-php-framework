@@ -21,7 +21,7 @@ Every product built on the framework (the standalone runtime, a Moodle plugin, a
 
 - **Discovery.** Symfony registers a whole resource with `FileLoader::registerClasses()`, filters it with an `exclude` glob and `#[Exclude]`, and keeps services private.
 - **Lookups by id.** With private services, the container removes whatever nothing injects. Any lookup by id then silently sees `has() === false`. For the login guard that would open a protected route, so every core lookup needs a Symfony-shaped replacement.
-- **Facades.** A facade swap has to reach the container, not only the facade's own cache, so code that resolves the same service by id, or as an action argument, sees the same instance. Two products with their own kernels in one PHP process (WordPress) must not share a facade container.
+- **Facades.** A facade swap has to reach the container, not only the facade's own cache, so code that resolves the same service by id, or as an action argument, sees the same instance. Two products with their own kernels in one PHP process (Moodle and WordPress) must not share a facade container.
 - **Composition.** A product needs a Symfony-shaped way to add container extensions and compiler passes from its modules.
 
 The swap is the hard part. Laravel's `Facade::swap()` stores the instance in the facade cache and calls `$app->instance()`, so every later resolution of the accessor returns the swapped instance. A compiled Symfony container has no equivalent:
@@ -34,15 +34,18 @@ The swap is the hard part. Laravel's `Facade::swap()` stores the instance in the
 ### Discovery
 
 - `Middag\Framework\Kernel\ServiceDiscovery` registers a product's classes with `FileLoader::registerClasses()` over a prototype definition (autowire and autoconfigure on). The filter is the `exclude` glob plus Symfony's `#[Exclude]`, `#[When]` and `#[WhenNot]`. The default `exclude` covers `Entity`, `Dto` and `Domain/Model` directories.
+- `ServiceDiscovery::register()`, `ServiceDiscovery::namespaceFromComposer()` and `ContainerFactory::build()` take `string $sourceDirectory = 'src'`, the directory under the project root that discovery reads; `build()` passes it to the other two. A host whose plugins keep their classes in `classes/` (Moodle) passes `'classes'` and gets no `LogicException` for a missing `src/`; a missing source directory still fails loudly. The value is a relative directory name: an absolute path or one with `..` throws `InvalidArgumentException`. The `exclude` globs are relative to that directory. When `composer.json` has no PSR-4 entry for it, as with a Moodle plugin that the host autoloads, `$namespace` is required, and the `LogicException` names the directory given.
 - If the product has `config/services.php`, the kernel loads it with the `PhpFileLoader` after discovery, so its explicit definitions win over discovered ones.
 - Singly implemented project interfaces get Symfony's private alias (`registerAliasesForSinglyImplementedInterfaces()`). `#[AsAlias]` works as in Symfony.
-- The framework's own default bindings are registered by `Middag\Framework\Kernel\FrameworkDefaults::register(ContainerBuilder $container)`, called by the `ContainerFactory`.
+- The framework's own default bindings are registered by `Middag\Framework\Kernel\FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = []): array`, called by the `ContainerFactory` with the facade classes found so far. It returns the facade classes it adds: `HookFacade` when the container binds `HookManagerInterface` and the list holds no subclass of it.
 - Domain classes may use the attributes of `symfony/dependency-injection` (`#[Autowire]`, `#[AsAlias]`, `#[Exclude]`, `#[When]`, `#[Lazy]`, `#[Target]` and the rest). Lazy services use Symfony's `#[Lazy]`, read by its `RegisterAutoconfigureAttributesPass`.
 - `ServiceDiscovery` does not register facade classes as services. It records every concrete `FacadeInterface` implementation it meets and hands the list to the visibility and swap passes below.
 
 ### Environment
 
 `Middag\Framework\Shared\Util\Environment` uses Symfony's names: `dev`, `test` and `prod`. One function, `Middag\Framework\Kernel\Loader\DiscoveryConditions::normalize(string $value): ?string`, maps any host or environment value to one of the three, or to null when it does not know the value. `Environment` treats null as `prod`. Discovery treats it as "no match", so a misspelled `#[When]` never registers a service by accident. Adapters only report the raw host value. They never map it.
+
+The adapter reports its hint with the `@api` static `Environment::reportHostHint(?string $hint): void`, once, in its boot before the kernel is built. The value is kept in a process-wide boot slot (`Environment::$hostHint`, FW-016) that `Environment::reset()` clears, and `Environment::getEnvironment()` reads it after `PHPUNIT_TEST`, `MIDDAG_ENV` and `APP_ENV`. `ServiceDiscovery`, `#[When]` and the container cache key all call `Environment::getEnvironment()`, so they read one value. The subclass hook `detectHostEnvironment()` is removed: it does not reach calls made on the framework's own class.
 
 | Source (first match wins) | Value | Environment |
 |---|---|---|
@@ -173,7 +176,7 @@ Without a swap, the accessor resolves to the same shared instance on every call.
 
 **Binding a slot.** `setFacadeContainer($container)` binds the container to the slot of the calling facade base, as Laravel's `Facade::setFacadeApplication()` does. When the slot already holds a different container, it:
 
-1. logs a warning naming the slot and both container classes through the `Psr\Log\LoggerInterface` of the new container; when that container has no logger, or reading it throws, the warning goes to the framework's `ErrorLogFallbackLogger`, and the binding never throws;
+1. logs a warning naming the slot and both container classes through the `Psr\Log\LoggerInterface` of the new container and through that of the previous one, so the product that lost the slot learns it from its own log; when a container has no logger, or reading it throws, the warning goes to the framework's `ErrorLogFallbackLogger`, and the binding never throws;
 2. clears the slot as `clearResolvedInstances()` does: its cached instances, and the swaps made through it, which leave the registry of the previous container;
 3. binds the new container.
 
@@ -183,11 +186,11 @@ Without a swap, the accessor resolves to the same shared instance on every call.
 
 **Slot per facade base.** The container and the instance cache are kept per slot, keyed by `facadeSlot()`:
 
-- the default slot is `AbstractFacade::class`, shared by every facade that does not override `facadeSlot()`;
-- a product with its own kernel declares an abstract base whose `facadeSlot()` returns its own class, and calls `ProductFacade::setFacadeContainer($container)` at boot;
+- the default slot is `AbstractFacade::class`, shared by every facade that does not override `facadeSlot()`; it is for the standalone runtime only, and a host product never uses it;
+- a product with its own kernel declares an abstract base whose `facadeSlot()` returns its own class, and calls `ProductFacade::setFacadeContainer($container)` at boot. A slot is the name of the product's own class, so two products cannot share one by accident. `ContainerFactory::build()` takes `?string $facadeBase = null`, the product's facade base; null is the default slot and is for the standalone runtime only. With a base, `build()` binds and `reset()` clears that slot, never the default one, and before the compile `build()` refuses (FW-016) every facade class that reaches `KernelPasses::register()`, discovered or from `FrameworkDefaults::register()`, whose slot is the default one. It reads each slot with the public static `AbstractFacade::slotOf(string $facadeClass): string`, which calls the protected `facadeSlot()` from inside the base, so no reflection is needed. `FrameworkDefaults::register()` does not return `HookFacade` when the list already holds a subclass of it, so a product's `ProductHookFacade` replaces it; a `HookFacade` left alone is refused, so a host product whose container binds `HookManagerInterface` must declare its `ProductHookFacade`. A host that builds its own `ContainerBuilder` does the same two things in its adapter's bootstrap;
 - `HookFacade` is not `final`. A product puts it in its own slot with `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
 
-Moodle runs one kernel per process, so its facades use the default slot. WordPress runs one kernel per plugin, so each product declares its slot.
+Every host product boots its own kernel (Moodle and WordPress alike), so each declares its own slot. The default slot is for the standalone runtime, which runs one application per process.
 
 The slot map (container and instance cache per slot) is the only static state of this record. It belongs to the closed list of static points in FW-016, and it is reset by `clearResolvedInstances()` followed by `setFacadeContainer(null)`.
 
@@ -303,7 +306,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 - **`swap()` checks the type** of the instance against a class or interface accessor. Laravel accepts any value.
 - **`getFacadeAccessor()` is `public static`** (from `FacadeInterface`), so the passes and host loaders can read it without reflection. In Laravel it is protected.
 - **No `disableCache()` or `enableCache()`.** They were one mutable flag for every facade at runtime. Laravel's per-facade `$cached` property covers the same need without global state.
-- **A slot that is already bound is cleared, replaced and logged.** Laravel's `setFacadeApplication()` replaces the application in silence and keeps the resolved instances, because a process has one application. Here a slot can see a second container, and keeping the cache would make its facades keep returning instances of the old container, so the slot is cleared before the new container is bound. Here a second kernel binding the same slot is the typical mistake of a WordPress product that forgot its own `facadeSlot()`, so the replacement is logged; it does not throw, so a host that rebinds on purpose (a test, a long-running worker that rebuilds its kernel) keeps working.
+- **A slot that is already bound is cleared, replaced and logged.** Laravel's `setFacadeApplication()` replaces the application in silence and keeps the resolved instances, because a process has one application. Here a slot can see a second container, and keeping the cache would make its facades keep returning instances of the old container, so the slot is cleared before the new container is bound. Here a second kernel binding the same slot is the typical mistake of a host product (Moodle or WordPress) that forgot its own `facadeSlot()`, so the replacement is logged; it does not throw, so a host that rebinds on purpose (a test, a long-running worker that rebuilds its kernel) keeps working.
 - **No `reset()`.** It equals `clearResolvedInstances()` followed by `setFacadeContainer(null)`, and Laravel has no such method.
 - **No Mockery helpers** (`shouldReceive()`, `spy()`, `partialMock()`, `expects()`) and no `isFake()`: the framework does not depend on Mockery or on Laravel's `Fake` marker.
 - **Magic calls never raise a visibility `Error`.** A missing or non-public method goes to the root's `__call()`, or throws `BadMethodCallException`.
@@ -348,19 +351,23 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | Controller base: subscribed ids only, `LogicException` without a container, `redirectToRoute()` throws on an unknown route | `tests/Http/Controller/ControllerServiceSubscriberTest`; `tests/Http/Controller/AbstractControllerTest` (`generateUrlAndRedirectToRouteThrowRouteNotFoundForAnUnknownName`) | implemented |
 | Module extension loaded without config; module compiler pass runs | `tests/Kernel/Module/ModuleCompositionTest` | planned |
 | A module pass at 11 that tags a controller and a recurring command is seen by the framework consumers; the same pass at 10 or at 0 is not | `tests/Kernel/Module/ModuleCompositionTest` (`modulePassPriorityWindow`) | planned |
+| An occupied slot warns in the logger of the new container and in that of the previous one | `tests/Kernel/Facade/FacadeSlotTest` (`theWarningReachesBothContainers`) | planned |
+| Discovery reads `classes/` through `sourceDirectory`, from `ContainerFactory::build()` too, with `exclude` relative to it; it loads `config/services.php` only when it exists; it fails loudly for a missing source directory, for an absolute path or `..`, and for a missing namespace that `composer.json` cannot give | `tests/Kernel/ServiceDiscoveryTest` (`sourceDirectoryClassesIsDiscovered`, `buildPassesTheSourceDirectory`, `theExcludeIsRelativeToTheSourceDirectory`, `aMissingSourceDirectoryFails`, `anAbsoluteOrParentSourceDirectoryIsRefused`, `aSourceDirectoryWithoutPsr4NeedsTheNamespace`) | planned |
+| `slotOf()` reads the slot of any facade class; `build()` with a facade base binds and resets that slot and refuses `HookFacade` and any other class on the default slot; a `HookFacade` subclass replaces the default one | `tests/Kernel/Facade/FacadeSlotTest` (`slotOfReadsTheDeclaredSlot`), `tests/Kernel/ContainerFactoryLifecycleTest` (`buildBindsTheGivenFacadeBase`, `aClassOnTheDefaultSlotIsRefusedWithAFacadeBase`, `aHookFacadeSubclassReplacesTheDefaultOne`), adapter tests `aHookFacadeWithoutSubclassIsRefusedAtBoot` (FW-016) | planned |
+| `Environment::reportHostHint()` feeds `getEnvironment()` after the constant and the variables, and `Environment::reset()` clears it | `tests/Shared/Util/EnvironmentHostHintTest` (FW-016) | planned |
 | An occupied slot whose new container has no logger, or whose logger throws, warns through the fallback and does not throw | `tests/Kernel/Facade/FacadeSlotTest` (`withoutALoggerTheWarningGoesToThePhpErrorLog`, `aFailingLoggerNeverStopsTheSwitch`) | implemented |
 
 ## Consumer impact
 
 - **middag-io/moodle:**
-  - its own `Runtime\Facade\AbstractFacade` and the override map in `Kernel::get()`/`Kernel::swap()` are removed; Moodle facades extend the framework's `AbstractFacade` in the default slot;
+  - its own `Runtime\Facade\AbstractFacade` and the override map in `Kernel::get()`/`Kernel::swap()` are removed; each Moodle product declares an abstract facade base that extends the framework's `AbstractFacade` with its own `facadeSlot()`, and a `HookFacade` subclass in that slot;
   - its uses of `disableCache()`/`enableCache()` move to `$cached` on the facade class, and its uses of `getService()` to `container()->get()` with the id subscribed;
   - `Environment::isDevelopment()` and the `development`/`testing`/`production` names give way to `dev`/`test`/`prod`; the adapter reports only the raw Moodle hint, and the mapping is the framework's;
   - the `setBuilder` path calls `KernelPasses::register()` with its `FacadeLoader::getDefinitions()`;
   - ids that Moodle callbacks read by id are tagged `middag.host_entry`;
   - its controller base inherits `container()` and drops its own; `preHandle()`, which runs after the access gate, belongs to its `MoodleControllerInterface` (FW-014), not to the generic base.
 - **middag-io/wordpress:**
-  - each product declares its facade base with its own `facadeSlot()` and, if it uses hooks through a facade, a `ProductHookFacade`;
+  - each product declares its facade base with its own `facadeSlot()` and, when its container binds `HookManagerInterface`, a `ProductHookFacade` (the same rule as Moodle);
   - the private `container()` of `AbstractWpController` is removed, and its use of `getService()` moves to `container()->get()`;
   - the adapter reports the raw `wp_get_environment_type()` value;
   - the adapter implements `FacadeLoaderInterface` or passes the product's facade classes to `KernelPasses::register()`;
@@ -372,6 +379,6 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
   - tests swap through facades before building consumers, or replace definitions before the compile.
 - **Boilerplates:**
   - both replace `getService()` with injection or `container()->get()`, and use the `dev`/`test`/`prod` names of `Environment`;
-  - the Moodle boilerplate inherits the Moodle facade and slot rules;
+  - the Moodle boilerplate ships its own facade base with `facadeSlot()` and a `ProductHookFacade`, as the WordPress one does;
   - the WordPress boilerplate ships the product facade base and the `ProductHookFacade` pattern;
   - both use `exclude` for `Entity`, `Dto` and `Domain/Model`, and never rely on a public service they did not tag.
