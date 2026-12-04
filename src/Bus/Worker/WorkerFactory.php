@@ -44,10 +44,11 @@ use Throwable;
  * The time limit is the `time_limit` option of `Worker::run()`, always passed
  * (it exists since symfony/messenger 7.4.10, the floor of `composer.json`).
  *
- * `StopWorkerOnCustomStopExceptionListener` keeps its stop flag for good, so a
- * copy already on the shared dispatcher (the container tags one with
- * FrameworkBundle's id) is detached for the run and replaced by a new one: a
- * stop in one run never stops the next.
+ * `StopWorkerOnCustomStopExceptionListener` keeps its stop flag for good, so the
+ * copies of it and of `ResetMemoryUsageListener` already on the shared
+ * dispatcher (the container tags both with FrameworkBundle's ids) are detached
+ * for the run, replaced by new ones and restored afterwards: a stop in one run
+ * never stops the next.
  *
  * @api
  */

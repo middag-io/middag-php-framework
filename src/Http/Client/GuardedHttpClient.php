@@ -115,7 +115,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $this->pinDestination($host, $url, $options);
 
         // With a proxy the transport reports the proxy's address as the connected one; the
-        // proxy's addresses are resolved again at each connection (each hop), not once per request.
+        // proxy's addresses are resolved again whenever the connected address changes, not once per request.
         $proxyOptions = array_intersect_key($options, ['proxy' => true, 'no_proxy' => true]);
         $self = $this;
         $onProgress = $options['on_progress'] ?? null;
