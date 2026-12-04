@@ -22,6 +22,7 @@ use Middag\Ui\Form\FormErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Validator\Constraints\EqualTo;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
@@ -66,6 +67,37 @@ final class ValidationErrorSerializerTest extends TestCase
         self::assertSame('3', $out['secret']['params']['limit']);
         self::assertStringNotContainsString('hunter2-posted', (string) json_encode($out));
         self::assertStringNotContainsString('hunter2-posted', (string) $flashed);
+    }
+
+    #[Test]
+    public function theComparedFieldValueIsNeverOnTheWire(): void
+    {
+        $constraint = new EqualTo(propertyPath: 'password');
+        $violation = new ConstraintViolation(
+            'This value should be equal to "hunter2-posted".',
+            'This value should be equal to {{ compared_value }}.',
+            ['{{ value }}' => '"typo-confirmation"', '{{ compared_value }}' => '"hunter2-posted"', '{{ compared_value_type }}' => 'string', '{{ compared_value_path }}' => 'password'],
+            null,
+            'passwordConfirmation',
+            'typo-confirmation',
+            null,
+            null,
+            $constraint,
+        );
+        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $serializer = ValidationErrorSerializer::standalone();
+
+        $out = $serializer->serialize($errors);
+        $flashed = (string) json_encode($serializer->formErrors($errors));
+        $body = (string) json_encode($out);
+
+        self::assertArrayNotHasKey('compared_value', $out['password_confirmation']['params']);
+        self::assertSame('password', $out['password_confirmation']['params']['compared_value_path']);
+        self::assertSame('This value should be equal to password.', $out['password_confirmation']['message']);
+        self::assertStringNotContainsString('hunter2-posted', $body);
+        self::assertStringNotContainsString('hunter2-posted', $flashed);
+        self::assertStringNotContainsString('typo-confirmation', $body);
+        self::assertStringNotContainsString('typo-confirmation', $flashed);
     }
 
     #[Test]
