@@ -23,14 +23,15 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * S5 refusals, in the query builder and in the PDO adapter: an unconditional
- * record delete, an operator outside the allowlist and an invalid identifier.
+ * Unsafe queries the query builder and the PDO adapter refuse: an
+ * unconditional record delete, an operator outside the allowlist and an
+ * invalid identifier.
  *
  * @internal
  */
 #[CoversClass(QueryBuilder::class)]
 #[CoversClass(PdoConnectionAdapter::class)]
-final class S5RefusalsTest extends TestCase
+final class UnsafeQueryRefusalTest extends TestCase
 {
     private PDO $pdo;
 
