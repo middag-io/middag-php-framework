@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Serializer;
 
 use Middag\Framework\Http\Inertia\InertiaResponse;
+use Middag\Framework\Persistence\CollectionNormalizer;
 use phpDocumentor\Reflection\DocBlockFactory;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
@@ -52,7 +53,10 @@ use Symfony\Component\Serializer\Serializer;
  *   extractor needs `phpdocumentor/reflection-docblock`; without it only
  *   reflection types are read;
  * - the built-in normalizers come in Symfony's priority order: Uid, DateTime,
- *   DateTimeZone, DateInterval, BackedEnum, JsonSerializable, array, and the
+ *   DateTimeZone, DateInterval, BackedEnum, the persistence {@see CollectionNormalizer}
+ *   (before JsonSerializable, which would stop a collection at its first level;
+ *   a Model is JsonSerializable, so it normalizes through its `toArray()` with
+ *   `$hidden`, `$visible` and loaded relations), JsonSerializable, array, and the
  *   object normalizer last, which takes any object no other normalizer took.
  *
  * @internal
@@ -88,6 +92,7 @@ final class SerializerFactory
             new DateTimeZoneNormalizer(),
             new DateIntervalNormalizer(),
             new BackedEnumNormalizer(),
+            new CollectionNormalizer(),
             new JsonSerializableNormalizer(),
             new ArrayDenormalizer(),
             new ObjectNormalizer(

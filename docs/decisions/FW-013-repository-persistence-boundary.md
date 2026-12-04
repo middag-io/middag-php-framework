@@ -316,7 +316,7 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 | Collection parity with Laravel method by method: key preservation, callback arguments, `each()` stop, `contains()`, `find()` and `pluck()` forms | `tests/Persistence/CollectionContractTest` | coded |
 | Every public method of `Model`, `ModelQuery`, `Relation` (and its four implementations) and `Collection` has a contract test; the list of methods without one is empty | `tests/Tooling/PersistenceContractCoverageTest` (proofs in `ModelContractTest`, `ModelQueryContractTest`, `RelationContractTest`, `CollectionContractTest`) | coded |
 | Serialization of loaded relations (`toArray()` and `json_encode()` agree), `$hidden`, `$visible`, cycle guard | `tests/Persistence/ModelRelationSerializationTest` | coded |
-| `jsonResponse()` and an Inertia prop serialize loaded relations as `toArray()` does (the serializer factory registers `CollectionNormalizer`) | `tests/Http/Response/ModelRelationJsonResponseTest` | planned |
+| `jsonResponse()` and an Inertia prop serialize loaded relations as `toArray()` does (the serializer factory registers `CollectionNormalizer`) | `tests/Http/Response/ModelRelationJsonResponseTest` | coded |
 | Raw builder returns `list<array>` | `tests/Persistence/Query/QueryBuilderTest` | coded |
 
 ## Consumer impact
