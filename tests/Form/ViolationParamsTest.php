@@ -15,7 +15,9 @@ namespace Middag\Framework\Tests\Form;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Validation\PatternCompiler;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Form\Validation\WholeValuePattern;
 use Middag\Ui\Form\FieldMessage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -226,6 +228,39 @@ final class ViolationParamsTest extends TestCase
         self::assertSame('This value should be between 1 and 5.', $message->message);
         self::assertSame(1, $message->params['min']);
         self::assertSame(5, $message->params['max']);
+    }
+
+    #[Test]
+    public function aCustomMessageNeverRendersAPrivatePlaceholder(): void
+    {
+        $violation = new ConstraintViolation(
+            'Bad /tmp/phpAbC123',
+            'Bad {{ file }}',
+            ['{{ file }}' => '/tmp/phpAbC123'],
+            null,
+            'doc',
+            null,
+            null,
+            File::NOT_READABLE_ERROR,
+        );
+        $message = (new ViolationMessages())->fieldMessage($violation);
+        self::assertStringNotContainsString('/tmp/phpAbC123', $message->message);
+
+        $withValue = new ConstraintViolation('Bad hunter2-posted', 'Bad {{ value }}', ['{{ value }}' => 'hunter2-posted'], null, 'name', 'hunter2-posted');
+        self::assertStringNotContainsString('hunter2-posted', (new ViolationMessages())->fieldMessage($withValue)->message);
+    }
+
+    #[Test]
+    public function aCustomPatternMessageShowsTheFieldPatternNeverTheCompiledOne(): void
+    {
+        $constraint = new WholeValuePattern(PatternCompiler::compile('^[a-z]+$'), '^[a-z]+$');
+        $constraint->message = 'Use {{ pattern }}';
+
+        $violations = Validation::createValidator()->validate('ZZZ-no', $constraint);
+        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+
+        self::assertSame('Use ^[a-z]+$', $message->message);
+        self::assertStringNotContainsString('(*UTF)', (string) json_encode($message));
     }
 
     private function messageFor(object $field, string $value): FieldMessage

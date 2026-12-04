@@ -110,6 +110,12 @@ final readonly class ViolationMessages
     private function message(ConstraintViolationInterface $violation): string
     {
         $masks = $this->masks($violation);
+        $constraint = $violation->getConstraint();
+
+        // The compiled pattern is not the one the author wrote.
+        if ($constraint instanceof WholeValuePattern) {
+            $masks['pattern'] = $constraint->source;
+        }
 
         return ViolationPrivacy::render($violation->getMessageTemplate(), $violation->getParameters(), $masks, $violation->getPlural())
             ?? (string) $violation->getMessage();
