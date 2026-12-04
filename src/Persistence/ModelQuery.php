@@ -580,30 +580,7 @@ final class ModelQuery
     {
         $builder = $this->scoped();
 
-        return $this->hasTopLevelOrder($builder->toSql()) ? $builder : $builder->orderBy($this->model->getKeyName());
-    }
-
-    /**
-     * Whether compiled SQL carries an ORDER BY outside any parenthesis or quote
-     * (an order inside a subquery does not order the outer rows).
-     */
-    private function hasTopLevelOrder(string $sql): bool
-    {
-        $sql = (string) preg_replace('/\'(?:[^\']|\'\')*\'|"[^"]*"|`[^`]*`/', '', $sql);
-        $depth = 0;
-        $top = '';
-
-        foreach (str_split($sql) as $char) {
-            if ($char === '(') {
-                ++$depth;
-            } elseif ($char === ')') {
-                --$depth;
-            } elseif ($depth === 0) {
-                $top .= $char;
-            }
-        }
-
-        return preg_match('/\bORDER\s+BY\b/i', $top) === 1;
+        return $builder->hasOrders() ? $builder : $builder->orderBy($this->model->getKeyName());
     }
 
     /**

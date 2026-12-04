@@ -387,6 +387,17 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->addJoin('left', $table, $first, $operator, $second);
     }
 
+    /**
+     * Whether the query has an order of its own (a union part's order does not
+     * count): paging terminals use it to add a stable key order.
+     *
+     * @internal
+     */
+    public function hasOrders(): bool
+    {
+        return $this->orders !== [];
+    }
+
     public function orderBy(Expression|string $column, string $direction = 'asc'): static
     {
         $column = $this->columnOrExpression($column);

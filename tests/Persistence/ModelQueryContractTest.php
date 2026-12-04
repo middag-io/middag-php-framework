@@ -313,7 +313,7 @@ final class ModelQueryContractTest extends TestCase
     {
         $query = ScopedGadget::query()->where('name', 'a');
 
-        self::assertStringContainsString('tenant = ?', $query->toSql());
+        self::assertStringContainsString('"tenant" = ?', $query->toSql());
         self::assertInstanceOf(QueryBuilder::class, $query->toBuilder());
         self::assertSame($query->toSql(), $query->toBuilder()->toSql());
     }
