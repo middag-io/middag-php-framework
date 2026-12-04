@@ -187,6 +187,15 @@ final class FormPatternParityTest extends TestCase
         PatternCompiler::compile($pattern);
     }
 
+    #[Test]
+    #[DataProvider('untranslatablePatterns')]
+    public function aFieldWithAPatternOutsideEcmaScriptIsRefusedWhenDefined(string $pattern): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        FieldFactory::text('code')->pattern($pattern);
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

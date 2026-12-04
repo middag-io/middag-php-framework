@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Form\Field;
 
+use InvalidArgumentException;
+use Middag\Framework\Form\Validation\PatternCompiler;
 use Middag\Ui\Shared\Enum\FieldType;
 
 /**
@@ -35,8 +37,16 @@ final class TextField extends AbstractField
         return $this;
     }
 
+    /**
+     * The HTML `pattern` the whole value must match, read as ECMAScript as the
+     * browser reads it. A pattern the server cannot read the same way is
+     * refused here, when the field is defined, not on the first request.
+     *
+     * @throws InvalidArgumentException
+     */
     public function pattern(string $value): static
     {
+        PatternCompiler::compile($value);
         $this->attributes['pattern'] = $value;
 
         return $this;
