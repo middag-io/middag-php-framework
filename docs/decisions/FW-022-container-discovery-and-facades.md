@@ -80,12 +80,12 @@ The swap is the hard part. Laravel's `Facade::swap()` stores the instance in the
 - Facade accessor ids come from a list of facade classes, read through each class's `getFacadeAccessor()`: from `ServiceDiscovery` in the standalone runtime, from the host's `FacadeLoaderInterface::getDefinitions()` in an adapter, and from `FrameworkDefaults` for the framework's `HookFacade` (`HookManagerInterface`). A definition may also declare itself an accessor with the `middag.facade_accessor` tag. An accessor id that names no service fails the compile.
 - `Middag\Framework\Kernel\Container\KernelPasses::register(ContainerBuilder $container, iterable $facadeClasses = [])` adds the framework's compiler passes (visibility, facade swap and the core locator passes) to any builder. The `ContainerFactory` calls it. A host that builds its own `ContainerBuilder` calls it too.
 - Pass order, all in `PassConfig::TYPE_BEFORE_OPTIMIZATION`, by priority:
-  1. `FacadeSwapPass` at 50: below Symfony's own passes at 100 (`ResolveClassPass` must have given every definition its class before a definition moves), and above the default 0 of product and module passes;
-  2. `HostVisibilityPass` at -16: after the swap pass, so it publishes the accessor aliases and the registry the swap pass creates, and after the default-priority passes of modules (`build()`), so a host entry they tag is published;
+  1. `FacadeSwapPass` at -8: below Symfony's own passes at 100 (`ResolveClassPass` has given every definition its class before a definition moves) and below the default 0 of product and module passes (`build()`), so modules see the original definitions, and an accessor a module tags or redefines is decorated;
+  2. `HostVisibilityPass` at -16: after the swap pass, so it publishes the accessor aliases and the registry the swap pass creates, and after the module passes, so a host entry they tag is published;
   3. Symfony's `ResettableServicePass` at -32 (its FrameworkBundle priority), where the Worker uses it (FW-008).
 
   All three run before Symfony's `DecoratorServicePass`, which applies every decorator in the optimization passes.
-- From priority 50 on, an accessor id may be an alias to `.middag.facade.inner.<id>`. A compiler pass that reads an accessor's definition (a module's `build()` pass included) uses `ContainerBuilder::findDefinition()`, which follows aliases, and never `getDefinition()`, which throws on an alias.
+- Below priority -8, an accessor id may be an alias to `.middag.facade.inner.<id>`. A compiler pass registered below -8 that reads an accessor's definition uses `ContainerBuilder::findDefinition()`, which follows aliases, and never `getDefinition()`, which throws on an alias.
 
 ### Compiled and dumped container
 
@@ -174,7 +174,7 @@ Without a swap, the accessor resolves to the same shared instance on every call.
 
 Moodle runs one kernel per process, so its facades use the default slot. WordPress runs one kernel per plugin, so each product declares its slot.
 
-The slot map (container and instance cache per slot) is the only static state of this record. It belongs to the closed list of static points in FW-016, and it is reset by `setFacadeContainer(null)` followed by `clearResolvedInstances()`.
+The slot map (container and instance cache per slot) is the only static state of this record. It belongs to the closed list of static points in FW-016, and it is reset by `clearResolvedInstances()` followed by `setFacadeContainer(null)`.
 
 **Loader.** The framework ships `FacadeLoaderInterface` and no concrete loader. The interface declares `getDefinitions(): array<string, class-string<FacadeInterface>>` (short name to class). A host implements it and passes the result to `KernelPasses::register()` before the compile.
 
@@ -286,7 +286,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 - **`swap()` checks the type** of the instance against a class or interface accessor. Laravel accepts any value.
 - **`getFacadeAccessor()` is `public static`** (from `FacadeInterface`), so the passes and host loaders can read it without reflection. In Laravel it is protected.
 - **No `disableCache()` or `enableCache()`.** They were one mutable flag for every facade at runtime. Laravel's per-facade `$cached` property covers the same need without global state.
-- **No `reset()`.** It equals `setFacadeContainer(null)` followed by `clearResolvedInstances()`, and Laravel has no such method.
+- **No `reset()`.** It equals `clearResolvedInstances()` followed by `setFacadeContainer(null)`, and Laravel has no such method.
 - **No Mockery helpers** (`shouldReceive()`, `spy()`, `partialMock()`, `expects()`) and no `isFake()`: the framework does not depend on Mockery or on Laravel's `Fake` marker.
 - **Magic calls never raise a visibility `Error`.** A missing or non-public method goes to the root's `__call()`, or throws `BadMethodCallException`.
 - **Behaviour tags stay on the real service by moving it, not by the `container.behavior_describing_tags` parameter.** `ResolveInstanceofConditionalsPass` removes that parameter before `DecoratorServicePass` runs, in both lines, so a decorated definition hands `kernel.reset` to the non-shared decorator. Putting the parameter back with a later pass would work, but it is one global list that changes how every decorator in the container treats tags, including decorators the framework does not own. Decorating an alias keeps every tag on the real definition and touches only facade accessors.
@@ -320,7 +320,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | `getDefinitions()` of a host loader feeds the accessor list | `tests/Kernel/Container/KernelPassesTest` (`hostLoader`) | planned |
 | Private by default: a handler without injection is still found; route middleware resolves; the authenticator stays and a protected route answers 401; a module hook fires; `has()` of a discovered service is false from outside; `HookFacade::addAction()` and a product facade work in the standalone composition; swap still holds (facade, id, action argument); `container()` sees only subscribed ids | `tests/Kernel/PrivateByDefaultTest` | planned |
 | Only the visibility pass makes services public (besides Symfony's controller pass); the registry is a host entry | `tests/Kernel/Container/HostVisibilityPassTest` | planned |
-| Pass order: swap (50), visibility (-16), resettable (-32), before decoration; accessor alias and registry are public; a module pass at default priority reads an accessor with `findDefinition()` and tags a host entry that is published | `tests/Kernel/Container/KernelPassesTest` (`order`) | planned |
+| Pass order: swap (-8), visibility (-16), resettable (-32), before decoration; accessor alias and registry are public; a module pass at default priority that tags an accessor or redefines it still gets the decorator, and a host entry it tags is published; a pass below -8 reads an accessor with `findDefinition()` | `tests/Kernel/Container/KernelPassesTest` (`order`) | planned |
 | `ContainerFactory::reset()` clears and unbinds every slot it bound | `tests/Kernel/ContainerFactoryLifecycleTest` (`resetClearsFacadeSlots`) | planned |
 | `flash()` throws `LogicException` without `RequestStack`, without a session or with a session that has no flash bag | `tests/Http/Controller/ControllerServiceSubscriberTest` (`flash`) | planned |
 | A listener, hook or handler collected by tag is not reached by a swap of its accessor | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`taggedConsumer`) | planned |
