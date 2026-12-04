@@ -14,6 +14,7 @@ namespace Middag\Framework\Form\Validation;
 
 use Stringable;
 use Symfony\Component\Translation\IdentityTranslator;
+use Symfony\Component\Validator\Constraints\Range;
 
 /**
  * The one rule for which violation placeholders never leave the server, shared
@@ -21,7 +22,9 @@ use Symfony\Component\Translation\IdentityTranslator;
  *
  * A placeholder is private when its value is posted input or a server detail:
  * `value` (the input), `file` (a temp path), a comparison against another
- * property (`compared_value`, set next to `compared_value_path`). A private placeholder is dropped from
+ * property (`compared_value`, set next to `compared_value_path`) and a Range
+ * limit read from another property (`min`, `max`, `limit`, set next to
+ * `min_limit_path` / `max_limit_path`). A private placeholder is dropped from
  * the params and renders in the text as the neutral `…`, or as the property
  * path when the value came from another field (the message names the field).
  *
@@ -35,11 +38,14 @@ final class ViolationPrivacy
     /**
      * The text that replaces each private placeholder, by name (no delimiters).
      *
+     * `$limitSide` is `min` or `max` when the violation code says which Range
+     * bound `limit` carries (see {@see self::limitSide()}); null when unknown.
+     *
      * @param array<int|string, mixed> $params
      *
      * @return array<string, string>
      */
-    public static function masks(array $params): array
+    public static function masks(array $params, ?string $limitSide = null): array
     {
         $byName = [];
 
@@ -55,7 +61,43 @@ final class ViolationPrivacy
             $masks['compared_value_type'] = self::NEUTRAL;
         }
 
+        $paths = [];
+
+        foreach (['min', 'max'] as $bound) {
+            $path = $byName[$bound . '_limit_path'] ?? null;
+
+            if ($path === null) {
+                continue;
+            }
+
+            $paths[$bound] = self::text($path) ?? self::NEUTRAL;
+            $masks[$bound] = $paths[$bound];
+        }
+
+        if ($paths !== []) {
+            if ($limitSide !== null) {
+                if (isset($paths[$limitSide])) {
+                    $masks['limit'] = $paths[$limitSide];
+                }
+            } else {
+                $masks['limit'] = count($paths) === 1 ? reset($paths) : self::NEUTRAL;
+            }
+        }
+
         return $masks;
+    }
+
+    /**
+     * Which Range bound `limit` carries for a violation code: `max` for too
+     * high, `min` for too low, null for anything else.
+     */
+    public static function limitSide(?string $code): ?string
+    {
+        return match ($code) {
+            Range::TOO_HIGH_ERROR => 'max',
+            Range::TOO_LOW_ERROR => 'min',
+            default => null,
+        };
     }
 
     /**

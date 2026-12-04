@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Form\Validation\ViolationPrivacy;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -112,49 +113,49 @@ final readonly class ValidationErrorSerializer
         }
 
         if ($error instanceof MessageWithDefault) {
-            return new FieldMessage($this->message($error->key, $error->domain, $error->params, $error->defaultMessage), $error->key, $error->domain, $this->wireParams($error->params));
+            return new FieldMessage($this->message($error->key, $error->domain, $error->params, $error->defaultMessage), $error->key, $error->domain, $this->wireParams($error->params, $error->key));
         }
 
         if ($error instanceof TranslatableMessage) {
             $domain = $error->getDomain() ?? 'messages';
 
-            return new FieldMessage($this->message($error->getMessage(), $domain, $error->getParameters(), null), $error->getMessage(), $domain, $this->wireParams($error->getParameters()));
+            return new FieldMessage($this->message($error->getMessage(), $domain, $error->getParameters(), null), $error->getMessage(), $domain, $this->wireParams($error->getParameters(), $error->getMessage()));
         }
 
         return $error->trans($this->translator);
     }
 
     /**
-     * The params that go on the wire: the `value` placeholder (the posted
-     * input), `compared_value` and `compared_value_type` when the comparison
-     * points at another field (`compared_value_path` is set, so the compared
-     * value is that field's posted input; a constant such as 18 stays) and
-     * `file` (the server-side path of an upload) are dropped for every field,
-     * under any delimiter form, as the form engine does, because a password,
-     * a one-time code, a hidden field or a temp path would leak through a 422
-     * body or a flashed error. The message text is resolved above, on the
-     * server, from the full params, and the ui does not translate, so the
-     * client needs no input echo.
+     * The params that go on the wire: the private placeholders
+     * ({@see ViolationPrivacy}: the posted `value`, an upload's temp `file`,
+     * a comparison against another field and a Range limit read from another
+     * field) are dropped for every field, under any delimiter form, as the
+     * form engine does, because a password, a one-time code, a hidden field or
+     * a temp path would leak through a 422 body or a flashed error. A constant
+     * (`compared_value` of 18, Range min 1) stays. The message text is
+     * resolved above, on the server, with those values masked, and the ui does
+     * not translate, so the client needs no input echo.
      *
      * @param array<string, mixed> $params
      *
      * @return array<string, mixed>
      */
-    private function wireParams(array $params): array
+    private function wireParams(array $params, ?string $key = null): array
     {
-        $names = array_map(static fn (int|string $name): string => trim((string) $name, '{}% '), array_keys($params));
-        $private = ['value', 'file'];
+        return ViolationPrivacy::withoutPrivate($params, ViolationPrivacy::masks($params, $this->limitSide($key)));
+    }
 
-        if (in_array('compared_value_path', $names, true)) {
-            $private[] = 'compared_value';
-            $private[] = 'compared_value_type';
-        }
-
-        return array_filter(
-            $params,
-            static fn (int|string $name): bool => !in_array(trim((string) $name, '{}% '), $private, true),
-            ARRAY_FILTER_USE_KEY,
-        );
+    /**
+     * Which Range bound `limit` carries, read from the short key of the
+     * violation (the serializer sees no violation code).
+     */
+    private function limitSide(?string $key): ?string
+    {
+        return match (true) {
+            $key !== null && str_ends_with($key, 'range.too_high') => 'max',
+            $key !== null && str_ends_with($key, 'range.too_low') => 'min',
+            default => null,
+        };
     }
 
     /**
@@ -174,7 +175,8 @@ final readonly class ValidationErrorSerializer
 
         // A translator that answers has() wrongly echoes the id back from
         // trans(); that is a missing translation too.
-        $message = $this->translator->trans($id, $params, $domain);
+        $masks = ViolationPrivacy::masks($params, $this->limitSide($id));
+        $message = $this->translator->trans($id, ViolationPrivacy::masked($params, $masks), $domain);
 
         return $message === $id ? $fallback : $message;
     }

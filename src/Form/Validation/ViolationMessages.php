@@ -72,10 +72,11 @@ final readonly class ViolationMessages
      * the message is pluralized.
      *
      * The private placeholders ({@see ViolationPrivacy}) are never carried, for
-     * any field: the posted `value`, an upload's temp `file` and a comparison
-     * against another property would otherwise travel back in a 422 body or a
-     * flash message. The message text is already resolved on the server and the
-     * ui does not translate, so the client has no use for them.
+     * any field: the posted `value`, an upload's temp `file`, a comparison
+     * against another property and a Range limit read from another property
+     * would otherwise travel back in a 422 body or a flash message. The message
+     * text is already resolved on the server and the ui does not translate, so
+     * the client has no use for them.
      *
      * @return array<string, mixed>
      */
@@ -119,7 +120,7 @@ final readonly class ViolationMessages
      */
     private function masks(ConstraintViolationInterface $violation): array
     {
-        return ViolationPrivacy::masks($violation->getParameters());
+        return ViolationPrivacy::masks($violation->getParameters(), ViolationPrivacy::limitSide($violation->getCode()));
     }
 
     private function number(mixed $value): mixed
