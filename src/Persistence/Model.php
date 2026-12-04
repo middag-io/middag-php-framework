@@ -1377,12 +1377,29 @@ abstract class Model implements JsonSerializable
     }
 
     /**
+     * The cast declared for $key. With $timestamps on, the created and updated
+     * columns are `datetime` unless $casts says otherwise (`HasAttributes::getDates()`).
+     */
+    private function castType(string $key): ?string
+    {
+        if (isset($this->casts[$key])) {
+            return $this->casts[$key];
+        }
+
+        if ($this->timestamps && ($key === $this->getCreatedAtColumn() || $key === $this->getUpdatedAtColumn())) {
+            return 'datetime';
+        }
+
+        return null;
+    }
+
+    /**
      * Whether $key carries a date cast that yields a date object (`timestamp`
      * stays an int, as in `HasAttributes::isDateCastable()`).
      */
     private function isDateCast(string $key): bool
     {
-        return in_array($this->casts[$key] ?? null, ['datetime', 'immutable_datetime', 'date'], true);
+        return in_array($this->castType($key), ['datetime', 'immutable_datetime', 'date'], true);
     }
 
     /**
@@ -1435,11 +1452,11 @@ abstract class Model implements JsonSerializable
 
     private function castAttribute(string $key, mixed $value): mixed
     {
-        if ($value === null || !isset($this->casts[$key])) {
+        $cast = $this->castType($key);
+
+        if ($value === null || $cast === null) {
             return $value;
         }
-
-        $cast = $this->casts[$key];
 
         if (enum_exists($cast)) {
             return $value instanceof $cast ? $value : $cast::from($value); // @phpstan-ignore-line — $cast is a backed enum; $value is its scalar DB value
@@ -1582,12 +1599,12 @@ abstract class Model implements JsonSerializable
 
     private function castAttributeForStorage(string $key, mixed $value): mixed
     {
-        if ($value === null || !isset($this->casts[$key]) || $this->customCast($key) instanceof CastsAttributes) {
+        $cast = $this->castType($key);
+
+        if ($value === null || $cast === null || $this->customCast($key) instanceof CastsAttributes) {
             // A custom cast already ran at assignment: the attribute is stored form.
             return $value;
         }
-
-        $cast = $this->casts[$key];
 
         if ($value instanceof BackedEnum) {
             return $value->value;
