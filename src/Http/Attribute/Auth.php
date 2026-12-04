@@ -64,7 +64,7 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
  *
  * @api
  */
-#[Attribute(Attribute::TARGET_METHOD | Attribute::TARGET_CLASS)]
+#[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD | Attribute::TARGET_FUNCTION | Attribute::IS_REPEATABLE)]
 final readonly class Auth
 {
     /**
