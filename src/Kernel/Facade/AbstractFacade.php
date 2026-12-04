@@ -17,6 +17,7 @@ use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use ReflectionMethod;
 use RuntimeException;
 
@@ -94,12 +95,26 @@ abstract class AbstractFacade implements FacadeInterface
 
     /**
      * Set the container of this facade's slot, or remove it with null.
+     *
+     * A slot that already holds another container gets the new one, as
+     * Laravel's `Facade::setFacadeApplication()`, and a warning is logged
+     * through the new container's PSR-3 logger when it has one: two kernels
+     * sharing a slot is usually a product that did not declare its own slot.
+     * Setting the same container again, or null, logs nothing. The cached and
+     * swapped instances of the slot stay until {@see self::clearResolvedInstances()}.
      */
     public static function setFacadeContainer(?ContainerInterface $container): void
     {
         $slot = static::facadeSlot();
-        self::$slots[$slot] = self::slot($slot);
-        self::$slots[$slot]['container'] = $container;
+        $state = self::slot($slot);
+        $previous = $state['container'];
+
+        if ($container instanceof ContainerInterface && $previous instanceof ContainerInterface && $previous !== $container) {
+            self::warnReplacedContainer($container, $slot);
+        }
+
+        $state['container'] = $container;
+        self::$slots[$slot] = $state;
     }
 
     /**
@@ -267,6 +282,18 @@ abstract class AbstractFacade implements FacadeInterface
             if ($registry instanceof FacadeSwapRegistry) {
                 $registry->forget($name);
             }
+        }
+    }
+
+    /**
+     * Log, through the logger of `$container` when it has one, that the slot's container was replaced.
+     */
+    private static function warnReplacedContainer(ContainerInterface $container, string $slot): void
+    {
+        $logger = $container->has(LoggerInterface::class) ? $container->get(LoggerInterface::class) : null;
+
+        if ($logger instanceof LoggerInterface) {
+            $logger->warning('The facade slot {slot} already held another container; it now resolves from the new one. A product with its own kernel declares its own facade slot.', ['slot' => $slot]);
         }
     }
 

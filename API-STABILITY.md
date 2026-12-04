@@ -1014,6 +1014,13 @@ slot.
   `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
   `clearResolvedInstances()` followed by `setFacadeContainer(null)` resets a
   slot.
+- `setFacadeContainer()` on a slot that already holds another container
+  replaces it, as Laravel's `Facade::setFacadeApplication()`, and logs a
+  warning through the new container's `Psr\Log\LoggerInterface` when it has
+  one; it does not throw. Setting the same container again, or null, logs
+  nothing. The cached and swapped instances of the slot stay until
+  `clearResolvedInstances()`. Any facade accessor can be swapped: there is no
+  list of protected services, as in Laravel.
 
 ## In-memory transport
 

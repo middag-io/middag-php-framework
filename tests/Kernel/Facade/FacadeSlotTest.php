@@ -20,6 +20,9 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+use Stringable;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -91,15 +94,54 @@ final class FacadeSlotTest extends TestCase
         self::assertSame($defaultFake, $default->get(HookManagerInterface::class));
     }
 
+    #[Test]
+    public function anOccupiedSlotGetsTheNewContainerAndAWarning(): void
+    {
+        [$first] = $this->kernel();
+        [$second, $secondHooks] = $this->kernel(new TestLogger());
+        $logger = $second->get(LoggerInterface::class);
+        self::assertInstanceOf(TestLogger::class, $logger);
+
+        AbstractFacade::setFacadeContainer($first);
+        AbstractFacade::setFacadeContainer($second);
+
+        self::assertSame($secondHooks, HookFacade::getFacadeRoot());
+        self::assertSame([['warning', ['slot' => AbstractFacade::class]]], $logger->records);
+    }
+
+    #[Test]
+    public function theSameContainerOrNullLogsNothing(): void
+    {
+        [$container] = $this->kernel(new TestLogger());
+        $logger = $container->get(LoggerInterface::class);
+        self::assertInstanceOf(TestLogger::class, $logger);
+
+        AbstractFacade::setFacadeContainer($container);
+        AbstractFacade::setFacadeContainer($container);
+        AbstractFacade::setFacadeContainer(null);
+        AbstractFacade::setFacadeContainer($container);
+
+        self::assertSame([], $logger->records);
+    }
+
     /**
      * @return array{ContainerBuilder, object}
      */
-    private function kernel(): array
+    private function kernel(?TestLogger $logger = null): array
     {
         $container = new ContainerBuilder();
+
+        if ($logger instanceof TestLogger) {
+            $container->register(LoggerInterface::class)->setSynthetic(true)->setPublic(true);
+        }
+
         $container->register(HookManagerInterface::class, HookManager::class);
         FacadeSwapPass::register($container, [HookFacade::class]);
         $container->compile();
+
+        if ($logger instanceof TestLogger) {
+            $container->set(LoggerInterface::class, $logger);
+        }
 
         return [$container, $container->get(HookManagerInterface::class)];
     }
@@ -132,5 +174,22 @@ final class ProductHookFacade extends HookFacade
     protected static function facadeSlot(): string
     {
         return ProductFacade::class;
+    }
+}
+
+/**
+ * @internal
+ */
+final class TestLogger extends AbstractLogger
+{
+    /** @var list<array{mixed, array<mixed>}> */
+    public array $records = [];
+
+    /**
+     * @param array<mixed> $context
+     */
+    public function log(mixed $level, string|Stringable $message, array $context = []): void
+    {
+        $this->records[] = [$level, $context];
     }
 }
