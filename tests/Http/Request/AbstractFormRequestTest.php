@@ -327,6 +327,79 @@ final class AbstractFormRequestTest extends TestCase
     }
 
     /**
+     * Branches that declare different nested keys under the same parent each
+     * contribute theirs: the union is deep, not a shallow key union.
+     */
+    #[Test]
+    public function aWhenBranchDeclaringOtherNestedKeysDoesNotShadowTheActiveOne(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['x' => ['q' => 2, 'evil' => 1], 'junk' => 1]]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [new Assert\Collection(['x' => new Assert\Collection(['p' => new Assert\Optional()], allowExtraFields: true)], allowExtraFields: true)],
+                otherwise: [new Assert\Collection(['x' => new Assert\Collection(['q' => new Assert\NotBlank()], allowExtraFields: true)], allowExtraFields: true)],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['x' => ['q' => 2]]], $form->validated());
+    }
+
+    #[Test]
+    public function aDeepUnionKeepsKeysDeclaredByDifferentBranchesAtEveryLevel(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['a' => ['b' => ['q' => 2, 'bad' => 1], 'bad' => 1]]]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [$collection(['a' => $collection(['b' => $collection(['p' => new Assert\Optional()])])])],
+                otherwise: [$collection(['a' => $collection(['b' => $collection(['q' => new Assert\NotBlank()])])])],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['a' => ['b' => ['q' => 2]]]], $form->validated());
+    }
+
+    #[Test]
+    public function aDeepUnionAcrossAtLeastOneOfAlternativesMergesNestedKeys(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['x' => ['q' => 2, 'bad' => 1], 'bad' => 1]]),
+            ['f' => new Assert\AtLeastOneOf([
+                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
+                $collection(['x' => $collection(['q' => new Assert\NotBlank()])]),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['x' => ['q' => 2]]], $form->validated());
+    }
+
+    #[Test]
+    public function aKeyDeclaredAsAScalarInAnyBranchComesBackAsIs(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['x' => ['p' => 1, 'q' => 2], 'bad' => 1]]),
+            ['f' => new Assert\AtLeastOneOf([
+                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
+                $collection(['x' => new Assert\Type('array')]),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['x' => ['p' => 1, 'q' => 2]]], $form->validated());
+    }
+
+    /**
      * An alternative that is not a collection declares no keys, so it must not
      * hand the whole array back.
      */
