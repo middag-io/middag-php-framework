@@ -17,7 +17,7 @@ use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -73,7 +73,7 @@ final class ProblemJsonRendererTest extends TestCase
     public function aValidationFailureListsViolationsAndTheEnvelopeKeepsErrors(): void
     {
         $failure = new MiddagValidationException('Validation failed', [
-            'email' => ['Invalid email', new TranslatableMessage('field.required', 'forms', [], 'Required')],
+            'email' => ['Invalid email', new MessageWithDefault('field.required', 'forms', [], 'Required')],
             'name' => 'Too short',
         ]);
 

@@ -60,8 +60,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
-use Middag\Framework\Translation\FallbackTranslator;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Console\Command\Command;
@@ -92,6 +91,7 @@ use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Registers the services of the framework's HTTP kernel in a
@@ -386,9 +386,13 @@ final readonly class HttpKernelFactory
     /**
      * @internal service factory of the validation error serializer
      */
-    public static function validationErrorSerializer(?TranslatorInterface $translator): ValidationErrorSerializer
+    public static function validationErrorSerializer(?TranslatorInterface $translator, ?TranslationProbeInterface $probe = null): ValidationErrorSerializer
     {
-        return new ValidationErrorSerializer($translator ?? new FallbackTranslator());
+        if (!$translator instanceof TranslatorInterface) {
+            return ValidationErrorSerializer::standalone();
+        }
+
+        return new ValidationErrorSerializer($translator, $probe);
     }
 
     /**
@@ -567,7 +571,10 @@ final readonly class HttpKernelFactory
         // The serializer uses the container's translator when one is bound.
         $container->register(ValidationErrorSerializer::class, ValidationErrorSerializer::class)
             ->setFactory([self::class, 'validationErrorSerializer'])
-            ->setArguments([new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+            ->setArguments([
+                new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(TranslationProbeInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
 
         // A subscriber: it declares its own event and priority.
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)

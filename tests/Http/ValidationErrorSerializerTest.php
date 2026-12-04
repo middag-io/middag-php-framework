@@ -14,14 +14,14 @@ namespace Middag\Framework\Tests\Http;
 
 use InvalidArgumentException;
 use Middag\Framework\Http\ValidationErrorSerializer;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
-use Middag\Framework\Translation\FallbackTranslator;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FormErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * @internal
@@ -32,10 +32,10 @@ final class ValidationErrorSerializerTest extends TestCase
     #[Test]
     public function fallsBackToDefaultMessageWhenNoCatalogueResolvesTheKey(): void
     {
-        $serializer = new ValidationErrorSerializer(new FallbackTranslator());
+        $serializer = ValidationErrorSerializer::standalone();
 
         $out = $serializer->serialize([
-            'agent_id' => new TranslatableMessage('validation.type', 'validators', ['type' => 'numeric'], 'This value should be of type numeric.'),
+            'agent_id' => new MessageWithDefault('validation.type', 'validators', ['type' => 'numeric'], 'This value should be of type numeric.'),
         ]);
 
         self::assertSame([
@@ -51,20 +51,25 @@ final class ValidationErrorSerializerTest extends TestCase
     #[Test]
     public function resolvesMessageThroughABoundTranslator(): void
     {
-        $translator = new class implements TranslatorInterface {
-            public function get(string $key, string $component = '', array $params = []): string
+        $translator = new class implements TranslatorInterface, TranslationProbeInterface {
+            public function trans(?string $id, array $parameters = [], ?string $domain = null, ?string $locale = null): string
             {
-                return 'TRANSLATED:' . $component;
+                return 'TRANSLATED:' . ($domain ?? '');
             }
 
-            public function has(string $key, string $component = ''): bool
+            public function getLocale(): string
+            {
+                return 'en';
+            }
+
+            public function has(string $id, ?string $domain = null, ?string $locale = null): bool
             {
                 return true;
             }
         };
 
         $out = (new ValidationErrorSerializer($translator))->serialize([
-            'agent_id' => new TranslatableMessage('validation.type', 'validators', ['type' => 'numeric'], 'fallback'),
+            'agent_id' => new MessageWithDefault('validation.type', 'validators', ['type' => 'numeric'], 'fallback'),
         ]);
 
         self::assertSame('TRANSLATED:validators', $out['agent_id']['message']);
@@ -73,13 +78,18 @@ final class ValidationErrorSerializerTest extends TestCase
     #[Test]
     public function fallsBackToDefaultMessageWhenTheTranslatorEchoesTheKey(): void
     {
-        $translator = new class implements TranslatorInterface {
-            public function get(string $key, string $component = '', array $params = []): string
+        $translator = new class implements TranslatorInterface, TranslationProbeInterface {
+            public function trans(?string $id, array $parameters = [], ?string $domain = null, ?string $locale = null): string
             {
-                return $key;
+                return (string) $id;
             }
 
-            public function has(string $key, string $component = ''): bool
+            public function getLocale(): string
+            {
+                return 'en';
+            }
+
+            public function has(string $id, ?string $domain = null, ?string $locale = null): bool
             {
                 return true;
             }
@@ -88,8 +98,8 @@ final class ValidationErrorSerializerTest extends TestCase
         $serializer = new ValidationErrorSerializer($translator);
 
         $out = $serializer->serialize([
-            'agent_id' => new TranslatableMessage('validation.type', 'validators', ['type' => 'numeric'], 'This value should be of type numeric.'),
-            'name' => new TranslatableMessage('validation.blank', 'validators'),
+            'agent_id' => new MessageWithDefault('validation.type', 'validators', ['type' => 'numeric'], 'This value should be of type numeric.'),
+            'name' => new MessageWithDefault('validation.blank', 'validators'),
         ]);
 
         self::assertSame('This value should be of type numeric.', $out['agent_id']['message']);
@@ -99,13 +109,13 @@ final class ValidationErrorSerializerTest extends TestCase
     #[Test]
     public function passesRawStringsThroughAndSerialisesLists(): void
     {
-        $serializer = new ValidationErrorSerializer(new FallbackTranslator());
+        $serializer = ValidationErrorSerializer::standalone();
 
         $out = $serializer->serialize([
             'note' => 'a literal string',
             'title' => [
-                new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.'),
-                new TranslatableMessage('validation.length.too_short', 'validators', ['limit' => 3], 'Too short.'),
+                new MessageWithDefault('validation.not_blank', 'validators', [], 'This value should not be blank.'),
+                new MessageWithDefault('validation.length.too_short', 'validators', ['limit' => 3], 'Too short.'),
             ],
         ]);
 
@@ -118,8 +128,8 @@ final class ValidationErrorSerializerTest extends TestCase
     #[Test]
     public function omitsEmptyParams(): void
     {
-        $out = (new ValidationErrorSerializer(new FallbackTranslator()))->serialize([
-            'title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.'),
+        $out = ValidationErrorSerializer::standalone()->serialize([
+            'title' => new MessageWithDefault('validation.not_blank', 'validators', [], 'This value should not be blank.'),
         ]);
 
         self::assertSame([
@@ -134,12 +144,12 @@ final class ValidationErrorSerializerTest extends TestCase
     #[Test]
     public function formErrorsKeepsTheStructuredMessages(): void
     {
-        $errors = (new ValidationErrorSerializer(new FallbackTranslator()))->formErrors([
+        $errors = ValidationErrorSerializer::standalone()->formErrors([
             'note' => 'a literal string',
-            'title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.'),
+            'title' => new MessageWithDefault('validation.not_blank', 'validators', [], 'This value should not be blank.'),
             'tags' => [
                 'Too many tags',
-                new TranslatableMessage('validation.unique', 'validators', ['limit' => 3], 'Tags must be unique.'),
+                new MessageWithDefault('validation.unique', 'validators', ['limit' => 3], 'Tags must be unique.'),
             ],
         ]);
 
@@ -160,8 +170,8 @@ final class ValidationErrorSerializerTest extends TestCase
     #[Test]
     public function formErrorsAndTheSerializedBodyAgreeOnEachMessage(): void
     {
-        $map = ['title' => new TranslatableMessage('validation.length.too_short', 'validators', ['limit' => 3], 'Too short.')];
-        $serializer = new ValidationErrorSerializer(new FallbackTranslator());
+        $map = ['title' => new MessageWithDefault('validation.length.too_short', 'validators', ['limit' => 3], 'Too short.')];
+        $serializer = ValidationErrorSerializer::standalone();
 
         self::assertSame(
             json_encode($serializer->serialize($map), JSON_THROW_ON_ERROR),
@@ -176,8 +186,8 @@ final class ValidationErrorSerializerTest extends TestCase
         // JSON object FieldMessage requires.
         $this->expectException(InvalidArgumentException::class);
 
-        (new ValidationErrorSerializer(new FallbackTranslator()))->serialize([
-            'title' => new TranslatableMessage('validation.custom', 'validators', ['x'], 'Bad.'),
+        ValidationErrorSerializer::standalone()->serialize([
+            'title' => new MessageWithDefault('validation.custom', 'validators', ['x'], 'Bad.'),
         ]);
     }
 
@@ -186,8 +196,8 @@ final class ValidationErrorSerializerTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (new ValidationErrorSerializer(new FallbackTranslator()))->formErrors([
-            'title' => [new TranslatableMessage('validation.custom', 'validators', ['x'], 'Bad.')],
+        ValidationErrorSerializer::standalone()->formErrors([
+            'title' => [new MessageWithDefault('validation.custom', 'validators', ['x'], 'Bad.')],
         ]);
     }
 }

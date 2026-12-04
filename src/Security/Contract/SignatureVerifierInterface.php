@@ -46,4 +46,43 @@ interface SignatureVerifierInterface
      * rejecting both stale replays and implausibly future-dated requests.
      */
     public function isFresh(int $timestamp, int $toleranceSeconds): bool;
+
+    /**
+     * Verify a signature and its freshness as one call, with the timestamp
+     * bound to the signed material.
+     *
+     * `$buildPayload` receives `$timestamp` and `$body` and returns the exact
+     * string the provider signed (Stripe: `fn (int $t, string $b) => "$t.$b"`,
+     * Slack: `fn ($t, $b) => "v0:$t:$b"`, both timestamps in seconds). The
+     * signature is checked in constant time over that payload, then the
+     * timestamp that went into the payload is tested with {@see isFresh()}. A
+     * replayer who changes only the header timestamp therefore breaks the
+     * signature.
+     *
+     * A payload that does not contain the decimal form of `$timestamp` returns
+     * false. That guards against a programming mistake (a builder that ignores
+     * the timestamp), not against an attacker: a payload that already holds
+     * those digits for another reason passes the check. It never throws on
+     * attacker-controlled input.
+     *
+     * Replay limit: a request replayed inside `$toleranceSeconds` verifies
+     * again, because nothing here remembers what it has seen. For exactly-once
+     * handling keep a unique key on the provider's event id in the product's
+     * own database; a cache entry is best effort, not a lock.
+     *
+     * Providers that send no timestamp (GitHub `X-Hub-Signature-256`, Jira) must
+     * use {@see verify()}; their only replay protection is idempotency on the
+     * event id. A provider that signs its timestamp in a unit other than
+     * seconds has no documented builder, since {@see isFresh()} compares seconds.
+     *
+     * @param callable(int $timestamp, string $body): string $buildPayload builds the exact string the provider signed
+     */
+    public function verifyFresh(
+        string $secret,
+        string $body,
+        string $expectedSignature,
+        int $timestamp,
+        int $toleranceSeconds,
+        callable $buildPayload,
+    ): bool;
 }

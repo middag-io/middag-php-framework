@@ -18,8 +18,8 @@ use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Tests\Http\Session\Fixture\AttachSessionListener;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
-use Middag\Framework\Translation\Contract\TranslatorInterface;
-use Middag\Framework\Translation\TranslatableMessage;
+use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Form\FormErrorBags;
 use Middag\Ui\Form\FormErrors;
 use Nyholm\Psr7\ServerRequest;
@@ -34,6 +34,7 @@ use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * 301/302→303 enforcement and validation post-redirect-get at the
@@ -245,7 +246,7 @@ final class RedirectFlowKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('store', (new Route('/tasks', ['_controller' => static function (): never {
             throw new MiddagValidationException('Validation failed', [
-                'title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.'),
+                'title' => new MessageWithDefault('validation.not_blank', 'validators', [], 'This value should not be blank.'),
             ]);
         }]))->setMethods(['POST']));
 
@@ -272,7 +273,7 @@ final class RedirectFlowKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('store', (new Route('/tasks', ['_controller' => static function (): never {
             throw new MiddagValidationException('Validation failed', [
-                'tags' => [new TranslatableMessage('validation.count_max', 'validators', ['limit' => 3], 'Too many tags.')],
+                'tags' => [new MessageWithDefault('validation.count_max', 'validators', ['limit' => 3], 'Too many tags.')],
             ]);
         }]))->setMethods(['POST']));
 
@@ -292,13 +293,18 @@ final class RedirectFlowKernelTest extends TestCase
     #[Test]
     public function translatorBoundInContainerResolvesTheMessage(): void
     {
-        $translator = new class implements TranslatorInterface {
-            public function get(string $key, string $component = '', array $params = []): string
+        $translator = new class implements TranslatorInterface, TranslationProbeInterface {
+            public function trans(?string $id, array $parameters = [], ?string $domain = null, ?string $locale = null): string
             {
-                return 'PT:' . $key;
+                return 'PT:' . $id;
             }
 
-            public function has(string $key, string $component = ''): bool
+            public function getLocale(): string
+            {
+                return 'en';
+            }
+
+            public function has(string $id, ?string $domain = null, ?string $locale = null): bool
             {
                 return true;
             }
@@ -307,7 +313,7 @@ final class RedirectFlowKernelTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('store', (new Route('/tasks', ['_controller' => static function (): never {
             throw new MiddagValidationException('Validation failed', [
-                'title' => new TranslatableMessage('validation.not_blank', 'validators', [], 'This value should not be blank.'),
+                'title' => new MessageWithDefault('validation.not_blank', 'validators', [], 'This value should not be blank.'),
             ]);
         }]))->setMethods(['POST']));
 

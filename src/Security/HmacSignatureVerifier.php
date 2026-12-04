@@ -67,4 +67,28 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
 
         return abs($now - $timestamp) <= $toleranceSeconds;
     }
+
+    public function verifyFresh(
+        string $secret,
+        string $body,
+        string $expectedSignature,
+        int $timestamp,
+        int $toleranceSeconds,
+        callable $buildPayload,
+    ): bool {
+        $payload = $buildPayload($timestamp, $body);
+
+        // Programming-mistake guard: the signed string must carry the timestamp.
+        // A callable can ignore its docblock, so the return type is checked at runtime.
+        // @phpstan-ignore function.alreadyNarrowedType
+        if (!is_string($payload) || !str_contains($payload, (string) $timestamp)) {
+            return false;
+        }
+
+        if (!$this->verify($secret, $payload, $expectedSignature)) {
+            return false;
+        }
+
+        return $this->isFresh($timestamp, $toleranceSeconds);
+    }
 }

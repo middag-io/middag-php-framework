@@ -1,0 +1,141 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Kernel;
+
+use Middag\Framework\Form\Contract\FormValidatorInterface;
+use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Translation\TranslationProbeInterface;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
+use Psr\SimpleCache\CacheInterface as Psr16CacheInterface;
+use Symfony\Component\Cache\Adapter\AdapterInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Mailer\Envelope;
+use Symfony\Component\Mailer\MailerInterface;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\RawMessage;
+use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
+use Symfony\Component\PasswordHasher\PasswordHasherInterface;
+use Symfony\Contracts\Cache\CacheInterface as CacheContract;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
+
+/**
+ * The FW-023 bindings of {@see FrameworkDefaults}: Symfony contracts for the
+ * hasher, mailer, HTTP client, cache and translator, each guarded.
+ *
+ * @internal
+ */
+#[CoversClass(FrameworkDefaults::class)]
+final class InfrastructureBindingsTest extends TestCase
+{
+    #[Test]
+    public function theDefaultsBindSymfonyContractsForEveryInfrastructureService(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'test');
+        FrameworkDefaults::register($container);
+        $container->compile();
+
+        self::assertInstanceOf(NativePasswordHasher::class, $container->get(PasswordHasherInterface::class));
+        self::assertInstanceOf(MailerInterface::class, $container->get(MailerInterface::class));
+        self::assertInstanceOf(HttpClientInterface::class, $container->get(HttpClientInterface::class));
+        self::assertInstanceOf(Psr18ClientInterface::class, $container->get(Psr18ClientInterface::class));
+        self::assertInstanceOf(Psr16CacheInterface::class, $container->get(Psr16CacheInterface::class));
+        self::assertInstanceOf(CacheContract::class, $container->get(CacheContract::class));
+        self::assertInstanceOf(TranslatorInterface::class, $container->get(TranslatorInterface::class));
+        self::assertInstanceOf(TranslationProbeInterface::class, $container->get(TranslationProbeInterface::class));
+        self::assertInstanceOf(FormValidatorInterface::class, $container->get(FormValidatorInterface::class));
+    }
+
+    #[Test]
+    public function theStandaloneMailerDropsMailWithoutAnError(): void
+    {
+        $container = new ContainerBuilder();
+        FrameworkDefaults::register($container);
+        $container->compile();
+
+        $mailer = $container->get(MailerInterface::class);
+        $mailer->send((new Email())->from('a@example.com')->to('b@example.com')->subject('s')->text('t'));
+
+        self::assertInstanceOf(TransportInterface::class, $container->get(TransportInterface::class));
+        self::assertStringContainsString('null://', (string) $container->get(TransportInterface::class));
+    }
+
+    #[Test]
+    public function theStandaloneHttpClientIsTheGuardedStack(): void
+    {
+        $container = new ContainerBuilder();
+        FrameworkDefaults::register($container);
+        $container->compile();
+
+        $client = $container->get(HttpClientInterface::class);
+
+        self::assertInstanceOf(GuardedHttpClient::class, $client);
+
+        $this->expectException(TransportExceptionInterface::class);
+        $client->request('GET', 'http://127.0.0.1:1/')->getStatusCode();
+    }
+
+    #[Test]
+    public function devAndProdBindTheFilesystemPoolUnderTheKernelCacheDirectoryAndTestBindsMemory(): void
+    {
+        $dir = sys_get_temp_dir() . '/middag-fw-defaults-' . bin2hex(random_bytes(4));
+
+        $prod = new ContainerBuilder();
+        $prod->setParameter('kernel.cache_dir', $dir);
+        $prod->setParameter('kernel.environment', 'prod');
+        FrameworkDefaults::register($prod);
+        $prod->compile();
+
+        $pool = $prod->get(AdapterInterface::class);
+        self::assertInstanceOf(FilesystemAdapter::class, $pool);
+        self::assertSame($pool, $prod->get('cache.app'));
+        self::assertSame($pool, $prod->get(CacheContract::class));
+        $prod->get(Psr16CacheInterface::class)->set('k', 'v');
+        self::assertDirectoryExists($dir . '/pools/app');
+
+        $test = new ContainerBuilder();
+        $test->setParameter('kernel.environment', 'test');
+        FrameworkDefaults::register($test);
+        $test->compile();
+        self::assertInstanceOf(ArrayAdapter::class, $test->get(AdapterInterface::class));
+
+        (new Filesystem())->remove($dir);
+    }
+
+    #[Test]
+    public function aHostBindingIsKeptForEachService(): void
+    {
+        $hasher = new NativePasswordHasher(cost: 5);
+        $container = new ContainerBuilder();
+        $container->set(PasswordHasherInterface::class, $hasher);
+
+        $mailer = new class implements MailerInterface {
+            public function send(RawMessage $message, ?Envelope $envelope = null): void {}
+        };
+        $container->set(MailerInterface::class, $mailer);
+        FrameworkDefaults::register($container);
+
+        self::assertSame($hasher, $container->get(PasswordHasherInterface::class));
+        self::assertSame($mailer, $container->get(MailerInterface::class));
+    }
+}
