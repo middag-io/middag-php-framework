@@ -568,19 +568,16 @@ final class ModelQuery
     }
 
     /**
-     * The builder a terminal runs: the query's own when it carries no global
-     * scope, else a clone with every scope applied, so a ModelQuery can be
-     * inspected and reused (`Eloquent\Builder::applyScopes()`).
-     */
-    /**
-     * The scoped builder, ordered by the model key when it has no order: paging
-     * over an unordered query can repeat or skip rows.
+     * The scoped builder, ordered by the table-qualified model key when it has
+     * no order: paging over an unordered query can repeat or skip rows, and a
+     * joined table with the same column name would make a bare key ambiguous
+     * (`Eloquent\Builder::enforceOrderBy()` uses `getQualifiedKeyName()`).
      */
     private function ordered(): QueryBuilder
     {
         $builder = $this->scoped();
 
-        return $builder->hasOrders() ? $builder : $builder->orderBy($this->model->getKeyName());
+        return $builder->hasOrders() ? $builder : $builder->orderBy($this->model->getTable() . '.' . $this->model->getKeyName());
     }
 
     /**
@@ -601,6 +598,11 @@ final class ModelQuery
         return $models;
     }
 
+    /**
+     * The builder a terminal runs: the query's own when it carries no global
+     * scope, else a clone with every scope applied, so a ModelQuery can be
+     * inspected and reused (`Eloquent\Builder::applyScopes()`).
+     */
     private function scoped(): QueryBuilder
     {
         if ($this->scopes === []) {
