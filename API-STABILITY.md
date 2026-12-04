@@ -117,36 +117,41 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Bus
 
-- `Middag\Framework\Bus\Attribute\AsCommandHandler`
-- `Middag\Framework\Bus\Attribute\Schedule`
-- `Middag\Framework\Bus\Command\AbstractCommand`
-- `Middag\Framework\Bus\Command\AttributeHandlersLocator`
+- `Middag\Framework\Bus\Attribute\RecurringCommand`
 - `Middag\Framework\Bus\Command\CommandSerializer`
-- `Middag\Framework\Bus\Command\CommandWorker`
-- `Middag\Framework\Bus\Command\ConventionHandlersLocator`
-- `Middag\Framework\Bus\Command\WorkerHeartbeatInterface`
-- `Middag\Framework\Bus\Command\WorkerLimits`
+- `Middag\Framework\Bus\Conformance\ConformanceCommand`
+- `Middag\Framework\Bus\Conformance\ConformanceCommandHandler`
+- `Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase`
+- `Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase`
 - `Middag\Framework\Bus\Context\UserContextStamp`
 - `Middag\Framework\Bus\Contract\CommandInterface`
-- `Middag\Framework\Bus\Contract\MessageBusInterface`
-- `Middag\Framework\Bus\Contract\ScheduleReaderInterface`
-- `Middag\Framework\Bus\Contract\TransportInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
+- `Middag\Framework\Bus\DependencyInjection\BusOptions`
+- `Middag\Framework\Bus\DependencyInjection\MessageRoutingPass`
+- `Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration`
+- `Middag\Framework\Bus\DependencyInjection\MessengerConfigurator`
+- `Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands`
+- `Middag\Framework\Bus\DependencyInjection\MessengerDefinitions`
+- `Middag\Framework\Bus\DependencyInjection\MessengerOptions`
+- `Middag\Framework\Bus\DependencyInjection\MessengerServices`
+- `Middag\Framework\Bus\DependencyInjection\RecurringCommandPass`
+- `Middag\Framework\Bus\DependencyInjection\TransportOptions`
 - `Middag\Framework\Bus\MessageBusFactory`
 - `Middag\Framework\Bus\Middleware\ProfilingMiddleware`
 - `Middag\Framework\Bus\NullUserContextResolver`
-- `Middag\Framework\Bus\Retry\AttemptStamp`
-- `Middag\Framework\Bus\Retry\AttemptStoreInterface`
-- `Middag\Framework\Bus\Retry\AttemptableInterface`
-- `Middag\Framework\Bus\Retry\MultiplierRetryPolicy`
-- `Middag\Framework\Bus\Retry\RetryPolicyInterface`
-- `Middag\Framework\Bus\Schedule\CronFieldMatcher`
-- `Middag\Framework\Bus\Schedule\ScheduleReader`
-- `Middag\Framework\Bus\Schedule\ScheduleRunner`
+- `Middag\Framework\Bus\Schedule\RecurrenceKind`
+- `Middag\Framework\Bus\Schedule\RecurringCommandCatalog`
+- `Middag\Framework\Bus\Schedule\RecurringCommandDeclaration`
 - `Middag\Framework\Bus\Transport\DoctrineTransportFactory`
-- `Middag\Framework\Bus\Transport\InMemoryTransport`
-- `Middag\Framework\Bus\Transport\MiddagDoctrineTransport`
-- `Middag\Framework\Bus\Transport\TransportLocator`
+- `Middag\Framework\Bus\Worker\StopWorkerWhenIdleListener`
+- `Middag\Framework\Bus\Worker\WorkerFactory`
+- `Middag\Framework\Bus\Worker\WorkerRunOptions`
+- `Middag\Framework\Bus\Worker\WorkerServices`
+
+### Cache
+
+- `Middag\Framework\Cache\CacheBindings`
+- `Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase`
 
 ### Database
 
@@ -200,6 +205,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Form\Contract\EntitySourceInterface`
 - `Middag\Framework\Form\Contract\FormValidatorInterface`
 - `Middag\Framework\Form\EntitySourceRegistry`
+- `Middag\Framework\Form\FieldFactory`
 - `Middag\Framework\Form\Field\AbstractField`
 - `Middag\Framework\Form\Field\DateField`
 - `Middag\Framework\Form\Field\DurationField`
@@ -213,15 +219,19 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Form\Field\StaticField`
 - `Middag\Framework\Form\Field\TextField`
 - `Middag\Framework\Form\Field\TextareaField`
-- `Middag\Framework\Form\FieldFactory`
 - `Middag\Framework\Form\Renderer\RendererRegistry`
 - `Middag\Framework\Form\Schema\FieldSchemaReader`
 
 ### Http
 
+- `Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\FormValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\InertiaValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver`
+- `Middag\Framework\Http\ArgumentResolver\UnresolvableClosureArgumentValueResolver`
 - `Middag\Framework\Http\Attribute\Auth`
-- `Middag\Framework\Http\Attribute\Csrf`
 - `Middag\Framework\Http\Attribute\Cors`
+- `Middag\Framework\Http\Attribute\Csrf`
 - `Middag\Framework\Http\Attribute\Middleware`
 - `Middag\Framework\Http\Auth\CapabilityReference`
 - `Middag\Framework\Http\Auth\CapabilityRequirement`
@@ -230,6 +240,10 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Auth\SessionAuthenticator`
 - `Middag\Framework\Http\Auth\SessionCapabilityChecker`
 - `Middag\Framework\Http\Auth\SessionUserContextResolver`
+- `Middag\Framework\Http\Client\Conformance\HttpClientDecoratorConformanceTestCase`
+- `Middag\Framework\Http\Client\DefaultDestinationGuard`
+- `Middag\Framework\Http\Client\DestinationGuardInterface`
+- `Middag\Framework\Http\Client\GuardedHttpClient`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`
@@ -243,12 +257,22 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\RequestHandlingInterface`
 - `Middag\Framework\Http\Contract\ResponseEmitterInterface`
 - `Middag\Framework\Http\Contract\RouteLoaderInterface`
-- `Middag\Framework\Http\Contract\RetryPolicyInterface`
 - `Middag\Framework\Http\Contract\RouteMiddlewareInterface`
 - `Middag\Framework\Http\Controller\AbstractApiController`
 - `Middag\Framework\Http\Controller\AbstractController`
 - `Middag\Framework\Http\Controller\ApiResponses`
 - `Middag\Framework\Http\DefaultExceptionRenderer`
+- `Middag\Framework\Http\EventListener\ControllerLifecycleListener`
+- `Middag\Framework\Http\EventListener\ControllerResultListener`
+- `Middag\Framework\Http\EventListener\CorsListener`
+- `Middag\Framework\Http\EventListener\DebugMarkListener`
+- `Middag\Framework\Http\EventListener\ExceptionRenderListener`
+- `Middag\Framework\Http\EventListener\InertiaResponseListener`
+- `Middag\Framework\Http\EventListener\RefuseController`
+- `Middag\Framework\Http\EventListener\RouteAccessListener`
+- `Middag\Framework\Http\EventListener\RouteMiddlewareListener`
+- `Middag\Framework\Http\EventListener\ValidationFailedListener`
+- `Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener`
 - `Middag\Framework\Http\FatalErrorHandler`
 - `Middag\Framework\Http\HttpClientFactory`
 - `Middag\Framework\Http\HttpKernelFactory`
@@ -263,9 +287,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\XsrfCookieListener`
 - `Middag\Framework\Http\Middleware\AbstractRouteMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
+- `Middag\Framework\Http\Psr15\Psr15RequestHandler`
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Request\ExpectsJson`
-- `Middag\Framework\Http\Retry\RetryPolicy`
 - `Middag\Framework\Http\Routing\ActionAttributeReader`
 - `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
@@ -294,8 +318,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier`
 - `Middag\Framework\Http\Security\TargetPath`
 - `Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestCase`
-- `Middag\Framework\Http\Session\FlashedErrors`
 - `Middag\Framework\Http\Session\FlashShareListener`
+- `Middag\Framework\Http\Session\FlashedErrors`
 - `Middag\Framework\Http\Session\HostSession`
 - `Middag\Framework\Http\Session\HostSessionInactiveException`
 - `Middag\Framework\Http\Session\HostSessionOwnedException`
@@ -307,23 +331,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Session\SessionRegenerationFailedException`
 - `Middag\Framework\Http\Session\SessionStorageFactory`
 - `Middag\Framework\Http\Session\SessionTarget`
-- `Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver`
-- `Middag\Framework\Http\ArgumentResolver\FormValueResolver`
-- `Middag\Framework\Http\ArgumentResolver\InertiaValueResolver`
-- `Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver`
-- `Middag\Framework\Http\ArgumentResolver\UnresolvableClosureArgumentValueResolver`
-- `Middag\Framework\Http\EventListener\ControllerLifecycleListener`
-- `Middag\Framework\Http\EventListener\ControllerResultListener`
-- `Middag\Framework\Http\EventListener\CorsListener`
-- `Middag\Framework\Http\EventListener\DebugMarkListener`
-- `Middag\Framework\Http\EventListener\ExceptionRenderListener`
-- `Middag\Framework\Http\EventListener\InertiaResponseListener`
-- `Middag\Framework\Http\EventListener\RefuseController`
-- `Middag\Framework\Http\EventListener\RouteAccessListener`
-- `Middag\Framework\Http\EventListener\RouteMiddlewareListener`
-- `Middag\Framework\Http\EventListener\ValidationFailedListener`
-- `Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener`
-- `Middag\Framework\Http\Psr15\Psr15RequestHandler`
 
 ### Kernel
 
@@ -331,14 +338,14 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Bootstrap\EnvConfigResolver`
 - `Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate`
 - `Middag\Framework\Kernel\ContainerFactory`
+- `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
+- `Middag\Framework\Kernel\Container\HostVisibilityPass`
+- `Middag\Framework\Kernel\Container\KernelPasses`
 - `Middag\Framework\Kernel\Contract\BootFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\BootstrapInterface`
 - `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
 - `Middag\Framework\Kernel\Contract\FacadeInterface`
-- `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
-- `Middag\Framework\Kernel\Container\HostVisibilityPass`
-- `Middag\Framework\Kernel\Container\KernelPasses`
 - `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
 - `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface`
 - `Middag\Framework\Kernel\Contract\HookManagerInterface`
@@ -386,11 +393,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Mail
 
-- `Middag\Framework\Mail\Address`
-- `Middag\Framework\Mail\Attachment`
-- `Middag\Framework\Mail\Contract\MailerInterface`
-- `Middag\Framework\Mail\Mail`
-- `Middag\Framework\Mail\NullMailer`
+- `Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase`
+- `Middag\Framework\Mail\MailerFactory`
+- `Middag\Framework\Mail\Transport\AbstractHostTransport`
 
 ### Observability
 
@@ -438,11 +443,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Security
 
-- `Middag\Framework\Security\Contract\PasswordHasherInterface`
 - `Middag\Framework\Security\Contract\SignatureVerifierInterface`
 - `Middag\Framework\Security\Enum\SignatureEncoding`
 - `Middag\Framework\Security\HmacSignatureVerifier`
-- `Middag\Framework\Security\NativePasswordHasher`
 
 ### Shared
 
@@ -461,14 +464,17 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Translation
 
-- `Middag\Framework\Translation\Contract\TranslatorInterface`
-- `Middag\Framework\Translation\FallbackTranslator`
+- `Middag\Framework\Translation\CatalogueTranslationProbe`
+- `Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase`
+- `Middag\Framework\Translation\MessageWithDefault`
 - `Middag\Framework\Translation\Resolver\ViolationKeyMap`
-- `Middag\Framework\Translation\TranslatableMessage`
+- `Middag\Framework\Translation\StandaloneTranslator`
+- `Middag\Framework\Translation\TranslationProbeInterface`
 
-`TranslatorInterface::has()` returns true only when the host holds a string
-for the key distinct from the key itself; an implementation that cannot tell
-returns false, and callers fall back to their default message.
+The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
+`TranslationProbeInterface::has()` answers whether the catalogue holds the id;
+`ValidationErrorSerializer` asks it before using a translation and falls back
+to the default message of a `MessageWithDefault` otherwise.
 
 ## Host-neutral bridge contracts
 
@@ -1589,32 +1595,29 @@ slot.
 
 ## In-memory transport
 
-`Bus\Transport\InMemoryTransport` extends Symfony Messenger's
-`InMemoryTransport` and keeps its contract: `send()` adds a
-`TransportMessageIdStamp`; a message sent with a `DelayStamp` is returned by
-`get()` only once the delay has passed, on the optional PSR-20 clock of the
-constructor (the system clock by default); `ack()` and `reject()` remove the
-message by that id and throw Messenger's `LogicException` for an envelope
-without it; `getSent()`, `getAcknowledged()`, `getRejected()` and `reset()`
-expose and clear the history. A retry the worker sends back with a delay is
-therefore drained only once it is due, as with any other transport.
+The framework has no transport of its own: `in-memory://` is Symfony
+Messenger's `InMemoryTransport`, unchanged. Its service carries the
+`kernel.reset` tag, so in a worker `ResetServicesListener` empties it after
+each message: a retry sent back to an in-memory transport does not survive the
+reset. Use a persistent transport (for example `doctrine://default`) where a
+retry has to run.
 
 ## Password hashing
 
-`Security\Contract\PasswordHasherInterface` has the method signatures of
-Symfony's `PasswordHasherInterface`:
+The port is Symfony's `PasswordHasherInterface`, bound to its
+`NativePasswordHasher`:
 
 - `hash(string $plainPassword): string`,
   `verify(string $hashedPassword, string $plainPassword): bool` (the stored
   hash first) and `needsRehash(string $hashedPassword): bool`.
-- `MAX_PASSWORD_LENGTH` is 4096 bytes. `NativePasswordHasher::hash()` refuses
-  a longer plaintext with a `MiddagValidationException`, and `verify()`
-  returns false for it without hashing.
-- The plaintext parameters carry `#[\SensitiveParameter]`, so the password
-  does not appear in stack traces.
-- Unlike Symfony's `NativePasswordHasher`, a password is not pre-hashed before
-  bcrypt, so hashes already stored stay verifiable; bcrypt reads only the
-  first 72 bytes of a password.
+- A plaintext over 4096 bytes is refused by `hash()` with an
+  `InvalidPasswordException`, and `verify()` returns false for it.
+- With bcrypt, a password over 72 bytes or with a NUL byte is pre-hashed, so
+  no byte of it is ignored.
+- A hash made by the framework's former hasher (plain bcrypt) for a password
+  over 72 bytes no longer verifies: the user resets the password. Shorter
+  passwords verify as before, and `needsRehash()` tells when to store a new
+  hash after a successful login.
 
 Both `verify()` parameters are strings, so pass them by name to make the
 order explicit:
