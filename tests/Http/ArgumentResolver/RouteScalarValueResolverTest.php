@@ -94,8 +94,6 @@ final class RouteScalarValueResolverTest extends TestCase
     {
         yield 'letters for int' => ['int', 'abc'];
 
-        yield 'fraction for int' => ['int', '1.5'];
-
         yield 'overflowing int' => ['int', '99999999999999999999'];
 
         yield 'letters for float' => ['float', 'abc'];
@@ -105,6 +103,28 @@ final class RouteScalarValueResolverTest extends TestCase
         yield 'array for string' => ['string', ['a']];
 
         yield 'array for bool' => ['bool', ['a']];
+    }
+
+    #[Test]
+    public function aFractionalValueForAnIntIsTruncatedWithADeprecationLikeSymfony(): void
+    {
+        $deprecations = [];
+        set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
+            $deprecations[] = [$level, $message];
+
+            return true;
+        });
+
+        try {
+            $resolved = $this->resolve('int', '1.5');
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertSame([1], $resolved);
+        self::assertCount(1, $deprecations);
+        self::assertSame(E_DEPRECATED, $deprecations[0][0]);
+        self::assertStringContainsString('loses precision', $deprecations[0][1]);
     }
 
     #[Test]

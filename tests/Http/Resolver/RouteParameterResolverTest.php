@@ -104,8 +104,6 @@ final class RouteParameterResolverTest extends TestCase
     {
         yield 'int from letters' => ['scalars', 'id', 'abc'];
 
-        yield 'int from a fraction' => ['scalars', 'id', '1.5'];
-
         yield 'int overflow' => ['scalars', 'id', '99999999999999999999'];
 
         yield 'int from empty' => ['scalars', 'id', ''];
