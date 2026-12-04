@@ -41,7 +41,7 @@ final class VerifyCsrfMiddlewareTest extends TestCase
         $response = $this->middleware($csrf)->process(new ServerRequest('GET', '/'), $this->reached());
 
         $this->assertSame(204, $response->getStatusCode());
-        $this->assertSame($csrf->token(), InertiaManager::getShared()['csrf_token']);
+        $this->assertSame($csrf->token(), InertiaManager::getShared()['csrfToken']);
     }
 
     #[Test]

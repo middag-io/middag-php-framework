@@ -28,8 +28,8 @@ use Middag\Ui\Shared\ValueObject\Translatable;
  *   - `label`/`helpText`/`placeholder` are pre-resolved strings (the form field
  *     layer does not resolve {@see Translatable} intents — see {@see self::resolveText()});
  *   - `options` is `[{value,label}]`, never an assoc map;
- *   - conditions become discrete `visible_when`/`hidden_when`/`required_when`/
- *     `disabled_when` `Middag\Ui\Condition\Condition` props shaped as the lib's FormCondition
+ *   - conditions become discrete `visibleWhen`/`hiddenWhen`/`requiredWhen`/
+ *     `disabledWhen` `Middag\Ui\Condition\Condition` props shaped as the lib's FormCondition
  *     `{field, operator, value}` (operator passed as its wire value);
  *   - length vs numeric bounds are split by field type (validation.* vs min/max/step).
  *
@@ -99,7 +99,7 @@ final class InertiaFieldMapper
         }
 
         // Conditions → discrete typed props. Condition::KIND_* already equals the
-        // lib prop names (visible_when/hidden_when/required_when/disabled_when),
+        // lib prop names (visibleWhen/hiddenWhen/requiredWhen/disabledWhen),
         // so the kind is the prop key. The lib's FormCondition holds a single rule
         // per kind; if a field declares several of one kind, the last one wins.
         foreach ($def->conditions as $condition) {

@@ -49,7 +49,7 @@ final class InertiaFieldMapperSchemaTest extends TestCase
                 new Condition('x', $operator, 'v', Condition::KIND_HIDDEN_WHEN),
             ]))['props'];
 
-            self::assertContains($props['hidden_when']['operator'], $enum, $operator->name);
+            self::assertContains($props['hiddenWhen']['operator'], $enum, $operator->name);
         }
     }
 

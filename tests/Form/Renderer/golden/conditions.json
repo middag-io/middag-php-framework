@@ -16,12 +16,12 @@
             "props": {
                 "label": "",
                 "required": false,
-                "visible_when": {
+                "visibleWhen": {
                     "field": "type",
                     "operator": "equals",
                     "value": "x"
                 },
-                "hidden_when": {
+                "hiddenWhen": {
                     "field": "type",
                     "operator": "in",
                     "value": [
@@ -29,12 +29,12 @@
                         "z"
                     ]
                 },
-                "required_when": {
+                "requiredWhen": {
                     "field": "type",
                     "operator": "not_equals",
                     "value": "3"
                 },
-                "disabled_when": {
+                "disabledWhen": {
                     "field": "type",
                     "operator": "not_in",
                     "value": [
