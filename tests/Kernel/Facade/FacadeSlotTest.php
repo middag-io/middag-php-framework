@@ -110,6 +110,36 @@ final class FacadeSlotTest extends TestCase
     }
 
     #[Test]
+    public function aReplacedContainerLeavesNoInstanceOrSwapOfThePreviousOne(): void
+    {
+        [$first, $firstHooks] = $this->kernel();
+        [$second, $secondHooks] = $this->kernel();
+        AbstractFacade::setFacadeContainer($first);
+        self::assertSame($firstHooks, HookFacade::getFacadeRoot());
+        $fake = new HookManager();
+        HookFacade::swap($fake);
+
+        AbstractFacade::setFacadeContainer($second);
+
+        self::assertSame($secondHooks, HookFacade::getFacadeRoot());
+        self::assertSame($firstHooks, $first->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function theSameContainerKeepsTheCacheAndTheSwap(): void
+    {
+        [$container] = $this->kernel();
+        AbstractFacade::setFacadeContainer($container);
+        $fake = new HookManager();
+        HookFacade::swap($fake);
+
+        AbstractFacade::setFacadeContainer($container);
+
+        self::assertSame($fake, HookFacade::getFacadeRoot());
+        self::assertSame($fake, $container->get(HookManagerInterface::class));
+    }
+
+    #[Test]
     public function theSameContainerOrNullLogsNothing(): void
     {
         [$container] = $this->kernel(new TestLogger());
