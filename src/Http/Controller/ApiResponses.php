@@ -40,8 +40,8 @@ trait ApiResponses
      * Send the JSON error envelope: `{ success: false, error, message }`.
      *
      * The same envelope the kernel's exception renderer writes: `error` is the
-     * machine code of `$status` (`not_found` for 404, `method_not_allowed` for
-     * 405, `http_error` otherwise). `$debug` is attached under `debug` only for
+     * machine code of `$status`, from the table of
+     * {@see ErrorEnvelope::errorCode()}. `$debug` is attached under `debug` only for
      * a 5xx answered while the kernel runs with debug on (the host passed
      * `debug: true` to {@see HttpKernel}); otherwise it is dropped, as the
      * exception renderer drops its own debug detail.

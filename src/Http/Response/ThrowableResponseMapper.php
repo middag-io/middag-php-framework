@@ -38,10 +38,9 @@ use Throwable;
  * NotFoundHttpException (404) or a MethodNotAllowedHttpException (405 with
  * Allow) as in Symfony's RouterListener, Symfony HTTP exceptions map to their
  * own status and headers (the message is shown only below 500; a server error
- * shows the status text), and anything else falls through to a 500. A typed
- * MiddagException and a Symfony HTTP exception get the same machine code for
- * the same status ({@see ErrorEnvelope::errorCode()}); anything else is
- * `server_error`. Body construction, and the log line of a 5xx, belong to the
+ * shows the status text), and anything else falls through to a 500. Every
+ * response gets the machine code of its status from the one table of
+ * {@see ErrorEnvelope::errorCode()}: a 5xx is `server_error`, whatever threw. Body construction, and the log line of a 5xx, belong to the
  * {@see ExceptionRendererInterface}.
  *
  * @internal
@@ -146,7 +145,7 @@ final class ThrowableResponseMapper
         if ($throwable instanceof RequestExceptionInterface) {
             $badRequest = self::escaping($throwable);
 
-            return $renderer->render($badRequest, $request, Response::HTTP_BAD_REQUEST, 'http_error', Response::$statusTexts[Response::HTTP_BAD_REQUEST], $isJson);
+            return $renderer->render($badRequest, $request, Response::HTTP_BAD_REQUEST, ErrorEnvelope::errorCode(Response::HTTP_BAD_REQUEST), Response::$statusTexts[Response::HTTP_BAD_REQUEST], $isJson);
         }
 
         // Routing failures map as Symfony's RouterListener maps them, so the
@@ -165,6 +164,6 @@ final class ThrowableResponseMapper
             return $response;
         }
 
-        return $renderer->render($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, 'server_error', 'Server Error', $isJson);
+        return $renderer->render($throwable, $request, Response::HTTP_INTERNAL_SERVER_ERROR, ErrorEnvelope::SERVER_ERROR, 'Server Error', $isJson);
     }
 }

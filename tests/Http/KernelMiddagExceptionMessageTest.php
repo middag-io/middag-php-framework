@@ -80,13 +80,13 @@ final class KernelMiddagExceptionMessageTest extends TestCase
 
         yield 'NotFoundHttpException' => [new NotFoundHttpException('Course 42 not found'), 'not_found'];
 
-        yield 'MiddagAuthorizationException' => [new MiddagAuthorizationException('No access'), 'http_error'];
+        yield 'MiddagAuthorizationException' => [new MiddagAuthorizationException('No access'), 'forbidden'];
 
-        yield 'AccessDeniedHttpException' => [new AccessDeniedHttpException('No access'), 'http_error'];
+        yield 'AccessDeniedHttpException' => [new AccessDeniedHttpException('No access'), 'forbidden'];
 
         yield 'MiddagDomainException' => [new MiddagDomainException('Bad state'), 'http_error'];
 
-        yield 'MiddagInfrastructureException' => [new MiddagInfrastructureException('Gateway down'), 'http_error'];
+        yield 'MiddagInfrastructureException' => [new MiddagInfrastructureException('Gateway down'), 'server_error'];
     }
 
     #[Test]

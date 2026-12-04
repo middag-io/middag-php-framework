@@ -773,7 +773,7 @@ class HttpKernel implements HttpKernelInterface
         $errors = $serializer->serialize($exception->errors());
 
         return new JsonResponse(
-            ErrorEnvelope::body('validation_failed', $exception->getMessage())
+            ErrorEnvelope::body(ErrorEnvelope::VALIDATION_FAILED, $exception->getMessage())
             + ['errors' => $errorBag !== null ? [$errorBag => $errors] : $errors],
             $exception->getStatusCode(),
         );

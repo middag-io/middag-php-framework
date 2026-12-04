@@ -755,13 +755,25 @@ middleware that refuses the request answers before any argument is coerced.
 
 - A JSON error has one envelope, `{success: false, error, message}`, whoever
   writes it: `DefaultExceptionRenderer`, the 422 of a failed validation (which
-  adds `errors`) and `ApiResponses::errorResponse()`. `error` is a machine
-  code taken from the status, the same for a `MiddagException`, a Symfony
-  HTTP exception and `errorResponse()`: `not_found` (404),
-  `method_not_allowed` (405), `http_error` (any other status). An exception
-  that is neither is `server_error`; a failed validation is
-  `validation_failed`. The envelope is the framework's own shape, not RFC 9457
-  problem details.
+  adds `errors`) and `ApiResponses::errorResponse()`. The envelope is the
+  framework's own shape, not RFC 9457 problem details, and has no other code
+  field. `error` is a machine code from one table, the same for a
+  `MiddagException`, a Symfony HTTP exception, any other throwable and
+  `errorResponse()`:
+
+  | Status | `error` |
+  |---|---|
+  | any 5xx, a `MiddagException` and an untyped throwable included | `server_error` |
+  | 401 | `unauthorized` |
+  | 403 | `forbidden` |
+  | 404 | `not_found` |
+  | 405 | `method_not_allowed` |
+  | 422 | `validation_failed` |
+  | any other 4xx | `http_error` |
+  | 403 of a request whose CSRF token does not match (reserved) | `csrf_token_mismatch` |
+
+  `csrf_token_mismatch` is reserved: no status maps to it, and only the CSRF
+  check writes it. Each status line is tested in `ApiErrorResponseKernelTest`.
 - Below 500, the response carries the exception's message: a
   `MiddagException`'s own message, or the message of a Symfony HTTP exception
   (its status text when that message is empty).

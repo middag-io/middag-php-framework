@@ -131,7 +131,7 @@ final class TaskController extends AbstractController
 
 The controller reads the request the kernel dispatches (`setRequest()`), never the PHP globals. A host adapter extends the base through `preHandle()`, `handle()` and the `initializeRequest()` hook, which runs each time a request is bound. `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate to `InertiaAdapter`. `jsonResponse()` and `flash()` keep their own names; `render()` belongs to each host adapter.
 
-`AbstractApiController` answers JSON only and takes its error helpers (`errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`, `unauthorized()`) from the `ApiResponses` trait, which a host API base can use on its own. `errorResponse()` writes the same envelope as the kernel's exception renderer, `{success: false, error, message}`, with `error` taken from the status (`not_found`, `method_not_allowed`, `http_error`). The `$debug` argument of `errorResponse()` reaches the body only for a 5xx while the kernel runs with `debug: true`.
+`AbstractApiController` answers JSON only and takes its error helpers (`errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`, `unauthorized()`) from the `ApiResponses` trait, which a host API base can use on its own. `errorResponse()` writes the same envelope as the kernel's exception renderer, `{success: false, error, message}`, with `error` taken from the status by the table in [Error responses](API-STABILITY.md#error-responses). The `$debug` argument of `errorResponse()` reaches the body only for a 5xx while the kernel runs with `debug: true`.
 
 ### Cross-origin calls
 

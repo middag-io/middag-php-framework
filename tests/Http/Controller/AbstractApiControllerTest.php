@@ -168,11 +168,12 @@ final class AbstractApiControllerTest extends TestCase
         $forbidden = $controller->exposeForbidden();
         $this->assertSame(403, $forbidden->getStatusCode());
         $this->assertSame('Access denied', $this->decode($forbidden)['message']);
-        $this->assertSame('http_error', $this->decode($forbidden)['error']);
+        $this->assertSame('forbidden', $this->decode($forbidden)['error']);
 
         $unauthorized = $controller->exposeUnauthorized('Token expired');
         $this->assertSame(401, $unauthorized->getStatusCode());
         $this->assertSame('Token expired', $this->decode($unauthorized)['message']);
+        $this->assertSame('unauthorized', $this->decode($unauthorized)['error']);
     }
 
     private function requestWithDebug(bool $debug): Request
