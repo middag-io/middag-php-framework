@@ -12,17 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Runtime;
 
-use Middag\Framework\Bus\Command\CommandWorker;
-use Middag\Framework\Bus\Command\WorkerHeartbeatInterface;
-use Middag\Framework\Bus\Command\WorkerLimits;
-use Middag\Framework\Bus\Contract\MessageBusInterface;
-use Middag\Framework\Bus\Contract\TransportInterface;
 use Middag\Framework\Bus\MessageBusFactory;
-use Middag\Framework\Bus\Retry\AttemptStoreInterface;
-use Middag\Framework\Bus\Retry\RetryPolicyInterface;
-use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
-use Middag\Framework\Bus\Transport\InMemoryTransport;
-use Middag\Framework\Bus\Transport\TransportLocator;
+use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\SchemaBuilder;
@@ -30,19 +21,31 @@ use PDO;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Messenger\EventListener\AddErrorDetailsStampListener;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
+use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
+use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
  * The minimum runtime a MIDDAG product needs on a plain PHP host — no Moodle,
  * no WordPress.
  *
- * Three things, which is the whole list a worker actually needs: a database
- * connection, a {@see MessageBusInterface}, and a {@see CommandWorker} that
- * drains it. Everything else a real product wants — repositories, an outbox,
- * lane naming, a strategy resolver — is deliberately NOT here: lane names and
- * an event outbox are product knowledge that a downstream package layers on top
- * of this class rather than reassembling a second bus.
+ * Two things: a database connection and a Symfony {@see MessageBusInterface}.
+ * Everything else a real product wants — repositories, an outbox, lane naming,
+ * a strategy resolver — is deliberately NOT here: lane names and an event outbox
+ * are product knowledge that a downstream package layers on top of this class
+ * rather than reassembling a second bus. The worker that drains a transport is
+ * built by {@see WorkerFactory} (FW-008): {@see self::worker()} returns one over
+ * this runtime's bus and transports, on the same event dispatcher the bus sends
+ * through, with Symfony's retry and failure listeners subscribed.
  *
  * This is also why the framework has, and must keep having, **no `Adapter/`
  * directory**: it is host-agnostic by definition, and that is exactly what
@@ -64,8 +67,8 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
  * With no transports the bus handles every message inline — Symfony's own
  * behaviour, and the only safe default for a host that may have no worker
  * process at all. A queue nobody drains is worse than a slow request. Pass
- * transports (e.g. {@see InMemoryTransport} for a test, or
- * {@see DoctrineTransportFactory} for a durable one) to go async: a message is
+ * transports (Symfony's `InMemoryTransport` for a test, or one built by
+ * `DoctrineTransportFactory` for a durable one) to go async: a message is
  * sent to the transports the `routes` map names for it or, when the map does
  * not name it, to the ones its `#[AsMessage]` names, as in Symfony.
  *
@@ -77,24 +80,34 @@ final class StandaloneRuntime
 
     private ?PdoConnectionAdapter $connection = null;
 
-    private readonly TransportLocator $transports;
+    private ?EventDispatcherInterface $dispatcher = null;
+
+    private ?WorkerFactory $worker = null;
+
+    private readonly ServiceMap $transports;
 
     private readonly bool $hasTransports;
 
+    /** @var list<string> */
+    private readonly array $transportNameList;
+
     /**
-     * @param PDO                               $pdo        the ONE open connection this process uses
-     * @param ContainerInterface                $services   resolves command handlers and event listeners by class
-     *                                                      name; {@see ServiceMap} is enough for a small host
-     * @param array<string, TransportInterface> $transports transport name => transport. Empty (the default) means
-     *                                                      every message is handled synchronously, `#[AsMessage]`
-     *                                                      included.
-     * @param array<class-string, list<string>> $routes     command FQCN => the transport names it is sent to.
-     *                                                      As in Symfony's SendersLocator, the map wins over the
-     *                                                      message's `#[AsMessage]` transport; a command in
-     *                                                      neither is handled inline even when transports
-     *                                                      exist. With transports and an empty map,
-     *                                                      `#[AsMessage]` alone decides.
-     * @param iterable<MiddlewareInterface>     $middleware prepended ahead of the send/handle stack
+     * @param PDO                                   $pdo              the ONE open connection this process uses
+     * @param ContainerInterface                    $services         resolves what the product's code needs by class name; {@see ServiceMap} is enough for a small host
+     * @param array<string, TransportInterface>     $transports       transport name => Symfony transport. Empty (the default) means every
+     *                                                                message is handled synchronously, `#[AsMessage]` included.
+     * @param array<class-string, list<string>>     $routes           message FQCN => the transport names it is sent to.
+     *                                                                As in Symfony's SendersLocator, the map wins over the
+     *                                                                message's `#[AsMessage]` transport; a message in
+     *                                                                neither is handled inline even when transports
+     *                                                                exist. With transports and an empty map,
+     *                                                                `#[AsMessage]` alone decides.
+     * @param array<class-string, list<callable>>   $handlers         message FQCN => its handlers, as Symfony's `HandlersLocator` takes them
+     * @param iterable<MiddlewareInterface>         $middleware       added between `failed_message_processing_middleware` and `send_message`
+     * @param null|string                           $failureTransport name of the transport (one of `$transports`) that receives a message
+     *                                                                whose retries are spent or that must not be retried
+     * @param array<string, RetryStrategyInterface> $retryStrategies  transport name => strategy; a transport not named gets Symfony's
+     *                                                                default `MultiplierRetryStrategy` (3 retries)
      */
     public function __construct(
         private readonly PDO $pdo,
@@ -103,8 +116,12 @@ final class StandaloneRuntime
         private readonly array $routes = [],
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly iterable $middleware = [],
+        private readonly array $handlers = [],
+        private readonly ?string $failureTransport = null,
+        private readonly array $retryStrategies = [],
     ) {
-        $this->transports = new TransportLocator($transports);
+        $this->transports = new ServiceMap($transports);
+        $this->transportNameList = array_keys($transports);
         $this->hasTransports = $transports !== [];
     }
 
@@ -127,7 +144,16 @@ final class StandaloneRuntime
         return $this->services;
     }
 
-    public function transports(): TransportLocator
+    public function logger(): LoggerInterface
+    {
+        return $this->logger;
+    }
+
+    /**
+     * The transports by name, a PSR-11 container of Symfony transports: what a
+     * worker takes as its receivers.
+     */
+    public function transports(): ContainerInterface
     {
         return $this->transports;
     }
@@ -154,37 +180,79 @@ final class StandaloneRuntime
             : null;
 
         return $this->bus = (new MessageBusFactory())->create(
-            $this->services,
+            new HandlersLocator($this->handlers),
             $senders,
-            null,
+            $this->dispatcher(),
             $this->middleware,
         );
     }
 
     /**
-     * A worker draining $transportName (plus $also), through this kernel's bus.
+     * The worker entry point over this runtime's bus and transports, the same
+     * {@see WorkerFactory} a container host gets as `middag.worker_factory`.
      *
-     * @param list<string> $also extra transport names drained in the same pass
+     * Receivers are the runtime's transports by name: pass them to
+     * `WorkerFactory::run()`. Retry and failure transport use Symfony's own
+     * listeners over the `$retryStrategies` and `$failureTransport` given to the
+     * constructor.
      */
-    public function worker(
-        string $transportName,
-        array $also = [],
-        ?WorkerLimits $limits = null,
-        ?RetryPolicyInterface $retryPolicy = null,
-        ?AttemptStoreInterface $attemptStore = null,
-        ?WorkerHeartbeatInterface $heartbeat = null,
-    ): CommandWorker {
-        return new CommandWorker(
-            transport: $this->transports->get($transportName),
-            bus: $this->bus(),
-            transportName: $transportName,
-            retryPolicy: $retryPolicy,
-            attemptStore: $attemptStore,
-            heartbeat: $heartbeat,
-            logger: $this->logger,
-            limits: $limits,
-            transportLocator: $this->transports,
-            additionalTransportNames: $also,
+    public function worker(): WorkerFactory
+    {
+        return $this->worker ??= new WorkerFactory(
+            $this->dispatcher(),
+            $this->bus(),
+            null,
+            $this->transports,
+            $this->logger,
         );
+    }
+
+    /**
+     * The one dispatcher of this process: the bus sends through it and the worker
+     * dispatches its events on it, as with the shared `event_dispatcher` service.
+     */
+    private function dispatcher(): EventDispatcherInterface
+    {
+        if ($this->dispatcher instanceof EventDispatcherInterface) {
+            return $this->dispatcher;
+        }
+
+        $dispatcher = new EventDispatcher();
+        $names = $this->transportNameList;
+        $strategies = [];
+
+        foreach ($names as $name) {
+            $strategies[$name] = $this->retryStrategies[$name] ?? new MultiplierRetryStrategy();
+        }
+
+        $dispatcher->addSubscriber(new AddErrorDetailsStampListener());
+        $dispatcher->addSubscriber(new SendFailedMessageForRetryListener(
+            $this->transports,
+            new ServiceMap($strategies),
+            $this->logger,
+            $dispatcher,
+        ));
+
+        if ($this->failureTransport !== null) {
+            // Symfony keys the failure senders by the name of the transport the message
+            // failed on, and a failure transport does not fail to itself.
+            $failureSenders = [];
+            $byName = [];
+
+            foreach ($names as $name) {
+                if ($name !== $this->failureTransport) {
+                    $failureSenders[$name] = fn (): mixed => $this->transports->get($this->failureTransport);
+                    $byName[$name] = $this->failureTransport;
+                }
+            }
+
+            $dispatcher->addSubscriber(new SendFailedMessageToFailureTransportListener(
+                new ServiceMap($failureSenders),
+                $this->logger,
+                $byName,
+            ));
+        }
+
+        return $this->dispatcher = $dispatcher;
     }
 }
