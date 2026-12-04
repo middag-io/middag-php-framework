@@ -47,6 +47,15 @@ use Symfony\Contracts\Service\ResetInterface;
  * A caller's `resolve` option never reaches the transport: the guard decides
  * where the connection goes.
  *
+ * With a proxy active (the `proxy` option: factory default, `withOptions()` or
+ * per request) the destination URL host is still checked by the guard on every
+ * hop, so a private destination is refused whatever the proxy is. The `resolve`
+ * pin does not apply, because the proxy resolves the destination, and the
+ * connected address equal to the proxy's own is accepted; any other connected
+ * address still goes through {@see DestinationGuardInterface::assertConnected()}.
+ * The proxy's addresses come from the guard's own DNS seam
+ * ({@see ProxyResolvingDestinationGuardInterface}) or from an IP literal.
+ *
  * @api
  */
 final class GuardedHttpClient implements HttpClientInterface, ResetInterface
@@ -105,13 +114,18 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         $this->pinDestination($host, $url, $options);
 
+        // With a proxy the transport reports the proxy's address as the connected one.
+        $proxyAddresses = $this->proxyAddresses($options, $host);
         $onProgress = $options['on_progress'] ?? null;
 
-        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard): void {
+        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $proxyAddresses): void {
             static $lastPrimaryIp = '';
 
             if (!\in_array($info['primary_ip'] ?? '', ['', $lastPrimaryIp], true)) {
-                $guard->assertConnected($info['primary_ip'], $info['url']);
+                if (!self::isProxyAddress($info['primary_ip'], $proxyAddresses)) {
+                    $guard->assertConnected($info['primary_ip'], $info['url']);
+                }
+
                 $lastPrimaryIp = $info['primary_ip'];
             }
 
@@ -222,6 +236,13 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     {
         $bare = trim($host, '[]');
         $ip = $this->guard->pin($bare, $url);
+
+        if (null !== $this->proxyHost($options, $bare)) {
+            // The proxy resolves the destination: the URL host was checked above, but there is nothing to pin.
+            $options['resolve'] = [];
+
+            return;
+        }
         $packed = false === filter_var($ip, \FILTER_VALIDATE_IP) ? false : inet_pton($ip);
 
         if (false === $packed) {
@@ -242,5 +263,100 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         }
 
         $options['resolve'] = [strtolower($bare) => $ip];
+    }
+
+    /**
+     * The host of the proxy in effect for this request (the factory default, a
+     * `withOptions()` call or the request's own option), or null without one.
+     *
+     * The `no_proxy` option is honoured the way the transport does: a destination
+     * it names (`*`, a host, or a domain suffix) is connected to directly, so it is
+     * pinned like any other.
+     *
+     * @param array<string, mixed> $options
+     */
+    private function proxyHost(array $options, string $destinationHost): ?string
+    {
+        $proxy = $options['proxy'] ?? null;
+
+        if (!\is_string($proxy) || '' === $proxy || $this->bypassesProxy($options['no_proxy'] ?? null, $destinationHost)) {
+            return null;
+        }
+
+        $host = parse_url(str_contains($proxy, '://') ? $proxy : 'http://' . $proxy, \PHP_URL_HOST);
+
+        return \is_string($host) && '' !== $host ? trim($host, '[]') : null;
+    }
+
+    /**
+     * The binary addresses the connection to the proxy may report, resolved
+     * through the guard's seam.
+     *
+     * @param array<string, mixed> $options
+     *
+     * @return list<string>
+     */
+    private function proxyAddresses(array $options, string $destinationHost): array
+    {
+        $host = $this->proxyHost($options, $destinationHost);
+
+        if (null === $host) {
+            return [];
+        }
+
+        if (false !== filter_var($host, \FILTER_VALIDATE_IP)) {
+            $addresses = [$host];
+        } elseif ($this->guard instanceof ProxyResolvingDestinationGuardInterface) {
+            $addresses = $this->guard->resolveProxy($host);
+        } else {
+            return [];
+        }
+
+        $packed = [];
+
+        foreach ($addresses as $address) {
+            $binary = @inet_pton($address);
+
+            if (false !== $binary) {
+                $packed[] = $binary;
+            }
+        }
+
+        return $packed;
+    }
+
+    /**
+     * @param list<string> $proxyAddresses binary addresses from {@see self::proxyAddresses()}
+     */
+    private static function isProxyAddress(string $ip, array $proxyAddresses): bool
+    {
+        $binary = @inet_pton(trim($ip, '[]'));
+
+        return false !== $binary && \in_array($binary, $proxyAddresses, true);
+    }
+
+    private function bypassesProxy(mixed $noProxy, string $destinationHost): bool
+    {
+        if (!\is_string($noProxy) || '' === trim($noProxy)) {
+            return false;
+        }
+
+        $destination = strtolower(trim($destinationHost, '[].'));
+
+        foreach (explode(',', $noProxy) as $entry) {
+            $entry = strtolower(trim($entry));
+
+            if ('*' === $entry) {
+                return true;
+            }
+
+            $entry = ltrim($entry, '.');
+
+            if ('' !== $entry && ($destination === $entry || str_ends_with($destination, '.' . $entry))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

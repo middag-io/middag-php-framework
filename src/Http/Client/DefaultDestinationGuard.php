@@ -32,7 +32,7 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  *
  * @api
  */
-final readonly class DefaultDestinationGuard implements DestinationGuardInterface
+final readonly class DefaultDestinationGuard implements ProxyResolvingDestinationGuardInterface
 {
     /** @var list<string> */
     private const array BLOCKED = [
@@ -91,6 +91,27 @@ final readonly class DefaultDestinationGuard implements DestinationGuardInterfac
         }
 
         return $addresses[0];
+    }
+
+    public function resolveProxy(string $host): array
+    {
+        $host = rtrim(trim($host, "[] \t\n\r\0\x0B"), '.');
+
+        if ('' === $host) {
+            throw new TransportException('Empty proxy host.');
+        }
+
+        if (false !== filter_var($host, \FILTER_VALIDATE_IP)) {
+            return [$host];
+        }
+
+        $addresses = array_values(array_filter((array) ($this->resolver)($host), static fn ($ip): bool => \is_string($ip) && false !== filter_var($ip, \FILTER_VALIDATE_IP)));
+
+        if ([] === $addresses) {
+            throw new TransportException(\sprintf('Could not resolve proxy host "%s".', $host));
+        }
+
+        return $addresses;
     }
 
     public function assertConnected(string $ip, string $url): void

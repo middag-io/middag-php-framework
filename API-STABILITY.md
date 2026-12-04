@@ -244,6 +244,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Client\DefaultDestinationGuard`
 - `Middag\Framework\Http\Client\DestinationGuardInterface`
 - `Middag\Framework\Http\Client\GuardedHttpClient`
+- `Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`

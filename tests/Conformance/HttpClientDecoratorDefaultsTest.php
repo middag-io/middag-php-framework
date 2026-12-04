@@ -23,9 +23,9 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * The HTTP decorator conformance kit run against the framework's own decorator
  * with the standalone guard.
  *
- * The standalone composition has no proxy: it ignores the proxy variables of
- * the environment (proven by real HTTP in HttpClientSsrfTest), so the proxy
- * clause of the kit is the host's and is skipped here.
+ * The standalone composition ignores the proxy variables of the environment
+ * (proven by real HTTP in HttpClientSsrfTest); a proxy given as an option is
+ * supported, so the proxy clause of the kit runs here too.
  *
  * @internal
  */
@@ -35,5 +35,10 @@ final class HttpClientDecoratorDefaultsTest extends HttpClientDecoratorConforman
     protected function createDecoratedClient(HttpClientInterface $inner, Closure $resolve): HttpClientInterface
     {
         return new GuardedHttpClient($inner, new DefaultDestinationGuard($resolve));
+    }
+
+    protected function createProxiedClient(HttpClientInterface $inner, Closure $resolve, string $proxyIp): HttpClientInterface
+    {
+        return (new GuardedHttpClient($inner, new DefaultDestinationGuard($resolve)))->withOptions(['proxy' => 'http://' . $proxyIp . ':3128']);
     }
 }
