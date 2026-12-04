@@ -16,10 +16,14 @@ use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Kernel\Facade\HookFacade;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\LazyProxy\Instantiator\LazyServiceInstantiator;
 use Throwable;
 
@@ -42,11 +46,18 @@ use Throwable;
  * a standalone host builds its container directly through {@see self::build()}
  * and {@see self::bootModules()}. This is the supported boot entry point.
  *
+ * {@see self::build()} and {@see self::getContainer()} promise Symfony's
+ * `ContainerInterface`, not the `ContainerBuilder` they return today: services
+ * stay public and the container is compiled on every boot, but a caller must
+ * not rely on builder-only methods (definitions, tags, compiler passes), so a
+ * later release can hand out a dumped, cached container. Configure the graph
+ * in {@see BootstrapInterface::configure()}, which still receives the builder.
+ *
  * @api
  */
 final class ContainerFactory
 {
-    private ?ContainerBuilder $container = null;
+    private ?SymfonyContainerInterface $container = null;
 
     /** @var array<string, object> Synthetic services to inject post-compile. */
     private array $synthetics = [];
@@ -75,12 +86,14 @@ final class ContainerFactory
      * @param BootstrapInterface         $bootstrap            Platform-specific bootstrap configuration
      * @param array<string, null|string> $syntheticDefinitions Service IDs to declare as synthetic (injected post-compile)
      * @param null|string                $projectRoot          Base path for service discovery
+     *
+     * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
      */
     public function build(
         BootstrapInterface $bootstrap,
         array $syntheticDefinitions = [],
         ?string $projectRoot = null,
-    ): ContainerBuilder {
+    ): SymfonyContainerInterface {
         $container = new ContainerBuilder();
 
         // Enable lazy services: definitions marked lazy (via #[Lazy] or setLazy)
@@ -94,6 +107,8 @@ final class ContainerFactory
         if ($projectRoot !== null) {
             ServiceProvider::register($container, $projectRoot);
         }
+
+        FacadeSwapPass::register($container, $container->has(HookManagerInterface::class) ? [HookFacade::class] : []);
 
         $container->compile();
 
@@ -146,17 +161,25 @@ final class ContainerFactory
         $this->synthetics[$serviceId] = $instance;
     }
 
-    public function getContainer(): ?ContainerBuilder
+    /**
+     * The container the last {@see self::build()} returned, or null before a build or after {@see self::reset()}.
+     */
+    public function getContainer(): ?SymfonyContainerInterface
     {
         return $this->container;
     }
 
+    /**
+     * Discard the built container, then clear and unbind the default facade
+     * slot: its cached and swapped instances go with the container.
+     */
     public function reset(): void
     {
         $this->container = null;
         $this->synthetics = [];
         $this->built = false;
-        AbstractFacade::reset();
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
     }
 
     /**

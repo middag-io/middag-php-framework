@@ -22,8 +22,9 @@ use Middag\Ui\Form\FormErrors;
 /**
  * Resolves a {@see MiddagValidationException} error
  * map to its wire form: each {@see TranslatableMessage} becomes a ui
- * {@see FieldMessage} `{message, key, domain, params?}` (RFC 9457 /
- * Symfony-violation shape), with `message` resolved through the bound
+ * {@see FieldMessage} `{message, key, domain, params?}` (the `middag-io/ui`
+ * shape, keyed by field; not RFC 9457 problem details nor Symfony's
+ * `violations` list), with `message` resolved through the bound
  * translator and falling back to the message's English `defaultMessage`.
  * `params` is omitted when empty. Raw strings pass through unchanged.
  *

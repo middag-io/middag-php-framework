@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Controller;
 
+use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Http\Session\FlashBag;
@@ -44,7 +45,7 @@ final class AbstractControllerRedirectTest extends TestCase
         $response = $controller->callRedirectToRoute('tasks.show', ['id' => 5]);
 
         $this->assertInstanceOf(RedirectResponse::class, $response);
-        $this->assertSame(303, $response->getStatusCode());
+        $this->assertSame(302, $response->getStatusCode());
         $this->assertSame('/tasks/5', $response->getTargetUrl());
     }
 
@@ -53,7 +54,7 @@ final class AbstractControllerRedirectTest extends TestCase
     {
         $controller = $this->controller($this->container());
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(LogicException::class);
         $controller->callRedirectToRoute('tasks.show', ['id' => 5]);
     }
 
@@ -70,15 +71,18 @@ final class AbstractControllerRedirectTest extends TestCase
     }
 
     #[Test]
-    public function flashDelegatesToBoundFlashBagAndIsNoOpOtherwise(): void
+    public function flashDelegatesToTheSubscribedFlashBag(): void
     {
         $flash = new FlashBag(new ArraySession());
         $this->controller($this->container(flash: $flash))->callFlash('success', 'Saved.');
         $this->assertSame(['success' => 'Saved.'], $flash->pull());
+    }
 
-        // No FlashBag bound → silently no-op (no throw).
+    #[Test]
+    public function flashWithoutAFlashBagThrows(): void
+    {
+        $this->expectException(LogicException::class);
         $this->controller($this->container())->callFlash('success', 'Saved.');
-        $this->addToAssertionCount(1);
     }
 
     private function urlGenerator(): UrlGeneratorInterface
@@ -93,9 +97,9 @@ final class AbstractControllerRedirectTest extends TestCase
     {
         $controller = new class extends AbstractController {
             /** @param array<string, mixed> $params */
-            public function callRedirectToRoute(string $name, array $params): RedirectResponse
+            public function callRedirectToRoute(string $route, array $params): RedirectResponse
             {
-                return $this->redirectToRoute($name, $params);
+                return $this->redirectToRoute($route, $params);
             }
 
             public function callRedirectBack(): RedirectResponse

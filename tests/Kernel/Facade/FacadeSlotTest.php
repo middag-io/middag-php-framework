@@ -1,0 +1,225 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Kernel\Facade;
+
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\Manager\HookManager;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+use Stringable;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+
+/**
+ * One slot per facade base: two kernels bound to two slots do not collide, and
+ * a product moves HookFacade into its own slot.
+ *
+ * @internal
+ */
+#[CoversClass(AbstractFacade::class)]
+#[CoversClass(HookFacade::class)]
+final class FacadeSlotTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        $this->resetSlots();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->resetSlots();
+    }
+
+    #[Test]
+    public function twoSlotsResolveFromTheirOwnContainers(): void
+    {
+        [$default, $defaultHooks] = $this->kernel();
+        [$product, $productHooks] = $this->kernel();
+        AbstractFacade::setFacadeContainer($default);
+        ProductFacade::setFacadeContainer($product);
+
+        self::assertSame($defaultHooks, HookFacade::getFacadeRoot());
+        self::assertSame($productHooks, ProductHookFacade::getFacadeRoot());
+    }
+
+    #[Test]
+    public function aSwapInOneSlotDoesNotReachTheOther(): void
+    {
+        [$default, $defaultHooks] = $this->kernel();
+        [$product] = $this->kernel();
+        AbstractFacade::setFacadeContainer($default);
+        ProductFacade::setFacadeContainer($product);
+
+        $fake = new HookManager();
+        ProductHookFacade::swap($fake);
+
+        self::assertSame($fake, ProductHookFacade::getFacadeRoot());
+        self::assertSame($fake, $product->get(HookManagerInterface::class));
+        self::assertSame($defaultHooks, HookFacade::getFacadeRoot());
+        self::assertSame($defaultHooks, $default->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function clearResolvedInstancesClearsOnlyItsSlot(): void
+    {
+        [$default] = $this->kernel();
+        [$product] = $this->kernel();
+        AbstractFacade::setFacadeContainer($default);
+        ProductFacade::setFacadeContainer($product);
+
+        $defaultFake = new HookManager();
+        $productFake = new HookManager();
+        HookFacade::swap($defaultFake);
+        ProductHookFacade::swap($productFake);
+
+        ProductFacade::clearResolvedInstances();
+
+        self::assertNotSame($productFake, ProductHookFacade::getFacadeRoot());
+        self::assertSame($defaultFake, HookFacade::getFacadeRoot());
+        self::assertSame($defaultFake, $default->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function anOccupiedSlotGetsTheNewContainerAndAWarning(): void
+    {
+        [$first] = $this->kernel();
+        [$second, $secondHooks] = $this->kernel(new TestLogger());
+        $logger = $second->get(LoggerInterface::class);
+        self::assertInstanceOf(TestLogger::class, $logger);
+
+        AbstractFacade::setFacadeContainer($first);
+        AbstractFacade::setFacadeContainer($second);
+
+        self::assertSame($secondHooks, HookFacade::getFacadeRoot());
+        self::assertSame([['warning', ['slot' => AbstractFacade::class]]], $logger->records);
+    }
+
+    #[Test]
+    public function aReplacedContainerLeavesNoInstanceOrSwapOfThePreviousOne(): void
+    {
+        [$first, $firstHooks] = $this->kernel();
+        [$second, $secondHooks] = $this->kernel();
+        AbstractFacade::setFacadeContainer($first);
+        self::assertSame($firstHooks, HookFacade::getFacadeRoot());
+        $fake = new HookManager();
+        HookFacade::swap($fake);
+
+        AbstractFacade::setFacadeContainer($second);
+
+        self::assertSame($secondHooks, HookFacade::getFacadeRoot());
+        self::assertSame($firstHooks, $first->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function theSameContainerKeepsTheCacheAndTheSwap(): void
+    {
+        [$container] = $this->kernel();
+        AbstractFacade::setFacadeContainer($container);
+        $fake = new HookManager();
+        HookFacade::swap($fake);
+
+        AbstractFacade::setFacadeContainer($container);
+
+        self::assertSame($fake, HookFacade::getFacadeRoot());
+        self::assertSame($fake, $container->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function theSameContainerOrNullLogsNothing(): void
+    {
+        [$container] = $this->kernel(new TestLogger());
+        $logger = $container->get(LoggerInterface::class);
+        self::assertInstanceOf(TestLogger::class, $logger);
+
+        AbstractFacade::setFacadeContainer($container);
+        AbstractFacade::setFacadeContainer($container);
+        AbstractFacade::setFacadeContainer(null);
+        AbstractFacade::setFacadeContainer($container);
+
+        self::assertSame([], $logger->records);
+    }
+
+    /**
+     * @return array{ContainerBuilder, object}
+     */
+    private function kernel(?TestLogger $logger = null): array
+    {
+        $container = new ContainerBuilder();
+
+        if ($logger instanceof TestLogger) {
+            $container->register(LoggerInterface::class)->setSynthetic(true)->setPublic(true);
+        }
+
+        $container->register(HookManagerInterface::class, HookManager::class);
+        FacadeSwapPass::register($container, [HookFacade::class]);
+        $container->compile();
+
+        if ($logger instanceof TestLogger) {
+            $container->set(LoggerInterface::class, $logger);
+        }
+
+        return [$container, $container->get(HookManagerInterface::class)];
+    }
+
+    private function resetSlots(): void
+    {
+        foreach ([AbstractFacade::class, ProductFacade::class] as $slot) {
+            $slot::clearResolvedInstances();
+            $slot::setFacadeContainer(null);
+        }
+    }
+}
+
+/**
+ * @internal
+ */
+abstract class ProductFacade extends AbstractFacade
+{
+    protected static function facadeSlot(): string
+    {
+        return ProductFacade::class;
+    }
+}
+
+/**
+ * @internal
+ */
+final class ProductHookFacade extends HookFacade
+{
+    protected static function facadeSlot(): string
+    {
+        return ProductFacade::class;
+    }
+}
+
+/**
+ * @internal
+ */
+final class TestLogger extends AbstractLogger
+{
+    /** @var list<array{mixed, array<mixed>}> */
+    public array $records = [];
+
+    /**
+     * @param array<mixed> $context
+     */
+    public function log(mixed $level, string|Stringable $message, array $context = []): void
+    {
+        $this->records[] = [$level, $context];
+    }
+}

@@ -105,11 +105,37 @@ $http = (new HttpKernelFactory())->create($container, $bootstrap->routes);
 (new StandaloneKernel($http))->handle(Request::createFromGlobals())->send();
 ```
 
+`ContainerFactory::build()` and `getContainer()` return Symfony's `ContainerInterface`: the container is compiled on every boot and its services stay public, but configure it only through `BootstrapInterface::configure()`, which receives the `ContainerBuilder`; do not call builder methods on the built container.
+
 Action arguments resolve by name, as with Symfony's `ArgumentResolver`: the `Request`, services, route values coerced to scalars, backed enums, dates and Symfony uids (an invalid route value is a 404), variadics, defaults, and `null` for an absent nullable argument. Symfony's `#[Map*]` value resolver attributes are refused with a `LogicException`; see *Route arguments* in [`API-STABILITY.md`](API-STABILITY.md).
 
 An action may also return an array, a `JsonSerializable` or another object, and the kernel answers it as JSON; `null` or a scalar is a `LogicException`, so a forgotten `return` is an error rather than a 200 with `{}`. See *Controller return values* in [`API-STABILITY.md`](API-STABILITY.md).
 
 Error detail stays off unless you pass `debug: true` to `HttpKernelFactory::create()`; the kernel does not read `APP_DEBUG` or `MIDDAG_DEBUG`. With it on, only a 5xx response shows the exception (the JSON `debug` object or the developer page); a 4xx response never does. The rules are in [`API-STABILITY.md`](API-STABILITY.md).
+
+### Controller helpers
+
+`AbstractController` keeps the names and signatures of Symfony's `AbstractController` where it has the same helper: `redirect()`, `redirectToRoute(string $route, array $parameters = [], int $status = 302)`, `generateUrl()` and `createNotFoundException()`. A route name with no route throws Symfony's `RouteNotFoundException`. The kernel upgrades a 301 or 302 that answers an Inertia write to 303, so an Inertia form needs no explicit status. Any other write keeps the status it gets: a `PUT`, `PATCH` or `DELETE` sent by `fetch()` follows a 302 with the same method, so pass `Response::HTTP_SEE_OTHER` when the client must re-`GET` the target.
+
+```php
+use Middag\Framework\Http\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+
+final class TaskController extends AbstractController
+{
+    public function complete(int $id, TaskList $tasks): RedirectResponse
+    {
+        $task = $tasks->find($id) ?? throw $this->createNotFoundException('Task not found');
+        $tasks->complete($task);
+
+        return $this->redirectToRoute('tasks.show', ['id' => $id]);
+    }
+}
+```
+
+The controller reads the request the kernel dispatches (`setRequest()`), never the PHP globals. A host adapter extends the base through `preHandle()`, `handle()` and the `initializeRequest()` hook, which runs each time a request is bound. `isInertiaRequest()`, `inertiaLocation()` and `inertiaRedirect()` delegate to `InertiaAdapter`. `jsonResponse()` and `flash()` keep their own names; `render()` belongs to each host adapter.
+
+`AbstractApiController` answers JSON only and takes its error helpers (`errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()`, `unauthorized()`) from the `ApiResponses` trait, which a host API base can use on its own. `errorResponse()` writes the same envelope as the kernel's exception renderer, `{success: false, error, message}`, with `error` taken from the status by the table in [Error responses](API-STABILITY.md#error-responses). The `$debug` argument of `errorResponse()` reaches the body only for a 5xx while the kernel runs with `debug: true`.
 
 ### Cross-origin calls
 
@@ -190,7 +216,7 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 
 | Concern | What it does |
 |---|---|
-| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery by Symfony's loader rules (host bindings win over automatic aliases, an interface with several implementations gets no alias, `#[Exclude]`, `#[When]`, `#[WhenNot]` and `#[AsAlias]` honoured; `#[AsAlias]` replaces any earlier binding, as in Symfony), `AbstractModule`, `AbstractFacade`, and a per-instance WordPress-style `HookManager`. |
+| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery by Symfony's loader rules (host bindings win over automatic aliases, an interface with several implementations gets no alias, `#[Exclude]`, `#[When]`, `#[WhenNot]` and `#[AsAlias]` honoured; `#[AsAlias]` replaces any earlier binding, as in Symfony), `AbstractModule`, `AbstractFacade` (static proxies to container services, as Laravel's facades: `swap()` rebinds the accessor for every later resolution, one slot per facade base, and a method the service does not declare as public reaches its `__call()`), and a per-instance WordPress-style `HookManager`. |
 | **Http** | A PSR-15 HTTP kernel built by `HttpKernelFactory` and served outside a host by `Http\StandaloneKernel`, attribute routing (Symfony's `#[Route]`, read into a `RouteCollection` by `RouteLoader`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
 | **Inertia** | The Inertia v3 page object with `component`, `props`, `url` and `version`, plus lazy (`optional`), deferred (`defer`, `deferredProps`), rescued (`rescuedProps`) and merge props (`merge` / `deepMerge`, `matchPropsOn`), partial reloads and asset versioning. Not emitted yet: the page-level `flash` (flash messages travel as a shared prop), `encryptHistory`, `clearHistory`, `prependProps`, `scrollProps`, `onceProps` and `sharedProps`, and there is no server-side rendering. |
 | **Form** | `AbstractForm` over the `FormValidatorInterface` contract, a set of field types (text, select, date, file, and more), and an Inertia renderer. |

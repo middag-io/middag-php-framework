@@ -171,7 +171,7 @@ final class HttpKernelTest extends TestCase
         $response = $kernel->handle($request);
 
         $this->assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
-        $this->assertStringContainsString('framework_error', (string) $response->getBody());
+        $this->assertStringContainsString('"error":"not_found"', (string) $response->getBody());
     }
 
     #[Test]

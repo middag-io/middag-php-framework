@@ -16,7 +16,10 @@ use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
+use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\Manager\HookManager;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -66,6 +69,44 @@ final class ContainerFactoryLifecycleTest extends TestCase
         $factory->addSynthetic('demo.again', (object) []);
 
         self::assertNull($factory->getContainer());
+    }
+
+    #[Test]
+    public function resetDiscardsTheContainerAndClearsTheDefaultFacadeSlot(): void
+    {
+        $factory = new ContainerFactory();
+        $container = $factory->build(new class implements BootstrapInterface {
+            public function configure(ContainerBuilder $builder): void
+            {
+                $builder->register(HookManagerInterface::class, HookManager::class);
+            }
+
+            public function platform(): string
+            {
+                return 'test';
+            }
+
+            public function getProjectRoot(): string
+            {
+                return sys_get_temp_dir();
+            }
+
+            public function getOptions(): array
+            {
+                return [];
+            }
+        });
+
+        $fake = new HookManager();
+        HookFacade::swap($fake);
+        self::assertSame($fake, $container->get(HookManagerInterface::class));
+
+        $factory->reset();
+
+        self::assertNull($factory->getContainer());
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Facade container not set');
+        HookFacade::getFacadeRoot();
     }
 
     #[Test]

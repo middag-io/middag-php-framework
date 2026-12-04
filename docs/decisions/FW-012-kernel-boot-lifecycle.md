@@ -28,7 +28,7 @@ The boot sequence has two phases, split by the compile.
 1. Synthetic definitions for what the host hands in (the container itself and host objects).
 2. `FrameworkDefaults::register()`, then `ServiceDiscovery` over the product's resource, then the product's `config/services.php` when it exists (FW-022).
 3. For each module, in dependency order: its container extension is registered and loaded, and its `build()` adds compiler passes (FW-022, "Product composition").
-4. `KernelPasses::register()` and the event dispatcher registrar (FW-007) add the framework's compiler passes.
+4. `KernelPasses::register()` adds the framework's compiler passes and, through the event dispatcher registrar (FW-007), the dispatcher.
 
 **The compile.** The container is compiled at most once per boot; a boot that loads the dumped class does not compile. Circular dependencies fail the compile and are never worked around with proxies. With a cache directory, the compiled container is dumped with `PhpDumper` and later boots load the dumped class (FW-022, "Compiled and dumped container").
 
@@ -69,5 +69,5 @@ The module contract is minimal: governed module vocabulary, such as dependency c
 
 ## Consumer impact
 
-- **middag-io/moodle and middag-io/wordpress:** a host that builds its own `ContainerBuilder` follows the same order, calls `KernelPasses::register()` and the event registrar, and never sets a non-synthetic service after the compile. A host with a writable cache directory (Moodle's `localcachedir`, WordPress uploads or a configured path) passes it to the factory to get the dumped container.
+- **middag-io/moodle and middag-io/wordpress:** a host that builds its own `ContainerBuilder` follows the same order, calls `KernelPasses::register()`, which also registers the event dispatcher, and never sets a non-synthetic service after the compile. A host with a writable cache directory (Moodle's `localcachedir`, WordPress uploads or a configured path) passes it to the factory to get the dumped container.
 - **Demo and boilerplates:** modules add services through their extension and `build()`, never after the compile. Tests that need another implementation of an injected dependency replace the definition before the compile, or swap the facade accessor before the consumer is built.

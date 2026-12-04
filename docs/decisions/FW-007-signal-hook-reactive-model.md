@@ -50,7 +50,7 @@ final class EventDispatcherRegistrar
 }
 ```
 
-`register()` applies to any `ContainerBuilder`. The framework's `ContainerFactory` calls it last before the compile, together with `KernelPasses::register()` and after discovery, `config/services.php` and the modules (FW-012). A host that builds its own builder (the Moodle `setBuilder()` path, the Moodle boilerplate, a WordPress product) calls it once on that builder, next to `KernelPasses::register()` (FW-022). The two calls are separate: the registrar adds the dispatcher, `KernelPasses` adds the framework's own passes. It does exactly what the `ServicesBundle` of Symfony 8.1 does:
+`register()` applies to any `ContainerBuilder`. `KernelPasses::register()` (FW-022) calls it, so the framework's `ContainerFactory` and every host that builds its own builder (the Moodle `setBuilder()` path, the Moodle boilerplate, a WordPress product) get the dispatcher through that one call, last before the compile and after discovery, `config/services.php` and the modules (FW-012). The registrar stays `@api` and idempotent, for a builder that has no framework kernel and needs only the dispatcher; calling it before or after `KernelPasses::register()` changes nothing. It does exactly what the `ServicesBundle` of Symfony 8.1 does:
 
 - registers the service `event_dispatcher` as `Symfony\Component\EventDispatcher\EventDispatcher`, with the tags `container.hot_path` and `event_dispatcher.dispatcher` (attribute `name: event_dispatcher`);
 - adds three aliases to it: `Symfony\Component\EventDispatcher\EventDispatcherInterface`, `Symfony\Contracts\EventDispatcher\EventDispatcherInterface` and `Psr\EventDispatcher\EventDispatcherInterface`;
@@ -60,7 +60,7 @@ final class EventDispatcherRegistrar
 
 The registrar adds three things that the `ServicesBundle` does not do, and the `FrameworkBundle` does:
 
-- **Event aliases.** It adds `AddEventAliasesPass` in `TYPE_BEFORE_OPTIMIZATION` at the default priority 0, as `FrameworkBundle` does, and `RegisterListenersPass` (`TYPE_BEFORE_REMOVING`) reads its parameter. `ReservedListenerPriorityPass` (FW-001) runs after it. The pass takes `KernelEvents::ALIASES` (and `ConsoleEvents::ALIASES` when `symfony/console` is installed), so that a listener typed on `ControllerEvent` is registered on `kernel.controller`. The framework kernel and its listeners (FW-001, FW-012) need this. It passes only the first constructor argument, which both lines accept. It does not call `RegisterListenersPass::setHotPathEvents()` or `setNoPreloadEvents()`: 8.1 deprecates them, and 7.4 has no parameter that replaces them.
+- **Event aliases.** It adds `AddEventAliasesPass` in `TYPE_BEFORE_OPTIMIZATION` at the default priority 0, as `FrameworkBundle` 8.1 does (`FrameworkBundle.php:153`); on 7.4, `FrameworkBundle` writes the same `event_dispatcher.event_aliases` parameter in `Resources/config/services.php:64`, which is the parameter the pass writes (7.4 `AddEventAliasesPass.php:33`), and `RegisterListenersPass` (`TYPE_BEFORE_REMOVING`) reads its parameter. `ReservedListenerPriorityPass` (FW-001) runs after it. The pass takes `KernelEvents::ALIASES` (and `ConsoleEvents::ALIASES` when `symfony/console` is installed), so that a listener typed on `ControllerEvent` is registered on `kernel.controller`. The framework kernel and its listeners (FW-001, FW-012) need this. It passes only the first constructor argument, which both lines accept. It does not call `RegisterListenersPass::setHotPathEvents()` or `setNoPreloadEvents()`: 8.1 deprecates them, and 7.4 has no parameter that replaces them.
 - **Visibility.** Services are private by default (FW-022), and Symfony's `event_dispatcher` is public. The registrar registers it private and tags it `middag.host_entry`, so the visibility pass of FW-022 makes it public, and `Kernel::dispatch()` can read it by id.
 - **A guard against a second dispatcher.** The registrar sets the container parameter `middag.event_dispatcher.registered`. A second call on the same builder does nothing. If `event_dispatcher` (or one of the three aliases) is already defined and the parameter is not set, `register()` throws a `LogicException` that says to remove the other definition and call the registrar. A product never ends up with two dispatchers.
 
@@ -215,12 +215,12 @@ Where 7.4 and 8.1 differ, and what the registrar does:
 ## Consumer impact
 
 - **middag-io/moodle:**
-  - the `setBuilder()` closure path calls `EventDispatcherRegistrar::register()` on the builder it receives;
+  - the `setBuilder()` closure path calls `KernelPasses::register()` (FW-022) on the builder it receives, which registers the dispatcher;
   - `Kernel::dispatch()` takes `?string $eventName = null`, calls `EventDispatcherRegistrar::resolve()` and drops the `try/catch` that wrapped exceptions;
   - `MoodleHostEventBridge` documents that it is in memory only and points to the Hooks API and the Events API;
   - imports of `SignalDispatcherInterface` go away.
 - **middag-io/wordpress:**
-  - the product's builder calls the registrar, or uses the framework's `ContainerFactory`, which calls it;
+  - the product's builder calls `KernelPasses::register()`, or uses the framework's `ContainerFactory`, which calls it; either way the dispatcher is registered;
   - `Kernel::dispatch()` changes the same way;
   - `WpHostEventBridge` documents the contrast with Symfony and PSR-14;
   - the hook facade of each product follows FW-022.
@@ -229,6 +229,6 @@ Where 7.4 and 8.1 differ, and what the registrar does:
   - a test proves that a listener receives an event sent by `Kernel::dispatch()` in each target;
   - nothing in `domain/` listens to Messenger or Worker events.
 - **Boilerplates:**
-  - the Moodle boilerplate calls the registrar on the builder it creates by hand, and ships a test that a `#[AsEventListener]` receives an event from `Kernel::dispatch()`;
+  - the Moodle boilerplate calls `KernelPasses::register()` on the builder it creates by hand, and ships a test that a `#[AsEventListener]` receives an event from `Kernel::dispatch()`;
   - the WordPress boilerplate shows the three tools with one example each, and links to the page.
 - **Downstream packages** that register their own `event_dispatcher` remove that registration and call the registrar, or the registrar throws at build time.
