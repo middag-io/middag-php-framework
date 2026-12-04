@@ -64,25 +64,27 @@ The swap is the hard part. Laravel's `Facade::swap()` stores the instance in the
 - Discovered services and framework defaults are private.
 - No core class reads a service by id from the full container. Each core lookup is constructor injection or a Symfony `ServiceLocator` built by a compiler pass from a tag:
 
-  | Lookup | Mechanism |
-  |---|---|
-  | Message handlers | the Messenger handler locator built by `MessengerPass` (FW-008) |
-  | Route middleware | a locator of services tagged `middag.route_middleware` |
-  | Module hooks | a locator of services tagged `middag.hook_register` (autoconfigured on `HookRegisterInterface`) |
-  | Controllers | the controller locator of the controller resolver (FW-001), tag `controller.service_arguments` |
-  | Kernel services (authenticator, capability checker, exception renderer, logger, translator, session layer) | constructor arguments of the kernel and its listeners |
-  | Form, form request and Inertia argument resolvers | constructor arguments of each value resolver (FW-019) |
+  | Lookup | Tag | Pass | Locator or argument | Reader |
+  |---|---|---|---|---|
+  | Message handlers | `messenger.message_handler` | Symfony's `MessengerPass` | handlers locator | the bus (FW-008) |
+  | Route middleware | `middag.route_middleware` | `Middag\Framework\Kernel\Container\RouteMiddlewareLocatorPass` | `middag.route_middleware_locator` | route middleware listener (FW-001) |
+  | Module hooks | `middag.hook_register` (autoconfigured on `HookRegisterInterface`) | `Middag\Framework\Kernel\Container\TaggedLocatorPass` | `middag.hook_register_locator` | module boot (FW-025) |
+  | Controllers | `controller.service_arguments` | `Middag\Framework\Kernel\Container\ControllerLocatorPass`; Symfony's `RegisterControllerArgumentLocatorsPass` | `middag.controller_locator`; `argument_resolver.controller_locator` | `LocatorControllerResolver` (FW-001); `ServiceValueResolver` (FW-019) |
+  | Form, form request and Inertia entries | `middag.form`, `middag.form_request`, `middag.inertia_entry` | `TaggedLocatorPass`, one instance per tag | one locator per tag | their value resolvers (FW-019) |
+  | Kernel services (authenticator, capability checker, exception renderer, logger, translator, session layer) | none | none | constructor arguments | the kernel listeners (FW-001, FW-010, FW-020, FW-021) |
 
-- The authenticator reaches the access listener by injection, so using it keeps it alive. A route that requires login with no authenticator fails closed (FW-020, Security defaults #1).
+  `KernelPasses::register()` adds every framework pass of this table. Symfony's `MessengerPass` is added where Messenger is wired (FW-008).
+
+- The authenticator reaches the access listener by injection, so using it keeps it alive. A route that requires login with no authenticator fails closed (FW-020).
 - `Middag\Framework\Kernel\Container\HostVisibilityPass` is the only framework code that calls `setPublic(true)`. Controllers become public through Symfony's own `RegisterControllerArgumentLocatorsPass`. The pass publishes:
   - every facade accessor id, whether that id is a definition or an alias;
   - every definition tagged `middag.host_entry`: an id that host code outside the container reads by id (a Moodle `lib.php` callback, a scheduled task class, a WordPress hook callback). Symfony aliases carry no tags, so a host entry is tagged on its definition, or listed by id in the pass's constructor.
 - Facade accessor ids come from a list of facade classes, read through each class's `getFacadeAccessor()`: from `ServiceDiscovery` in the standalone runtime, from the host's `FacadeLoaderInterface::getDefinitions()` in an adapter, and from `FrameworkDefaults` for the framework's `HookFacade` (`HookManagerInterface`). A definition may also declare itself an accessor with the `middag.facade_accessor` tag. An accessor id that names no service fails the compile.
-- `Middag\Framework\Kernel\Container\KernelPasses::register(ContainerBuilder $container, iterable $facadeClasses = [])` adds the framework's compiler passes (visibility, facade swap and the core locator passes) to any builder. The `ContainerFactory` calls it. A host that builds its own `ContainerBuilder` calls it too.
+- `Middag\Framework\Kernel\Container\KernelPasses::register(ContainerBuilder $container, iterable $facadeClasses = [])` adds the framework's compiler passes (visibility, facade swap and the core locator passes) to any builder, and calls `EventDispatcherRegistrar::register()` (FW-007), which is idempotent. The `ContainerFactory` calls it. A host that builds its own `ContainerBuilder` calls it too.
 - Pass order, all in `PassConfig::TYPE_BEFORE_OPTIMIZATION`, by priority:
-  1. `FacadeSwapPass` at -8: below Symfony's own passes at 100 (`ResolveClassPass` has given every definition its class before a definition moves) and below the default 0 of product and module passes (`build()`), so modules see the original definitions, and an accessor a module tags or redefines is decorated;
+  1. `FacadeSwapPass` at -8: below Symfony's own passes at 100 (`ResolveClassPass` has given every definition its class before a definition moves), below the module and product passes, which tag services at 11 to 99 ("Product composition"), and below the framework's tag consumers at 10 and 0, so every one of them sees the original definitions, and an accessor a module tags or redefines is decorated;
   2. `HostVisibilityPass` at -16: after the swap pass, so it publishes the accessor aliases and the registry the swap pass creates, and after the module passes, so a host entry they tag is published;
-  3. Symfony's `ResettableServicePass` at -32 (its FrameworkBundle priority), where the Worker uses it (FW-008).
+  3. Symfony's `ResettableServicePass` at -32, the priority FrameworkBundle uses on 7.4 and ServicesBundle on 8.1, where the Worker uses it (FW-008).
 
   All three run before Symfony's `DecoratorServicePass`, which applies every decorator in the optimization passes.
 - Below priority -8, an accessor id may be an alias to `.middag.facade.inner.<id>`. A compiler pass registered below -8 that reads an accessor's definition uses `ContainerBuilder::findDefinition()`, which follows aliases, and never `getDefinition()`, which throws on an alias.
@@ -162,7 +164,20 @@ Without a swap, the accessor resolves to the same shared instance on every call.
 - With no container in the slot, `swap()` only fills the facade cache, as Laravel does without `$app`.
 - The registry is a service of the container. `Container::reset()` rebuilds it, so the overrides are gone while the facade caches still hold the swapped instances. Whoever calls `Container::reset()` also calls `clearResolvedInstances()` on each slot bound to that container. `ContainerFactory::reset()` discards its container and, for each slot it bound, calls `clearResolvedInstances()` and then `setFacadeContainer(null)`.
 
-**Where swap rules live.** Every rule about which accessors can be swapped, and when, lives in two places: `FacadeSwapPass` (which accessors get a decorator) and `FacadeSwapRegistry::swap()` (which swaps are accepted). Binding a container to a slot lives in `setFacadeContainer()`. `AbstractFacade::swap()` only delegates, so a narrower rule (for example by environment or by a list of protected ids) changes one of those places and none of the facade API.
+**Where swap rules live.** Every rule about which accessors can be swapped, and when, lives in two places: `FacadeSwapPass` (which accessors get a decorator) and `FacadeSwapRegistry::swap()` (which swaps are accepted). Binding a container to a slot lives in `setFacadeContainer()`. `AbstractFacade::swap()` only delegates. The rules are these, as in Laravel:
+
+- a swap works in every environment, `prod` included;
+- the worker does not drop overrides between messages; an override lives until it is cleared or the container is discarded;
+- there is no list of protected services: every facade accessor is swappable;
+- `setFacadeContainer()` with another container on a slot that already holds one replaces it and logs a warning (see below); it never throws.
+
+**Binding a slot.** `setFacadeContainer($container)` binds the container to the slot of the calling facade base, as Laravel's `Facade::setFacadeApplication()` does. When the slot already holds a different container, it:
+
+1. logs a warning naming the slot and both container classes through the `Psr\Log\LoggerInterface` of the new container; when that container has no logger, or reading it throws, the warning goes to the framework's `ErrorLogFallbackLogger`, and the binding never throws;
+2. clears the slot as `clearResolvedInstances()` does: its cached instances, and the swaps made through it, which leave the registry of the previous container;
+3. binds the new container.
+
+`FrameworkDefaults` tags the logger `middag.host_entry`, so it is readable by id. Binding the same container again, or `null`, clears nothing and logs nothing; a caller that unbinds calls `clearResolvedInstances()` first.
 
 **Magic calls.** `__callStatic()` forwards to a public method of the root. A method that is missing or not public goes to the root's `__call()` when it has one. Without `__call()`, it throws `BadMethodCallException`, never a visibility `Error`.
 
@@ -183,7 +198,7 @@ The slot map (container and instance cache per slot) is the only static state of
 `Middag\Framework\Http\Controller\AbstractController` follows Symfony's `AbstractController`:
 
 ```php
-abstract class AbstractController implements ServiceSubscriberInterface
+abstract class AbstractController implements ControllerInterface, ServiceSubscriberInterface
 {
     use ApiResponses;
 
@@ -197,7 +212,7 @@ abstract class AbstractController implements ServiceSubscriberInterface
     final protected function container(): Psr\Container\ContainerInterface;   // LogicException without a container
 
     public function setRequest(Request $request): void;   // stores it, then calls initializeRequest()
-    protected function initializeRequest(): void;          // per-request hook for host bases
+    protected function initializeRequest(): void;          // per-request hook for host bases; the generic base has no preHandle()
     protected function generateUrl(string $route, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH): string;
     protected function redirectToRoute(string $route, array $parameters = [], int $status = 302): RedirectResponse;
     protected function createNotFoundException(string $message = 'Not Found', ?\Throwable $previous = null): NotFoundHttpException;
@@ -219,6 +234,7 @@ abstract class AbstractController implements ServiceSubscriberInterface
 - `container()` returns the subscribed locator. When no container was set, it throws a `LogicException` that says the controller was built outside the resolver and was not registered as a service subscriber. It is `final`. Host bases and product controllers use only `container()`. They never read the `$container` property.
 - `redirectToRoute()` and `generateUrl()` throw `RouteNotFoundException` for an unknown route, and a `LogicException` when no URL generator is subscribed. They never return an empty URL.
 - The controller resolver (FW-001) runs the same check as FrameworkBundle's `ControllerResolver::instantiateController()`: a controller base built without a container is a `LogicException`.
+- The other helpers of the base (`response()`, `isJson()`, `jsonResponse()`, `redirect()`, `redirectBack()` and the Inertia helpers) read no container entry. FW-005, FW-006 and FW-014 describe them.
 - `ApiResponses` is a trait of the base: `errorResponse()`, `created()`, `noContent()`, `notFound()`, `forbidden()` and `unauthorized()`.
 - Host rule: a host base (Moodle) inherits `container()` and does not redeclare it. A host base never declares a `private` `container()` (WordPress).
 
@@ -235,6 +251,7 @@ A product composes on the same `ContainerBuilder`, as bundles do in Symfony. The
   3. calls `build()`.
 - After the compile, `register()` and `boot()` keep their place in the boot sequence (FW-012).
 - A module never adds a binding after the compile.
+- A compiler pass that a module or the product registers to tag services for a framework pass (`controller.service_arguments`, `messenger.message_handler`, `controller.argument_value_resolver`, `middag.recurring_command`, message tags) uses a priority from 11 to 99 in `TYPE_BEFORE_OPTIMIZATION`: below Symfony's autoconfiguration at 100, and above the framework's tag consumers, which run at 10 (`MessageRoutingPass`, `RecurringCommandPass`, FW-008) and at 0 (`AccessConfigurationPass`, `MessengerPass`, `AddScheduleMessengerPass`, `RegisterControllerArgumentLocatorsPass`, `ControllerArgumentValueResolverPass`). A pass at 10 or below would run after a consumer reads the tags, and the tag would be skipped without an error.
 
 ## Symfony/Laravel reference
 
@@ -286,6 +303,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 - **`swap()` checks the type** of the instance against a class or interface accessor. Laravel accepts any value.
 - **`getFacadeAccessor()` is `public static`** (from `FacadeInterface`), so the passes and host loaders can read it without reflection. In Laravel it is protected.
 - **No `disableCache()` or `enableCache()`.** They were one mutable flag for every facade at runtime. Laravel's per-facade `$cached` property covers the same need without global state.
+- **A slot that is already bound is cleared, replaced and logged.** Laravel's `setFacadeApplication()` replaces the application in silence and keeps the resolved instances, because a process has one application. Here a slot can see a second container, and keeping the cache would make its facades keep returning instances of the old container, so the slot is cleared before the new container is bound. Here a second kernel binding the same slot is the typical mistake of a WordPress product that forgot its own `facadeSlot()`, so the replacement is logged; it does not throw, so a host that rebinds on purpose (a test, a long-running worker that rebuilds its kernel) keeps working.
 - **No `reset()`.** It equals `clearResolvedInstances()` followed by `setFacadeContainer(null)`, and Laravel has no such method.
 - **No Mockery helpers** (`shouldReceive()`, `spy()`, `partialMock()`, `expects()`) and no `isFake()`: the framework does not depend on Mockery or on Laravel's `Fake` marker.
 - **Magic calls never raise a visibility `Error`.** A missing or non-public method goes to the root's `__call()`, or throws `BadMethodCallException`.
@@ -317,10 +335,11 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | `kernel.reset` on an accessor still resets the real service | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`theServicesResetterResetsTheRealServiceOfAnAccessor`, `theRealDefinitionOfAnAccessorKeepsItsTags`) | implemented |
 | Swap holds on the dumped container | `tests/Kernel/CachedContainerParityTest` (`aSwapHoldsOnTheDumpedContainer`, `aSwapOfAnAliasAccessorAndAUserDecoratorHoldOnTheDumpedContainer`) | implemented |
 | Slot per facade base; `ProductHookFacade` in a product slot; two kernels do not collide; `clearResolvedInstances()` limited to its slot | `tests/Kernel/Facade/FacadeSlotTest` | implemented |
+| An occupied slot logs a warning, is cleared (cache and swaps, which leave the previous registry) and gets the new container; the same container keeps the cache and the swap; the same container or null logs nothing | `tests/Kernel/Facade/FacadeSlotTest` (`anOccupiedSlotGetsTheNewContainerAndAWarning`, `aReplacedContainerLeavesNoInstanceOrSwapOfThePreviousOne`, `theSameContainerKeepsTheCacheAndTheSwap`, `theSameContainerOrNullLogsNothing`) | implemented |
 | `getDefinitions()` of a host loader feeds the accessor list | `tests/Kernel/Container/KernelPassesTest` (`hostLoader`) | planned |
 | Private by default: a handler without injection is still found; route middleware resolves; the authenticator stays and a protected route answers 401; a module hook fires; `has()` of a discovered service is false from outside; `HookFacade::addAction()` and a product facade work in the standalone composition; swap still holds (facade, id, action argument); `container()` sees only subscribed ids | `tests/Kernel/PrivateByDefaultTest` | planned |
 | Only the visibility pass makes services public (besides Symfony's controller pass); the registry is a host entry | `tests/Kernel/Container/HostVisibilityPassTest` | planned |
-| Pass order: swap (-8), visibility (-16), resettable (-32), before decoration; accessor alias and registry are public; a module pass at default priority that tags an accessor or redefines it still gets the decorator, and a host entry it tags is published; a pass below -8 reads an accessor with `findDefinition()` | `tests/Kernel/Container/KernelPassesTest` (`order`) | planned |
+| Pass order: swap (-8), visibility (-16), resettable (-32), before decoration; accessor alias and registry are public; a module pass in the 11–99 window that tags an accessor or redefines it still gets the decorator, and a host entry it tags is published; a pass below -8 reads an accessor with `findDefinition()` | `tests/Kernel/Container/KernelPassesTest` (`order`) | planned |
 | `ContainerFactory::reset()` clears and unbinds every slot it bound | `tests/Kernel/ContainerFactoryLifecycleTest` (`resetDiscardsTheContainerAndClearsTheDefaultFacadeSlot`) | implemented |
 | `flash()` throws `LogicException` without `RequestStack`, without a session or with a session that has no flash bag | `tests/Http/Controller/ControllerServiceSubscriberTest` (`flash`) | planned |
 | A listener, hook or handler collected by tag is not reached by a swap of its accessor | `tests/Kernel/Facade/FacadeSwapPassTest` (`aConsumerCollectedByTagIsNotReachedByASwap`) | implemented |
@@ -328,6 +347,8 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | Dumped container resolves the same public ids as the in-memory one; file keyed by environment and debug; no resource tracking without a cache directory | `tests/Kernel/CachedContainerParityTest` | planned |
 | Controller base: subscribed ids only, `LogicException` without a container, `redirectToRoute()` throws on an unknown route | `tests/Http/Controller/ControllerServiceSubscriberTest`; `tests/Http/Controller/AbstractControllerTest` (`generateUrlAndRedirectToRouteThrowRouteNotFoundForAnUnknownName`) | implemented |
 | Module extension loaded without config; module compiler pass runs | `tests/Kernel/Module/ModuleCompositionTest` | planned |
+| A module pass at 11 that tags a controller and a recurring command is seen by the framework consumers; the same pass at 10 or at 0 is not | `tests/Kernel/Module/ModuleCompositionTest` (`modulePassPriorityWindow`) | planned |
+| An occupied slot whose new container has no logger, or whose logger throws, warns through the fallback and does not throw | `tests/Kernel/Facade/FacadeSlotTest` (`theWarningFallsBackWhenTheNewContainerHasNoLogger`) | planned |
 
 ## Consumer impact
 
@@ -337,7 +358,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
   - `Environment::isDevelopment()` and the `development`/`testing`/`production` names give way to `dev`/`test`/`prod`; the adapter reports only the raw Moodle hint, and the mapping is the framework's;
   - the `setBuilder` path calls `KernelPasses::register()` with its `FacadeLoader::getDefinitions()`;
   - ids that Moodle callbacks read by id are tagged `middag.host_entry`;
-  - its controller base inherits `container()` and drops its own.
+  - its controller base inherits `container()` and drops its own; `preHandle()`, which runs after the access gate, belongs to its `MoodleControllerInterface` (FW-014), not to the generic base.
 - **middag-io/wordpress:**
   - each product declares its facade base with its own `facadeSlot()` and, if it uses hooks through a facade, a `ProductHookFacade`;
   - the private `container()` of `AbstractWpController` is removed, and its use of `getService()` moves to `container()->get()`;
