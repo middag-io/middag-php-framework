@@ -369,7 +369,7 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | Boot fails for a capability without a checker | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACapabilityChecker) | implemented |
 | Boot fails for an authenticator without a CSRF verifier | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACsrfVerifier) | implemented |
 | A capability the host does not know gives 403, never 200 and never 500 | tests/Conformance/UnknownCapabilityDeniesTest | implemented |
-| Only the gate calls the authenticator and the capability checker | tests/Architecture/AccessDecisionSingleSourceTest | implemented |
+| Only the gate calls the authenticator, capability checker and CSRF verifier | tests/Architecture/AccessDecisionSingleSourceTest | implemented |
 | `#[Auth(login)]` without an authenticator fails closed at runtime | tests/Http/EventListener/RouteAccessListenerTest (aMissingAuthenticatorAnswers401AndNeverGrants) | implemented |
 | A missing checker denies at runtime | tests/Http/Security/AccessGateTest (aMissingCheckerDenies) | implemented |
 | A gate assembled by hand refuses a default that disagrees with the authenticator | tests/Http/Security/AccessGateTest (aDisagreeingPairIsRefusedAtConstruction) | implemented |
