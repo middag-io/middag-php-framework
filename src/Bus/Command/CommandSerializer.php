@@ -292,7 +292,8 @@ final class CommandSerializer implements SerializerInterface
                 'redeliveredAt' => $stamp->getRedeliveredAt()->format(DATE_ATOM),
             ],
             $stamp instanceof DelayStamp => [
-                'delay' => $stamp->getDelay(),
+                // delayUntil() of a past time gives a negative delay; it means "now", and decode() stays strict.
+                'delay' => max(0, $stamp->getDelay()),
             ],
             // No FlattenException: a trace holds file paths and call arguments.
             $stamp instanceof ErrorDetailsStamp => [

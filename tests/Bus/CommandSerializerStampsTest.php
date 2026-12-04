@@ -200,6 +200,33 @@ final class CommandSerializerStampsTest extends TestCase
         }
     }
 
+    #[Test]
+    public function aNegativeDelayFromDelayUntilInThePastRoundTripsAsZero(): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [new DelayStamp(-3_600_000)]));
+        $decoded = $this->serializer->decode($encoded);
+
+        $delay = $decoded->last(DelayStamp::class);
+        self::assertInstanceOf(DelayStamp::class, $delay);
+        self::assertSame(0, $delay->getDelay());
+    }
+
+    #[Test]
+    public function aCraftedNonIntegerOrNegativeDelayHeaderIsStillRefused(): void
+    {
+        foreach (['[{"delay":"1000"}]', '[{"delay":1.5}]', '[{"delay":null}]', '[{"delay":-3600000}]', '[{}]'] as $header) {
+            try {
+                $this->serializer->decode([
+                    'headers' => ['type' => RecordCommand::class, 'X-Message-Stamp-delay' => $header],
+                    'body' => '{"value":"x"}',
+                ]);
+                self::fail('The delay header ' . $header . ' must not decode.');
+            } catch (MessageDecodingFailedException $e) {
+                self::assertStringContainsString('stamp headers', $e->getMessage());
+            }
+        }
+    }
+
     private function roundTrip(object ...$stamps): Envelope
     {
         return $this->serializer->decode($this->serializer->encode(new Envelope(new RecordCommand('x'), $stamps)));
