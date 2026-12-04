@@ -49,7 +49,7 @@ $factory->run(
 | Option | Effect |
 |---|---|
 | `messageLimit`, `failureLimit`, `memoryLimit` | Symfony's own limit listeners |
-| `timeLimit` | the `time_limit` option of `Worker::run()` |
+| `timeLimit` | Symfony's `StopWorkerOnTimeLimitListener` on 7.4, the `time_limit` option of `Worker::run()` on 8.x |
 | `stopWhenIdle` | `StopWorkerWhenIdleListener`: stop on the first idle round, no sleep |
 | `signals` | `pcntl` handlers that call `stop()`; empty (default) installs none and a non-empty list without `pcntl` throws |
 
