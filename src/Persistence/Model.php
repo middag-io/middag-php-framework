@@ -263,7 +263,7 @@ abstract class Model implements JsonSerializable
     /**
      * Bind (or clear) the PSR container used to instantiate custom cast classes.
      *
-     * With a container set, a {@see CastInterface} may declare constructor
+     * With a container set, a {@see CastsAttributes} may declare constructor
      * dependencies and they are autowired; without one, casts are built with
      * `new` and must be zero-arg constructible. Changing the resolver clears
      * the instance cache so already-built casts are not reused across it. A
