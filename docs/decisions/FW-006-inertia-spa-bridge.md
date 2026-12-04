@@ -41,7 +41,7 @@ SPA screens need a server-side implementation of a client protocol: global data,
 - A local prop overrides a shared prop of the same key.
 - **The mount id** must be a plain HTML id, and the framework enforces it when it is set: `InertiaFactory::setAppId()` accepts only `^[A-Za-z][\w-]*$` and throws otherwise (`InertiaAppIdEscapeTest` proves it). `InertiaResponse` escapes the id and the `data-page` payload for HTML with `htmlspecialchars(..., ENT_QUOTES)`, and hex-escapes the characters of the props that can break out of a `<script>` tag.
 - There is no SSR. The first paint needs JavaScript.
-- The static state of the protocol's entry points (`InertiaAdapter`, `InertiaManager`) is covered by FW-016.
+- The static state of the protocol's entry points (`InertiaAdapter`, `InertiaManager`, and the request stack that `InertiaFactory::currentRequest()` reads) is covered by FW-016. In every composition `InertiaRequestListener` is its single writer, on the main request (on a host, the serving product's), from one `InertiaConfiguration` service. The page is built on `kernel.view` by that listener of the product's own kernel, with the event's request: a request the listener did not record (a sub-request, a guest product inside a served request, a request of no product) throws a `LogicException` that names the route, before it reads the shared props. The check never reads `InertiaFactory::currentRequest()` nor a request attribute.
 - Shared props, redirect mechanics and the partial-reload wire format are described in the reference page listed in `enforced_by`.
 
 ## Symfony/Laravel reference
@@ -82,7 +82,7 @@ Difference between 7.4 and 8.1: none in behaviour. Only line numbers move.
 
 ## Consumer impact
 
-- **middag-io/moodle:** the adapter registers its shared props (identity, flash, CSRF token) as closures. Its HTML bootstrap sets the mount id through `InertiaFactory::setAppId()`, with a valid id.
-- **middag-io/wordpress:** same rules. Its bootstrap closure renders the document in wp-admin or on the front end and keeps the framework's escaping of the id and the page payload.
+- **middag-io/moodle:** the adapter registers its own shared props (identity) as closures through `InertiaRequestListener`, which also writes the Inertia configuration and binds the request stack after `reset()` and `flush()`, on the request the product serves, and nowhere else (FW-016). The flash and the CSRF token are shared after it by `FlashShareListener` and `CsrfTokenShareListener` (FW-021). The mount id is part of the configuration that `InertiaRequestListener` writes, with a valid id.
+- **middag-io/wordpress:** same rules, including the single writer of FW-016. Its bootstrap closure renders the document in wp-admin or on the front end and keeps the framework's escaping of the id and the page payload.
 - **Demo:** the SPA screens use the framework's Inertia layer on all targets. Shared props are closures.
-- **Boilerplates:** ship the shared-props registration as closures and the mount id in the composition root. Neither uses SSR.
+- **Boilerplates:** ship the registration of `InertiaRequestListener` with the shared props as closures and the mount id. Neither uses SSR.

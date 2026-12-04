@@ -56,7 +56,7 @@ The supported Symfony range is 7.4 to 8.x. Where 7.4 and 8.1 differ, this record
 - `RequestExceptionInterface` becomes 400. `HttpKernel::handle()` wraps it in `BadRequestHttpException` before the `$catch` test, so it holds with `catch: false` too. The framework adds no `catch (Throwable)` of its own. Invalid host, malformed JSON body, invalid method override and the controller-not-allowed error are all 400 this way. The framework's own request exceptions implement the interface.
 - `handleAllThrowables: true`. A `\Error` in a controller goes through `kernel.exception` and renders as a 500 envelope. With Symfony's default (`false`) it would escape the kernel in both 7.4 and 8.1.
 - The request type is honoured. A sub-request runs the same listeners as a main request. The access gate and the route middleware never skip on `$type`.
-- `HttpKernel::terminate($request, $response)` dispatches `kernel.terminate`. Every entry point calls it after the response is emitted (see Host entry and emission).
+- `HttpKernel::terminate($request, $response)` dispatches `kernel.terminate`. Every serving entry point calls it after the response is emitted (see Host entry and emission); a sub-request never does.
 - No class under `src/` calls `Request::createFromGlobals()`. The entry point builds the request once. A controller receives it from the kernel.
 
 ### Event map
@@ -65,6 +65,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 
 | Event | Priority | Listener | Job |
 |---|---|---|---|
+| `kernel.request` | 384 | `Middag\Framework\Http\Inertia\InertiaRequestListener` (FW-016) | every composition that renders Inertia pages (the standalone one with its `inertia` option, FW-025), main request only (on a host, the serving product's), from the `InertiaConfiguration` service: resets the Inertia configuration, flushes the shared props, binds the request stack and writes the product's configuration and shared props, before any listener that can answer |
 | `kernel.request` | 256 | `ValidateRequestListener` (FW-025) | trusted hosts and trusted proxies |
 | `kernel.request` | 252 | `Middag\Framework\Http\EventListener\RateLimitListener` (FW-025) | throttling before CORS, session, router and access |
 | `kernel.request` | 250 | `Middag\Framework\Http\EventListener\CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication |
@@ -82,6 +83,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.controller_arguments` | 10 (7.4 `#[Cache]`) | `CacheAttributeListener::onKernelControllerArguments` | 304 before the payload is validated |
 | `kernel.controller_arguments` | -10000 (8.x) | `ControllerAttributesListener::beforeController` | dispatches the attribute events; `#[Cache]` computes its 304 here |
 | `kernel.controller_arguments` | 0 in 7.4, -10100 in 8.1 | `RequestPayloadValueResolver` | deserializes and validates `#[Map*]` (FW-019) |
+| `kernel.view` | 8 | `Middag\Framework\Http\Inertia\InertiaRequestListener::onView` (FW-016) | builds the Inertia page from an `InertiaResponse`, only for the request this kernel's listener recorded at 384; any other request throws `LogicException` |
 | `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON |
 | `kernel.response` | 10000 (8.x) | `ControllerAttributesListener::afterController` | dispatches the attribute events in reverse order; `#[Cache]` applies its headers here |
 | `kernel.response` | 64 | `RouteMiddlewareListener::after` | route middleware, second phase |
@@ -222,16 +224,17 @@ An adapter that needs to act before the gate has two ways. A listener on `kernel
 
   | Host | Signature |
   |---|---|
-  | Moodle `Kernel::handle(?string $baseUrl = null): void` | builds the HttpFoundation request, calls the shared kernel, emits through the host emitter, calls `terminate()` |
+  | Moodle `Kernel::handle(?string $baseUrl = null): void` | builds the HttpFoundation request, calls the product's framework kernel, emits through the host emitter, calls `terminate()` |
   | Moodle `Kernel::handleReturning(?string $baseUrl = null)` | returns `Symfony\Component\HttpFoundation\Response`; no PSR-7 type and no PSR-7 factory built from globals appear in the signature |
   | Moodle `Kernel::handleRequest(...)` | takes `Symfony\Component\HttpFoundation\Request` and returns `Response` |
   | Moodle response emission | the host's `ResponseEmitterInterface` implementation |
-  | WordPress `WpRestKernel::handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response` | keeps the WordPress types at its edge; it builds an HttpFoundation request, calls the shared kernel and converts the `Response` to `WP_REST_Response`; it has no argument resolution, middleware chain or invocation of its own |
+  | WordPress `WpRestKernel::handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response` | keeps the WordPress types at its edge; it builds an HttpFoundation request, calls the product's framework kernel and converts the `Response` to `WP_REST_Response`; it has no argument resolution, middleware chain or invocation of its own |
   | WordPress `WpRestKernel::authorize(...): true\|WP_Error` | stays as the `permission_callback` adapter; it calls the single access decision function of FW-020, so the callback and the gate cannot disagree |
   | WordPress `WpHttpKernel` | does not extend a framework kernel class; the platform checks move to the authenticator, capability and CSRF ports (FW-020, FW-021); the entry takes and returns HttpFoundation types |
   | WordPress `PhpSapiEmitter` and its `status/header/redirect/write/terminate` interface | implement the framework `ResponseEmitterInterface` |
 
 - The host builds the `Request` with its base path and trusted proxies. The kernel has no base path option.
+- On a host, only the serving product's host entry (FW-016), decided from the request the host received, handles as `HttpKernelInterface::MAIN_REQUEST`. The host entry is `Kernel::handle()`, or `handleReturning()` when the entry emits the response itself. Every other `handle()`, `handleRequest()` or `handleReturning()` in the request, of any product and also of the serving one, passes `HttpKernelInterface::SUB_REQUEST`, with the product's `Session` attached by the adapter, so its main-request-only listeners write nothing. A request of no product has no main request. The Moodle `Kernel::handle()`, which emits and calls `terminate()`, throws a `LogicException` outside the host entry.
 
 ### The standalone runtime has no kernel class of its own and no PSR-15 pipeline
 
@@ -321,7 +324,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | Host emitters replace the first value of each header. | Moodle and WordPress send their own headers before the plugin runs. Symfony's `sendHeaders()` appends every header except `Content-Type`, which would duplicate them. |
 | Host emitters do not call `fastcgi_finish_request()` or `flush()`. | `Response::send()` does both. The host runs code after the plugin and owns the end of the request. |
 | Inertia listeners (303 promotion, `Vary: X-Inertia`) have no Symfony equivalent. | The Inertia protocol needs a 303 after PUT, PATCH or DELETE on an Inertia request and a `Vary` on every response, errors included. They are named listeners, not kernel code. |
-| WordPress keeps `WP_Error` for authorization and `WP_REST_Response` at its edge. | WordPress REST requires a `permission_callback` result and a REST response type. The shared kernel does the work in between. |
+| WordPress keeps `WP_Error` for authorization and `WP_REST_Response` at its edge. | WordPress REST requires a `permission_callback` result and a REST response type. The product's framework kernel does the work in between. |
 | `RouteMiddlewareInterface::after()` cannot catch an exception. | An exception is a `kernel.exception` concern. Catching it in a middleware would need the onion rejected above. |
 | The framework does not use `framework-bundle`. | It copies the bundle's service wiring (`HttpKernelFactory`) and keeps the ids, tags and priorities. Hosts do not run a Symfony application kernel. |
 | Reserved priority range on `kernel.controller`. | The gate and the route middleware must not be reordered by an adapter listener. FW-020 fixes the gate at 128; this record fixes the middleware at 64. Symfony allows any priority. The pass is a compile-time guard of the order, and a listener added at runtime escapes it. |
@@ -379,7 +382,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 - `preHandle()` is declared by Moodle's `MoodleControllerInterface`, not by the generic controller contract. The Moodle adapter registers its own `kernel.controller` listener below priority 64 that calls it after the gate, and the course and page-context checks of `require_login($course, $cm)` move there. A controller constructor has no side effect, because the controller is built before the gate.
 
 **middag-io/wordpress**
-- `WpRestKernel` and `WpHttpKernel` own no argument resolution, middleware chain or invocation. They convert at the edge and call the shared kernel (table in Host entry and emission).
+- `WpRestKernel` and `WpHttpKernel` own no argument resolution, middleware chain or invocation. They convert at the edge and call the product's framework kernel (table in Host entry and emission).
 - `permission_callback` keeps returning `true|WP_Error` from the single access decision function, so it cannot disagree with the gate.
 - The adapter's emitter implements the framework's `ResponseEmitterInterface`, with the host replace policy.
 - Each product that runs its own kernel in the process registers listeners on its own container. Priority 64 and above on `kernel.controller` is reserved here too.

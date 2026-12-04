@@ -136,7 +136,7 @@ A cancelled `-ing` event stops the operation before any SQL, and `save()` or `de
 
 **Transactions and after-commit.** Events fire inside the surrounding transaction, and a listener that throws aborts the operation (FW-007: callback exceptions are not swallowed). When the operation runs inside `ConnectionAdapterInterface::transaction()`, the throw rolls it back. Laravel's after-commit dispatch (`ShouldDispatchAfterCommit`, a listener's `$afterCommit`) is absent by design. Moodle's delegated transaction offers a plugin no commit hook, and the connection seam cannot promise one on every host. A `created` listener that sends mail or dispatches a message therefore runs even if the transaction rolls back later. Side effects that must follow a commit are dispatched by the caller after the outer `transaction()` call returns. The compatibility page lists this as an absence.
 
-**Process state.** The dispatcher is process-wide state. It lives in the Model slot of FW-016 (`Persistence/OwnsModelSlot`), which this decision extends with the members it needs: `$globalScopes`, `$listeners` (the wrappers added per class) and `$mutedEvents` (the counter of `withoutEvents()`). `unsetEventDispatcher()` clears the dispatcher and `Model::resetSlot()` clears every member, the new ones included. On Moodle, one kernel per process writes the slot once at bootstrap. On WordPress, each product declares `abstract class ProductModel extends Model { use OwnsModelSlot; }`, sets the dispatcher and the scopes on that class, and registers its listeners on its concrete model classes; the wrappers are kept in the product's slot, keyed by the concrete class. The slot is then the product's own, and one plugin cannot replace the dispatcher of another. The members are added to the closed list of FW-016 in the same change.
+**Process state.** The dispatcher is static state, scoped per product slot. It lives in the Model slot of FW-016 (`Persistence/OwnsModelSlot`), which this decision extends with the members it needs: `$globalScopes`, `$listeners` (the wrappers added per class) and `$mutedEvents` (the counter of `withoutEvents()`). `unsetEventDispatcher()` clears the dispatcher and `Model::resetSlot()` clears every member, the new ones included. On Moodle and on WordPress alike, each product declares `abstract class ProductModel extends Model { use OwnsModelSlot; }`, sets the dispatcher and the scopes on that class, and registers its listeners on its concrete model classes; the wrappers are kept in the product's slot, keyed by the concrete class. The slot is then the product's own, and one plugin cannot replace the dispatcher of another: a slot that already holds another dispatcher is replaced with a warning, never with an exception (FW-016). The members are added to the closed list of FW-016 in the same change.
 
 ### Global scopes
 
@@ -315,12 +315,12 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 
 - **middag-io/moodle:**
   - its Moodle connection adapter stays the only code that talks to DML; nothing in the adapter changes for the builder;
-  - the kernel sets the Model event dispatcher once at bootstrap, in the default slot;
+  - each product declares `ProductModel` with `OwnsModelSlot`, and its kernel sets the connection, the cast container, the Model event dispatcher and the scopes on that class at bootstrap, so two products on one site do not share them;
   - code that branches a shared builder calls `clone()`, and a group closure needs no return value; the release notes list the builder's mutability as a change of behaviour, because no signature diff shows it;
   - code that reads the result of `ModelQuery::get()` iterates the collection or calls `all()` on it for a plain array;
   - Moodle code that needs an effect after commit does it after the outer `transaction()` returns, not in a `created` listener.
 - **middag-io/wordpress:**
-  - each product declares `ProductModel` with `OwnsModelSlot` and sets the connection resolver, the cast container, the dispatcher and the scopes on it, so plugins in one request do not share them;
+  - the same rule as Moodle: each product declares `ProductModel` with `OwnsModelSlot` and sets the connection resolver, the cast container, the dispatcher and the scopes on it, so plugins in one request do not share them;
   - model event listeners are registered on the concrete model classes and kept in the product's slot; a listener for every model of the product is a Symfony listener that checks `instanceof ProductModel`;
   - tenant or ownership scopes are declared with `#[ScopedBy]` on the base model;
   - the `$wpdb` adapter is unchanged.
@@ -329,6 +329,6 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
   - it shows a cancelling `saving` listener, a scope declared with `#[ScopedBy]`, a multi-column cast and a loaded relation in an Inertia prop;
   - it runs the same persistence tests against each target's connection.
 - **Boilerplates:**
-  - both ship `ProductModel` (WordPress with `OwnsModelSlot`, Moodle with the default slot);
+  - both ship `ProductModel` with `OwnsModelSlot`;
   - both ship the architecture rule that no entity extends `Model` and that domain code does not depend on `Model`;
   - neither suggests `illuminate/database`.
