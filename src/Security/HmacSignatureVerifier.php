@@ -56,8 +56,17 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
         return $binary ? base64_encode($digest) : $digest;
     }
 
+    /**
+     * An empty secret is a misconfiguration, not a key: `hash_hmac()` accepts an
+     * empty key, so anyone could forge a signature for it. It is refused with
+     * `false` (the bool contract of the interface; nothing is thrown).
+     */
     public function verify(string $secret, string $payload, string $expectedSignature): bool
     {
+        if ('' === $secret) {
+            return false;
+        }
+
         return hash_equals($this->computeSignature($secret, $payload), $expectedSignature);
     }
 
@@ -68,6 +77,9 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
         return abs($now - $timestamp) <= $toleranceSeconds;
     }
 
+    /**
+     * Returns false for an empty secret (see {@see self::verify()}).
+     */
     public function verifyFresh(
         string $secret,
         string $body,

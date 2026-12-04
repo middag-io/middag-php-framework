@@ -156,6 +156,25 @@ final class HmacVerifyFreshTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/computeSignature\([^)]*\)\s*[!=]==?\s*\$expectedSignature/', $source);
     }
 
+    #[Test]
+    public function anEmptySecretIsRefusedEvenWithASignatureComputedWithTheEmptyKey(): void
+    {
+        $v = $this->verifier();
+        $payload = self::NOW . '.' . self::BODY;
+        $forged = $v->computeSignature('', $payload);
+
+        self::assertFalse($v->verify('', $payload, $forged));
+        self::assertFalse($v->verifyFresh('', self::BODY, $forged, self::NOW, 300, $this->stripe()));
+    }
+
+    #[Test]
+    public function aNonEmptySecretStillVerifiesAfterTheEmptySecretGuard(): void
+    {
+        $payload = self::NOW . '.' . self::BODY;
+
+        self::assertTrue($this->verifier()->verify(self::SECRET, $payload, $this->verifier()->computeSignature(self::SECRET, $payload)));
+    }
+
     private function verifier(): HmacSignatureVerifier
     {
         return new HmacSignatureVerifier('sha256', SignatureEncoding::Hex, new MockClock('@' . self::NOW));
