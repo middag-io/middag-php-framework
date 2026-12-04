@@ -86,6 +86,33 @@ final class DateFormatMappingTest extends TestCase
     }
 
     #[Test]
+    public function anImpossibleCalendarDateIsAFieldErrorInsteadOfRollingOver(): void
+    {
+        foreach (['date', 'formDate'] as $action) {
+            foreach (['2026-13-45', '2026-02-30'] as $value) {
+                $errors = $this->fieldErrors(Request::create('/', 'POST', ['due_on' => $value]), $action);
+
+                self::assertSame(['due_on'], array_keys($errors), $action . ' ' . $value);
+                self::assertInstanceOf(MessageWithDefault::class, $errors['due_on'], $action . ' ' . $value);
+            }
+        }
+    }
+
+    #[Test]
+    public function aRealCalendarDateStillMaps(): void
+    {
+        $probe = $this->dispatch(Request::create('/', 'POST', ['due_on' => '2026-02-28']), 'date');
+
+        $dto = $probe->received[0];
+        self::assertInstanceOf(DateDto::class, $dto);
+        self::assertSame('2026-02-28', $dto->dueOn->format('Y-m-d'));
+
+        $leap = $this->dispatch(Request::create('/', 'POST', ['due_on' => '2028-02-29']), 'date')->received[0];
+        self::assertInstanceOf(DateDto::class, $leap);
+        self::assertSame('2028-02-29', $leap->dueOn->format('Y-m-d'));
+    }
+
+    #[Test]
     public function aMissingDateIsAFieldErrorToo(): void
     {
         $errors = $this->fieldErrors(Request::create('/', 'POST', ['other' => 'x']), 'date');
