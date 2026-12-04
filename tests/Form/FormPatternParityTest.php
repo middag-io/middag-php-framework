@@ -141,6 +141,62 @@ final class FormPatternParityTest extends TestCase
         PatternCompiler::compile('(unclosed');
     }
 
+    /**
+     * Expected results come from `new RegExp('^(?:' + pattern + ')$', 'v').test(subject)`,
+     * the way the browser tests an HTML `pattern` attribute.
+     */
+    #[Test]
+    #[DataProvider('ecmaScriptCases')]
+    public function aFieldPatternIsTestedAsEcmaScript(string $pattern, string $subject, bool $expected): void
+    {
+        // A password is never trimmed, so a whitespace-only subject reaches the pattern.
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $errors = $validator->validate([FieldFactory::password('f')->pattern($pattern)], ['f' => $subject]);
+
+        self::assertSame($expected, $errors === [], sprintf('pattern %s on %s', $pattern, json_encode($subject)));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, bool}>
+     */
+    public static function ecmaScriptCases(): iterable
+    {
+        $cases = [
+            ['\\s', "\u{A0}", true], ['\\s', "\u{FEFF}", true], ['\\s', "\u{2003}", true], ['\\s', ' ', true],
+            ['\\s', "\u{85}", false], ['\\s', "\u{180E}", false], ['\\s', 'a', false],
+            ['.', "\n", false], ['.', "\r", false], ['.', "\u{2028}", false], ['.', "\u{2029}", false],
+            ['.', 'a', true], ['.', "\u{1F600}", true], ['.', "\u{85}", true],
+            ['\\u0041', 'A', true], ['\\u{41}', 'A', true], ['\\u{1F600}', "\u{1F600}", true],
+            ['\\uD83D\\uDE00', "\u{1F600}", true],
+            ['[\\u0041-\\u0043]+', 'ABC', true], ['[\\u{41}-\\u{43}]+', 'ABD', false],
+            ['[^]', "\n", true], ['[^]', 'x', true], ['[^]', "\u{1F600}", true],
+            ['[]', 'a', false],
+        ];
+
+        foreach ($cases as [$pattern, $subject, $expected]) {
+            yield $pattern . ' on ' . json_encode($subject) => [$pattern, $subject, $expected];
+        }
+    }
+
+    #[Test]
+    #[DataProvider('untranslatablePatterns')]
+    public function aPatternOutsideEcmaScriptIsRefused(string $pattern): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        PatternCompiler::compile($pattern);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function untranslatablePatterns(): iterable
+    {
+        foreach (['(?i)abc', '\\Aabc', '\\p{L}+', '(*UTF)a', 'a++', '\\u{110000}', '\\uD83D', '(unclosed', '[a-'] as $pattern) {
+            yield $pattern => [$pattern];
+        }
+    }
+
     #[Test]
     public function aValueThatIsNotUtf8DoesNotMatch(): void
     {

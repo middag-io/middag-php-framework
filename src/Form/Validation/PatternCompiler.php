@@ -18,17 +18,19 @@ use InvalidArgumentException;
  * Builds the PCRE pattern the server tests a field `pattern` with.
  *
  * A field pattern travels without delimiters or flags (the `middag-io/ui`
- * contract: the client tests it against the whole value). The server wraps it
- * as `/(*UTF)^(?:<pattern>)$/D`: anchored at both ends, so the whole value must
- * match, with `D` so that `$` never matches before a trailing
- * newline (ECMAScript, and the condition evaluator, do not either). A slash in
- * the pattern is escaped, never taken as a delimiter.
+ * contract: the client tests it against the whole value, as the browser does
+ * for an HTML `pattern` attribute: `^(?:pattern)$` with the `v` flag). The
+ * pattern is read as ECMAScript through {@see EcmaScriptPattern}, the
+ * translator the condition evaluator uses, so `\s`, `.`, `[^]`, `\uXXXX` and
+ * `\u{...}` mean what they mean in JavaScript. The server then wraps it as
+ * `/(*UTF)^(?:<translated>)$/D`: anchored at both ends, so the whole value must
+ * match, with `D` so that `$` never matches before a trailing newline
+ * (ECMAScript does not either). A slash in the pattern is escaped, never taken
+ * as a delimiter.
  *
  * UTF-8 comes from the `(*UTF)` verb, not from the `/u` modifier: `/u` also
- * turns on PCRE2_UCP, which makes `\d`, `\w`, `\s` and `\b` Unicode-aware
- * (`\d+` would accept Arabic-Indic digits, `\w+` would accept `é`), while a
- * JavaScript RegExp keeps them ASCII. With `(*UTF)` alone, literal and `.`
- * matching stay UTF-8 and the shorthand classes stay ASCII, as on the client.
+ * turns on PCRE2_UCP, which makes `\d`, `\w`, `\s` and `\b` Unicode-aware,
+ * while a JavaScript RegExp keeps them ASCII.
  *
  * @internal
  */
@@ -37,26 +39,17 @@ final class PatternCompiler
     private function __construct() {}
 
     /**
-     * @throws InvalidArgumentException when PCRE cannot compile the pattern
+     * @throws InvalidArgumentException when the pattern is not valid ECMAScript the server can reproduce
      */
     public static function compile(string $pattern): string
     {
-        $escaped = '';
-        $length = strlen($pattern);
+        $translated = EcmaScriptPattern::toPcre($pattern, true);
 
-        for ($i = 0; $i < $length; ++$i) {
-            $char = $pattern[$i];
-
-            if ($char === '\\' && $i + 1 < $length) {
-                $escaped .= $char . $pattern[++$i];
-
-                continue;
-            }
-
-            $escaped .= $char === '/' ? '\/' : $char;
+        if ($translated === null) {
+            throw new InvalidArgumentException(sprintf('Field pattern "%s" is not a valid ECMAScript regular expression the server supports.', $pattern));
         }
 
-        $compiled = '/(*UTF)^(?:' . $escaped . ')$/D';
+        $compiled = '/(*UTF)^(?:' . $translated . ')$/D';
 
         set_error_handler(static fn (): bool => true);
 
