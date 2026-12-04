@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Security\Contract;
 
+use SensitiveParameter;
+
 /**
  * Verifies an inbound webhook signature and its freshness.
  *
@@ -31,14 +33,14 @@ interface SignatureVerifierInterface
      * can build provider-specific comparisons; prefer {@see verify()} for the
      * actual check (it compares in constant time).
      */
-    public function computeSignature(string $secret, string $payload): string;
+    public function computeSignature(#[SensitiveParameter] string $secret, string $payload): string;
 
     /**
      * Constant-time check that $expectedSignature matches the HMAC of $payload
      * under $secret. Uses `hash_equals`, so it does not leak timing about where
      * a mismatch occurred.
      */
-    public function verify(string $secret, string $payload, string $expectedSignature): bool;
+    public function verify(#[SensitiveParameter] string $secret, string $payload, string $expectedSignature): bool;
 
     /**
      * Is a signed request fresh enough to accept? True when $timestamp (a Unix
@@ -59,11 +61,12 @@ interface SignatureVerifierInterface
      * replayer who changes only the header timestamp therefore breaks the
      * signature.
      *
-     * A payload that does not contain the decimal form of `$timestamp` returns
-     * false. That guards against a programming mistake (a builder that ignores
-     * the timestamp), not against an attacker: a payload that already holds
-     * those digits for another reason passes the check. It never throws on
-     * attacker-controlled input.
+     * Binding check: `$buildPayload` is called a second time with a different
+     * timestamp, and the two payloads must differ. A builder that ignores the
+     * timestamp (or a payload whose digits match it only by chance) returns
+     * false, so the timestamp is provably part of the signed material. It never
+     * throws on attacker-controlled input (a builder that throws is the
+     * caller's own bug and propagates).
      *
      * Replay limit: a request replayed inside `$toleranceSeconds` verifies
      * again, because nothing here remembers what it has seen. For exactly-once
@@ -78,6 +81,7 @@ interface SignatureVerifierInterface
      * @param callable(int $timestamp, string $body): string $buildPayload builds the exact string the provider signed
      */
     public function verifyFresh(
+        #[SensitiveParameter]
         string $secret,
         string $body,
         string $expectedSignature,

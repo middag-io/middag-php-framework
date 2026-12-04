@@ -83,6 +83,24 @@ final class HmacVerifyFreshTest extends TestCase
     }
 
     #[Test]
+    public function aBuilderThatIgnoresTheTimestampIsRefusedEvenWhenTheBodyContainsItsDigits(): void
+    {
+        $body = 'ts=' . self::NOW;
+        $ignores = static fn (int $t, string $b): string => $b;
+        $signature = $this->verifier()->computeSignature(self::SECRET, $body);
+
+        self::assertFalse($this->verifier()->verifyFresh(self::SECRET, $body, $signature, self::NOW, 300, $ignores));
+    }
+
+    #[Test]
+    public function aBuilderThatUsesTheTimestampIsAcceptedEvenWhenTheBodyContainsItsDigits(): void
+    {
+        $body = 'ts=' . self::NOW;
+
+        self::assertTrue($this->verifier()->verifyFresh(self::SECRET, $body, $this->sign(self::NOW, $body), self::NOW, 300, $this->stripe()));
+    }
+
+    #[Test]
     public function aBuilderThatReturnsANonStringIsRefusedWithoutThrowing(): void
     {
         $bad = static fn (int $t, string $b): mixed => null;
@@ -109,7 +127,7 @@ final class HmacVerifyFreshTest extends TestCase
     {
         $seen = null;
         $spy = static function (int $t, string $b) use (&$seen): string {
-            $seen = [$t, $b];
+            $seen ??= [$t, $b];
 
             return "{$t}.{$b}";
         };

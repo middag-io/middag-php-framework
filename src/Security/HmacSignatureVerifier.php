@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\Framework\Security\Enum\SignatureEncoding;
 use Psr\Clock\ClockInterface;
+use SensitiveParameter;
 use Symfony\Component\Clock\NativeClock;
 
 /**
@@ -48,7 +49,7 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
         $this->clock = $clock ?? new NativeClock();
     }
 
-    public function computeSignature(string $secret, string $payload): string
+    public function computeSignature(#[SensitiveParameter] string $secret, string $payload): string
     {
         $binary = $this->encoding === SignatureEncoding::Base64;
         $digest = hash_hmac($this->algorithm, $payload, $secret, $binary);
@@ -61,7 +62,7 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
      * empty key, so anyone could forge a signature for it. It is refused with
      * `false` (the bool contract of the interface; nothing is thrown).
      */
-    public function verify(string $secret, string $payload, string $expectedSignature): bool
+    public function verify(#[SensitiveParameter] string $secret, string $payload, string $expectedSignature): bool
     {
         if ('' === $secret) {
             return false;
@@ -81,6 +82,7 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
      * Returns false for an empty secret (see {@see self::verify()}).
      */
     public function verifyFresh(
+        #[SensitiveParameter]
         string $secret,
         string $body,
         string $expectedSignature,
@@ -90,10 +92,17 @@ final readonly class HmacSignatureVerifier implements SignatureVerifierInterface
     ): bool {
         $payload = $buildPayload($timestamp, $body);
 
-        // Programming-mistake guard: the signed string must carry the timestamp.
         // A callable can ignore its docblock, so the return type is checked at runtime.
         // @phpstan-ignore function.alreadyNarrowedType
-        if (!is_string($payload) || !str_contains($payload, (string) $timestamp)) {
+        if (!is_string($payload)) {
+            return false;
+        }
+
+        // Binding guard: the payload must change when the timestamp changes,
+        // otherwise the timestamp is not part of the signed material.
+        $other = $timestamp < PHP_INT_MAX ? $timestamp + 1 : $timestamp - 1;
+
+        if ($buildPayload($other, $body) === $payload) {
             return false;
         }
 
