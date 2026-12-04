@@ -101,11 +101,13 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         $schemaManager = $this->connection->createSchemaManager();
         $current = $schemaManager->introspectTableByQuotedName($tableName);
 
-        if (!$current->hasColumn($columnName)) {
+        $column = $this->findColumn($current, $columnName);
+
+        if ($column === null) {
             return;
         }
 
-        $schemaManager->alterTable(new TableDiff($current, droppedColumns: [$current->getColumn($columnName)]));
+        $schemaManager->alterTable(new TableDiff($current, droppedColumns: [$column]));
     }
 
     public function addIndex(string $tableName, array $index): void
@@ -181,7 +183,28 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         $schemaManager = $this->connection->createSchemaManager();
 
         return $this->tableExists($tableName)
-            && $schemaManager->introspectTableByQuotedName($tableName)->hasColumn($columnName);
+            && $this->findColumn($schemaManager->introspectTableByQuotedName($tableName), $columnName) !== null;
+    }
+
+    /**
+     * The column named $columnName by the same rule as {@see self::tableExists()}:
+     * exact on PostgreSQL (a quoted name keeps its case), case-insensitive on
+     * the engines that fold names. Not Table::hasColumn(), which ignores case
+     * everywhere.
+     */
+    private function findColumn(Table $table, string $columnName): ?Column
+    {
+        $caseSensitive = $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+
+        foreach ($table->getColumns() as $column) {
+            $existing = $column->getObjectName()->getIdentifier()->getValue();
+
+            if ($caseSensitive ? $existing === $columnName : strcasecmp($existing, $columnName) === 0) {
+                return $column;
+            }
+        }
+
+        return null;
     }
 
     /**

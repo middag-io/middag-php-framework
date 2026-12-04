@@ -139,6 +139,26 @@ final class QuotedSchemaMatrixTest extends TestCase
         }
     }
 
+    #[Test]
+    public function columnLookupsFollowTheSameCaseRuleAsTheTableLookup(): void
+    {
+        $postgres = MatrixConnection::driver() === 'pgsql';
+
+        // PostgreSQL keeps a quoted name's case, so "createdat" is not "createdAt".
+        self::assertSame(!$postgres, $this->ddl->columnExists(self::TABLE, 'createdat'));
+        self::assertSame(!$postgres, $this->ddl->tableExists(strtolower(self::TABLE)));
+
+        $this->ddl->addColumn(self::TABLE, ['name' => 'extraNote', 'type' => 'int']);
+        $this->ddl->dropColumn(self::TABLE, 'EXTRANOTE');
+
+        // The wrong-case name drops nothing on PostgreSQL and is the same
+        // column elsewhere.
+        self::assertSame($postgres, $this->ddl->columnExists(self::TABLE, 'extraNote'));
+
+        $this->ddl->dropColumn(self::TABLE, 'extraNote');
+        self::assertFalse($this->ddl->columnExists(self::TABLE, 'extraNote'));
+    }
+
     private function rows(): QueryBuilder
     {
         return QueryBuilder::on($this->connection, self::TABLE);
