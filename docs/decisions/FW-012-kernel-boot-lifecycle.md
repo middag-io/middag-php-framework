@@ -39,7 +39,7 @@ The boot sequence has two phases, split by the compile.
 3. Each module's `register()` and `boot()` run. A module can resolve services while it boots but cannot add bindings.
 4. What happens when a module fails to boot is decided by a policy the consumer supplies.
 
-A facade swap (FW-022) is runtime state held by a registry service, not a binding. It does not change any definition, and it holds the same way on the compiled and on the dumped container. It lives until the swap is cleared or the container is discarded (`Container::reset()` included); a shared service first built while it is active keeps the swapped instance for the life of the container. The facade slot map that points at the container is static state from the closed list of FW-016.
+A facade swap (FW-022) is runtime state held by a registry service, not a binding. It does not change any definition, and it holds the same way on the compiled and on the dumped container. It lives until the swap is cleared or the container is discarded. `Container::reset()` also drops it, so whoever calls `Container::reset()` calls `clearResolvedInstances()` on each slot bound to that container, and `ContainerFactory::reset()` clears and unbinds every slot it bound. A shared service first built while the swap is active keeps the swapped instance for the life of the container. The facade slot map that points at the container is static state from the closed list of FW-016.
 
 The module contract is minimal: governed module vocabulary, such as dependency cascades and distribution classes, lives in the products.
 

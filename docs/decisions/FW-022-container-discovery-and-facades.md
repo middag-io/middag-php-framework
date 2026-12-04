@@ -79,12 +79,13 @@ The swap is the hard part. Laravel's `Facade::swap()` stores the instance in the
   - every definition tagged `middag.host_entry`: an id that host code outside the container reads by id (a Moodle `lib.php` callback, a scheduled task class, a WordPress hook callback). Symfony aliases carry no tags, so a host entry is tagged on its definition, or listed by id in the pass's constructor.
 - Facade accessor ids come from a list of facade classes, read through each class's `getFacadeAccessor()`: from `ServiceDiscovery` in the standalone runtime, from the host's `FacadeLoaderInterface::getDefinitions()` in an adapter, and from `FrameworkDefaults` for the framework's `HookFacade` (`HookManagerInterface`). A definition may also declare itself an accessor with the `middag.facade_accessor` tag. An accessor id that names no service fails the compile.
 - `Middag\Framework\Kernel\Container\KernelPasses::register(ContainerBuilder $container, iterable $facadeClasses = [])` adds the framework's compiler passes (visibility, facade swap and the core locator passes) to any builder. The `ContainerFactory` calls it. A host that builds its own `ContainerBuilder` calls it too.
-- Pass order, all in `PassConfig::TYPE_BEFORE_OPTIMIZATION`:
-  1. `HostVisibilityPass`;
-  2. `FacadeSwapPass`;
-  3. Symfony's `ResettableServicePass` (at its FrameworkBundle priority, -32), where the Worker uses it (FW-008).
+- Pass order, all in `PassConfig::TYPE_BEFORE_OPTIMIZATION`, by priority:
+  1. `FacadeSwapPass` at 50: below Symfony's own passes at 100 (`ResolveClassPass` must have given every definition its class before a definition moves), and above the default 0 of product and module passes;
+  2. `HostVisibilityPass` at -16: after the swap pass, so it publishes the accessor aliases and the registry the swap pass creates, and after the default-priority passes of modules (`build()`), so a host entry they tag is published;
+  3. Symfony's `ResettableServicePass` at -32 (its FrameworkBundle priority), where the Worker uses it (FW-008).
 
   All three run before Symfony's `DecoratorServicePass`, which applies every decorator in the optimization passes.
+- From priority 50 on, an accessor id may be an alias to `.middag.facade.inner.<id>`. A compiler pass that reads an accessor's definition (a module's `build()` pass included) uses `ContainerBuilder::findDefinition()`, which follows aliases, and never `getDefinition()`, which throws on an alias.
 
 ### Compiled and dumped container
 
@@ -144,7 +145,10 @@ Because the decorator is not shared, every resolution of the accessor runs the f
 - an action argument resolved by Symfony's `ServiceValueResolver`, so no framework value resolver is needed;
 - constructor injection of a service that is built after the swap. This fourth path is a consequence of the rebind, not a separate feature: it is what Laravel's `$app->instance()` does for any later resolution.
 
-Injection by another id of the same service (the concrete class id behind an interface accessor) is not reached, as in Laravel, where `instance()` binds one abstract.
+Two kinds of consumer are not reached:
+
+- injection by another id of the same service (the concrete class id behind an interface accessor), as in Laravel, where `instance()` binds one abstract;
+- a consumer collected by tag (an event listener, a hook register, a message handler). The tag sits on the real service, so the collecting pass references the real service and not the accessor.
 
 Without a swap, the accessor resolves to the same shared instance on every call. The extra factory call is measured by `get()` of a swappable accessor against a plain one (PHP 8.4, no Xdebug, both Symfony lines): about 0.2 to 3.2 µs on the in-memory builder and 0.04 to 0.3 µs on the dumped container. Hot paths therefore use injection or the cached facade root, which pays nothing. A production host passes a cache directory so it runs the dumped container.
 
@@ -156,7 +160,7 @@ Without a swap, the accessor resolves to the same shared instance on every call.
 - `clearResolvedInstance(?string $name = null)` drops the cached instance and the override of that accessor (the facade's own accessor when `$name` is null). It restores the accessor: the facade, access by id, action arguments and services built after the clear return the original. It does not restore consumers built meanwhile.
 - `clearResolvedInstances()` does the same for every accessor that this slot resolved or swapped, and only those. An override made directly on the registry does not update a facade's cached instance.
 - With no container in the slot, `swap()` only fills the facade cache, as Laravel does without `$app`.
-- The registry is a service of the container. `Container::reset()` rebuilds it, so the overrides are gone while the facade caches still hold the swapped instances. Whoever calls `Container::reset()` calls `clearResolvedInstances()` on each slot bound to that container; the framework's `ContainerFactory::reset()` does both.
+- The registry is a service of the container. `Container::reset()` rebuilds it, so the overrides are gone while the facade caches still hold the swapped instances. Whoever calls `Container::reset()` also calls `clearResolvedInstances()` on each slot bound to that container. `ContainerFactory::reset()` discards its container and, for each slot it bound, calls `clearResolvedInstances()` and then `setFacadeContainer(null)`.
 
 **Where swap rules live.** Every rule about which accessors can be swapped, and when, lives in two places: `FacadeSwapPass` (which accessors get a decorator) and `FacadeSwapRegistry::swap()` (which swaps are accepted). Binding a container to a slot lives in `setFacadeContainer()`. `AbstractFacade::swap()` only delegates, so a narrower rule (for example by environment or by a list of protected ids) changes one of those places and none of the facade API.
 
@@ -197,6 +201,7 @@ abstract class AbstractController implements ServiceSubscriberInterface
     protected function generateUrl(string $route, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH): string;
     protected function redirectToRoute(string $route, array $parameters = [], int $status = 302): RedirectResponse;
     protected function createNotFoundException(string $message = 'Not Found', ?\Throwable $previous = null): NotFoundHttpException;
+    protected function flash(string $type, mixed $message): void;   // LogicException without a session, as Symfony's addFlash()
 }
 ```
 
@@ -206,7 +211,9 @@ abstract class AbstractController implements ServiceSubscriberInterface
   | Id | Read by |
   |---|---|
   | `'?'.Symfony\Component\Routing\Generator\UrlGeneratorInterface::class` | `generateUrl()`, `redirectToRoute()` |
-  | `'?'.Symfony\Component\HttpFoundation\RequestStack::class` | `flash()`: it adds to the flash bag of the current request's session, as Symfony's `addFlash()` does through `request_stack`, and does nothing when the request has no session |
+  | `'?'.Symfony\Component\HttpFoundation\RequestStack::class` | `flash()`: it adds to the flash bag of the current request's session, as Symfony's `addFlash()` does through `request_stack` |
+
+  `flash()` throws a `LogicException`, as Symfony's `addFlash()` does, when `RequestStack` is not available in the locator, when the current request has no session, or when the session is not a `FlashBagAwareSessionInterface`. A stateless host that never uses `flash()` needs neither.
 
   A helper never reads an id that is not subscribed. A subclass extends the list with `array_merge(parent::getSubscribedServices(), [...])`.
 - `container()` returns the subscribed locator. When no container was set, it throws a `LogicException` that says the controller was built outside the resolver and was not registered as a service subscriber. It is `final`. Host bases and product controllers use only `container()`. They never read the `$container` property.
@@ -243,6 +250,7 @@ A product composes on the same `ContainerBuilder`, as bundles do in Symfony. The
 | `setDecoratedService()` priority, `setShared()`, `setFactory()` | DI `Definition.php` 7.4 `:136`, `:530`, `:101`; 8.1 `:143`, `:537`, `:108` |
 | Closure argument to the inner service | DI `Argument/ServiceClosureArgument.php` 7.4 and 8.1 `:21` |
 | Action arguments from the controller locator; controllers made public | HttpKernel `DependencyInjection/RegisterControllerArgumentLocatorsPass.php` 7.4 and 8.1 `:54`, `:56`; `Controller/ArgumentResolver/ServiceValueResolver.php` 7.4 and 8.1 `:33` |
+| Pass priorities: Symfony's before-optimization passes at 100; `findDefinition()` follows aliases | DI `Compiler/PassConfig.php` 7.4 and 8.1 `:43-45`; `ContainerBuilder.php` `findDefinition()` 7.4 `:1066`, 8.1 `:1064` |
 | Resettable services collected by tag | 7.4 HttpKernel `DependencyInjection/ResettableServicePass.php` `:34`; 8.1 moved to DI `Compiler/ResettableServicePass.php` `:35`, and the HttpKernel class is deprecated (`:16`) |
 | Discovery of a resource | DI `Loader/FileLoader.php` `registerClasses()` 7.4 `:120`, 8.1 `:128`; `#[Exclude]` 7.4 `:164`, 8.1 `:165`; `#[When]`/`#[WhenNot]` 7.4 `:170-171`, 8.1 `:171-172`; private aliases for single implementations 7.4 `:260`, 8.1 `:275` |
 | Resource tracking switch | DI `ContainerBuilder.php` `setResourceTracking()` 7.4 `:184`, 8.1 `:186` |
@@ -250,7 +258,7 @@ A product composes on the same `ContainerBuilder`, as bundles do in Symfony. The
 | Locators | DI `Compiler/ServiceLocatorTagPass.php` `register()` 7.4 and 8.1 `:112` |
 | Dump into a config cache | DI `Dumper/PhpDumper.php` `dump()` 7.4 `:131`, 8.1 `:133`; HttpKernel `Kernel.php` 7.4 `:420-426`, `:709`; 8.1 moved to DI `Kernel/KernelTrait.php` `:120`, `:359`, `:470` |
 | Service subscribers | Contracts `ServiceSubscriberInterface.php` v3.8.1 `:31`, `:61`; DI `Compiler/RegisterServiceSubscribersPass.php` 7.4 and 8.1 `:38`, `:131-133`; `Compiler/ResolveServiceSubscribersPass.php` 7.4 and 8.1 `:32`, `:43-45` |
-| Controller base container and subscribed ids | FrameworkBundle `Controller/AbstractController.php` 7.4 `:59-72`, 8.1 `:61-74`; `Controller/ControllerResolver.php` 7.4 and 8.1 `:28-32` |
+| Controller base container and subscribed ids; `addFlash()` throws without a session | FrameworkBundle `Controller/AbstractController.php` 7.4 `:59-72`, `:183-196`; 8.1 `:61-74`, `:185-198`; `Controller/ControllerResolver.php` 7.4 and 8.1 `:28-32` |
 | Bundle hooks | 7.4 HttpKernel `Bundle/Bundle.php` `build()` `:54`, `getContainerExtension()` `:63`; 8.1 moved to DI `Kernel/BundleInterface.php` `:38`, `:43` and `Kernel/AbstractBundle.php` `:47`, `:63` |
 | Kernel registers each bundle extension, then calls `build()` | 7.4 HttpKernel `Kernel.php` `:662-663`, `:672`, `:682`; 8.1 DI `Kernel/KernelTrait.php` `:318-319`, `:330`, `:341` |
 | Extensions loaded without config | `ContainerBuilder::loadFromExtension()` 7.4 `:487`, 8.1 `:485`; 7.4 HttpKernel `DependencyInjection/MergeExtensionConfigurationPass.php` `:27-41`; 8.1 the same logic moved to DI `Compiler/MergeExtensionConfigurationPass.php` `:38-50`, and the HttpKernel class is deprecated (`:16`) |
@@ -268,7 +276,7 @@ The swap mechanism was run against both lines, on the compiled builder and on th
 - a user decorator on the accessor still applies, and the swap wins over it, on both containers;
 - a synthetic accessor is refused at compile.
 
-The same run measured the cost quoted above, and showed `set()` failing on the compiled builder and only rebinding `get()` by id on the dumped container.
+An earlier run measured the cost quoted above, and showed `set()` failing on the compiled builder and only rebinding `get()` by id on the dumped container.
 
 ## Deliberate exceptions
 
@@ -281,7 +289,7 @@ The same run measured the cost quoted above, and showed `set()` failing on the c
 - **No `reset()`.** It equals `setFacadeContainer(null)` followed by `clearResolvedInstances()`, and Laravel has no such method.
 - **No Mockery helpers** (`shouldReceive()`, `spy()`, `partialMock()`, `expects()`) and no `isFake()`: the framework does not depend on Mockery or on Laravel's `Fake` marker.
 - **Magic calls never raise a visibility `Error`.** A missing or non-public method goes to the root's `__call()`, or throws `BadMethodCallException`.
-- **Behaviour tags stay on the real service by moving it, not by the `container.behavior_describing_tags` parameter.** `ResolveInstanceofConditionalsPass` removes that parameter before `DecoratorServicePass` runs, in both lines. A decorated definition would therefore hand `kernel.reset` to the non-shared decorator. Decorating an alias keeps every tag on the real definition.
+- **Behaviour tags stay on the real service by moving it, not by the `container.behavior_describing_tags` parameter.** `ResolveInstanceofConditionalsPass` removes that parameter before `DecoratorServicePass` runs, in both lines, so a decorated definition hands `kernel.reset` to the non-shared decorator. Putting the parameter back with a later pass would work, but it is one global list that changes how every decorator in the container treats tags, including decorators the framework does not own. Decorating an alias keeps every tag on the real definition and touches only facade accessors.
 - **`container()` is the framework's name.** Symfony's base exposes only the `$container` property. The framework keeps the property, makes it nullable so an unset container is never an uninitialized-property `Error`, and adds a `final` accessor that fails with a clear message.
 - **Flash through `RequestStack`.** The base subscribes to `RequestStack` and not to a flash service, because Symfony keeps the flash bag in the session of the current request.
 - **Module hooks keep the framework's names** (`AbstractModule`, not `Bundle`). `BundleInterface` moved from HttpKernel to DependencyInjection between 7.4 and 8.1, and Symfony's interface also carries `boot()`, `shutdown()`, `getPath()` and `setContainer()` with kernel semantics the framework does not have. The two hooks a module needs (`getContainerExtension()`, `build()`) keep Symfony's names, signatures and order.
@@ -312,7 +320,10 @@ The same run measured the cost quoted above, and showed `set()` failing on the c
 | `getDefinitions()` of a host loader feeds the accessor list | `tests/Kernel/Container/KernelPassesTest` (`hostLoader`) | planned |
 | Private by default: a handler without injection is still found; route middleware resolves; the authenticator stays and a protected route answers 401; a module hook fires; `has()` of a discovered service is false from outside; `HookFacade::addAction()` and a product facade work in the standalone composition; swap still holds (facade, id, action argument); `container()` sees only subscribed ids | `tests/Kernel/PrivateByDefaultTest` | planned |
 | Only the visibility pass makes services public (besides Symfony's controller pass); the registry is a host entry | `tests/Kernel/Container/HostVisibilityPassTest` | planned |
-| Pass order: visibility, swap, resettable, before decoration | `tests/Kernel/Container/KernelPassesTest` (`order`) | planned |
+| Pass order: swap (50), visibility (-16), resettable (-32), before decoration; accessor alias and registry are public; a module pass at default priority reads an accessor with `findDefinition()` and tags a host entry that is published | `tests/Kernel/Container/KernelPassesTest` (`order`) | planned |
+| `ContainerFactory::reset()` clears and unbinds every slot it bound | `tests/Kernel/ContainerFactoryLifecycleTest` (`resetClearsFacadeSlots`) | planned |
+| `flash()` throws `LogicException` without `RequestStack`, without a session or with a session that has no flash bag | `tests/Http/Controller/ControllerServiceSubscriberTest` (`flash`) | planned |
+| A listener, hook or handler collected by tag is not reached by a swap of its accessor | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`taggedConsumer`) | planned |
 | A host-built `ContainerBuilder` gets the same passes | `tests/Kernel/Container/KernelPassesTest` | planned |
 | Dumped container resolves the same public ids as the in-memory one; file keyed by environment and debug; no resource tracking without a cache directory | `tests/Kernel/CachedContainerParityTest` | planned |
 | Controller base: subscribed ids only, `LogicException` without a container, `redirectToRoute()` throws on an unknown route | `tests/Http/Controller/ControllerServiceSubscriberTest` | planned |
