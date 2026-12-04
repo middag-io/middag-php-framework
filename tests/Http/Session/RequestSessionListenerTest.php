@@ -68,13 +68,14 @@ final class RequestSessionListenerTest extends TestCase
     }
 
     #[Test]
-    public function aSubRequestIsLeftAlone(): void
+    public function aSubRequestHasItsSessionToo(): void
     {
         $request = new Request();
+        $session = new Session(new MockArraySessionStorage());
 
-        (new RequestSessionListener(new Session(new MockArraySessionStorage())))($this->event($request, HttpKernelInterface::SUB_REQUEST));
+        (new RequestSessionListener($session))($this->event($request, HttpKernelInterface::SUB_REQUEST));
 
-        $this->assertFalse($request->hasSession());
+        $this->assertSame($session, $request->getSession());
     }
 
     #[Test]

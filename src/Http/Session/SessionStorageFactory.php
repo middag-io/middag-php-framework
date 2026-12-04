@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Session;
 use Closure;
 use LogicException;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Attribute\AttributeBagInterface;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
@@ -110,13 +111,13 @@ final readonly class SessionStorageFactory
      *
      * @throws LogicException where no storage can be built safely
      */
-    public function createSession(?RequestStack $requestStack = null, ?FlashBagInterface $flashBag = null): SessionInterface
+    public function createSession(?RequestStack $requestStack = null, ?FlashBagInterface $flashBag = null, ?AttributeBagInterface $attributeBag = null): SessionInterface
     {
         $storage = $this->create($requestStack);
 
         return $storage instanceof HostSessionStorage
-            ? new HostSession($storage, null, $flashBag)
-            : new Session($storage, null, $flashBag);
+            ? new HostSession($storage, $attributeBag, $flashBag)
+            : new Session($storage, $attributeBag, $flashBag);
     }
 
     private function status(): int

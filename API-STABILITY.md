@@ -751,11 +751,15 @@ that reaches the kernel carries the session, so `$request->getSession()` works.
   exactly one request, read or not; the default keeps a message until it is
   read. Validation errors are not flash messages: `FlashedErrors` keeps them
   (see [Validation errors on the wire](#validation-errors-on-the-wire)).
-- **Bag keys are options.** `registerSession()` takes `flash_key`
-  (default `_middag_flash`), `errors_key` (`_middag_errors`) and
-  `csrf_namespace` (`_csrf`), so a host passes the keys of its product and no
-  class changes. The three are also container parameters
-  (`middag.session.flash_key`, `middag.session.errors_key`,
+- **Bag keys are options.** `registerSession()` takes `attributes_key`
+  (default Symfony's `_sf2_attributes`), `flash_key` (Symfony's
+  `_symfony_flashes`), `errors_key` (`_middag_errors`) and `csrf_namespace`
+  (`_csrf`). On a host, where products share the user's session, the adapter
+  passes keys of the product (`_middag_<component>_attributes`,
+  `_middag_<component>_flashes`), so one product never consumes another's
+  flash, errors or target path; the standalone keeps Symfony's keys. The four
+  are also container parameters (`middag.session.attributes_key`,
+  `middag.session.flash_key`, `middag.session.errors_key`,
   `middag.session.csrf_namespace`). An empty value, or an option the method
   does not know, throws an `InvalidArgumentException`.
 - **Host contract.** `HostSessionStorage` extends `SessionStorageInterface` and

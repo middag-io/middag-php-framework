@@ -71,6 +71,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\ExpressionLanguage\ExpressionLanguage;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Attribute\AttributeBag;
 use Symfony\Component\HttpFoundation\Session\Flash\AutoExpireFlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -165,6 +166,12 @@ final readonly class HttpKernelFactory
     /** The id of the flash bag of the `Session` service. */
     public const string SESSION_FLASH_BAG_ID = 'middag.session.flash_bag';
 
+    /** The id of the attribute bag of the `Session` service. */
+    public const string SESSION_ATTRIBUTE_BAG_ID = 'middag.session.attribute_bag';
+
+    /** The parameter that holds the session key of the attribute bag. */
+    public const string ATTRIBUTES_KEY_PARAMETER = 'middag.session.attributes_key';
+
     /** The parameter that holds the session key of the flash bag. */
     public const string FLASH_KEY_PARAMETER = 'middag.session.flash_key';
 
@@ -177,15 +184,18 @@ final readonly class HttpKernelFactory
     /** The parameter that says a session is bound; the access gate reads it. */
     public const string SESSION_BOUND_PARAMETER = 'middag.session.bound';
 
-    /** The standalone session key of the flash bag. */
-    private const string DEFAULT_FLASH_KEY = '_middag_flash';
+    /** The standalone session key of the flash bag: Symfony's own. */
+    private const string DEFAULT_FLASH_KEY = '_symfony_flashes';
+
+    /** The standalone session key of the attribute bag: Symfony's own. */
+    private const string DEFAULT_ATTRIBUTES_KEY = '_sf2_attributes';
 
     /** The standalone namespace of the CSRF tokens. */
     private const string DEFAULT_CSRF_NAMESPACE = '_csrf';
 
     /** The options `registerSession()` accepts. */
     private const array SESSION_OPTIONS = [
-        'flash_key', 'errors_key', 'csrf_namespace', 'flash_bag', 'environment',
+        'attributes_key', 'flash_key', 'errors_key', 'csrf_namespace', 'flash_bag', 'environment',
         'mock_storage', 'allow_same_site_none', 'host_storage',
     ];
 
@@ -265,15 +275,17 @@ final readonly class HttpKernelFactory
      * CSRF verifier port when the composition provides one, and registers the
      * CSRF services when the framework ships them.
      *
-     * The session bag keys are options, so a host passes the keys of its
-     * product without changing a class. The standalone values are the defaults,
-     * and they are exposed as parameters that the CSRF services read:
-     * `middag.session.flash_key` (`_middag_flash`), `middag.session.errors_key`
-     * (`_middag_errors`) and `middag.session.csrf_namespace` (`_csrf`).
+     * The session bag keys are options, so a host, where the products share the
+     * user's session, passes the keys of its product (FW-021) without changing a
+     * class. The standalone keeps Symfony's keys. They are exposed as
+     * parameters: `middag.session.attributes_key` (`_sf2_attributes`),
+     * `middag.session.flash_key` (`_symfony_flashes`),
+     * `middag.session.errors_key` (`_middag_errors`) and
+     * `middag.session.csrf_namespace` (`_csrf`).
      *
      * Options:
      *
-     * - `flash_key`, `errors_key`, `csrf_namespace`: the keys above;
+     * - `attributes_key`, `flash_key`, `errors_key`, `csrf_namespace`: the keys above;
      * - `flash_bag`: `FlashBag::class` (default; a message lives until it is read)
      *   or `AutoExpireFlashBag::class` (a message lives exactly one request);
      * - `environment`: the composition's environment; `test` selects the mock
@@ -308,6 +320,7 @@ final readonly class HttpKernelFactory
         }
 
         $keys = [
+            self::ATTRIBUTES_KEY_PARAMETER => $options['attributes_key'] ?? self::DEFAULT_ATTRIBUTES_KEY,
             self::FLASH_KEY_PARAMETER => $options['flash_key'] ?? self::DEFAULT_FLASH_KEY,
             self::ERRORS_KEY_PARAMETER => $options['errors_key'] ?? FlashedErrors::DEFAULT_KEY,
             self::CSRF_NAMESPACE_PARAMETER => $options['csrf_namespace'] ?? self::DEFAULT_CSRF_NAMESPACE,
@@ -335,12 +348,14 @@ final readonly class HttpKernelFactory
 
         $container->register(self::SESSION_FLASH_BAG_ID, $flashBagClass)
             ->setArguments(['%' . self::FLASH_KEY_PARAMETER . '%']);
+        $container->register(self::SESSION_ATTRIBUTE_BAG_ID, AttributeBag::class)
+            ->setArguments(['%' . self::ATTRIBUTES_KEY_PARAMETER . '%']);
 
         // One instance for the session listener, the save step, the CSRF token
         // storage and the authenticator. The factory builds it on first use.
         $container->register(self::SESSION_ID, Session::class)
             ->setFactory([new Reference(self::SESSION_STORAGE_FACTORY_ID), 'createSession'])
-            ->setArguments([new Reference(self::REQUEST_STACK_ID), new Reference(self::SESSION_FLASH_BAG_ID)])
+            ->setArguments([new Reference(self::REQUEST_STACK_ID), new Reference(self::SESSION_FLASH_BAG_ID), new Reference(self::SESSION_ATTRIBUTE_BAG_ID)])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         $container->setAlias(SessionInterface::class, self::SESSION_ID)->setPublic(true);
 

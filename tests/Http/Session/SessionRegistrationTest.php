@@ -63,7 +63,8 @@ final class SessionRegistrationTest extends TestCase
     {
         $container = $this->container(SessionTarget::Standalone, ['mock_storage' => true]);
 
-        $this->assertSame('_middag_flash', $container->getParameter('middag.session.flash_key'));
+        $this->assertSame('_symfony_flashes', $container->getParameter('middag.session.flash_key'));
+        $this->assertSame('_sf2_attributes', $container->getParameter('middag.session.attributes_key'));
         $this->assertSame(FlashedErrors::DEFAULT_KEY, $container->getParameter('middag.session.errors_key'));
         $this->assertSame('_csrf', $container->getParameter('middag.session.csrf_namespace'));
     }
