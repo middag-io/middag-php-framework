@@ -65,7 +65,7 @@ abstract class Relation
      */
     public function getEager(): array
     {
-        return $this->query->get();
+        return array_values($this->query->get()->all());
     }
 
     /**

@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Persistence;
 
 use BadMethodCallException;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Persistence\Collection;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
 use Middag\Framework\Persistence\Query\Expression;
@@ -59,6 +60,17 @@ final class ModelQueryTest extends TestCase
     }
 
     // ---- local-scope dispatch (__call) ------------------------------------
+
+    #[Test]
+    public function aClonedModelQueryIsIndependent(): void
+    {
+        $base = Task::query()->where('status', 'pending');
+        $copy = clone $base;
+        $copy->where('priority', 5);
+
+        self::assertCount(2, $base->get());
+        self::assertCount(1, $copy->get());
+    }
 
     #[Test]
     public function localScopeIsDispatchedThroughMagicCall(): void
@@ -124,7 +136,7 @@ final class ModelQueryTest extends TestCase
     {
         $ids = array_map(
             static fn (Task $t): int => (int) $t->getAttribute('id'),
-            Task::query()->whereBetween('priority', 2, 5)->orderBy('id')->get(),
+            Task::query()->whereBetween('priority', 2, 5)->orderBy('id')->get()->all(),
         );
 
         self::assertSame([1, 2], $ids);
@@ -142,7 +154,7 @@ final class ModelQueryTest extends TestCase
     {
         $rows = Task::query()->where('status', 'done')->orWhere('priority', 1)->orderBy('id')->get();
 
-        self::assertSame([2, 3], array_map(static fn (Task $t): int => (int) $t->getAttribute('id'), $rows));
+        self::assertSame([2, 3], array_map(static fn (Task $t): int => (int) $t->getAttribute('id'), $rows->all()));
     }
 
     // ---- ordering / paging -------------------------------------------------
@@ -185,12 +197,12 @@ final class ModelQueryTest extends TestCase
         // tasks row 1 has id === owner_id (1 === 1).
         self::assertSame([1], array_map(
             static fn (Task $t): int => (int) $t->getAttribute('id'),
-            Task::query()->whereColumn('id', 'owner_id')->get(),
+            Task::query()->whereColumn('id', 'owner_id')->get()->all(),
         ));
 
         self::assertSame([1], array_map(
             static fn (Task $t): int => (int) $t->getAttribute('id'),
-            Task::query()->where('id', 999)->orWhereColumn('id', 'owner_id')->get(),
+            Task::query()->where('id', 999)->orWhereColumn('id', 'owner_id')->get()->all(),
         ));
     }
 
@@ -250,7 +262,7 @@ final class ModelQueryTest extends TestCase
     public function chunkHydratesEachBatch(): void
     {
         $seen = 0;
-        $result = Task::query()->orderBy('id')->chunk(2, function (array $models) use (&$seen): bool {
+        $result = Task::query()->orderBy('id')->chunk(2, function (Collection $models) use (&$seen): bool {
             self::assertContainsOnlyInstancesOf(Task::class, $models);
             $seen += count($models);
 

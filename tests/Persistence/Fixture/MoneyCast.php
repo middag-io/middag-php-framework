@@ -13,23 +13,27 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Persistence\Fixture;
 
 use InvalidArgumentException;
-use Middag\Framework\Persistence\Contract\CastInterface;
+use Middag\Framework\Persistence\Contract\CastsAttributes;
+use Middag\Framework\Persistence\Model;
 
 /**
- * Zero-arg custom cast: integer cents (DB) ↔ {@see Money} value object (PHP).
- * Exercises the `new` instantiation fallback (no container needed).
+ * Single-column cast: integer cents in the DB, {@see Money} in PHP. Null stays null.
  *
  * @internal
  */
-final class MoneyCast implements CastInterface
+final class MoneyCast implements CastsAttributes
 {
-    public function get(mixed $value): Money
+    public function get(Model $model, string $key, mixed $value, array $attributes): ?Money
     {
-        return new Money((int) $value);
+        return $value === null ? null : new Money((int) $value);
     }
 
-    public function set(mixed $value): int
+    public function set(Model $model, string $key, mixed $value, array $attributes): ?int
     {
+        if ($value === null) {
+            return null;
+        }
+
         if (!$value instanceof Money) {
             throw new InvalidArgumentException('MoneyCast expects a Money instance.');
         }

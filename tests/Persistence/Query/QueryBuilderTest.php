@@ -199,10 +199,10 @@ final class QueryBuilderTest extends TestCase
         self::assertSame([1, 2], QueryBuilder::for('users')->where('a', 1)->where('b', 2)->getBindings());
     }
 
-    public function testImmutability(): void
+    public function testCloneBranchesWithoutAffectingTheBase(): void
     {
         $base = QueryBuilder::for('users');
-        $filtered = $base->where('a', 1);
+        $filtered = $base->clone()->where('a', 1);
 
         self::assertSame('SELECT * FROM users', $base->toSql());
         self::assertSame('SELECT * FROM users WHERE a = ?', $filtered->toSql());
@@ -258,9 +258,9 @@ final class QueryBuilderTest extends TestCase
         $builder = $this->seededUsers();
 
         self::assertSame(3, $builder->count());
-        self::assertSame(2, $builder->where('active', 1)->count());
-        self::assertTrue($builder->where('active', 1)->exists());
-        self::assertFalse($builder->where('name', 'Nobody')->exists());
+        self::assertSame(2, $builder->clone()->where('active', 1)->count());
+        self::assertTrue($builder->clone()->where('active', 1)->exists());
+        self::assertFalse($builder->clone()->where('name', 'Nobody')->exists());
     }
 
     public function testPaginateReturnsPage(): void
@@ -302,8 +302,8 @@ final class QueryBuilderTest extends TestCase
         $builder->insert(['name' => 'Bjarne', 'age' => 36, 'active' => 1]);
 
         // The WHERE binding must flow into the distinct subquery exactly once.
-        self::assertSame(2, $builder->where('active', 1)->select('age')->distinct()->count());
-        self::assertSame(1, $builder->where('active', 0)->select('age')->distinct()->count());
+        self::assertSame(2, $builder->clone()->where('active', 1)->select('age')->distinct()->count());
+        self::assertSame(1, $builder->clone()->where('active', 0)->select('age')->distinct()->count());
     }
 
     public function testInsertUpdateDelete(): void
@@ -314,11 +314,11 @@ final class QueryBuilderTest extends TestCase
         self::assertGreaterThan(0, $id);
         self::assertSame('Margaret', $builder->find($id)['name']);
 
-        $affected = $builder->where('id', $id)->update(['age' => 46]);
+        $affected = $builder->clone()->where('id', $id)->update(['age' => 46]);
         self::assertSame(1, $affected);
         self::assertSame(46, (int) $builder->find($id)['age']);
 
-        $deleted = $builder->where('id', $id)->delete();
+        $deleted = $builder->clone()->where('id', $id)->delete();
         self::assertSame(1, $deleted);
         self::assertNull($builder->find($id));
     }
@@ -345,10 +345,10 @@ final class QueryBuilderTest extends TestCase
         self::assertStringNotContainsString('FOR SHARE', $sql);
     }
 
-    public function testLockIsImmutable(): void
+    public function testLockOnACloneLeavesTheBaseAlone(): void
     {
         $base = QueryBuilder::for('users');
-        $locked = $base->lockForUpdate();
+        $locked = $base->clone()->lockForUpdate();
 
         self::assertStringNotContainsString('FOR UPDATE', $base->toSql());
         self::assertStringContainsString('FOR UPDATE', $locked->toSql());
@@ -481,7 +481,7 @@ final class QueryBuilderTest extends TestCase
     {
         $builder = $this->seededUsers(); // active=1 → Ada(36), Linus(28)
 
-        self::assertSame(64, $builder->where('active', 1)->sum('age'));
+        self::assertSame(64, $builder->clone()->where('active', 1)->sum('age'));
     }
 
     public function testSumOfNoRowsReturnsZero(): void
@@ -514,7 +514,7 @@ final class QueryBuilderTest extends TestCase
         $result = $builder->updateOrInsert(['name' => 'Margaret'], ['age' => 45, 'active' => 1]);
 
         self::assertTrue($result);
-        self::assertSame(45, (int) $builder->where('name', 'Margaret')->first()['age']);
+        self::assertSame(45, (int) $builder->clone()->where('name', 'Margaret')->first()['age']);
         self::assertSame(4, $builder->count());
     }
 
@@ -525,7 +525,7 @@ final class QueryBuilderTest extends TestCase
         $result = $builder->updateOrInsert(['name' => 'Ada'], ['age' => 99]);
 
         self::assertTrue($result);
-        self::assertSame(99, (int) $builder->where('name', 'Ada')->first()['age']);
+        self::assertSame(99, (int) $builder->clone()->where('name', 'Ada')->first()['age']);
         self::assertSame(3, $builder->count()); // no new row inserted
     }
 
@@ -536,9 +536,9 @@ final class QueryBuilderTest extends TestCase
 
         $builder = QueryBuilder::on(new ZeroCountConnection($inner), 'users');
 
-        self::assertSame(0, $builder->where('name', 'Ada')->update(['age' => 99]));
+        self::assertSame(0, $builder->clone()->where('name', 'Ada')->update(['age' => 99]));
         self::assertTrue($builder->updateOrInsert(['name' => 'Grace'], ['age' => 51]));
-        self::assertSame(51, (int) $builder->where('name', 'Grace')->first()['age']);
+        self::assertSame(51, (int) $builder->clone()->where('name', 'Grace')->first()['age']);
     }
 
     public function testGroupByHavingExecutes(): void
@@ -564,7 +564,7 @@ final class QueryBuilderTest extends TestCase
 
         // The unioned builder is OFF-mode: only its compiled SQL is used; the
         // whole UNION executes on the base builder's connection.
-        $rows = $builder->where('name', 'Ada')
+        $rows = $builder->clone()->where('name', 'Ada')
             ->union(QueryBuilder::for('users')->where('name', 'Grace'))
             ->get();
 
@@ -639,11 +639,11 @@ final class QueryBuilderTest extends TestCase
         $builder = QueryBuilder::on(new PdoConnectionAdapter($pdo), 'settings');
 
         $builder->upsert(['skey' => 'theme', 'val' => 'dark'], 'skey');
-        self::assertSame('dark', $builder->where('skey', 'theme')->value('val'));
+        self::assertSame('dark', $builder->clone()->where('skey', 'theme')->value('val'));
 
         // Conflict on the primary key updates the value instead of inserting.
         $builder->upsert(['skey' => 'theme', 'val' => 'light'], 'skey');
-        self::assertSame('light', $builder->where('skey', 'theme')->value('val'));
+        self::assertSame('light', $builder->clone()->where('skey', 'theme')->value('val'));
         self::assertSame(1, $builder->count());
 
         // Bulk upsert: one conflict (theme) + one insert (lang).
@@ -651,8 +651,8 @@ final class QueryBuilderTest extends TestCase
             [['skey' => 'theme', 'val' => 'auto'], ['skey' => 'lang', 'val' => 'pt']],
             'skey',
         );
-        self::assertSame('auto', $builder->where('skey', 'theme')->value('val'));
-        self::assertSame('pt', $builder->where('skey', 'lang')->value('val'));
+        self::assertSame('auto', $builder->clone()->where('skey', 'theme')->value('val'));
+        self::assertSame('pt', $builder->clone()->where('skey', 'lang')->value('val'));
         self::assertSame(2, $builder->count());
     }
 
@@ -746,9 +746,9 @@ final class QueryBuilderTest extends TestCase
     {
         $builder = $this->seededUsers();
 
-        self::assertSame(1, $builder->where('id', 1)->update(['name' => 'Renamed']));
+        self::assertSame(1, $builder->clone()->where('id', 1)->update(['name' => 'Renamed']));
         self::assertSame('Renamed', $builder->find(1)['name']);
-        self::assertSame(0, $builder->where('id', 1)->update([]), 'empty update is a no-op');
+        self::assertSame(0, $builder->clone()->where('id', 1)->update([]), 'empty update is a no-op');
     }
 
     public function testUpdateOrInsertUpdatesThenInserts(): void
@@ -757,11 +757,11 @@ final class QueryBuilderTest extends TestCase
 
         // Existing row (id 1 / Ada) → update path.
         self::assertTrue($builder->updateOrInsert(['name' => 'Ada'], ['age' => 99]));
-        self::assertSame(99, (int) $builder->where('name', 'Ada')->first()['age']);
+        self::assertSame(99, (int) $builder->clone()->where('name', 'Ada')->first()['age']);
 
         // No match → insert path.
         self::assertTrue($builder->updateOrInsert(['name' => 'Zed'], ['age' => 20, 'active' => 1]));
-        self::assertNotNull($builder->where('name', 'Zed')->first());
+        self::assertNotNull($builder->clone()->where('name', 'Zed')->first());
     }
 
     public function testUpsertInsertsAndUpdatesOnConflict(): void
@@ -848,13 +848,13 @@ final class QueryBuilderTest extends TestCase
         self::assertFalse($called, 'the callback never runs when the first page is empty');
     }
 
-    public function testWhereClosureMustReturnTheBuilder(): void
+    public function testWhereClosureReturnValueIsIgnored(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        // A where-group closure that does not return the builder is rejected.
-        QueryBuilder::for('users')->where(static function (QueryBuilder $q): void {
+        $sql = QueryBuilder::for('users')->where(static function (QueryBuilder $q): void {
             $q->where('a', 1);
-        });
+        })->toSql();
+
+        self::assertSame('SELECT * FROM users WHERE (a = ?)', $sql);
     }
 
     public function testUpdateOrInsertOnMatchWithNoValuesReturnsTrue(): void

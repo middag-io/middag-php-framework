@@ -16,10 +16,16 @@ namespace Middag\Framework\Persistence\Contract;
  * Marker interface for the Query Builder.
  *
  * Lets callers type-hint the builder without depending on the concrete
- * implementation. Implementations are immutable: every fluent method returns a
- * new builder instance and never mutates the receiver, so a partially-configured
- * builder can be shared and reused without side effects.
+ * implementation. Implementations are mutable, as
+ * Illuminate\Database\Query\Builder is: a fluent method changes the receiver
+ * and returns it. Branch a shared builder with {@see self::clone()}.
  *
  * @api
  */
-interface QueryBuilderInterface {}
+interface QueryBuilderInterface
+{
+    /**
+     * A copy that no later call on either builder can affect (`clone $this`).
+     */
+    public function clone(): static;
+}

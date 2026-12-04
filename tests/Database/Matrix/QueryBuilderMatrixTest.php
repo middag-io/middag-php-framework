@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Database\Matrix;
+
+use InvalidArgumentException;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Database\MysqlSqlDialect;
+use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\PostgresSqlDialect;
+use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
+use Middag\Framework\Database\StandardSqlDialect;
+use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\Framework\Persistence\Query\QueryBuilder;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The query builder and the PDO adapter against a real server: the SQL each
+ * dialect emits has to run, not only match a string. Skipped without
+ * MIDDAG_TEST_DSN.
+ *
+ * @internal
+ */
+#[CoversNothing]
+final class QueryBuilderMatrixTest extends TestCase
+{
+    private const string TABLE = 'middag_matrix_people';
+
+    private ConnectionAdapterInterface $connection;
+
+    protected function setUp(): void
+    {
+        MatrixConnection::requireDsn();
+
+        $this->connection = new PdoConnectionAdapter(MatrixConnection::pdo());
+        $ddl = new DbalSchemaBuilderAdapter(MatrixConnection::dbal());
+        $ddl->dropTable(self::TABLE);
+        $ddl->createTable([
+            'name' => self::TABLE,
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                ['name' => 'email', 'type' => 'varchar', 'length' => 120, 'notnull' => true],
+                ['name' => 'name', 'type' => 'varchar', 'length' => 120, 'notnull' => true],
+                ['name' => 'age', 'type' => 'int'],
+            ],
+            'indexes' => [['name' => 'uq_email', 'fields' => ['email'], 'unique' => true]],
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        if (MatrixConnection::dsn() !== null) {
+            (new DbalSchemaBuilderAdapter(MatrixConnection::dbal()))->dropTable(self::TABLE);
+        }
+    }
+
+    #[Test]
+    public function theDialectFollowsTheServerDriver(): void
+    {
+        $expected = match (MatrixConnection::driver()) {
+            'mysql' => MysqlSqlDialect::class,
+            'pgsql' => PostgresSqlDialect::class,
+            default => StandardSqlDialect::class,
+        };
+
+        self::assertInstanceOf($expected, $this->connection->dialect());
+    }
+
+    #[Test]
+    public function insertGetIdReturnsAnIncreasingKeyOnEveryEngine(): void
+    {
+        $first = $this->people()->insertGetId(['email' => 'a@x.test', 'name' => 'Ana', 'age' => 30]);
+        $second = $this->people()->insertGetId(['email' => 'b@x.test', 'name' => 'Bob', 'age' => 40]);
+
+        self::assertGreaterThan(0, $first);
+        self::assertGreaterThan($first, $second);
+    }
+
+    #[Test]
+    public function aRecordInsertIntoATableWithNoIdColumnDoesNotFail(): void
+    {
+        $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_noid');
+        $this->connection->execute('CREATE TABLE middag_matrix_noid (code VARCHAR(10) NOT NULL)');
+
+        try {
+            self::assertGreaterThanOrEqual(0, $this->connection->insert('middag_matrix_noid', ['code' => 'x']));
+        } finally {
+            $this->connection->execute('DROP TABLE middag_matrix_noid');
+        }
+    }
+
+    #[Test]
+    public function whereOrderLimitAndOffsetOnlyRun(): void
+    {
+        $this->seed(5);
+
+        self::assertSame(['p2', 'p3'], $this->people()->orderBy('name')->limit(2)->offset(1)->pluck('name'));
+        self::assertSame(['p4', 'p5'], $this->people()->orderBy('name')->offset(3)->pluck('name'), 'offset without a limit');
+        self::assertSame(['p5'], $this->people()->where('age', '>=', 50)->pluck('name'));
+        self::assertSame(2, $this->people()->where(static function (QueryBuilder $q): void {
+            $q->where('age', 10)->orWhere('age', 20);
+        })->count());
+    }
+
+    #[Test]
+    public function upsertInsertsThenUpdatesOnTheUniqueKey(): void
+    {
+        $builder = $this->people();
+        $builder->upsert([['email' => 'u@x.test', 'name' => 'First', 'age' => 1]], 'email', ['name', 'age']);
+        $this->people()->upsert([['email' => 'u@x.test', 'name' => 'Second', 'age' => 2]], 'email', ['name', 'age']);
+
+        $row = $this->people()->where('email', 'u@x.test')->first();
+        self::assertNotNull($row);
+        self::assertSame('Second', $row['name']);
+        self::assertSame(1, $this->people()->count());
+    }
+
+    #[Test]
+    public function paginateCountsAndSlices(): void
+    {
+        $this->seed(5);
+
+        $page = $this->people()->orderBy('name')->paginate(2, 2);
+
+        self::assertSame(5, $page->total());
+        self::assertCount(2, $page->items());
+    }
+
+    #[Test]
+    public function updateAndDeleteReportAffectedRows(): void
+    {
+        $this->seed(3);
+
+        self::assertSame(2, $this->people()->where('age', '>=', 20)->update(['name' => 'changed']));
+        self::assertSame(2, $this->people()->where('name', 'changed')->delete());
+        self::assertSame(1, $this->people()->count());
+    }
+
+    #[Test]
+    public function aRowLockRunsInsideATransactionWhereTheEngineHasOne(): void
+    {
+        $this->seed(1);
+
+        $name = $this->connection->transaction(function (): ?string {
+            $builder = $this->people()->where('email', 'e1@x.test');
+
+            if ($this->connection->supports(Capability::RowLock)) {
+                $builder->lockForUpdate();
+            }
+
+            return $builder->first()['name'] ?? null;
+        });
+
+        self::assertSame('p1', $name);
+    }
+
+    #[Test]
+    public function aFailedStatementIsWrappedInAPersistenceException(): void
+    {
+        $this->expectException(MiddagPersistenceException::class);
+        $this->connection->execute('SELECT * FROM middag_matrix_missing_table');
+    }
+
+    #[Test]
+    public function s5RefusalsHoldOnARealServer(): void
+    {
+        $this->seed(2);
+
+        try {
+            $this->connection->delete(self::TABLE, []);
+            self::fail('delete([]) must be refused');
+        } catch (MiddagPersistenceException) {
+            self::assertSame(2, $this->people()->count());
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->people()->where('age', 'LIKE; DROP TABLE ' . self::TABLE . ' --', 1)->get();
+    }
+
+    private function people(): QueryBuilder
+    {
+        return QueryBuilder::on($this->connection, self::TABLE);
+    }
+
+    private function seed(int $count): void
+    {
+        for ($i = 1; $i <= $count; ++$i) {
+            $this->people()->insert(['email' => 'e' . $i . '@x.test', 'name' => 'p' . $i, 'age' => $i * 10]);
+        }
+    }
+}

@@ -259,6 +259,49 @@ final class ModelMassAssignmentTest extends TestCase
         self::assertSame(['account' => ['name' => 'Ada'], 'label' => 'owner'], $decoded['props']['membership']);
         self::assertStringNotContainsString('secret', (string) $response->getContent());
     }
+
+    #[Test]
+    public function aVisibleAllowlistKeepsOnlyItsKeysInToArrayAndJson(): void
+    {
+        $class = new class extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $fillable = ['name', 'role', 'password'];
+
+            /** @var list<string> */
+            protected array $visible = ['id', 'name', 'password'];
+
+            /** @var list<string> */
+            protected array $hidden = ['password'];
+        };
+
+        $model = $class::create(['name' => 'Ada', 'role' => 'admin', 'password' => 'secret']);
+
+        // $visible lists password but $hidden still removes it; role is not on the allowlist.
+        self::assertSame(['name' => 'Ada', 'id' => 1], $model->toArray());
+        self::assertSame('{"name":"Ada","id":1}', json_encode($model));
+        self::assertSame('admin', $model->getAttribute('role'));
+        self::assertSame(['id', 'name', 'password'], $model->getVisible());
+    }
+
+    #[Test]
+    public function aMassAssignedKeyOutsideFillableNeverReachesTheRow(): void
+    {
+        $class = new class extends Model {
+            protected string $table = 'accounts';
+
+            /** @var list<string> */
+            protected array $fillable = ['name'];
+        };
+
+        // 'role' is not fillable and $fillable is declared, so it is skipped silently (Laravel).
+        $model = $class::create(['name' => 'Ada', 'role' => 'admin']);
+
+        self::assertSame('Ada', $this->pdo->query('SELECT name FROM accounts WHERE id = 1')->fetchColumn());
+        self::assertNull($this->pdo->query('SELECT role FROM accounts WHERE id = 1')->fetchColumn());
+        self::assertNull($model->getAttribute('role'));
+    }
 }
 
 /**

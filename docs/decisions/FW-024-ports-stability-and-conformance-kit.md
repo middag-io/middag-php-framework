@@ -225,7 +225,7 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | Cache adapter kit | `tests/Conformance/CacheAdapterDefaultsTest` | implemented |
 | Translator kit (`trans()` and `has()`) | `tests/Conformance/TranslatorDefaultsTest` | implemented |
 | Emitter kit | `tests/Conformance/ResponseEmitterDefaultsTest` | planned |
-| Connection and dialect kit | `tests/Conformance/ConnectionDialectDefaultsTest` | planned |
+| Connection and dialect kit | `tests/Conformance/ConnectionDialectDefaultsTest` | coded |
 | Config kit | `tests/Conformance/ConfigResolverDefaultsTest` | planned |
 | Filesystem kit | `tests/Conformance/FilesystemDefaultsTest` | planned |
 | Version tracker kit | `tests/Conformance/VersionTrackerDefaultsTest` | planned |

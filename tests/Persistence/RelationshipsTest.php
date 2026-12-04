@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Persistence;
 
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Persistence\Collection;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
 use Middag\Framework\Persistence\Relation\BelongsTo;
@@ -71,9 +72,9 @@ final class RelationshipsTest extends TestCase
         // An unsaved parent has no key, so each relation resolves to its empty
         // value without querying (the null-key guard in getResults()).
         self::assertNull((new Writer())->bio);
-        self::assertSame([], (new Writer())->books);
+        self::assertSame([], (new Writer())->books->all());
         self::assertNull((new Book())->writer);
-        self::assertSame([], (new Book())->topics);
+        self::assertSame([], (new Book())->topics->all());
     }
 
     public function testHasManyLazy(): void
@@ -81,7 +82,7 @@ final class RelationshipsTest extends TestCase
         $writer = Writer::findOrFail(1);
         $books = $writer->books;
 
-        self::assertIsArray($books);
+        self::assertInstanceOf(Collection::class, $books);
         self::assertCount(2, $books);
         self::assertContainsOnlyInstancesOf(Book::class, $books);
         self::assertTrue($writer->relationLoaded('books'));
@@ -95,8 +96,8 @@ final class RelationshipsTest extends TestCase
 
         $first = $writers[0]->getRelation('books');
         $second = $writers[1]->getRelation('books');
-        self::assertIsArray($first);
-        self::assertIsArray($second);
+        self::assertInstanceOf(Collection::class, $first);
+        self::assertInstanceOf(Collection::class, $second);
         self::assertCount(2, $first);
         self::assertCount(1, $second);
     }
@@ -150,7 +151,7 @@ final class RelationshipsTest extends TestCase
     {
         $topics = Book::findOrFail(1)->topics;
 
-        self::assertIsArray($topics);
+        self::assertInstanceOf(Collection::class, $topics);
         self::assertCount(2, $topics);
         self::assertContainsOnlyInstancesOf(Topic::class, $topics);
     }
@@ -161,7 +162,7 @@ final class RelationshipsTest extends TestCase
 
         foreach ([0 => 2, 1 => 0, 2 => 1] as $index => $expected) {
             $topics = $books[$index]->getRelation('topics');
-            self::assertIsArray($topics);
+            self::assertInstanceOf(Collection::class, $topics);
             self::assertCount($expected, $topics);
         }
     }
@@ -170,7 +171,7 @@ final class RelationshipsTest extends TestCase
     {
         $books = Topic::findOrFail(2)->books;
 
-        self::assertIsArray($books);
+        self::assertInstanceOf(Collection::class, $books);
         self::assertCount(2, $books);
         self::assertContainsOnlyInstancesOf(Book::class, $books);
     }
@@ -185,7 +186,7 @@ final class RelationshipsTest extends TestCase
 
         self::assertTrue($writer->relationLoaded('books'));
         $books = $writer->getRelation('books');
-        self::assertIsArray($books);
+        self::assertInstanceOf(Collection::class, $books);
         self::assertCount(2, $books);
     }
 }
