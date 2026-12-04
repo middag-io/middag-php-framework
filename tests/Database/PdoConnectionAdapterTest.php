@@ -403,6 +403,7 @@ final class PdoConnectionAdapterTest extends TestCase
     {
         $pdo = new PDO('sqlite::memory:');
         $pdo->exec('CREATE TABLE wp_items (id INTEGER PRIMARY KEY, name TEXT)');
+
         $connection = new PdoConnectionAdapter($pdo, new PrefixingSqlDialect(new StandardSqlDialect(), 'wp_'));
 
         $id = $connection->insert('items', ['name' => 'a']);

@@ -256,6 +256,7 @@ final class QueryBuilderIdentifierTest extends TestCase
     {
         $pdo = new PDO('sqlite::memory:');
         $pdo->exec('CREATE TABLE "order" ("id" INTEGER PRIMARY KEY, "group" TEXT, "key" TEXT UNIQUE)');
+
         $connection = new PdoConnectionAdapter($pdo);
 
         $id = $connection->insert('order', ['group' => 'g', 'key' => 'k']);
