@@ -15,7 +15,7 @@ namespace Middag\Framework\Kernel\Contract;
 /**
  * Contract for hookfile loaders.
  *
- * Hookfiles are .php scripts that register signal/hook subscriptions at boot
+ * Hookfiles are .php scripts that register hook subscriptions at boot
  * via top-level statements (one of the three integration modes documented in
  * the developer guide). Concrete implementations live in platform adapters
  * (Moodle, WordPress) because path discovery is platform-specific.

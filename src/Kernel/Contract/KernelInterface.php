@@ -48,9 +48,16 @@ interface KernelInterface
     public static function container(): ContainerInterface;
 
     /**
-     * Dispatch an event through the framework's event dispatcher.
+     * Dispatch an event through Symfony's event dispatcher, with the signature
+     * of `Symfony\Contracts\EventDispatcher\EventDispatcherInterface::dispatch()`.
      *
-     * @return object the same event, after listeners have mutated it
+     * An implementation calls
+     * `EventDispatcherRegistrar::resolve(self::container())->dispatch($event, $eventName)`:
+     * the event name defaults to the event class, a listener exception reaches
+     * the caller unwrapped, and a container without the dispatcher fails with
+     * the message of `resolve()`, which names the registrar.
+     *
+     * @return object the same event, after the listeners ran
      */
-    public static function dispatch(object $event): object;
+    public static function dispatch(object $event, ?string $eventName = null): object;
 }

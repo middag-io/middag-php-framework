@@ -29,14 +29,17 @@ use Middag\Framework\Kernel\Manager\HookManager;
  * packages register against this contract, so the adapter never has to import
  * them to wire them up.
  *
- * Distinct from the richer reaction layers:
- * - `Bus\Contract\SignalDispatcherInterface` — the object-as-signal publish
- *   side (a richer signal layer, when a downstream package provides one);
- *   takes any object and returns it, no string
- *   keys.
- * - {@see HookManager} — filter/action hooks that transform a value and can be
- *   chained by priority, returning the filtered value; this bridge only
- *   broadcasts named events to void listeners.
+ * Unlike Symfony's event dispatcher and PSR-14, it takes a name instead of
+ * an event object and a positional payload, its listeners return nothing,
+ * nothing stops the propagation (no `stopPropagation()`), a lower priority
+ * runs first with a default of 10, and an identical callable registered twice
+ * runs twice (WordPress deduplicates identical callables, so an
+ * implementation over native WordPress hooks inherits that).
+ *
+ * Typed object events go through Symfony's event dispatcher
+ * (`Kernel\Container\EventDispatcherRegistrar`); filter and action hooks go
+ * through {@see HookManager}, which threads a value through filters. The
+ * framework ships no implementation of this contract.
  *
  * @api
  */

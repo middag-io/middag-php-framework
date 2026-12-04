@@ -130,7 +130,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\MessageBusInterface`
 - `Middag\Framework\Bus\Contract\ScheduleReaderInterface`
-- `Middag\Framework\Bus\Contract\SignalDispatcherInterface`
 - `Middag\Framework\Bus\Contract\TransportInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\MessageBusFactory`
@@ -290,7 +289,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
 - `Middag\Framework\Kernel\Contract\FacadeInterface`
+- `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
 - `Middag\Framework\Kernel\Container\HostVisibilityPass`
+- `Middag\Framework\Kernel\Container\KernelPasses`
 - `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
 - `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface`
 - `Middag\Framework\Kernel\Contract\HookManagerInterface`
@@ -429,7 +430,6 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 | `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
 | `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. |
-| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. No open-source implementation ships; see the table below. |
 
 ### Ports without an open-source implementation
 
@@ -448,7 +448,6 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
 | `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
-| `Bus\Contract\SignalDispatcherInterface` | The proprietary core |
 
 ## Validation errors on the wire
 

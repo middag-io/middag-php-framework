@@ -21,7 +21,7 @@ use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
  * instances, or to closures that build them on first use.
  *
  * {@see StandaloneRuntime} needs a container to resolve command handlers and
- * signal consumers by class name, and a host that has no framework of its own
+ * event listeners by class name, and a host that has no framework of its own
  * has nothing to hand it. Requiring such a host to bring a DI container to run
  * one worker would defeat the point of a *minimal* kernel — so this exists, and
  * it is deliberately not more than this. Anything that wants autowiring,

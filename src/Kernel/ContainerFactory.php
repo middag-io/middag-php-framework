@@ -14,12 +14,12 @@ namespace Middag\Framework\Kernel;
 
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
-use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -108,7 +108,7 @@ final class ContainerFactory
             ServiceProvider::register($container, $projectRoot);
         }
 
-        FacadeSwapPass::register($container, $container->has(HookManagerInterface::class) ? [HookFacade::class] : []);
+        KernelPasses::register($container, $container->has(HookManagerInterface::class) ? [HookFacade::class] : []);
 
         $container->compile();
 
