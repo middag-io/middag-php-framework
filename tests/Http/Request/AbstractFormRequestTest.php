@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Request;
 use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Request\AbstractFormRequest;
+use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\TitleFormRequest;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
@@ -181,6 +182,53 @@ final class AbstractFormRequestTest extends TestCase
         $form->input();
     }
 
+    #[Test]
+    public function validatingWithoutAValidatorIsALogicException(): void
+    {
+        $form = new class extends AbstractFormRequest {
+            public function rules(): array
+            {
+                return ['title' => new Assert\NotBlank()];
+            }
+        };
+        $form->initialize($this->request(['title' => 'x']));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('validated by the container validator');
+
+        $form->validate();
+    }
+
+    #[Test]
+    public function theDocblockExampleRulesAcceptAFormBodyAndAJsonBody(): void
+    {
+        $rules = [
+            'title' => [new Assert\NotBlank(), new Assert\Length(max: 255)],
+            'email' => new Assert\Email(),
+            'age' => new Assert\Optional([new Assert\Type('numeric'), new Assert\Positive()]),
+        ];
+
+        $formBody = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.io', 'age' => '30']), $rules);
+        $formBody->validate();
+        self::assertSame('30', $formBody->validated()['age'], 'a form string is not coerced');
+
+        $jsonBody = new FixtureFormRequest($this->jsonRequest('{"title":"Hi","email":"a@b.io","age":30}'), $rules);
+        $jsonBody->validate();
+        self::assertSame(30, $jsonBody->validated()['age'], 'JSON keeps its types');
+
+        $negative = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.io', 'age' => '-1']), $rules);
+        $this->expectException(MiddagValidationException::class);
+        $negative->validate();
+    }
+
+    #[Test]
+    public function aStrictIntegerRuleFailsOnAFormString(): void
+    {
+        $form = new FixtureFormRequest($this->request(['age' => '30']), ['age' => new Assert\Type('integer')]);
+
+        self::assertArrayHasKey('age', $this->validationErrors($form));
+    }
+
     /**
      * FW-019, security: no field that `rules()` leaves out comes back in
      * `validated()`, whatever the client sends, at the top level or inside a
@@ -299,6 +347,7 @@ final class FixtureFormRequest extends AbstractFormRequest
     public function __construct(Request $request, private readonly array $ruleset)
     {
         $this->initialize($request);
+        $this->useValidator(RequestSerializerDefinitions::createValidator());
     }
 
     public function rules(): array

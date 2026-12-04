@@ -19,7 +19,6 @@ use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
-use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
@@ -53,6 +52,11 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * 4. Uploaded files are not part of the input or of the validated data; use
  *    `#[MapUploadedFile]` or `$request->files`.
  *
+ * Scalar types are not coerced: a urlencoded or multipart body carries only
+ * strings, so `Type('integer')` fails on a posted `age=30`. Use a rule that
+ * accepts both the form string and the typed JSON value, such as
+ * `Type('numeric')`; a JSON body keeps its types.
+ *
  * ```php
  * use Symfony\Component\Validator\Constraints as Assert;
  *
@@ -61,7 +65,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *     return [
  *         'title' => [new Assert\NotBlank(), new Assert\Length(max: 255)],
  *         'email' => new Assert\Email(),
- *         'age'   => new Assert\Optional([new Assert\Type('integer'), new Assert\Positive()]),
+ *         'age'   => new Assert\Optional([new Assert\Type('numeric'), new Assert\Positive()]),
  *     ];
  * }
  * ```
@@ -161,8 +165,7 @@ abstract class AbstractFormRequest implements FormRequestInterface
     /**
      * Use the container's validator (attribute mapping, service constraint
      * validators, the bound translator). `FormRequestValueResolver` calls it
-     * before `validate()`; without it the request falls back to a plain Symfony
-     * validator.
+     * before `validate()`; `validate()` refuses to run without it.
      */
     public function useValidator(ValidatorInterface $validator): void
     {
@@ -213,6 +216,9 @@ abstract class AbstractFormRequest implements FormRequestInterface
 
     private function validator(): ValidatorInterface
     {
-        return $this->validator ??= Validation::createValidator();
+        return $this->validator ?? throw new LogicException(sprintf(
+            'Form request "%s" has no validator: a form request is validated by the container validator; resolve it through the argument resolver or call useValidator().',
+            static::class,
+        ));
     }
 }
