@@ -145,6 +145,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
   - `login()`: `$session->migrate(true)`, then `$csrfStorage->clear()`;
   - `logout()`: `$session->invalidate()`, then `$csrfStorage->clear()`.
   - The authenticator receives the `ClearableTokenStorageInterface` by constructor (FW-020). Hosts do not use this path: the host rotates its own session and token.
+  - Login and logout answer with a 303 redirect, so the next page reads a fresh token; a product that renders in place instead keeps the `csrfToken` prop it was given before the rotation, which fails closed (403 `csrf_token_mismatch`), while the `XSRF-TOKEN` cookie is already the new one.
 - **Where the check runs.** In `AccessGate::decide()` (FW-020), after login and capability, so an anonymous request gets the login answer, not a CSRF answer. The gate reads `csrfExempt` and `csrfTokenId` from `AccessRequirements`, which `AccessRequirementReader` fills from `#[Csrf]` (class first, method last, the method wins). A refusal is `AccessOutcome::CsrfRejected`, thrown as the exception below. The order is asserted by FW-020's gate test.
 - **`Middag\Framework\Http\Security\CsrfTokenShareListener`.**
   - `kernel.controller`, priority 118 (the gate is at 128, FW-020), main request only, so it runs after the gate accepted the request. It is registered whenever `AccessGate::csrfApplies()` is true, which is always the case in the standalone composition.
@@ -291,6 +292,7 @@ Symfony 7.4: `symfony/*` v7.4.25. Symfony 8.1: `symfony/http-foundation`, `symfo
 | No class in `src/` binds a permissive CSRF verifier; the harness stub lives only in `tests/` | `tests/Architecture/NoPermissiveCsrfVerifierInSrcTest` | implemented |
 | Login and logout rotate the token through `storage->clear()` | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest` | implemented |
 | The login and logout responses carry the rotated token in the `XSRF-TOKEN` cookie | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (theLoginResponseCarriesTheRotatedToken)` | implemented |
+| A login rendered in place has a stale `csrfToken` prop that is refused with 403 `csrf_token_mismatch`, and the cookie token works | `tests/Http/Security/CsrfInPlaceLoginTest` | implemented |
 | A session cookie from before logout does not authenticate after it | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (anOldSessionCookieDoesNotAuthenticateAfterLogout)` | implemented |
 | Gate order login, capability, CSRF with the verifier port; the CSRF token id of the route (FW-020) | `tests/Http/Security/AccessGateTest` (`loginThenCapabilityThenCsrf`, `csrfUsesTheTokenIdOfTheRoute`) | implemented |
 | Unsafe methods only; token read from both headers and from `_token` in form and JSON bodies | `tests/Http/Security/CsrfTokenReaderTest (readsBothHeadersAndTheTokenFieldOfFormAndJsonBodies)` | implemented |

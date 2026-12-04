@@ -18,6 +18,7 @@ use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -157,11 +158,22 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
 
         $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), 'X-HTTP-Method-Override');
 
-        $request = $this->request('POST');
-        $request->request->set('_method', 'GET');
-        $request->query->set('_method', 'GET');
+        $override = Request::getHttpMethodParameterOverride();
 
-        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), '_method');
+        try {
+            Request::enableHttpMethodParameterOverride();
+
+            $request = $this->request('POST');
+            $request->request->set('_method', 'GET');
+            $request->query->set('_method', 'GET');
+
+            $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), '_method');
+        } finally {
+            if (!$override) {
+                // Symfony has no public way to turn the override back off.
+                (new ReflectionProperty(Request::class, 'httpMethodParameterOverride'))->setValue(null, false);
+            }
+        }
     }
 
     /**

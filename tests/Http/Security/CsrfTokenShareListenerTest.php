@@ -101,7 +101,8 @@ final class CsrfTokenShareListenerTest extends TestCase
         $this->dispatch($verifier, $request, #[Csrf(disabled: true)] static fn (): Response => new Response());
 
         self::assertSame([], $verifier->asked);
-        self::assertArrayNotHasKey('csrfToken', InertiaManager::getShared());
+        self::assertArrayHasKey('csrfToken', InertiaManager::getShared());
+        self::assertNull(InertiaManager::getShared()['csrfToken'], 'the prop is present and null');
         self::assertFalse($request->attributes->has('_middag_csrf_token'));
     }
 
@@ -124,6 +125,20 @@ final class CsrfTokenShareListenerTest extends TestCase
         $this->dispatch($verifier, Request::create('/fragment'), static fn (): Response => new Response(), HttpKernelInterface::SUB_REQUEST);
 
         self::assertSame([], $verifier->asked);
+        self::assertArrayNotHasKey('csrfToken', InertiaManager::getShared(), 'a sub-request shares nothing, like the flash listener');
+    }
+
+    #[Test]
+    public function aControllerThatCannotBeReadSharesANullToken(): void
+    {
+        InertiaManager::share('csrfToken', 'left-over');
+        $verifier = $this->countingVerifier();
+
+        $this->dispatch($verifier, Request::create('/page'), #[Auth(login: false, capabilities: ['x'])] static fn (): Response => new Response());
+
+        self::assertSame([], $verifier->asked);
+        self::assertArrayHasKey('csrfToken', InertiaManager::getShared());
+        self::assertNull(InertiaManager::getShared()['csrfToken']);
     }
 
     #[Test]

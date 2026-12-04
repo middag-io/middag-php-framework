@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Security;
 
 use LogicException;
 use Middag\Framework\Http\Inertia\InertiaManager;
+use Middag\Framework\Http\Session\FlashShareListener;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
@@ -29,7 +30,11 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * `csrfToken` and puts it in the request attribute
  * {@see self::REQUEST_ATTRIBUTE}, which the `XSRF-TOKEN` cookie listener reads.
  * An anonymous GET of a public route therefore opens a session. A route that
- * opted out never touches the session through CSRF.
+ * opted out never touches the session through CSRF, and neither does one whose
+ * controller cannot be read: both share `csrfToken` as `null`, so the prop is
+ * always present on a main request, like `flash` and `errors`
+ * ({@see FlashShareListener}). A sub-request is
+ * left alone, as that listener leaves it.
  *
  * A login or logout rotates the session (new id) and clears the tokens inside
  * the action, after the token was shared. {@see self::refresh()} runs on
@@ -71,10 +76,14 @@ final readonly class CsrfTokenShareListener
         try {
             $requirements = $this->reader->forCallable($event->getController());
         } catch (LogicException) {
+            InertiaManager::share(self::PROP, null);
+
             return;
         }
 
         if ($requirements->csrfExempt) {
+            InertiaManager::share(self::PROP, null);
+
             return;
         }
 

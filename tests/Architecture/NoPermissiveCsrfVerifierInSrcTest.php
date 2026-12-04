@@ -42,12 +42,15 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  * reachable from `src/`, and no verifier of `src/` may accept an unsafe
  * request that carries no token.
  *
- * Three rules, read from the tokens of each file (comments left out):
+ * Rules (the first by reflection over every class of `src/`, the others read
+ * from the tokens of each file, comments left out):
  *
- * - the only files of `src/` that implement `CsrfTokenVerifierInterface` or
- *   extend `AbstractCsrfTokenVerifier` are the allowlisted real ones, so a new
- *   verifier fails here until it is reviewed and listed; every concrete one
- *   that can be built is shown to refuse unsafe requests without a token;
+ * - the only classes of `src/` that are a subtype of `CsrfTokenVerifierInterface`
+ *   are the allowlisted real ones, so a new verifier fails here until it is
+ *   reviewed and listed; every concrete one that can be built is shown to refuse
+ *   unsafe requests without a token; an anonymous class in `src/` that
+ *   implements the port or extends the abstract verifier is refused by a token
+ *   scan, since reflection cannot list it;
  * - no file of `src/` names `StubCsrfVerifier` or a `Tests` namespace;
  * - the only default binding of the port is the Symfony verifier of
  *   `CsrfServices`, and a composition where the CSRF step applies without a
@@ -69,7 +72,7 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
         'Http/DependencyInjection/CsrfServices.php',
     ];
 
-    private const string IMPLEMENTS = '/\b(?:implements|extends)\b[^{;]*?(?<![\w])(?:CsrfTokenVerifierInterface|AbstractCsrfTokenVerifier)(?![\w])/';
+    private const string ANONYMOUS_VERIFIER = '/\bnew\s+class\b[^{;]*?\b(?:implements|extends)\b[^{;]*?(?<![\w])(?:CsrfTokenVerifierInterface|AbstractCsrfTokenVerifier|SymfonyCsrfTokenVerifier)(?![\w])/';
 
     private const string TEST_REFERENCE = '/(?<![\w])(?:StubCsrfVerifier|Middag\\\Framework\\\Tests\\\|Tests\\\Http\\\Support)/';
 
@@ -78,7 +81,7 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
     #[Test]
     public function onlyTheAllowlistedRealVerifiersImplementThePort(): void
     {
-        $offenders = $this->implementers($this->srcRoot());
+        $offenders = $this->implementers();
 
         self::assertSame(
             [],
@@ -89,11 +92,17 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
     }
 
     #[Test]
+    public function noAnonymousVerifierExistsInSrc(): void
+    {
+        self::assertSame([], $this->filesMatching($this->srcRoot(), self::ANONYMOUS_VERIFIER));
+    }
+
+    #[Test]
     public function everyConcreteVerifierOfSrcRefusesAnUnsafeRequestWithoutAToken(): void
     {
         $checked = 0;
 
-        foreach ($this->classesOf($this->srcRoot(), $this->implementers($this->srcRoot())) as $class) {
+        foreach ($this->implementerClasses() as $class) {
             $reflection = new ReflectionClass($class);
 
             if ($reflection->isAbstract() || $reflection->isInterface()) {
@@ -102,13 +111,7 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
 
             $verifier = $this->construct($reflection);
             self::assertInstanceOf(CsrfTokenVerifierInterface::class, $verifier);
-
-            foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
-                $request = Request::create(CsrfHarness::ORIGIN . '/resource', $method);
-                $request->setSession((new CsrfHarness())->session);
-
-                self::assertFalse($verifier->isRequestValid($request, 'middag'), $class . ' accepted an unsafe ' . $method . ' with no token');
-            }
+            $this->assertRefusesTokenless($verifier, $class);
 
             ++$checked;
         }
@@ -128,20 +131,11 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
         self::assertSame(self::ALLOWED_BINDERS, $this->binders($this->srcRoot()), 'a binding of the port outside CsrfServices must be reviewed');
 
         $container = $this->composition(withSession: true);
-        $verifier = $container->get(CsrfTokenVerifierInterface::class);
+        $verifier = $container->get(CsrfTokenVerifierInterface::class); // the compiled container's final instance, decorators included
 
         self::assertInstanceOf(SymfonyCsrfTokenVerifier::class, $verifier, 'the default binding is the real verifier');
-        self::assertNotSame(self::class, $verifier::class);
-        self::assertStringNotContainsString('Tests', $verifier::class);
-
-        $session = $container->get(SessionInterface::class);
-
-        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
-            $request = Request::create(CsrfHarness::ORIGIN . '/resource', $method);
-            $request->setSession($session);
-
-            self::assertFalse($verifier->isRequestValid($request, 'middag'), 'the default binding refuses ' . $method . ' without a token');
-        }
+        $this->assertAllowlisted($verifier);
+        $this->assertRefusesTokenless($verifier, $verifier::class, $container->get(SessionInterface::class));
     }
 
     #[Test]
@@ -154,23 +148,21 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
     }
 
     #[Test]
-    public function theScanSeesAPermissiveVerifierAndATestReferenceInAFixtureTree(): void
+    public function theScansSeeAnAnonymousVerifierATestReferenceAndABindingInAFixtureTree(): void
     {
         $root = sys_get_temp_dir() . '/middag-csrf-scan-' . bin2hex(random_bytes(4));
         mkdir($root . '/Http', 0o777, true);
 
         try {
             file_put_contents($root . '/Http/Clean.php', "<?php\nnamespace Fixture;\n// implements CsrfTokenVerifierInterface and StubCsrfVerifier\nfinal class Clean {}\n");
-            self::assertSame([], $this->implementers($root));
+            self::assertSame([], $this->filesMatching($root, self::ANONYMOUS_VERIFIER));
             self::assertSame([], $this->referencesToTests($root));
 
-            file_put_contents($root . '/Http/Permissive.php', "<?php\nnamespace Fixture;\nuse Middag\\Framework\\Http\\Security\\CsrfTokenVerifierInterface;\nfinal class Permissive implements CsrfTokenVerifierInterface {\n}\n");
-            file_put_contents($root . '/Http/Extends.php', "<?php\nnamespace Fixture;\nfinal class Extends_ extends \\Middag\\Framework\\Http\\Security\\AbstractCsrfTokenVerifier {}\n");
             file_put_contents($root . '/Http/Anonymous.php', "<?php\nreturn new class implements \\Middag\\Framework\\Http\\Security\\CsrfTokenVerifierInterface {};\n");
             file_put_contents($root . '/Http/Uses.php', "<?php\nuse Middag\\Framework\\Tests\\Http\\Support\\StubCsrfVerifier;\n");
             file_put_contents($root . '/Http/Binds.php', "<?php\n\$c->setAlias(CsrfTokenVerifierInterface::class, 'x');\n");
 
-            self::assertSame(['Http/Anonymous.php', 'Http/Extends.php', 'Http/Permissive.php'], $this->implementers($root));
+            self::assertSame(['Http/Anonymous.php'], $this->filesMatching($root, self::ANONYMOUS_VERIFIER));
             self::assertSame(['Http/Uses.php'], $this->referencesToTests($root));
             self::assertSame(['Http/Binds.php'], $this->binders($root));
         } finally {
@@ -193,11 +185,59 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
     }
 
     /**
-     * @return list<string> files relative to the root, sorted
+     * Every class of `src/` that is a subtype of the port, found by loading each
+     * class (PSR-4 `Middag\\Framework\\` over `src/`), as paths relative to `src/`.
+     *
+     * @return list<string>
      */
-    private function implementers(string $root): array
+    private function implementers(): array
     {
-        return $this->filesMatching($root, self::IMPLEMENTS);
+        $files = array_map(static fn (string $class): string => str_replace('\\', '/', substr($class, strlen('Middag\Framework\\'))) . '.php', $this->implementerClasses());
+        sort($files);
+
+        return $files;
+    }
+
+    /**
+     * @return list<class-string<CsrfTokenVerifierInterface>>
+     */
+    private function implementerClasses(): array
+    {
+        $found = [];
+
+        foreach ($this->sources($this->srcRoot()) as $relative => $_) {
+            $name = 'Middag\Framework\\' . str_replace('/', '\\', substr($relative, 0, -4));
+
+            if (!class_exists($name) && !interface_exists($name)) {
+                continue;
+            }
+
+            if (is_subclass_of($name, CsrfTokenVerifierInterface::class)) {
+                $found[] = $name;
+            }
+        }
+
+        sort($found);
+
+        return $found;
+    }
+
+    private function assertAllowlisted(object $verifier): void
+    {
+        $file = (new ReflectionClass($verifier))->getFileName();
+
+        self::assertIsString($file);
+        self::assertContains(substr($file, strlen($this->srcRoot()) + 1), self::ALLOWED_VERIFIERS, $verifier::class . ' is bound to the port but is not an allowlisted verifier');
+    }
+
+    private function assertRefusesTokenless(CsrfTokenVerifierInterface $verifier, string $label, ?SessionInterface $session = null): void
+    {
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            $request = Request::create(CsrfHarness::ORIGIN . '/resource', $method);
+            $request->setSession($session ?? (new CsrfHarness())->session);
+
+            self::assertFalse($verifier->isRequestValid($request, 'middag'), $label . ' accepted an unsafe ' . $method . ' with no token');
+        }
     }
 
     /**
@@ -232,29 +272,6 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
         sort($found);
 
         return $found;
-    }
-
-    /**
-     * @param list<string> $files
-     *
-     * @return list<class-string>
-     */
-    private function classesOf(string $root, array $files): array
-    {
-        $classes = [];
-
-        foreach ($files as $relative) {
-            $code = (string) file_get_contents($root . '/' . $relative);
-            $namespace = 1 === preg_match('/^namespace\s+([^;]+);/m', $code, $ns) ? $ns[1] . '\\' : '';
-
-            if (1 === preg_match('/^(?:abstract\s+|final\s+|readonly\s+)*class\s+(\w+)/m', $code, $class)) {
-                $name = $namespace . $class[1];
-                self::assertTrue(class_exists($name), $name . ' autoloads');
-                $classes[] = $name;
-            }
-        }
-
-        return $classes;
     }
 
     /**
