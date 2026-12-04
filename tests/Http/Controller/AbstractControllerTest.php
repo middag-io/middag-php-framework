@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Controller;
 
+use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\Session\ArraySession;
 use Middag\Framework\Http\Session\FlashBag;
@@ -19,7 +20,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -72,17 +72,6 @@ final class AbstractControllerTest extends TestCase
 
         $this->assertSame(2, $controller->initializations);
         $this->assertSame(['y' => '2'], $controller->exposeParams());
-    }
-
-    #[Test]
-    public function aSubclassMayKeepAPrivateContainerHelper(): void
-    {
-        $container = $this->container();
-        $controller = new AbstractControllerPrivateContainerController();
-        $controller->setContainer($container);
-
-        $this->assertSame($container, $controller->exposeOwnContainer());
-        $this->assertNull((new AbstractControllerPrivateContainerController())->exposeOwnContainer());
     }
 
     #[Test]
@@ -150,34 +139,6 @@ final class AbstractControllerTest extends TestCase
         $controller->preHandle();
         $controller->setRequireLogin();
         $controller->setRequireCapabilities(['moodle/site:config'], 'course', 5);
-    }
-
-    #[Test]
-    public function getServiceReturnsABoundService(): void
-    {
-        $service = new ArraySession();
-        $controller = new AbstractControllerTestController();
-        $controller->setContainer($this->container([ArraySession::class => $service]));
-
-        $this->assertSame($service, $controller->exposeGetService(ArraySession::class));
-    }
-
-    #[Test]
-    public function getServiceReturnsNullWhenUnbound(): void
-    {
-        $controller = new AbstractControllerTestController();
-        $controller->setContainer($this->container());
-
-        $this->assertNull($controller->exposeGetService('missing.service'));
-    }
-
-    #[Test]
-    public function getServiceSwallowsContainerExceptionsAndReturnsNull(): void
-    {
-        $controller = new AbstractControllerTestController();
-        $controller->setContainer($this->throwingContainer());
-
-        $this->assertNull($controller->exposeGetService('explodes'));
     }
 
     #[Test]
@@ -280,7 +241,7 @@ final class AbstractControllerTest extends TestCase
         $controller = new AbstractControllerTestController();
         $controller->setContainer($this->container());
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(LogicException::class);
         $controller->exposeRedirectToRoute('tasks.show', ['id' => 5]);
     }
 
@@ -296,7 +257,7 @@ final class AbstractControllerTest extends TestCase
     }
 
     #[Test]
-    public function flashDelegatesToABoundBagAndIsOtherwiseANoOp(): void
+    public function flashDelegatesToABoundBag(): void
     {
         $bag = new FlashBag(new ArraySession());
         $controller = new AbstractControllerTestController();
@@ -304,11 +265,16 @@ final class AbstractControllerTest extends TestCase
         $controller->exposeFlash('success', 'Saved.');
 
         $this->assertSame(['success' => 'Saved.'], $bag->pull());
+    }
 
+    #[Test]
+    public function flashWithoutABagThrowsALogicException(): void
+    {
         $noBag = new AbstractControllerTestController();
         $noBag->setContainer($this->container());
+
+        $this->expectException(LogicException::class);
         $noBag->exposeFlash('success', 'Saved.');
-        $this->addToAssertionCount(1);
     }
 
     private function urlGenerator(): UrlGeneratorInterface
@@ -342,21 +308,6 @@ final class AbstractControllerTest extends TestCase
             public function has(string $id): bool
             {
                 return isset($this->services[$id]);
-            }
-        };
-    }
-
-    private function throwingContainer(): ContainerInterface
-    {
-        return new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                throw new class('container boom') extends RuntimeException implements ContainerExceptionInterface {};
-            }
-
-            public function has(string $id): bool
-            {
-                return true;
             }
         };
     }
@@ -410,11 +361,6 @@ final class AbstractControllerTestController extends AbstractController
         return $this->payload;
     }
 
-    public function exposeGetService(string $serviceName): mixed
-    {
-        return $this->getService($serviceName);
-    }
-
     public function exposeIsJson(): bool
     {
         return $this->isJson();
@@ -457,24 +403,5 @@ final class AbstractControllerTestController extends AbstractController
     {
         ++$this->initializations;
         parent::initializeRequest();
-    }
-}
-
-/**
- * A host adapter base declares its own private container() helper; the
- * framework base must leave that name free.
- *
- * @internal
- */
-final class AbstractControllerPrivateContainerController extends AbstractController
-{
-    public function exposeOwnContainer(): ?ContainerInterface
-    {
-        return $this->container();
-    }
-
-    private function container(): ?ContainerInterface
-    {
-        return $this->container ?? null;
     }
 }

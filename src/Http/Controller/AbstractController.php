@@ -12,20 +12,22 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Controller;
 
+use LogicException;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Middleware\ShareFlashMiddleware;
 use Middag\Framework\Http\Session\FlashBag;
-use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Contracts\Service\Attribute\Required;
+use Symfony\Contracts\Service\ServiceSubscriberInterface;
 use Throwable;
 
 /**
@@ -46,9 +48,12 @@ use Throwable;
  *
  * @see ControllerInterface
  */
-abstract class AbstractController implements ControllerInterface
+abstract class AbstractController implements ControllerInterface, ServiceSubscriberInterface
 {
-    protected ContainerInterface $container;
+    /**
+     * The subscribed services; read it through {@see self::container()}.
+     */
+    protected ?ContainerInterface $container = null;
 
     protected ?Request $request = null;
 
@@ -76,14 +81,40 @@ abstract class AbstractController implements ControllerInterface
     protected bool $handled = false;
 
     /**
-     * Inject the service container.
+     * Inject the service container and return the previous one, as Symfony's
+     * `AbstractController::setContainer()`.
      *
-     * Called automatically by the HttpKernel during resolution. It only stores
-     * the container: the request state comes from {@see self::setRequest()}.
+     * It only stores the container: the request state comes from
+     * {@see self::setRequest()}.
      */
-    public function setContainer(ContainerInterface $container): void
+    #[Required]
+    public function setContainer(ContainerInterface $container): ?ContainerInterface
     {
+        $previous = $this->container;
         $this->container = $container;
+
+        return $previous;
+    }
+
+    /**
+     * The services the base helpers read, as Symfony's
+     * `AbstractController::getSubscribedServices()`: all optional, keyed by
+     * class. A subclass adds its own with
+     * `array_merge(parent::getSubscribedServices(), [...])`.
+     *
+     * The framework's {@see FlashBag} is read by {@see self::flash()} until
+     * the session moves to Symfony's, when `flash()` reads the flash bag of
+     * the request's session instead.
+     *
+     * @return array<string, string>
+     */
+    public static function getSubscribedServices(): array
+    {
+        return [
+            UrlGeneratorInterface::class => '?' . UrlGeneratorInterface::class,
+            RequestStack::class => '?' . RequestStack::class,
+            FlashBag::class => '?' . FlashBag::class,
+        ];
     }
 
     /**
@@ -134,21 +165,20 @@ abstract class AbstractController implements ControllerInterface
     public function setRequireCapabilities(array $capabilities, string $context = 'system', int $instanceId = 0): void {}
 
     /**
-     * Retrieve a service from the container safely.
+     * The container the base helpers read: the subscribed services.
      *
-     * @param class-string|string $serviceName
+     * @throws LogicException when no container was set: the controller was built outside the kernel's resolver and is not registered as a service subscriber
      */
-    protected function getService(string $serviceName): mixed
+    final protected function container(): ContainerInterface
     {
-        try {
-            if ($this->container->has($serviceName)) {
-                return $this->container->get($serviceName);
-            }
-        } catch (ContainerExceptionInterface) {
-            // Intentionally suppressed — let caller handle null.
+        if (!$this->container instanceof ContainerInterface) {
+            throw new LogicException(sprintf(
+                '"%s" has no container set: it was built outside the controller resolver and is not registered as a service subscriber. Call setContainer() or register it as a service.',
+                static::class,
+            ));
         }
 
-        return null;
+        return $this->container;
     }
 
     /**
@@ -212,7 +242,7 @@ abstract class AbstractController implements ControllerInterface
      * @param array<string, mixed> $parameters
      *
      * @throws RouteNotFoundException when no route carries that name
-     * @throws RuntimeException       when no {@see UrlGeneratorInterface} is bound
+     * @throws LogicException         when no {@see UrlGeneratorInterface} is subscribed
      */
     protected function redirectToRoute(string $route, array $parameters = [], int $status = Response::HTTP_FOUND): RedirectResponse
     {
@@ -229,14 +259,15 @@ abstract class AbstractController implements ControllerInterface
      * @param int                  $referenceType one of the UrlGeneratorInterface constants
      *
      * @throws RouteNotFoundException when no route carries that name
-     * @throws RuntimeException       when no {@see UrlGeneratorInterface} is bound
+     * @throws LogicException         when no {@see UrlGeneratorInterface} is subscribed
      */
     protected function generateUrl(string $route, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH): string
     {
-        $generator = $this->getService(UrlGeneratorInterface::class);
+        $container = $this->container();
+        $generator = $container->has(UrlGeneratorInterface::class) ? $container->get(UrlGeneratorInterface::class) : null;
 
         if (!$generator instanceof UrlGeneratorInterface) {
-            throw new RuntimeException('No UrlGeneratorInterface bound; cannot resolve route "' . $route . '".');
+            throw new LogicException('No UrlGeneratorInterface is subscribed; cannot resolve route "' . $route . '".');
         }
 
         return $generator->generate($route, $parameters, $referenceType);
@@ -275,16 +306,22 @@ abstract class AbstractController implements ControllerInterface
     /**
      * Queue a one-shot flash message for the next request.
      *
-     * No-op when no {@see FlashBag} is bound (e.g. a stateless API host), so it
-     * is always safe to call.
+     * It reads the subscribed {@see FlashBag}, the framework's flash store,
+     * and throws when there is none, as Symfony's `addFlash()` does without
+     * a session.
+     *
+     * @throws LogicException when no {@see FlashBag} is subscribed
      */
     protected function flash(string $key, mixed $value): void
     {
-        $bag = $this->getService(FlashBag::class);
+        $container = $this->container();
+        $bag = $container->has(FlashBag::class) ? $container->get(FlashBag::class) : null;
 
-        if ($bag instanceof FlashBag) {
-            $bag->add($key, $value);
+        if (!$bag instanceof FlashBag) {
+            throw new LogicException('No FlashBag is subscribed; cannot flash "' . $key . '".');
         }
+
+        $bag->add($key, $value);
     }
 
     /**
