@@ -232,6 +232,8 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 
 Full API reference, guides and examples live in the hub: **https://docs.middag.dev/framework/explanation/overview**.
 
+Typed events, hooks and the host event bridge are three different tools: [Events × hooks × host bridge](docs/events-hooks-host-bridge.md) says which one to use.
+
 ## Where it runs
 
 | Target | How |

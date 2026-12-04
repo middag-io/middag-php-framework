@@ -36,6 +36,12 @@ use Psr\Log\NullLogger;
  * after, or guards with {@see self::doingAction()} to refuse re-entry. The manager
  * does NOT auto-block re-entrancy (same as WP); it gives the primitives to do so.
  *
+ * Grammar: a lower priority runs first, the default is 10, callbacks of one
+ * priority run in registration order, every callback runs (nothing stops the
+ * chain) and an identical callable registered twice runs twice. This is the
+ * opposite of Symfony's event dispatcher; {@see HookManagerInterface} has the
+ * full comparison.
+ *
  * Slow hook monitoring: callbacks exceeding the threshold trigger a debug
  * warning. Configure via {@see self::setSlowThreshold()} or disable by setting 0.
  * Default: 100ms.
