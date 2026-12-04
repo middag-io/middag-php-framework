@@ -12,11 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Fixture\Discovery\src;
 
-use Middag\Framework\Kernel\Attribute\Lazy;
+use Symfony\Component\DependencyInjection\Attribute\Lazy;
 
 /**
- * Discovery fixture: a registrable `Service` marked #[Lazy], so its container
- * definition is flagged lazy by scanDirectory().
+ * Discovery fixture: marked with Symfony's #[Lazy], so its definition is lazy
+ * once the container compiles.
  *
  * @internal
  */

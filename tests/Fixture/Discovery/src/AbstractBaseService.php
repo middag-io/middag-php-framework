@@ -13,8 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Fixture\Discovery\src;
 
 /**
- * Discovery fixture: a `Service` suffix but abstract, so shouldRegister()
- * rejects it (abstract/interface/trait/enum guard).
+ * Discovery fixture: abstract, so discovery never makes it a service.
  *
  * @internal
  */

@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Shared\Util;
 
+use Middag\Framework\Kernel\Loader\DiscoveryConditions;
+
 /**
  * Environment detection (platform-agnostic).
  *
@@ -23,43 +25,43 @@ namespace Middag\Framework\Shared\Util;
  */
 class Environment
 {
-    /** @var string Production environment identifier */
-    public const ENV_PRODUCTION = 'production';
+    /** @var string Production environment name (Symfony's `prod`) */
+    public const ENV_PROD = 'prod';
 
-    /** @var string Development environment identifier */
-    public const ENV_DEVELOPMENT = 'development';
+    /** @var string Development environment name (Symfony's `dev`) */
+    public const ENV_DEV = 'dev';
 
-    /** @var string Testing environment identifier */
-    public const ENV_TESTING = 'testing';
+    /** @var string Test environment name (Symfony's `test`) */
+    public const ENV_TEST = 'test';
 
     public static function isDevelopment(): bool
     {
-        return static::getEnvironment() === self::ENV_DEVELOPMENT;
+        return static::getEnvironment() === self::ENV_DEV;
     }
 
     public static function isProduction(): bool
     {
-        return static::getEnvironment() === self::ENV_PRODUCTION;
+        return static::getEnvironment() === self::ENV_PROD;
     }
 
     public static function isTesting(): bool
     {
-        return static::getEnvironment() === self::ENV_TESTING;
+        return static::getEnvironment() === self::ENV_TEST;
     }
 
     /**
      * Returns the current environment name.
      *
      * Resolution order:
-     *   1. `PHPUNIT_TEST` constant defined → testing.
+     *   1. `PHPUNIT_TEST` constant defined → test.
      *   2. `MIDDAG_ENV` / `APP_ENV` environment variable → normalized.
      *   3. `static::detectHostEnvironment()` adapter hook → normalized.
-     *   4. default: production.
+     *   4. default: prod (unknown values count as prod).
      */
     public static function getEnvironment(): string
     {
         if (defined('PHPUNIT_TEST') && PHPUNIT_TEST) {
-            return self::ENV_TESTING;
+            return self::ENV_TEST;
         }
 
         foreach (['MIDDAG_ENV', 'APP_ENV'] as $var) {
@@ -74,7 +76,7 @@ class Environment
             return self::normalizeEnv($host);
         }
 
-        return self::ENV_PRODUCTION;
+        return self::ENV_PROD;
     }
 
     /**
@@ -92,16 +94,6 @@ class Environment
      */
     protected static function normalizeEnv(string $env): string
     {
-        $env = strtolower(trim($env));
-
-        if (in_array($env, ['dev', 'local', 'debug', 'development'], true)) {
-            return self::ENV_DEVELOPMENT;
-        }
-
-        if (in_array($env, ['test', 'testing', 'ci'], true)) {
-            return self::ENV_TESTING;
-        }
-
-        return self::ENV_PRODUCTION;
+        return DiscoveryConditions::normalize($env) ?? self::ENV_PROD;
     }
 }

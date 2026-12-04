@@ -13,8 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Fixture\Discovery\src\Contract;
 
 /**
- * Discovery fixture: lives under an IGNORE_DIRS directory ("Contract"), so the
- * scan skips it via the ignore-dir `continue 2` before any suffix check.
+ * Discovery fixture: a `Contract` directory is not excluded by default, so the class
+ * is a service like any other.
  *
  * @internal
  */

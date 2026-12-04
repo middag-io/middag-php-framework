@@ -50,7 +50,7 @@ final class ShareFlashMiddlewareTest extends TestCase
         $shared = InertiaManager::getShared();
         $this->assertInstanceOf(FlashMessages::class, $shared['flash']);
         $this->assertInstanceOf(FormErrors::class, $shared['errors']);
-        $this->assertSame('{"success":"Saved."}', json_encode($shared['flash'], JSON_THROW_ON_ERROR));
+        $this->assertSame('{"success":["Saved."]}', json_encode($shared['flash'], JSON_THROW_ON_ERROR));
         $this->assertSame('{"title":"Required"}', json_encode($shared['errors'], JSON_THROW_ON_ERROR));
 
         // One-shot: the bag is emptied by the pull.
@@ -97,7 +97,7 @@ final class ShareFlashMiddlewareTest extends TestCase
 
         (new ShareFlashMiddleware($flash))->process(new ServerRequest('GET', '/'), $this->passthrough());
 
-        $this->assertSame('{"success":"Saved."}', json_encode(InertiaManager::getShared()['flash'], JSON_THROW_ON_ERROR));
+        $this->assertSame('{"success":["Saved."]}', json_encode(InertiaManager::getShared()['flash'], JSON_THROW_ON_ERROR));
     }
 
     #[Test]

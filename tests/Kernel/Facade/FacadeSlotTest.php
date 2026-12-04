@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Stringable;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -140,6 +141,39 @@ final class FacadeSlotTest extends TestCase
     }
 
     #[Test]
+    public function withoutALoggerTheWarningGoesToThePhpErrorLog(): void
+    {
+        [$first] = $this->kernel();
+        [$second, $secondHooks] = $this->kernel();
+        $file = tempnam(sys_get_temp_dir(), 'slot');
+        self::assertIsString($file);
+        $previous = ini_set('error_log', $file);
+
+        try {
+            AbstractFacade::setFacadeContainer($first);
+            AbstractFacade::setFacadeContainer($second);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : $previous);
+        }
+
+        self::assertSame($secondHooks, HookFacade::getFacadeRoot());
+        self::assertStringContainsString('The facade slot ' . AbstractFacade::class . ' already held another container', (string) file_get_contents($file));
+        unlink($file);
+    }
+
+    #[Test]
+    public function aFailingLoggerNeverStopsTheSwitch(): void
+    {
+        [$first] = $this->kernel();
+        [$second, $secondHooks] = $this->kernel(new ThrowingLogger());
+
+        AbstractFacade::setFacadeContainer($first);
+        AbstractFacade::setFacadeContainer($second);
+
+        self::assertSame($secondHooks, HookFacade::getFacadeRoot());
+    }
+
+    #[Test]
     public function theSameContainerOrNullLogsNothing(): void
     {
         [$container] = $this->kernel(new TestLogger());
@@ -157,11 +191,11 @@ final class FacadeSlotTest extends TestCase
     /**
      * @return array{ContainerBuilder, object}
      */
-    private function kernel(?TestLogger $logger = null): array
+    private function kernel(?LoggerInterface $logger = null): array
     {
         $container = new ContainerBuilder();
 
-        if ($logger instanceof TestLogger) {
+        if ($logger instanceof LoggerInterface) {
             $container->register(LoggerInterface::class)->setSynthetic(true)->setPublic(true);
         }
 
@@ -169,7 +203,7 @@ final class FacadeSlotTest extends TestCase
         FacadeSwapPass::register($container, [HookFacade::class]);
         $container->compile();
 
-        if ($logger instanceof TestLogger) {
+        if ($logger instanceof LoggerInterface) {
             $container->set(LoggerInterface::class, $logger);
         }
 
@@ -221,5 +255,19 @@ final class TestLogger extends AbstractLogger
     public function log(mixed $level, string|Stringable $message, array $context = []): void
     {
         $this->records[] = [$level, $context];
+    }
+}
+
+/**
+ * @internal
+ */
+final class ThrowingLogger extends AbstractLogger
+{
+    /**
+     * @param array<mixed> $context
+     */
+    public function log(mixed $level, string|Stringable $message, array $context = []): void
+    {
+        throw new RuntimeException('logger down');
     }
 }

@@ -72,7 +72,7 @@ A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR car
 
 - **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and catching an `@api` type keep working across MINOR and PATCH releases.
 - **Implementing and extending bind both sides.** For an `@api` interface, or an `@api` class that is not `final`, a new method or a new parameter on an overridable method (even an optional one) is a **MAJOR** change. A new optional parameter is a MINOR change only on a `final` class, its constructor included.
-- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, `Kernel\ServiceProvider`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
+- **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\HttpKernel`, `Http\DefaultExceptionRenderer`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
 - **Adapter wrappers are a second tier.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), the classes that wrap a host API are not extension points: they are not for subclassing, and their signatures may change in a MINOR when the host changes. Each adapter names its own extension points in its `API-STABILITY.md`.
 - **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
@@ -130,7 +130,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\MessageBusInterface`
 - `Middag\Framework\Bus\Contract\ScheduleReaderInterface`
-- `Middag\Framework\Bus\Contract\SignalDispatcherInterface`
 - `Middag\Framework\Bus\Contract\TransportInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\MessageBusFactory`
@@ -280,7 +279,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Kernel
 
-- `Middag\Framework\Kernel\Attribute\Lazy`
 - `Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy`
 - `Middag\Framework\Kernel\Bootstrap\EnvConfigResolver`
 - `Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate`
@@ -290,7 +288,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
 - `Middag\Framework\Kernel\Contract\FacadeInterface`
+- `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
 - `Middag\Framework\Kernel\Container\HostVisibilityPass`
+- `Middag\Framework\Kernel\Container\KernelPasses`
 - `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
 - `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface`
 - `Middag\Framework\Kernel\Contract\HookManagerInterface`
@@ -308,11 +308,12 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
 - `Middag\Framework\Kernel\Facade\FacadeSwapPass`
 - `Middag\Framework\Kernel\Facade\HookFacade`
+- `Middag\Framework\Kernel\FrameworkDefaults`
 - `Middag\Framework\Kernel\HostContext`
 - `Middag\Framework\Kernel\Loader\HookfileLoader`
 - `Middag\Framework\Kernel\Manager\HookManager`
 - `Middag\Framework\Kernel\Module\AbstractModule`
-- `Middag\Framework\Kernel\ServiceProvider`
+- `Middag\Framework\Kernel\ServiceDiscovery`
 - `Middag\Framework\Kernel\ShutdownCleanup`
 
 ### Logging
@@ -429,7 +430,6 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 | `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
 | `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. |
-| `Middag\Framework\Bus\Contract\SignalDispatcherInterface` | Canonical publish-side entry point for dispatching signals. No open-source implementation ships; see the table below. |
 
 ### Ports without an open-source implementation
 
@@ -448,7 +448,6 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
 | `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
-| `Bus\Contract\SignalDispatcherInterface` | The proprietary core |
 
 ## Validation errors on the wire
 
@@ -689,11 +688,12 @@ route set of existing controllers in these ways:
 The value comes from whoever builds the `RouteLoader`: a host adapter passes
 its own environment mapped to these names, and a standalone app passes the
 value it runs in. An adapter that builds its loader without `env` loads no
-env-bound route. `RouteEnvironment::fromFrameworkEnvironment()` maps an
-environment name to these values: `development` to `dev`, `testing` to `test`
-and `production` (and any other name) to `prod`. The adapter resolves the name
-with its own `Environment` subclass, so host signals (a Moodle config value,
-the WordPress environment type) are taken into account, and passes the result.
+env-bound route. `Shared\Util\Environment` already speaks these names
+(`dev`, `test`, `prod`; an unknown value counts as `prod`), and
+`RouteEnvironment::fromFrameworkEnvironment()` passes them through. The
+adapter reports its raw host signal (a Moodle config value, the WordPress
+environment type) through the `Environment` hook, and the framework
+normalizes it; the adapter never maps it.
 
 ## Route arguments
 
@@ -957,6 +957,67 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   compiler passes) on it. A later release may return a dumped container.
 - The graph is configured in `BootstrapInterface::configure()`, which receives
   the `ContainerBuilder` before compilation.
+- `build()` runs, in this order: the synthetic placeholders;
+  `Kernel\ServiceDiscovery::register()` when a project root is given; the
+  host's `configure()`; `Kernel\FrameworkDefaults::register()`; and
+  `Kernel\Container\KernelPasses::register()`. A definition the host makes in
+  `configure()` replaces a discovered one with the same id, as later
+  definitions do in Symfony. The defaults are guarded, so a binding the host or
+  the product already made wins.
+- `build($bootstrap, $synthetics, $projectRoot, $namespace)`: the namespace is
+  the PSR-4 prefix of `{$projectRoot}/src`. When it is null, `build()` reads it
+  from the `autoload.psr-4` entry of `{$projectRoot}/composer.json` that maps
+  `src/`, and fails with a `LogicException` that says how to pass it.
+
+### Service discovery
+
+`Kernel\ServiceDiscovery::register($builder, $projectRoot, $namespace, $exclude)`
+registers every class under `{$projectRoot}/src` through Symfony's
+`FileLoader::registerClasses()`, autowired and autoconfigured:
+
+- The `exclude` globs are relative to `src/`. The default,
+  `ServiceDiscovery::DEFAULT_EXCLUDE`, skips `Entity`, `Dto` and
+  `Domain/Model` directories at any depth. Passing a list replaces it.
+- Symfony's `#[Exclude]`, `#[When]` and `#[WhenNot]` decide per class, with
+  the framework environment (`dev`, `test`, `prod`). `#[AsAlias]`, `#[Lazy]`,
+  `#[Autowire]`, `#[Target]` and the other Symfony DI attributes work as in
+  Symfony. A project interface with exactly one discovered implementation is
+  aliased to it.
+- There is no suffix rule. A class under `src/` that cannot be autowired (a
+  scalar constructor argument without a default, a private constructor) fails
+  the compile with Symfony's message. Exclude it with `#[Exclude]` or a glob.
+- `config/services.php`, when present, is loaded after discovery, so its
+  definitions win.
+- Facade classes are never services: `register()` returns them, for
+  `KernelPasses::register()`.
+- Discovered services and the default bindings are public in this release.
+- A host that builds its own `ContainerBuilder` calls `ServiceDiscovery::register()`,
+  then its own definitions, then `FrameworkDefaults::register()`, then
+  `KernelPasses::register()` with the facades both returned.
+
+### Events
+
+`Kernel\Container\KernelPasses::register($builder, $facades)` registers
+Symfony's event dispatcher through
+`Kernel\Container\EventDispatcherRegistrar::register()`, which is idempotent
+and refuses a second dispatcher. The `event_dispatcher` service answers the
+Component, Contracts and PSR-14 interfaces, `#[AsEventListener]` and
+`EventSubscriberInterface` are autoconfigured, and the kernel event aliases
+apply. Listener order and priorities are Symfony's. There is no framework
+event dispatcher contract. `Kernel\Contract\KernelInterface::dispatch(object
+$event, ?string $eventName = null): object` has Symfony's signature; a host
+implements it with `EventDispatcherRegistrar::resolve($container)`, which
+fails loudly, naming the registrar, when the dispatcher is missing.
+
+### Hooks
+
+`Kernel\Contract\HookManagerInterface` keeps WordPress's grammar: a lower
+priority runs first, the default is 10, callbacks of one priority run in
+registration order, every callback runs (nothing stops the chain), and an
+identical callable registered twice runs twice. Filters thread a value; actions
+return nothing. `Kernel\Contract\HostEventBridgeInterface` is a contract for
+adapters; the framework ships no implementation. See
+[Events × hooks × host bridge](docs/events-hooks-host-bridge.md).
 
 ## Facades
 
@@ -989,8 +1050,9 @@ slot.
 - `Kernel\Facade\FacadeSwapPass` makes the accessors swappable: register it
   with `FacadeSwapPass::register($builder, $facades)` on every
   `ContainerBuilder` that backs facades, before the compile.
-  `ContainerFactory::build()` does it with `HookFacade`; a host that builds its
-  own container calls it too. The accessors are the facades given to it and
+  `KernelPasses::register()` does it; `ContainerFactory::build()` passes the
+  facades discovery found and `HookFacade` when a hook manager is bound, and a
+  host that builds its own container calls `KernelPasses::register()` too. The accessors are the facades given to it and
   the definitions tagged `middag.facade_accessor`. An accessor that is a
   definition moves, with its tags, to the private id
   `.middag.facade.inner.<id>`, and the accessor id becomes an alias to it,
@@ -1016,7 +1078,8 @@ slot.
   slot.
 - `setFacadeContainer()` on a slot that already holds another container
   replaces it and logs a warning through the new container's
-  `Psr\Log\LoggerInterface` when it has one; it does not throw. Before the
+  `Psr\Log\LoggerInterface`, or PHP's error log when it has none; the
+  warning never throws, even when the logger fails. Before the
   new container is stored, the slot's cached and swapped instances are
   cleared, as by `clearResolvedInstances()`, so none of the previous container
   leaks. This differs from Laravel's `Facade::setFacadeApplication()`, which

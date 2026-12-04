@@ -216,7 +216,7 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 
 | Concern | What it does |
 |---|---|
-| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service auto-discovery by Symfony's loader rules (host bindings win over automatic aliases, an interface with several implementations gets no alias, `#[Exclude]`, `#[When]`, `#[WhenNot]` and `#[AsAlias]` honoured; `#[AsAlias]` replaces any earlier binding, as in Symfony), `AbstractModule`, `AbstractFacade` (static proxies to container services, as Laravel's facades: `swap()` rebinds the accessor for every later resolution, one slot per facade base, and a method the service does not declare as public reaches its `__call()`), and a per-instance WordPress-style `HookManager`. |
+| **Kernel** | Symfony DI container booted from a `BootstrapInterface`, service discovery of the whole `src/` tree by Symfony's `registerClasses()` (`ServiceDiscovery`: an `exclude` glob, `Entity`, `Dto` and `Domain/Model` by default, plus `#[Exclude]`, `#[When]`, `#[WhenNot]`, `#[AsAlias]` and `#[Lazy]`; an interface with one implementation is aliased; `config/services.php` and the host's definitions win over discovered ones), the framework's guarded default bindings (`FrameworkDefaults`), `AbstractModule`, `AbstractFacade` (static proxies to container services, as Laravel's facades: `swap()` rebinds the accessor for every later resolution, one slot per facade base, and a method the service does not declare as public reaches its `__call()`), and a per-instance WordPress-style `HookManager`. |
 | **Http** | A PSR-15 HTTP kernel built by `HttpKernelFactory` and served outside a host by `Http\StandaloneKernel`, attribute routing (Symfony's `#[Route]`, read into a `RouteCollection` by `RouteLoader`), declarative auth (`#[Auth]` with rich `CapabilityRequirement` support), per-route middleware (`#[Middleware]`), `AbstractController` / `AbstractApiController`, and `AbstractFormRequest`. |
 | **Inertia** | The Inertia v3 page object with `component`, `props`, `url` and `version`, plus lazy (`optional`), deferred (`defer`, `deferredProps`), rescued (`rescuedProps`) and merge props (`merge` / `deepMerge`, `matchPropsOn`), partial reloads and asset versioning. Not emitted yet: the page-level `flash` (flash messages travel as a shared prop), `encryptHistory`, `clearHistory`, `prependProps`, `scrollProps`, `onceProps` and `sharedProps`, and there is no server-side rendering. |
 | **Form** | `AbstractForm` over the `FormValidatorInterface` contract, a set of field types (text, select, date, file, and more), and an Inertia renderer. |
@@ -231,6 +231,8 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 | **Shared / Exception** | DTOs, enums and utilities, plus a typed exception hierarchy mapped to HTTP status codes. |
 
 Full API reference, guides and examples live in the hub: **https://docs.middag.dev/framework/explanation/overview**.
+
+Typed events, hooks and the host event bridge are three different tools: [Events × hooks × host bridge](docs/events-hooks-host-bridge.md) says which one to use.
 
 ## Where it runs
 

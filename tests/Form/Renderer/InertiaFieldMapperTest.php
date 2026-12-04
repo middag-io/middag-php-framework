@@ -143,8 +143,8 @@ final class InertiaFieldMapperTest extends TestCase
 
         $props = (new InertiaFieldMapper())->map($def)['props'];
 
-        self::assertSame(['field' => 'status', 'operator' => 'equals', 'value' => 'done'], $props['visible_when']);
-        self::assertSame(['field' => 'status', 'operator' => 'equals', 'value' => 'done'], $props['required_when']);
+        self::assertSame(['field' => 'status', 'operator' => 'equals', 'value' => 'done'], $props['visibleWhen']);
+        self::assertSame(['field' => 'status', 'operator' => 'equals', 'value' => 'done'], $props['requiredWhen']);
         self::assertArrayNotHasKey('conditions', $props, 'the raw conditions array must not leak');
     }
 
@@ -158,7 +158,7 @@ final class InertiaFieldMapperTest extends TestCase
             $this->def(FieldType::Text, conditions: [new Condition('x', $operator, 'v', Condition::KIND_VISIBLE_WHEN)]),
         )['props'];
 
-        self::assertSame($operator->value, $props['visible_when']['operator']);
+        self::assertSame($operator->value, $props['visibleWhen']['operator']);
     }
 
     /** @return iterable<string, array{ConditionOperator}> */
@@ -176,7 +176,7 @@ final class InertiaFieldMapperTest extends TestCase
 
         $op = fn (ConditionOperator $o): string => $mapper->map(
             $this->def(FieldType::Text, conditions: [new Condition('x', $o, 'v', Condition::KIND_VISIBLE_WHEN)]),
-        )['props']['visible_when']['operator'];
+        )['props']['visibleWhen']['operator'];
 
         self::assertSame('equals', $op(ConditionOperator::Eq));
         self::assertSame('not_equals', $op(ConditionOperator::Neq));
@@ -205,7 +205,7 @@ final class InertiaFieldMapperTest extends TestCase
 
         self::assertSame(
             ['field' => 'code', 'operator' => 'matches', 'value' => $pattern],
-            $props['required_when'],
+            $props['requiredWhen'],
         );
     }
 
@@ -384,13 +384,13 @@ final class InertiaFieldMapperTest extends TestCase
         // scalar non-string → string
         $scalar = $mapper->map($this->def(FieldType::Int, conditions: [
             new Condition('age', ConditionOperator::Eq, 18, Condition::KIND_VISIBLE_WHEN),
-        ]))['props']['visible_when'];
+        ]))['props']['visibleWhen'];
         self::assertSame('18', $scalar['value']);
 
         // list → list<string>
         $list = $mapper->map($this->def(FieldType::Text, conditions: [
             new Condition('role', ConditionOperator::In, [1, 2], Condition::KIND_VISIBLE_WHEN),
-        ]))['props']['visible_when'];
+        ]))['props']['visibleWhen'];
         self::assertSame(['1', '2'], $list['value']);
     }
 

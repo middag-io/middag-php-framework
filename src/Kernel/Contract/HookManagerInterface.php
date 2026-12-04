@@ -29,6 +29,22 @@ use Middag\Framework\Kernel\Manager\HookManager;
  * {@see self::removeAction()} before re-dispatching, or guard re-entry with
  * {@see self::doingAction()}. The contract does NOT auto-block re-entrancy.
  *
+ * Grammar (WordPress's, deliberately not Symfony's event dispatcher):
+ *
+ * | | hooks (this contract) | Symfony event dispatcher |
+ * |---|---|---|
+ * | Priority order | lower runs first | higher runs first |
+ * | Default priority | 10 | 0 |
+ * | Same priority | registration order | registration order |
+ * | Stop the chain | not possible: every callback runs | `stopPropagation()` |
+ * | Same callable twice | runs twice | runs twice |
+ * | Filters | `applyFilters()` threads a value | no value threading |
+ * | Arguments | positional, `$args` limits them | one event object |
+ *
+ * Typed object events go through Symfony's dispatcher
+ * (`Kernel\Container\EventDispatcherRegistrar`), never through hooks; a
+ * filter is not an event. See docs/events-hooks-host-bridge.md.
+ *
  * Instance-based seam: the bootstrap binds an implementation as a service, so
  * adapters can swap it (e.g. a host bridge that delegates to the platform's
  * native hooks) and tests can isolate via a fresh instance or a mock. For

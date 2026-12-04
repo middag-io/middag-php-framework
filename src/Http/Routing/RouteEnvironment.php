@@ -46,8 +46,8 @@ final class RouteEnvironment
     public static function fromFrameworkEnvironment(string $environment): string
     {
         return match ($environment) {
-            Environment::ENV_DEVELOPMENT => self::DEV,
-            Environment::ENV_TESTING => self::TEST,
+            Environment::ENV_DEV => self::DEV,
+            Environment::ENV_TEST => self::TEST,
             default => self::PROD,
         };
     }

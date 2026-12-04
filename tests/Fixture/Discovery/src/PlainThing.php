@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Fixture\Discovery\src;
 
 /**
- * Discovery fixture: no registrable suffix, so shouldRegister() rejects it.
+ * Discovery fixture: a class with no service suffix is still a service.
  *
  * @internal
  */

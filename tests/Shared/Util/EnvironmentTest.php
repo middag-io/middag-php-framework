@@ -48,7 +48,7 @@ final class EnvironmentTest extends TestCase
     #[Test]
     public function defaultsToProductionWithoutAnySignal(): void
     {
-        self::assertSame(Environment::ENV_PRODUCTION, Environment::getEnvironment());
+        self::assertSame(Environment::ENV_PROD, Environment::getEnvironment());
         self::assertTrue(Environment::isProduction());
         self::assertFalse(Environment::isDevelopment());
         self::assertFalse(Environment::isTesting());
@@ -68,25 +68,25 @@ final class EnvironmentTest extends TestCase
      */
     public static function middagEnvProvider(): iterable
     {
-        yield 'dev maps to development' => ['dev', Environment::ENV_DEVELOPMENT];
+        yield 'dev maps to development' => ['dev', Environment::ENV_DEV];
 
-        yield 'local maps to development' => ['local', Environment::ENV_DEVELOPMENT];
+        yield 'local maps to development' => ['local', Environment::ENV_DEV];
 
-        yield 'debug maps to development' => ['debug', Environment::ENV_DEVELOPMENT];
+        yield 'debug maps to development' => ['debug', Environment::ENV_DEV];
 
-        yield 'development maps to development' => ['development', Environment::ENV_DEVELOPMENT];
+        yield 'development maps to development' => ['development', Environment::ENV_DEV];
 
-        yield 'test maps to testing' => ['test', Environment::ENV_TESTING];
+        yield 'test maps to testing' => ['test', Environment::ENV_TEST];
 
-        yield 'testing maps to testing' => ['testing', Environment::ENV_TESTING];
+        yield 'testing maps to testing' => ['testing', Environment::ENV_TEST];
 
-        yield 'ci maps to testing' => ['ci', Environment::ENV_TESTING];
+        yield 'ci maps to testing' => ['ci', Environment::ENV_TEST];
 
-        yield 'production maps to production' => ['production', Environment::ENV_PRODUCTION];
+        yield 'production maps to production' => ['production', Environment::ENV_PROD];
 
-        yield 'unknown maps to production' => ['staging', Environment::ENV_PRODUCTION];
+        yield 'unknown maps to production' => ['bogus', Environment::ENV_PROD];
 
-        yield 'padded and uppercased normalises' => ['  DEV  ', Environment::ENV_DEVELOPMENT];
+        yield 'padded and uppercased normalises' => ['  DEV  ', Environment::ENV_DEV];
     }
 
     #[Test]
@@ -94,7 +94,7 @@ final class EnvironmentTest extends TestCase
     {
         putenv('APP_ENV=development');
 
-        self::assertSame(Environment::ENV_DEVELOPMENT, Environment::getEnvironment());
+        self::assertSame(Environment::ENV_DEV, Environment::getEnvironment());
         self::assertTrue(Environment::isDevelopment());
     }
 
@@ -108,7 +108,7 @@ final class EnvironmentTest extends TestCase
             }
         };
 
-        self::assertSame(Environment::ENV_DEVELOPMENT, $probe::getEnvironment());
+        self::assertSame(Environment::ENV_DEV, $probe::getEnvironment());
         self::assertTrue($probe::isDevelopment());
     }
 
@@ -122,7 +122,7 @@ final class EnvironmentTest extends TestCase
             }
         };
 
-        self::assertSame(Environment::ENV_PRODUCTION, $probe::getEnvironment());
+        self::assertSame(Environment::ENV_PROD, $probe::getEnvironment());
     }
 
     #[Test]
@@ -132,7 +132,7 @@ final class EnvironmentTest extends TestCase
     {
         define('PHPUNIT_TEST', true);
 
-        self::assertSame(Environment::ENV_TESTING, Environment::getEnvironment());
+        self::assertSame(Environment::ENV_TEST, Environment::getEnvironment());
         self::assertTrue(Environment::isTesting());
         self::assertFalse(Environment::isProduction());
         self::assertFalse(Environment::isDevelopment());

@@ -1,0 +1,354 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Kernel;
+
+use Closure;
+use Middag\Framework\Kernel\Container\KernelPasses;
+use Middag\Framework\Kernel\ContainerFactory;
+use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Fixture\Discovery\src\AbstractBaseService;
+use Middag\Framework\Tests\Fixture\Discovery\src\Billing\Entity\Invoice;
+use Middag\Framework\Tests\Fixture\Discovery\src\Contract\IgnoredService;
+use Middag\Framework\Tests\Fixture\Discovery\src\Domain\Model\Order;
+use Middag\Framework\Tests\Fixture\Discovery\src\Dto\WidgetDto;
+use Middag\Framework\Tests\Fixture\Discovery\src\FactoryOnlyService;
+use Middag\Framework\Tests\Fixture\Discovery\src\LabelService;
+use Middag\Framework\Tests\Fixture\Discovery\src\LazyReportService;
+use Middag\Framework\Tests\Fixture\Discovery\src\PlainThing;
+use Middag\Framework\Tests\Fixture\Discovery\src\WidgetFacade;
+use Middag\Framework\Tests\Fixture\Discovery\src\WidgetInterface;
+use Middag\Framework\Tests\Fixture\Discovery\src\WidgetService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ConfiguredService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\DevOnlyService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\EnglishGreeterService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ExcludedService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ExportInterface;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\FrozenClockService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\GreeterInterface;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\HostOwnedInterface;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\HostOwnedService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\MultiReportService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\NotInProductionService;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\PaymentGatewayInterface;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ReportInterface;
+use Middag\Framework\Tests\Fixture\DiscoveryRules\src\StripeGatewayService;
+use Middag\Framework\Tests\Fixture\DiscoveryUnwirable\src\MailerService;
+use Middag\Framework\Tests\Fixture\DiscoveryUnwirableExcluded\src\MailerService as ExcludedMailerService;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Exception\LogicException;
+use Symfony\Component\DependencyInjection\Exception\RuntimeException;
+
+/**
+ * Service discovery over Symfony's `FileLoader::registerClasses()`: the
+ * whole `src/` tree, the default and custom `exclude` globs, `#[Exclude]`,
+ * `#[When]`/`#[WhenNot]` with the framework environment, aliases, `#[Lazy]`,
+ * facades, `config/services.php` and the order against the host's own
+ * definitions.
+ *
+ * @internal
+ */
+#[CoversClass(ServiceDiscovery::class)]
+#[CoversClass(ContainerFactory::class)]
+final class ServiceDiscoveryTest extends TestCase
+{
+    private const string DISCOVERY = __DIR__ . '/../Fixture/Discovery';
+
+    private const string RULES = __DIR__ . '/../Fixture/DiscoveryRules';
+
+    private const string UNWIRABLE = __DIR__ . '/../Fixture/DiscoveryUnwirable';
+
+    private const string DISCOVERY_NS = 'Middag\Framework\Tests\Fixture\Discovery\src';
+
+    private const string RULES_NS = 'Middag\Framework\Tests\Fixture\DiscoveryRules\src';
+
+    private false|string $middagEnv = false;
+
+    private false|string $appEnv = false;
+
+    protected function setUp(): void
+    {
+        $this->middagEnv = getenv('MIDDAG_ENV');
+        $this->appEnv = getenv('APP_ENV');
+        putenv('APP_ENV');
+        putenv('MIDDAG_ENV=production');
+    }
+
+    protected function tearDown(): void
+    {
+        putenv($this->middagEnv === false ? 'MIDDAG_ENV' : 'MIDDAG_ENV=' . $this->middagEnv);
+        putenv($this->appEnv === false ? 'APP_ENV' : 'APP_ENV=' . $this->appEnv);
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
+    }
+
+    #[Test]
+    public function registersEveryClassOfTheResourceWithoutASuffixRule(): void
+    {
+        $container = $this->discover();
+
+        foreach ([WidgetService::class, PlainThing::class, IgnoredService::class, LazyReportService::class] as $class) {
+            self::assertTrue($container->hasDefinition($class), $class);
+            self::assertTrue($container->getDefinition($class)->isAutowired(), $class);
+            self::assertTrue($container->getDefinition($class)->isPublic(), $class . ' stays public until the container turns private');
+        }
+
+        self::assertFalse($this->isService($container, AbstractBaseService::class), 'an abstract class is not a service');
+    }
+
+    #[Test]
+    public function theDefaultExcludeSkipsEntityDtoAndDomainModelAtAnyDepth(): void
+    {
+        $container = $this->discover();
+
+        self::assertFalse($this->isService($container, WidgetDto::class));
+        self::assertFalse($this->isService($container, Invoice::class));
+        self::assertFalse($this->isService($container, Order::class));
+    }
+
+    #[Test]
+    public function aCustomExcludeReplacesTheDefault(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::DISCOVERY, self::DISCOVERY_NS, ['{Dto,Contract}']);
+
+        self::assertFalse($this->isService($container, WidgetDto::class));
+        self::assertFalse($this->isService($container, IgnoredService::class));
+        self::assertTrue($container->hasDefinition(Invoice::class), 'the default exclude no longer applies');
+    }
+
+    #[Test]
+    public function theExcludeAttributeSkipsAClass(): void
+    {
+        self::assertFalse($this->isService($this->discover(), FactoryOnlyService::class));
+
+        $rules = $this->discoverRules();
+        self::assertFalse($this->isService($rules, ExcludedService::class));
+        self::assertSame(HostOwnedService::class, (string) $rules->getAlias(HostOwnedInterface::class), 'an excluded class is not counted as an implementation');
+    }
+
+    #[Test]
+    public function whenProdRegistersOnlyInProd(): void
+    {
+        $prod = $this->discoverRules();
+        self::assertFalse($this->isService($prod, DevOnlyService::class));
+        self::assertFalse($this->isService($prod, NotInProductionService::class));
+        self::assertFalse($prod->has('gateway.sandbox'), 'an #[AsAlias] with "when: dev" is not created in prod');
+
+        putenv('MIDDAG_ENV=development');
+        self::assertSame(Environment::ENV_DEV, Environment::getEnvironment());
+
+        $dev = $this->discoverRules();
+        self::assertTrue($dev->hasDefinition(DevOnlyService::class));
+        self::assertTrue($dev->hasDefinition(NotInProductionService::class));
+        self::assertSame(StripeGatewayService::class, (string) $dev->getAlias('gateway.sandbox'));
+    }
+
+    #[Test]
+    public function singlyImplementedInterfacesAreAliasedAndAmbiguousOnesAreNot(): void
+    {
+        $container = $this->discover();
+        self::assertSame(WidgetService::class, (string) $container->getAlias(WidgetInterface::class));
+
+        $rules = $this->discoverRules();
+        self::assertSame(MultiReportService::class, (string) $rules->getAlias(ReportInterface::class));
+        self::assertSame(MultiReportService::class, (string) $rules->getAlias(ExportInterface::class));
+        self::assertTrue($rules->hasDefinition(EnglishGreeterService::class));
+        self::assertFalse($this->isService($rules, GreeterInterface::class), 'two implementations, no alias');
+    }
+
+    #[Test]
+    public function asAliasPicksAnImplementationAndReplacesAFrameworkDefault(): void
+    {
+        $container = $this->discoverRules();
+
+        $alias = $container->getAlias(PaymentGatewayInterface::class);
+        self::assertSame(StripeGatewayService::class, (string) $alias);
+        self::assertTrue($alias->isPublic());
+
+        FrameworkDefaults::register($container);
+        self::assertSame(FrozenClockService::class, (string) $container->getAlias(ClockInterface::class), 'the guarded default does not replace it');
+    }
+
+    #[Test]
+    public function lazy(): void
+    {
+        $container = $this->discover();
+        FrameworkDefaults::register($container);
+        $container->compile();
+
+        self::assertTrue($container->getDefinition(LazyReportService::class)->isLazy(), "Symfony's #[Lazy] is read by autoconfiguration");
+        self::assertFalse($container->getDefinition(WidgetService::class)->isLazy());
+    }
+
+    #[Test]
+    public function facadesAreCollectedAndNeverRegistered(): void
+    {
+        $container = new ContainerBuilder();
+        $facades = ServiceDiscovery::register($container, self::DISCOVERY, self::DISCOVERY_NS);
+
+        self::assertSame([WidgetFacade::class], $facades);
+        self::assertFalse($this->isService($container, WidgetFacade::class));
+
+        KernelPasses::register($container, $facades);
+        $container->compile();
+        AbstractFacade::setFacadeContainer($container);
+
+        self::assertSame('widget', WidgetFacade::name());
+    }
+
+    #[Test]
+    public function servicesFileWins(): void
+    {
+        $container = $this->discover();
+        $container->compile();
+
+        self::assertSame('from services.php', $container->get(LabelService::class)->label);
+    }
+
+    #[Test]
+    public function aHostDefinitionReplacesTheDiscoveredOne(): void
+    {
+        $bootstrap = $this->bootstrap(static function (ContainerBuilder $container): void {
+            $container->register(ConfiguredService::class, ConfiguredService::class)
+                ->setArguments(['host'])
+                ->setPublic(true);
+            $container->register(ClockInterface::class, NativeClock::class)->setPublic(true);
+        });
+
+        $container = (new ContainerFactory())->build($bootstrap, [], self::RULES, self::RULES_NS);
+
+        self::assertSame('host', $container->get(ConfiguredService::class)->label);
+        self::assertInstanceOf(NativeClock::class, $container->get(ClockInterface::class), 'the host binding replaces the #[AsAlias] one');
+    }
+
+    #[Test]
+    public function theContainerFactoryReadsTheNamespaceFromComposerJson(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap(), [], self::DISCOVERY);
+
+        self::assertInstanceOf(WidgetService::class, $container->get(WidgetInterface::class));
+    }
+
+    #[Test]
+    public function aProjectWithoutAPsr4EntryForSrcFailsWithHowToPassTheNamespace(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Pass the namespace to ContainerFactory::build() ($namespace)');
+
+        (new ContainerFactory())->build($this->bootstrap(), [], self::RULES);
+    }
+
+    #[Test]
+    public function aClassThatCannotBeAutowiredFailsTheCompileUntilItIsExcluded(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::UNWIRABLE, 'Middag\Framework\Tests\Fixture\DiscoveryUnwirable\src');
+
+        try {
+            $container->compile();
+            self::fail('a public discovered class that cannot be autowired must fail the compile');
+        } catch (RuntimeException $runtimeException) {
+            self::assertStringContainsString(MailerService::class, $runtimeException->getMessage());
+            self::assertStringContainsString('$dsn', $runtimeException->getMessage());
+        }
+
+        $excluded = new ContainerBuilder();
+        ServiceDiscovery::register($excluded, self::UNWIRABLE, 'Middag\Framework\Tests\Fixture\DiscoveryUnwirable\src', ['MailerService.php']);
+        $excluded->compile();
+
+        self::assertFalse($this->isService($excluded, MailerService::class));
+    }
+
+    #[Test]
+    public function aClassThatCannotBeAutowiredCompilesOnceMarkedWithExclude(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, __DIR__ . '/../Fixture/DiscoveryUnwirableExcluded', 'Middag\Framework\Tests\Fixture\DiscoveryUnwirableExcluded\src');
+        $container->compile();
+
+        self::assertFalse($container->has(ExcludedMailerService::class));
+    }
+
+    /**
+     * A discovered service: Symfony keeps an excluded class as an abstract
+     * definition tagged `container.excluded`, removed at compile.
+     */
+    private function isService(ContainerBuilder $container, string $id): bool
+    {
+        if ($container->hasAlias($id)) {
+            return true;
+        }
+
+        return $container->hasDefinition($id)
+            && !$container->getDefinition($id)->isAbstract()
+            && !$container->getDefinition($id)->hasTag('container.excluded');
+    }
+
+    private function discover(): ContainerBuilder
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::DISCOVERY, self::DISCOVERY_NS);
+
+        return $container;
+    }
+
+    private function discoverRules(): ContainerBuilder
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::RULES, self::RULES_NS);
+
+        return $container;
+    }
+
+    /**
+     * @param null|Closure(ContainerBuilder): void $configure
+     */
+    private function bootstrap(?Closure $configure = null): BootstrapInterface
+    {
+        return new readonly class($configure) implements BootstrapInterface {
+            public function __construct(private ?Closure $configure) {}
+
+            public function configure(ContainerBuilder $builder): void
+            {
+                if ($this->configure instanceof Closure) {
+                    ($this->configure)($builder);
+                }
+            }
+
+            public function platform(): string
+            {
+                return 'standalone';
+            }
+
+            public function getProjectRoot(): string
+            {
+                return '';
+            }
+
+            /** @return array<string, mixed> */
+            public function getOptions(): array
+            {
+                return [];
+            }
+        };
+    }
+}

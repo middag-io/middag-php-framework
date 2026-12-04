@@ -16,22 +16,22 @@
             "props": {
                 "label": "",
                 "required": false,
-                "visible_when": {
+                "visibleWhen": {
                     "field": "age",
                     "operator": "gte",
                     "value": "18"
                 },
-                "hidden_when": {
+                "hiddenWhen": {
                     "field": "age",
                     "operator": "empty",
                     "value": ""
                 },
-                "required_when": {
+                "requiredWhen": {
                     "field": "reason",
                     "operator": "matches",
                     "value": "^[a-z]+$"
                 },
-                "disabled_when": {
+                "disabledWhen": {
                     "field": "age",
                     "operator": "truthy",
                     "value": ""

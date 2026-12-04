@@ -193,20 +193,20 @@ Where 7.4 and 8.1 differ, and what the registrar does:
 
 | Clause | Test | State |
 |---|---|---|
-| Registrar: service, tags, three aliases, `RegisterListenersPass` type, autoconfiguration, on a bare `ContainerBuilder` | `tests/Kernel/Container/EventDispatcherRegistrarTest` | planned |
-| `#[AsEventListener]` and a subscriber receive an event dispatched through the compiled container | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`listeners`) | planned |
-| A listener typed on `ControllerEvent` is registered on `kernel.controller` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aliases`) | planned |
-| The registrar is idempotent and refuses a second dispatcher | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`guard`) | planned |
-| The dispatcher is public through the host-entry tag and nothing else | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`visibility`) | planned |
-| Same behaviour on the dumped container | `tests/Kernel/CachedContainerParityTest` (`event dispatcher`) | planned |
-| No deprecation on 8.1 and a working registrar on 7.4 | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`symfony lines`, run by the 7.4 and 8.1 matrix jobs) | planned |
-| `Kernel::dispatch()` contract: name defaults to the class, the same object is returned, `$eventName` is honoured, a stoppable event stops | `tests/Kernel/Event/KernelDispatchTest` | planned |
-| `resolve()` fails loudly and names the registrar | `tests/Kernel/Event/KernelDispatchTest` (`missing dispatcher`) | planned |
-| A listener exception reaches the caller unchanged | `tests/Kernel/Event/KernelDispatchTest` (`exceptions`) | planned |
-| `SignalDispatcherInterface` does not exist | `tests/Kernel/Event/SignalDispatcherAbsentTest` | planned |
+| Registrar: service, tags, three aliases, `RegisterListenersPass` type, autoconfiguration, on a bare `ContainerBuilder` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`theThreeAliasesResolveTheSameDispatcher`) | implemented |
+| `#[AsEventListener]` and a subscriber receive an event dispatched through the compiled container | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`anAsEventListenerAndASubscriberReceiveTheEventInPriorityOrder`) | implemented |
+| A listener typed on `ControllerEvent` is registered on `kernel.controller` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aListenerTypedOnAKernelEventClassIsRegisteredOnItsAlias`) | implemented |
+| The registrar is idempotent and refuses a second dispatcher | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aSecondRegistrationOnTheSameBuilderDoesNothing`, `anotherDispatcherIsRefused`) | implemented |
+| The dispatcher is public through the host-entry tag and nothing else | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`theDispatcherIsPublicThroughTheHostEntryTagAndNothingElse`) | implemented |
+| Same behaviour on the dumped container | `tests/Kernel/CachedContainerParityTest` (`theEventDispatcherAndItsListenersHoldOnTheDumpedContainer`) | implemented |
+| No deprecation on 8.1 and a working registrar on 7.4 | `tests/Kernel/Container/EventDispatcherRegistrarTest` and `tests/Kernel/Event/KernelDispatchTest`, run with `failOnDeprecation="true"` (`phpunit.xml`) by the CI matrix jobs on Symfony 7.4 (`check (PHP 8.3)`), 8.1 (`check (PHP 8.4, highest, Symfony 8.1)`) and the highest line | implemented |
+| `Kernel::dispatch()` contract: name defaults to the class, the same object is returned, `$eventName` is honoured, a stoppable event stops | `tests/Kernel/Event/KernelDispatchTest` (`dispatchReturnsTheSameEventObject`, `anExplicitEventNameIsHonoured`, `aStoppedEventSkipsTheLowerPriorityListeners`) | implemented |
+| `resolve()` fails loudly and names the registrar | `tests/Kernel/Event/KernelDispatchTest` (`withoutTheRegistrarDispatchFailsNamingIt`) | implemented |
+| A listener exception reaches the caller unchanged | `tests/Kernel/Event/KernelDispatchTest` (`aListenerExceptionReachesTheCallerUnwrapped`) | implemented |
+| `SignalDispatcherInterface` does not exist | `tests/Kernel/Event/SignalDispatcherAbsentTest` | implemented |
 | Messenger and Worker events go through the shared dispatcher | `tests/Bus/MessengerEventsSharedDispatcherTest` | planned |
-| The framework implements no `HostEventBridgeInterface` | `tests/Kernel/Event/HostEventBridgeContractTest` | planned |
-| Lower priority first, default 10, registration order inside a priority, every callback runs | `tests/Kernel/Manager/HookManagerGrammarTest` | planned |
+| The framework implements no `HostEventBridgeInterface` | `tests/Kernel/Event/HostEventBridgeContractTest` | implemented |
+| Lower priority first, default 10, registration order inside a priority, every callback runs | `tests/Kernel/Manager/HookManagerGrammarTest` | implemented |
 | Lower priority first for filters | `tests/Kernel/Manager/HookManagerTest` (`testApplyFiltersRunsLowerPriorityFirst`) | coded |
 | Per-instance hook registry | `tests/Kernel/Manager/HookManagerTest` (`testInstancesDoNotShareState`) | coded |
 | Callback exceptions are not swallowed | `tests/Kernel/Manager/HookManagerTest` (`testDoActionDoesNotSwallowCallbackExceptions`, `testApplyFiltersDoesNotSwallowCallbackExceptions`) | coded |

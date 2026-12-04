@@ -110,16 +110,23 @@ final class ContainerFactoryLifecycleTest extends TestCase
     }
 
     #[Test]
-    public function buildWithProjectRootRunsServiceDiscoveryAndBindsCoreServices(): void
+    public function buildBindsTheFrameworkDefaultsWithoutAProjectRoot(): void
     {
         $factory = new ContainerFactory();
 
-        // A non-null project root triggers ServiceProvider::register(), which
-        // registers the framework core bindings (SCAN_DIRS is empty on the base
-        // provider, so nothing is scanned — the core bindings are the signal).
-        $container = $factory->build($this->bootstrap(), [], sys_get_temp_dir());
+        $container = $factory->build($this->bootstrap());
 
         self::assertTrue($container->has(ClockInterface::class));
+    }
+
+    #[Test]
+    public function buildTracksNoResourcesBecauseTheContainerIsNotDumped(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap());
+
+        self::assertInstanceOf(ContainerBuilder::class, $container);
+        self::assertFalse($container->isTrackingResources());
+        self::assertSame([], $container->getResources());
     }
 
     #[Test]

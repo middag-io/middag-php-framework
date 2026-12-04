@@ -35,8 +35,8 @@ It depends on **`middag-io/ui`** (contract builders) and has **zero** dependency
 **INVARIANT (never violate):** the OSS framework **NEVER** imports proprietary code. The
 dependency only points down (proprietary → OSS). If something here needs governed domain
 infrastructure, **it is in the wrong place → it belongs to the proprietary layer**. The framework
-exposes only the generic pipe (e.g. the `Bus\Contract\SignalDispatcherInterface` contract stays;
-the governed implementation lives downstream).
+exposes only the generic pipe (e.g. typed events go through Symfony's dispatcher, wired by
+`Kernel\Container\EventDispatcherRegistrar`; a governed signal contract lives downstream).
 
 **Adapters** implement the bridge contracts; an adapter **never** imports proprietary code;
 governance runs first; the adapter delivers an opaque envelope.
@@ -69,7 +69,7 @@ is intentional. Each concern owns its own `Contract/` — there is **no** global
 | `Persistence/`   | `AbstractRepository`/`AbstractMapper` + the **immutable** QueryBuilder + the `Model` active record + `Page` (pagination). |
 | `Form/`          | `AbstractForm` + `FormValidator` + field types + the Inertia renderer (an impl of `Middag\Ui\Form\FormRendererInterface`)                                  |
 | `Http/`          | `HttpKernel` (PSR-15) + `StandaloneKernel` + Inertia (v3 protocol) + FormRequest + route middleware (`#[Middleware]`) + the auth gate (`#[Auth]` with rich `CapabilityRequirement`) |
-| `Kernel/`        | `ContainerFactory` (boot/DI) + `ServiceProvider`/loaders (auto-discovery) + `AbstractModule` + `AbstractFacade` + `HookManager` (per-instance)             |
+| `Kernel/`        | `ContainerFactory` (boot/DI) + `ServiceDiscovery` (Symfony `registerClasses()`) + `FrameworkDefaults` + `KernelPasses` (swap, visibility, `EventDispatcherRegistrar`) + `AbstractModule` + `AbstractFacade` + `HookManager` (per-instance) |
 | `Logging/`       | `LoggerFactory` (Monolog) per module/channel + `RotatingStreamHandler`                                                                                     |
 | `Observability/` | `ErrorReporterInterface` port (`NullErrorReporter`/`SentryErrorReporter`) + `ProfileCollectorInterface` profiling sink (single `bus`/`hook`/`query` timeline) |
 | `Mail/`          | `MailerInterface` port + `Mail`/`Address`/`Attachment` value objects (`cid:` embeds); OSS default `NullMailer`; adapters map onto the host sender          |

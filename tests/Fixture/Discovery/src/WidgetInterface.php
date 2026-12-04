@@ -14,7 +14,7 @@ namespace Middag\Framework\Tests\Fixture\Discovery\src;
 
 /**
  * Discovery fixture: a single project interface, aliased to its lone
- * implementation by ServiceProvider::registerInterfaceAliases().
+ * implementation by discovery.
  *
  * @internal
  */

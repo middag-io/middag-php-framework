@@ -41,7 +41,7 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
  * connection, a {@see MessageBusInterface}, and a {@see CommandWorker} that
  * drains it. Everything else a real product wants — repositories, an outbox,
  * lane naming, a strategy resolver — is deliberately NOT here: lane names and
- * a signal outbox are product knowledge that a downstream package layers on top
+ * an event outbox are product knowledge that a downstream package layers on top
  * of this class rather than reassembling a second bus.
  *
  * This is also why the framework has, and must keep having, **no `Adapter/`
@@ -83,7 +83,7 @@ final class StandaloneRuntime
 
     /**
      * @param PDO                               $pdo        the ONE open connection this process uses
-     * @param ContainerInterface                $services   resolves command handlers and signal consumers by class
+     * @param ContainerInterface                $services   resolves command handlers and event listeners by class
      *                                                      name; {@see ServiceMap} is enough for a small host
      * @param array<string, TransportInterface> $transports transport name => transport. Empty (the default) means
      *                                                      every message is handled synchronously, `#[AsMessage]`

@@ -23,7 +23,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 /**
  * Verifies the CSRF token on state-changing requests.
  *
- * Shares the current token as the Inertia `csrf_token` shared prop (so forms and
+ * Shares the current token as the Inertia `csrfToken` shared prop (so forms and
  * the JS client can echo it back), then — for unsafe methods (POST/PUT/PATCH/
  * DELETE) — requires a matching token in the `X-CSRF-Token` / `X-XSRF-TOKEN`
  * header or a `_token` body field, rejecting mismatches with 419. Safe methods
@@ -46,7 +46,7 @@ final readonly class VerifyCsrfMiddleware implements MiddlewareInterface
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        InertiaManager::share('csrf_token', $this->csrf->token());
+        InertiaManager::share('csrfToken', $this->csrf->token());
 
         if (in_array(strtoupper($request->getMethod()), self::UNSAFE_METHODS, true)
             && !$this->csrf->isValid($this->tokenFrom($request))) {

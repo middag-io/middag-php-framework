@@ -317,10 +317,10 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 
 | Clause | Test | State |
 |---|---|---|
-| Discovery by `registerClasses()`, `exclude` glob, `#[Exclude]`, `#[When('prod')]` | `tests/Kernel/ServiceDiscoveryTest` | planned |
-| `config/services.php` loads after discovery and its definitions win | `tests/Kernel/ServiceDiscoveryTest` (`servicesFileWins`) | planned |
-| Symfony's `#[Lazy]` honoured | `tests/Kernel/ServiceDiscoveryTest` (`lazy`) | planned |
-| `dev`/`test`/`prod`, the host table, unknown value never matches `#[When]` | `tests/Kernel/EnvironmentNamesTest` | planned |
+| Discovery by `registerClasses()`, `exclude` glob, `#[Exclude]`, `#[When('prod')]` | `tests/Kernel/ServiceDiscoveryTest` (`registersEveryClassOfTheResourceWithoutASuffixRule`, `theDefaultExcludeSkipsEntityDtoAndDomainModelAtAnyDepth`, `aCustomExcludeReplacesTheDefault`, `theExcludeAttributeSkipsAClass`, `whenProdRegistersOnlyInProd`, `aClassThatCannotBeAutowiredFailsTheCompileUntilItIsExcluded`) | implemented |
+| `config/services.php` loads after discovery and its definitions win | `tests/Kernel/ServiceDiscoveryTest` (`servicesFileWins`) | implemented |
+| Symfony's `#[Lazy]` honoured | `tests/Kernel/ServiceDiscoveryTest` (`lazy`) | implemented |
+| `dev`/`test`/`prod`, the host table, unknown value never matches `#[When]` | `tests/Kernel/EnvironmentNamesTest` | implemented |
 | Swap by facade and by id; built before keeps the original; built after receives the swapped instance | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aSwapReachesTheFacadeAndTheAccessById`, `aServiceBuiltBeforeTheSwapKeepsTheOriginal`, `aServiceBuiltAfterTheSwapReceivesTheFake`) | implemented |
 | A shared service built during the swap keeps it after the clear; the accessor is restored | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`aSharedServiceBuiltDuringTheSwapKeepsTheFakeAfterTheClear`) | implemented |
 | Swap reaches an action argument through `ServiceValueResolver`, with no framework value resolver | `tests/Kernel/Facade/AbstractFacadeSemanticsTest` (`actionArgument`) | planned |
@@ -343,12 +343,12 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | `ContainerFactory::reset()` clears and unbinds every slot it bound | `tests/Kernel/ContainerFactoryLifecycleTest` (`resetDiscardsTheContainerAndClearsTheDefaultFacadeSlot`) | implemented |
 | `flash()` throws `LogicException` without `RequestStack`, without a session or with a session that has no flash bag | `tests/Http/Controller/ControllerServiceSubscriberTest` (`flash`) | planned |
 | A listener, hook or handler collected by tag is not reached by a swap of its accessor | `tests/Kernel/Facade/FacadeSwapPassTest` (`aConsumerCollectedByTagIsNotReachedByASwap`) | implemented |
-| A host-built `ContainerBuilder` gets the same passes | `tests/Kernel/Container/KernelPassesTest` | planned |
+| A host-built `ContainerBuilder` gets the same passes | `tests/Kernel/Container/KernelPassesTest` (`aHostBuiltBuilderGetsTheSamePasses`) | implemented |
 | Dumped container resolves the same public ids as the in-memory one; file keyed by environment and debug; no resource tracking without a cache directory | `tests/Kernel/CachedContainerParityTest` | planned |
 | Controller base: subscribed ids only, `LogicException` without a container, `redirectToRoute()` throws on an unknown route | `tests/Http/Controller/ControllerServiceSubscriberTest`; `tests/Http/Controller/AbstractControllerTest` (`generateUrlAndRedirectToRouteThrowRouteNotFoundForAnUnknownName`) | implemented |
 | Module extension loaded without config; module compiler pass runs | `tests/Kernel/Module/ModuleCompositionTest` | planned |
 | A module pass at 11 that tags a controller and a recurring command is seen by the framework consumers; the same pass at 10 or at 0 is not | `tests/Kernel/Module/ModuleCompositionTest` (`modulePassPriorityWindow`) | planned |
-| An occupied slot whose new container has no logger, or whose logger throws, warns through the fallback and does not throw | `tests/Kernel/Facade/FacadeSlotTest` (`theWarningFallsBackWhenTheNewContainerHasNoLogger`) | planned |
+| An occupied slot whose new container has no logger, or whose logger throws, warns through the fallback and does not throw | `tests/Kernel/Facade/FacadeSlotTest` (`withoutALoggerTheWarningGoesToThePhpErrorLog`, `aFailingLoggerNeverStopsTheSwitch`) | implemented |
 
 ## Consumer impact
 

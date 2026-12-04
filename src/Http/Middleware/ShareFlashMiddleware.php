@@ -33,8 +33,10 @@ use Psr\Http\Server\RequestHandlerInterface;
  * half), and with controllers calling `flash()` / `redirectBack()`.
  *
  * The buckets reach the props as ui value objects: `flash` goes through
- * {@see FlashMessages::fromArray()} (keys outside success/error/info/warning
- * and non-string values are discarded), and `errors` is what
+ * {@see FlashMessages::fromArray()} as a list of messages per level, the
+ * {@see FlashBag} value of a level being a list of one message (keys outside
+ * success/error/info/warning and non-string values are discarded), and
+ * `errors` is what
  * {@see FlashBag::pullErrors()} returns: a {@see FormErrors}, or a
  * {@see FormErrorBags} when the failed request named an error bag
  * (`X-Inertia-Error-Bag`), in which case the client that sent the header
@@ -50,9 +52,29 @@ final readonly class ShareFlashMiddleware implements MiddlewareInterface
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        InertiaManager::share('flash', FlashMessages::fromArray($this->flash->pull()));
+        InertiaManager::share('flash', FlashMessages::fromArray($this->asLists($this->flash->pull())));
         InertiaManager::share('errors', $this->flash->pullErrors());
 
         return $handler->handle($request);
+    }
+
+    /**
+     * Each string value as a list of one message, the wire shape of a level.
+     *
+     * @param array<array-key, mixed> $flash
+     *
+     * @return array<string, list<string>>
+     */
+    private function asLists(array $flash): array
+    {
+        $lists = [];
+
+        foreach ($flash as $level => $message) {
+            if (is_string($level) && is_string($message)) {
+                $lists[$level] = [$message];
+            }
+        }
+
+        return $lists;
     }
 }

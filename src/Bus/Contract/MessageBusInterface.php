@@ -26,7 +26,7 @@ use Symfony\Component\Messenger\MessageBusInterface as SymfonyMessageBusInterfac
  * Note: this contract and {@see TransportInterface} are the *only* pair
  * allowed to `extends` Symfony Messenger directly, because async dispatch
  * routes through Symfony Messenger. Every other bridge contract
- * (e.g. {@see SignalDispatcherInterface}, the Translator) stays a pure MIDDAG
+ * (e.g. the Translator) stays a pure MIDDAG
  * contract with no host/library coupling.
  *
  * @api
