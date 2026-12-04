@@ -6,7 +6,7 @@ last-updated: 2026-12-04
 lang: en
 domains: [framework, bus]
 deciders: [leadership]
-decision: 'One Symfony Messenger bus assembled by definitions that mirror FrameworkBundle, handlers by #[AsMessageHandler], routing by #[AsMessage(transport:)], the Symfony Worker built by a framework factory with the official listeners plus one idle-stop listener, a serializer that keeps the payload contract, host tasks that never rethrow, and symfony/scheduler driven by #[RecurringCommand].'
+decision: 'One Symfony Messenger bus assembled by definitions that mirror FrameworkBundle, handlers by #[AsMessageHandler], routing by #[AsMessage(transport:)], the Symfony Worker built by a framework factory with the official listeners plus one idle-stop listener, a serializer that keeps the payload contract, host tasks that never rethrow except when the retry or failure send fails, and symfony/scheduler driven by #[RecurringCommand].'
 related: [FW-007, FW-012, FW-015, FW-017, FW-022, FW-023, FW-024, FW-025]
 enforced_by:
   mdgstan: []
@@ -228,21 +228,22 @@ A host (Moodle, WordPress) has its own queue and its own task runner. It plugs i
    - yields due messages and nothing else;
    - removes the message from the host queue on `ack()` and on `reject()`;
    - rejects an undecodable row itself, logs it with the transport name and row id, and does not yield it;
-   - never calls `exit` or throws out of `get()` for a row-level problem.
-3. **Host task base.** A task that carries one envelope (Moodle `adhoc_task`, an Action Scheduler action) runs `WorkerFactory::run()` over a receiver that yields that envelope once. **The task never rethrows.**
+   - never calls `exit` or throws out of `get()` for a row-level problem;
+   - when the retry or failure send throws, the row is not acked and becomes due again; the exception ends the tick.
+3. **Host task base.** A task that carries one envelope (Moodle `adhoc_task`, an Action Scheduler action) runs `WorkerFactory::run()` over a receiver that yields that envelope once. **The task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered.**
    - `UnrecoverableMessageHandlingException` (alone or inside `HandlerFailedException`): `SendFailedMessageToFailureTransportListener` sends the envelope to the failure transport, and the task completes.
    - `RecoverableMessageHandlingException`, or any exception the retry strategy accepts: `SendFailedMessageForRetryListener` sends the envelope to the host transport again with `DelayStamp` and `RedeliveryStamp` (a new task), the `Worker` acks the original, and the task completes.
    - An exception the strategy refuses, or one raised once `max_retries` is spent: failure transport, and the task completes.
-   - If the retry or the failure transport cannot be written (the plumbing itself throws), the base catches it, logs it at critical level with the message class and the transport message id, and completes. A rethrow would hand the message to the host's own retry, which is the double retry this design removes.
+   - If the retry or the failure transport cannot be written, the exception is not swallowed: it propagates as in Symfony's Worker, the original message is neither acked nor rejected, and it stays for redelivery. In a one-envelope host task that redelivery is the host's own retry of that task (the only case where the task rethrows), logged at critical level with the message class and the transport message id.
 
-   The host's own retry (the Moodle fail delay) therefore never fires and never duplicates Symfony's.
+   Outside that case, the host's own retry (the Moodle fail delay) never fires and never duplicates Symfony's.
 
 Both parts are proven by abstract test cases that the framework ships in its conformance kit (FW-024), in `Middag\Framework\Bus\Conformance`. Each has the factories a host fills in:
 
 | Kit class | Factories | Cases |
 |---|---|---|
 | `HostReceiverConformanceTestCase` | `createReceiver(): ReceiverInterface` over an empty host queue, `enqueue(Envelope $envelope, int $delayMs = 0): void`, `pendingCount(): int`, `insertUndecodableRow(): void` | drain and exit, a delayed message is not yielded early, retry through `WorkerFactory`, failure transport, poison row rejected and logged, `ack()` and `reject()` empty the queue |
-| `HostTaskFailureSemanticsConformanceTestCase` | `runTask(Envelope $envelope): void` (the host task over one envelope), `hostQueue(): list<Envelope>`, `failureTransport(): InMemoryTransport`, `retryStrategy(): RetryStrategyInterface` | the cases of the task base above: unrecoverable, recoverable, spent retries, plumbing failure; the task never throws |
+| `HostTaskFailureSemanticsConformanceTestCase` | `runTask(Envelope $envelope): void` (the host task over one envelope), `hostQueue(): list<Envelope>`, `failureTransport(): InMemoryTransport`, `retryStrategy(): RetryStrategyInterface` | the cases of the task base above: unrecoverable, recoverable, spent retries, plumbing failure: not acked, rethrown, redelivered; the task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered |
 
 The framework runs them against fixtures in `tests/Conformance/` (`HostReceiverDefaultsTest`, `HostTaskFailureSemanticsDefaultsTest`); Moodle and WordPress extend them.
 
@@ -413,7 +414,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | `#[AsCronTask]` and `#[AsPeriodicTask]` are refused in a host, and `transports` on them is refused with `CommandSerializer` | A host has no scheduler process, so the tag would never fire; the adapter fails at boot instead of dropping it. The serializer accepts only a command, and these attributes send a service call. |
 | `RecurringCommandPass` decorates a product's own provider of the same name | `AddScheduleMessengerPass` refuses two providers for one name. Decorating keeps the product's `#[AsSchedule]` class. |
 | `RecurringCommandCatalog` and `RecurringCommandDeclaration` | Symfony has no read API for the schedule of a host that does not run the scheduler. Moodle and WordPress project the catalog into their own task systems. |
-| Host tasks run a `Worker` per envelope and never rethrow | A rethrow lets the host retry on top of Symfony's retry. The only thing lost is a message whose retry or failure transport could not be written, which is logged at critical level. |
+| Host tasks run a `Worker` per envelope and never rethrow, except when the retry or failure send fails | A rethrow lets the host retry on top of Symfony's retry, so the task rethrows only when the retry or failure transport cannot be written. Then the original is neither acked nor rejected, as in Symfony's Worker, and the host's retry of that task redelivers it, logged at critical level. No message is lost. |
 | `DoctrineTransportFactory` takes the container's DBAL connection | A standalone host has one database connection, shared with the domain tables. The bridge's own factory needs a `Doctrine\Persistence\ConnectionRegistry`, and `doctrine/persistence` is only a dev requirement of the bridge (`composer.json:25` on 7.4, `:27` on 8.1). |
 | `ProfilingMiddleware` | `TraceableMiddleware` needs the Stopwatch and records into the debug toolbar, not into `ProfileCollectorInterface`. |
 | Definitions are plain code (`MessengerOptions`), not a config tree | The framework has no `Configuration` tree or bundle. The ids and the behaviour are FrameworkBundle's. |
@@ -444,7 +445,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | `ProfilingMiddleware` records the class and the duration, also when the handler throws | tests/Bus/ProfilingMiddlewareTest | coded |
 | `doctrine://` DSN built over the shared DBAL connection, tagged only when the packages exist | tests/Bus/Transport/DoctrineTransportFactoryTest (case `tagsTheFactoryOnlyWhenThePackagesExist`) | planned |
 | Host receiver drains and exits, retries and uses the failure transport (a `ListableReceiverInterface` registered under the alias the run uses), rejects a poison row | tests/Conformance/HostReceiverDefaultsTest | planned |
-| Host task never rethrows: unrecoverable goes to the failure transport, recoverable is resent with `DelayStamp` and `RedeliveryStamp`, the task completes in every case | tests/Conformance/HostTaskFailureSemanticsDefaultsTest | planned |
+| Host task never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered: unrecoverable goes to the failure transport, recoverable is resent with `DelayStamp` and `RedeliveryStamp`, a failing retry or failure send is not acked, rethrown and redelivered | tests/Conformance/HostTaskFailureSemanticsDefaultsTest | planned |
 | Cron form dispatches the command at 03:00 on a `MockClock`; frequency form dispatches every hour; the catalog tells them apart | tests/Bus/RecurringCommandTest | planned |
 | Constructor validation, named arguments, missing required argument, invalid cron, decoration of an existing provider, provider id `middag.recurring_commands.<name>`, `#[RecurringCommand]` and `#[AsCronTask]` in one schedule | tests/Bus/RecurringCommandPassTest | planned |
 | Catalog read API, `createCommand()`, `frequencySeconds()` for fixed and calendar intervals, `hasCron()` | tests/Bus/RecurringCommandCatalogTest | planned |
@@ -457,7 +458,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 
 **middag-io/moodle**
 - Provides the host transport over `adhoc_task` as a Symfony `TransportInterface` and registers it as `messenger.transport.<name>`; `send()` maps `DelayStamp` to the next run time.
-- Provides the task base. It runs `WorkerFactory::run()` over a one-envelope receiver, never rethrows, and extends `HostTaskFailureSemanticsConformanceTestCase` and `HostReceiverConformanceTestCase`.
+- Provides the task base. It runs `WorkerFactory::run()` over a one-envelope receiver, never rethrows, except when the retry or failure send fails, where the original stays unacknowledged and is redelivered, and extends `HostTaskFailureSemanticsConformanceTestCase` and `HostReceiverConformanceTestCase`.
 - Maps `RecurringCommandCatalog` to the task rows that the plugin's hand-written `db/tasks.php` returns. No `db/*.php` file is generated, a declaration it cannot express throws when the row is built, and each task fires `$declaration->createCommand()` on the bus. It throws at boot when the container holds a `scheduler.task` tag.
 - Provides a durable failure transport (`ListableReceiverInterface`) and names it in `MessengerOptions::$failureTransport`.
 - Calls `MessengerDefinitions::register()` (which calls `MessengerAutoconfiguration::register()`), `MessengerConfigurator::configure()` and `KernelPasses::register()` on the builder it already owns. The Moodle database transport is not used: the host refuses `doctrine://`.
