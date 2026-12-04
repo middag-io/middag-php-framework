@@ -80,7 +80,7 @@ final class ControllerLifecycleListener
         $instance->preHandle();
     }
 
-    #[AsEventListener(event: KernelEvents::FINISH_REQUEST)]
+    #[AsEventListener(event: KernelEvents::FINISH_REQUEST, priority: 0)]
     public function restore(FinishRequestEvent $event): void
     {
         $request = $event->getRequest();

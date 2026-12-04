@@ -84,8 +84,11 @@ final class RedactingLoggerTest extends TestCase
     public function theTraceOfTheExceptionAndOfEachPreviousLosesItsArguments(): void
     {
         $exception = $this->failWith('ARGVAL-first');
-        self::assertStringContainsString('ARGVAL-first', $exception->getTraceAsString(), 'precondition: the trace has the argument');
-        self::assertStringContainsString('ARGVAL-prev', (string) $exception->getPrevious()?->getTraceAsString());
+        // The precondition reads the frames, not the trace string: a production
+        // php.ini sets zend.exception_string_param_max_len to 0, which prints
+        // every string argument as '...'.
+        self::assertContains('ARGVAL-first', $this->argumentsOf($exception), 'precondition: the trace has the argument');
+        self::assertContains('ARGVAL-prev', $this->argumentsOf($exception->getPrevious()));
 
         $inner = $this->collector();
         (new RedactingLogger($inner, new DefaultSecretRedactor()))->critical('boom', ['exception' => $exception]);
@@ -131,6 +134,30 @@ final class RedactingLoggerTest extends TestCase
         (new RedactingLogger(null, new DefaultSecretRedactor()))->error('dropped', ['password' => 'x']);
 
         $this->expectNotToPerformAssertions();
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function argumentsOf(?Throwable $throwable): array
+    {
+        if (!$throwable instanceof Throwable) {
+            return [];
+        }
+
+        $arguments = [];
+
+        foreach ($throwable->getTrace() as $frame) {
+            foreach ($frame['args'] ?? [] as $argument) {
+                $arguments[] = $argument;
+            }
+        }
+
+        if ([] === $arguments) {
+            self::markTestSkipped('zend.exception_ignore_args is on: the trace carries no argument to redact.');
+        }
+
+        return $arguments;
     }
 
     private function failWith(string $argument): RuntimeException
