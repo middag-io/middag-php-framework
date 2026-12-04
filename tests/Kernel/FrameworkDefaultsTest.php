@@ -16,6 +16,7 @@ use DateTimeImmutable;
 use Middag\Framework\Bus\Contract\MessageBusInterface;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
@@ -102,15 +103,34 @@ final class FrameworkDefaultsTest extends TestCase
     }
 
     #[Test]
-    public function theHostLoggerIsTaggedAsAHostEntry(): void
+    public function aHostLoggerBoundByAliasIsReadableByIdAfterTheCompile(): void
     {
         $container = new ContainerBuilder();
         $container->register('app.logger', NullLogger::class);
         $container->setAlias(LoggerInterface::class, 'app.logger');
 
         FrameworkDefaults::register($container);
+        KernelPasses::register($container);
+        $container->compile();
 
-        self::assertTrue($container->getDefinition('app.logger')->hasTag(HostVisibilityPass::HOST_ENTRY_TAG));
+        self::assertTrue($container->has(LoggerInterface::class), 'the slot warning reads the logger by id');
+        self::assertInstanceOf(NullLogger::class, $container->get(LoggerInterface::class));
+    }
+
+    #[Test]
+    public function aHostLoggerDefinitionIsAHostEntryReadableByIdAfterTheCompile(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(LoggerInterface::class, NullLogger::class);
+
+        FrameworkDefaults::register($container);
+
+        self::assertTrue($container->getDefinition(LoggerInterface::class)->hasTag(HostVisibilityPass::HOST_ENTRY_TAG));
+
+        KernelPasses::register($container);
+        $container->compile();
+
+        self::assertTrue($container->has(LoggerInterface::class));
     }
 
     #[Test]

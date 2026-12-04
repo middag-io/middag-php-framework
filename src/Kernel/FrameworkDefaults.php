@@ -141,16 +141,25 @@ final class FrameworkDefaults
     }
 
     /**
-     * Tag the host's PSR-3 logger `middag.host_entry`: code outside the
-     * container (the facade slot warning) reads it by id.
+     * Make the host's PSR-3 logger readable by `LoggerInterface::class`: code
+     * outside the container (the facade slot warning) reads it by that id.
+     * A definition gets the `middag.host_entry` tag; an alias is published
+     * itself, because Symfony removes a private alias at compile and a tag on
+     * its target would publish only the target id.
      */
     private static function tagHostEntries(ContainerBuilder $container): void
     {
-        if (!$container->has(LoggerInterface::class)) {
+        if ($container->hasAlias(LoggerInterface::class)) {
+            $container->getAlias(LoggerInterface::class)->setPublic(true);
+
             return;
         }
 
-        $definition = $container->findDefinition(LoggerInterface::class);
+        if (!$container->hasDefinition(LoggerInterface::class)) {
+            return;
+        }
+
+        $definition = $container->getDefinition(LoggerInterface::class);
 
         if (!$definition->hasTag(HostVisibilityPass::HOST_ENTRY_TAG)) {
             $definition->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
@@ -164,7 +173,8 @@ final class FrameworkDefaults
      * The concrete validator/renderer classes are @internal; binding them here
      * (each guarded) keeps the host composition root free of internal type
      * references while leaving every binding overridable — register your own
-     * before discovery to substitute a different render target.
+     * in the host's `configure()` (which runs before the defaults) to
+     * substitute a different render target.
      */
     private static function registerFormDefaults(ContainerBuilder $container): void
     {
@@ -188,7 +198,7 @@ final class FrameworkDefaults
         }
 
         // The @api contract every AbstractForm constructor takes; a host that
-        // bound its own validator before discovery keeps it.
+        // bound its own validator in configure() keeps it.
         if (!$container->has(FormValidatorInterface::class)) {
             $container->setAlias(FormValidatorInterface::class, FormValidator::class)
                 ->setPublic(true);
@@ -309,8 +319,8 @@ final class FrameworkDefaults
      * its own `#[EntityType]` (or `EntityTypeInterface`) classes and have the
      * entity picker resolve them.
      *
-     * The registry sits in an ignored discovery domain, so it is bound here
-     * explicitly. Guarded — an adapter/core that owns its own registry wins.
+     * The registry is framework code, outside any product's discovery, so it
+     * is bound here explicitly. Guarded — an adapter/core that owns its own registry wins.
      */
     private static function registerPersistenceDefaults(ContainerBuilder $container): void
     {
