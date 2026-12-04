@@ -15,12 +15,16 @@ namespace Middag\Framework\Kernel;
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
+use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Persistence\Model;
+use Middag\Framework\Persistence\OwnsModelSlot;
 use Psr\Container\ContainerInterface;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\LazyProxy\Instantiator\LazyServiceInstantiator;
@@ -67,8 +71,16 @@ final class ContainerFactory
 
     private readonly BootFailurePolicyInterface $failurePolicy;
 
+    /**
+     * @param null|BootFailurePolicyInterface $failurePolicy the policy for a module that fails to boot
+     * @param class-string<Model>             $modelSlot     the Model slot of the product: its `ProductModel` (a class that
+     *                                                       uses {@see OwnsModelSlot}), whose event dispatcher
+     *                                                       {@see self::build()} sets; the default is the standalone
+     *                                                       slot of `Model` itself
+     */
     public function __construct(
         ?BootFailurePolicyInterface $failurePolicy = null,
+        private readonly string $modelSlot = Model::class,
     ) {
         $this->failurePolicy = $failurePolicy ?? new BootRethrowFailurePolicy();
     }
@@ -134,6 +146,19 @@ final class ContainerFactory
 
         AbstractFacade::setFacadeContainer($container);
 
+        // Model events are delivered by the container's own dispatcher, set
+        // on the product's slot after the compile and before any module boots.
+        // The alias by type is private (EventDispatcherRegistrar keeps the
+        // dispatcher the one public entry), so the public service id is read
+        // through the registrar's constant and checked by type.
+        if ($container->has(EventDispatcherRegistrar::SERVICE_ID)) {
+            $dispatcher = $container->get(EventDispatcherRegistrar::SERVICE_ID);
+
+            if ($dispatcher instanceof EventDispatcherInterface) {
+                $this->modelSlot::setEventDispatcher($dispatcher);
+            }
+        }
+
         $this->container = $container;
         $this->built = true;
 
@@ -192,6 +217,13 @@ final class ContainerFactory
     public function reset(): void
     {
         InertiaFactory::bindRequestStack(null);
+
+        // Unset the slot only when it still holds this container's dispatcher.
+        if ($this->container?->has(EventDispatcherRegistrar::SERVICE_ID) === true
+            && $this->modelSlot::getEventDispatcher() === $this->container->get(EventDispatcherRegistrar::SERVICE_ID)) {
+            $this->modelSlot::unsetEventDispatcher();
+        }
+
         $this->container = null;
         $this->synthetics = [];
         $this->built = false;
