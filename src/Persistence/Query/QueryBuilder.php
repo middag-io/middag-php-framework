@@ -1162,10 +1162,35 @@ final class QueryBuilder implements QueryBuilderInterface
 
     /**
      * A validated dotted path with each segment quoted by the dialect; a `*`
-     * segment stays bare (`*`, `table.*`).
+     * segment stays bare (`*`, `table.*`). When the qualifier is a known table
+     * of the query (the base table or an un-aliased joined table, by logical
+     * name) it is written as the dialect writes the table, so a qualified
+     * column matches FROM and JOIN under a prefix; an alias stays as written.
      */
     private function wrapPath(SqlDialectInterface $dialect, string $path): string
     {
+        $segments = explode('.', $path);
+        $last = array_pop($segments);
+        $qualifier = implode('.', $segments);
+
+        $wrapped = $segments !== [] && in_array($qualifier, $this->knownTables(), true)
+            ? $this->quoteSegments($dialect, $dialect->table($qualifier))
+            : $this->quoteSegments($dialect, $qualifier);
+
+        $last = $last === '*' ? '*' : $dialect->quoteIdentifier($last);
+
+        return $wrapped === '' ? $last : $wrapped . '.' . $last;
+    }
+
+    /**
+     * Each dotted segment quoted by the dialect; `*` stays bare.
+     */
+    private function quoteSegments(SqlDialectInterface $dialect, string $path): string
+    {
+        if ($path === '') {
+            return '';
+        }
+
         return implode('.', array_map(
             static fn (string $segment): string => $segment === '*' ? '*' : $dialect->quoteIdentifier($segment),
             explode('.', $path),
@@ -1173,11 +1198,30 @@ final class QueryBuilder implements QueryBuilderInterface
     }
 
     /**
+     * Logical names a qualified column may use: the base table and every
+     * joined table that has no alias (an aliased table is only reachable by its
+     * alias).
+     *
+     * @return list<string>
+     */
+    private function knownTables(): array
+    {
+        $tables = [$this->table];
+        foreach ($this->joins as $join) {
+            if (!isset($join['alias'])) {
+                $tables[] = $join['table'];
+            }
+        }
+
+        return $tables;
+    }
+
+    /**
      * A table name as the dialect writes it, each dotted segment quoted.
      */
     private function wrapTable(SqlDialectInterface $dialect, string $logicalName): string
     {
-        return $this->wrapPath($dialect, $dialect->table($logicalName));
+        return $this->quoteSegments($dialect, $dialect->table($logicalName));
     }
 
     /**
@@ -1371,7 +1415,12 @@ final class QueryBuilder implements QueryBuilderInterface
             throw new LogicException('Nested where must hold a QueryBuilder.');
         }
 
-        [$body, $bindings] = $nested->compileWheresBody($dialect);
+        // The group only holds wheres; it resolves qualifiers against the
+        // joins of the query it sits in.
+        $scoped = clone $nested;
+        $scoped->joins = $this->joins;
+
+        [$body, $bindings] = $scoped->compileWheresBody($dialect);
 
         return ['(' . $body . ')', $bindings];
     }
