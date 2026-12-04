@@ -17,10 +17,8 @@ use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
-use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
-use Middag\Framework\Kernel\Facade\HookFacade;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
@@ -32,13 +30,14 @@ use Throwable;
  *
  * Builds the Symfony DI container through a multi-phase process:
  * 1. Register synthetic service placeholders.
- * 2. Configure via platform-specific BootstrapInterface.
- * 3. Auto-discover services via ServiceProvider.
- * 4. Compile the container (freeze the dependency graph).
- * 5. Inject synthetic instances (platform globals available only at runtime).
- * 6. Wire facades via {@see AbstractFacade::setFacadeContainer()}.
+ * 2. Discover the product's services with {@see ServiceDiscovery}.
+ * 3. Configure via platform-specific BootstrapInterface (its definitions win).
+ * 4. Register the guarded {@see FrameworkDefaults} and the framework passes.
+ * 5. Compile the container (freeze the dependency graph).
+ * 6. Inject synthetic instances (platform globals available only at runtime).
+ * 7. Wire facades via {@see AbstractFacade::setFacadeContainer()}.
  *
- * Phases 1-6 run inside {@see self::build()}. Booting modules is a separate
+ * Phases 1-7 run inside {@see self::build()}. Booting modules is a separate
  * step: {@see self::bootModules()} runs each {@see ModuleInterface::boot()}
  * under the configured {@see BootFailurePolicyInterface}.
  *
@@ -76,16 +75,19 @@ final class ContainerFactory
     /**
      * Build and return the compiled container.
      *
-     * Ordering: register synthetic placeholders, run {@see BootstrapInterface::configure()},
-     * auto-discover services via {@see ServiceProvider} (when $projectRoot is set), then
-     * compile() to freeze the graph. Only AFTER compile() are the registered synthetic
+     * Ordering: register synthetic placeholders, discover services via
+     * {@see ServiceDiscovery} (when $projectRoot is set), run
+     * {@see BootstrapInterface::configure()} (a definition it makes replaces a
+     * discovered one), register {@see FrameworkDefaults} and
+     * {@see KernelPasses}, then compile() to freeze the graph. Only AFTER compile() are the registered synthetic
      * instances injected, followed by {@see AbstractFacade::setFacadeContainer()}.
      * Booting modules is NOT part of build — call {@see self::bootModules()} separately
      * once the returned container is wired.
      *
      * @param BootstrapInterface         $bootstrap            Platform-specific bootstrap configuration
      * @param array<string, null|string> $syntheticDefinitions Service IDs to declare as synthetic (injected post-compile)
-     * @param null|string                $projectRoot          Base path for service discovery
+     * @param null|string                $projectRoot          Base path for service discovery (the directory that holds src/)
+     * @param null|string                $namespace            PSR-4 prefix of {$projectRoot}/src; read from its composer.json when null
      *
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
      */
@@ -93,6 +95,7 @@ final class ContainerFactory
         BootstrapInterface $bootstrap,
         array $syntheticDefinitions = [],
         ?string $projectRoot = null,
+        ?string $namespace = null,
     ): SymfonyContainerInterface {
         $container = new ContainerBuilder();
 
@@ -102,13 +105,21 @@ final class ContainerFactory
         $container->setProxyInstantiator(new LazyServiceInstantiator());
 
         $this->registerSyntheticDefinitions($container, $syntheticDefinitions);
-        $bootstrap->configure($container);
+
+        $facades = [];
 
         if ($projectRoot !== null) {
-            ServiceProvider::register($container, $projectRoot);
+            $facades = ServiceDiscovery::register(
+                $container,
+                $projectRoot,
+                $namespace ?? ServiceDiscovery::namespaceFromComposer($projectRoot),
+            );
         }
 
-        KernelPasses::register($container, $container->has(HookManagerInterface::class) ? [HookFacade::class] : []);
+        $bootstrap->configure($container);
+        $facades = [...$facades, ...FrameworkDefaults::register($container)];
+
+        KernelPasses::register($container, $facades);
 
         $container->compile();
 

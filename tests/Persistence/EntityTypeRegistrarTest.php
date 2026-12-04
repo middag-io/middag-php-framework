@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence;
 
-use Middag\Framework\Kernel\ServiceProvider;
+use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\DefaultEntityType;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
@@ -34,7 +34,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 #[CoversClass(EntityTypeRegistrar::class)]
 #[CoversClass(DefaultEntityType::class)]
 #[CoversClass(EntityTypeRegistry::class)]
-#[CoversClass(ServiceProvider::class)]
+#[CoversClass(FrameworkDefaults::class)]
 final class EntityTypeRegistrarTest extends TestCase
 {
     public function testRegistersAttributeAndInterfaceTypesSkippingOthers(): void
@@ -77,7 +77,7 @@ final class EntityTypeRegistrarTest extends TestCase
     public function testWiredContainerResolvesRegistrarAndRegistry(): void
     {
         $container = new ContainerBuilder();
-        ServiceProvider::register($container, __DIR__);
+        FrameworkDefaults::register($container);
         $container->compile();
 
         self::assertInstanceOf(EntityTypeRegistrar::class, $container->get(EntityTypeRegistrar::class));

@@ -1,0 +1,189 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Kernel;
+
+use Middag\Framework\Kernel\Contract\FacadeInterface;
+use Middag\Framework\Logging\Attribute\LogChannel;
+use Middag\Framework\Shared\Util\Environment;
+use ReflectionClass;
+use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Exception\LogicException;
+use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
+use Symfony\Contracts\Service\ServiceSubscriberInterface;
+
+/**
+ * Registers a product's classes as services, the way Symfony's resource
+ * loader does: `FileLoader::registerClasses()` over one prototype definition,
+ * with autowiring and autoconfiguration on.
+ *
+ * - Every class under the resource becomes a service, except the paths the
+ *   `exclude` globs match and the classes marked with Symfony's `#[Exclude]`,
+ *   or with a `#[When]`/`#[WhenNot]` that does not match the framework
+ *   {@see Environment} (`dev`, `test` or `prod`).
+ * - A project interface that exactly one discovered class implements is
+ *   aliased to it; `#[AsAlias]` works as in Symfony.
+ * - Symfony's `#[Lazy]`, `#[Autowire]`, `#[Target]`, `#[AsDecorator]` and the
+ *   other DI attributes are read by Symfony's compiler passes.
+ * - A class that cannot be autowired fails the compile with Symfony's message.
+ *   Exclude it with `#[Exclude]` or with an `exclude` glob.
+ * - Facade classes are not services: discovery collects them and returns the
+ *   list, which the caller hands to `KernelPasses::register()`.
+ * - When the project has `config/services.php`, it is loaded after discovery,
+ *   so its explicit definitions win over discovered ones.
+ *
+ * Discovery runs before the host's own definitions: a definition registered
+ * later for the same id replaces the discovered one, as in Symfony.
+ *
+ * Discovered services stay public until the container turns private by
+ * default.
+ *
+ * @api
+ */
+final class ServiceDiscovery
+{
+    /**
+     * Globs, relative to the resource directory, that never become services.
+     *
+     * @var list<string>
+     */
+    public const array DEFAULT_EXCLUDE = [
+        '{Entity,Dto,Domain/Model}',
+        '**/{Entity,Dto,Domain/Model}',
+    ];
+
+    /** Tag on a discovered definition whose class declares `#[LogChannel]`. */
+    public const string LOG_CHANNEL_TAG = 'middag.log_channel';
+
+    /**
+     * Discover the classes under `{$projectRoot}/src`, then load
+     * `{$projectRoot}/config/services.php` when it exists.
+     *
+     * @param string       $projectRoot the directory that holds `src/`
+     * @param string       $namespace   the PSR-4 prefix of `src/`, with or without the trailing `\`
+     * @param list<string> $exclude     globs relative to `src/`
+     *
+     * @return list<class-string<FacadeInterface>> the facade classes found, for `KernelPasses::register()`
+     */
+    public static function register(
+        ContainerBuilder $container,
+        string $projectRoot,
+        string $namespace,
+        array $exclude = self::DEFAULT_EXCLUDE,
+    ): array {
+        $projectRoot = rtrim($projectRoot, '/');
+        $resource = $projectRoot . '/src';
+
+        if (!is_dir($resource)) {
+            throw new LogicException(sprintf('Service discovery needs a "src/" directory under the project root "%s".', $projectRoot));
+        }
+
+        $namespace = rtrim($namespace, '\\') . '\\';
+        $loader = new PhpFileLoader($container, new FileLocator($projectRoot), Environment::getEnvironment());
+
+        $container->registerForAutoconfiguration(ServiceSubscriberInterface::class)
+            ->addTag('container.service_subscriber');
+
+        $prototype = (new Definition())
+            ->setAutowired(true)
+            ->setAutoconfigured(true)
+            ->setPublic(true);
+
+        $before = array_fill_keys(array_keys($container->getDefinitions()), true);
+
+        $loader->registerClasses(
+            $prototype,
+            $namespace,
+            $resource . '/',
+            array_map(static fn (string $glob): string => $resource . '/' . $glob, $exclude),
+        );
+        $loader->registerAliasesForSinglyImplementedInterfaces();
+
+        $facades = self::collect($container, $before);
+
+        $servicesFile = $projectRoot . '/config/services.php';
+
+        if (is_file($servicesFile)) {
+            $loader->load($servicesFile);
+        }
+
+        return $facades;
+    }
+
+    /**
+     * Read the PSR-4 prefix that `{$projectRoot}/composer.json` maps to `src/`.
+     *
+     * @throws LogicException when the file has no such mapping
+     */
+    public static function namespaceFromComposer(string $projectRoot): string
+    {
+        $file = rtrim($projectRoot, '/') . '/composer.json';
+        $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $psr4 = is_array($data) ? ($data['autoload']['psr-4'] ?? []) : [];
+
+        foreach (is_array($psr4) ? $psr4 : [] as $prefix => $paths) {
+            foreach ((array) $paths as $path) {
+                if (is_string($path) && rtrim($path, '/') === 'src') {
+                    return (string) $prefix;
+                }
+            }
+        }
+
+        throw new LogicException(sprintf(
+            'Cannot find the namespace of "%s/src": "%s" has no autoload.psr-4 entry for "src/". Pass the namespace to ContainerFactory::build() ($namespace) or to ServiceDiscovery::register().',
+            rtrim($projectRoot, '/'),
+            $file,
+        ));
+    }
+
+    /**
+     * Take facade classes out of the discovered definitions and tag the ones
+     * that declare a log channel.
+     *
+     * @param array<string, true> $before ids defined before discovery
+     *
+     * @return list<class-string<FacadeInterface>>
+     */
+    private static function collect(ContainerBuilder $container, array $before): array
+    {
+        $facades = [];
+
+        foreach ($container->getDefinitions() as $id => $definition) {
+            if (isset($before[$id]) || str_starts_with($id, '.') || $definition->isAbstract() || $definition->hasErrors()) {
+                continue;
+            }
+
+            $class = $definition->getClass();
+
+            if ($class === null || !class_exists($class)) {
+                continue;
+            }
+
+            if (is_subclass_of($class, FacadeInterface::class)) {
+                $container->removeDefinition($id);
+                $facades[] = $class;
+
+                continue;
+            }
+
+            if ((new ReflectionClass($class))->getAttributes(LogChannel::class) !== []) {
+                $definition->addTag(self::LOG_CHANNEL_TAG);
+            }
+        }
+
+        sort($facades);
+
+        return $facades;
+    }
+}

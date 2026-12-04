@@ -18,7 +18,7 @@ use Middag\Framework\Bus\MessageBus;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Transport\InMemoryTransport;
 use Middag\Framework\Bus\Transport\TransportLocator;
-use Middag\Framework\Kernel\ServiceProvider;
+use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommand;
 use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommandHandler;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
@@ -31,14 +31,13 @@ use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
 use Symfony\Component\Messenger\Middleware\StackInterface;
 
 /**
- * The framework wires a working MessageBus at boot (ServiceProvider core
- * bindings): a plain command runs synchronously, while a command marked
+ * The framework wires a working MessageBus at boot (FrameworkDefaults): a plain command runs synchronously, while a command marked
  * Symfony's #[AsMessage('async')] is routed to the default async transport
  * via an empty-map SendersLocator (the attribute, not config, decides).
  *
  * @internal
  */
-#[CoversClass(ServiceProvider::class)]
+#[CoversClass(FrameworkDefaults::class)]
 #[CoversClass(MessageBusFactory::class)]
 #[CoversClass(TransportLocator::class)]
 #[CoversClass(MessageBus::class)]
@@ -89,9 +88,7 @@ final class BusDefaultsTest extends TestCase
     private function boot(): ContainerBuilder
     {
         $container = new ContainerBuilder();
-        // Base ServiceProvider has no SCAN_DIRS, so this only runs the core
-        // bindings (incl. the bus defaults under test). $basePath is unused here.
-        ServiceProvider::register($container, __DIR__);
+        FrameworkDefaults::register($container);
 
         // Convention handlers: {Command}Handler resolved from the container.
         $container->register(RecordCommand::class . 'Handler', RecordCommandHandler::class)->setPublic(true);

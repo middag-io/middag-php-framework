@@ -122,9 +122,10 @@ final class EnvironmentNamesTest extends TestCase
     {
         putenv('MIDDAG_ENV=bogus');
 
-        self::assertFalse(DiscoveryConditions::matches('bogus', Environment::getEnvironment()));
-        self::assertFalse(DiscoveryConditions::matches('qa', 'prod'));
-        self::assertTrue(DiscoveryConditions::matches('production', Environment::getEnvironment()));
+        self::assertSame('prod', Environment::getEnvironment(), 'an unknown value runs as prod');
+        self::assertNull(DiscoveryConditions::normalize('bogus'), 'discovery never maps it to a name');
+        self::assertNull(DiscoveryConditions::normalize('qa'));
+        self::assertSame('prod', DiscoveryConditions::normalize('production'));
     }
 
     private function restore(string $name, false|string $value): void

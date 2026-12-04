@@ -12,12 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Fixture\Discovery\src;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 /**
- * Discovery fixture: a `Service` suffix but with a non-public constructor
- * (static-factory pattern), so shouldRegister() rejects it.
+ * Discovery fixture: a static factory cannot be autowired, so the class
+ * carries `#[Exclude]`.
  *
  * @internal
  */
+#[Exclude]
 final class FactoryOnlyService
 {
     private function __construct() {}

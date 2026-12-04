@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Logging;
 
-use Middag\Framework\Kernel\ServiceProvider;
+use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Logging\Attribute\LogChannel;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
@@ -37,7 +37,7 @@ use Symfony\Component\DependencyInjection\Definition;
  */
 #[CoversClass(LogChannelBinder::class)]
 #[CoversClass(LogChannel::class)]
-#[CoversClass(ServiceProvider::class)]
+#[CoversClass(FrameworkDefaults::class)]
 final class LogChannelBinderTest extends TestCase
 {
     public function testBindsTheChannelLoggerDeclaredByTheAttribute(): void
@@ -78,7 +78,7 @@ final class LogChannelBinderTest extends TestCase
     public function testWiredContainerBindsLoggingDefaults(): void
     {
         $container = new ContainerBuilder();
-        ServiceProvider::register($container, __DIR__);
+        FrameworkDefaults::register($container);
         $container->compile();
 
         self::assertInstanceOf(LoggerFactory::class, $container->get(LoggerFactory::class));

@@ -218,7 +218,7 @@ final readonly class RouteLoader implements RouteLoaderInterface
      *
      * The tokenizer is deliberate: discovered controllers live in module and
      * extension trees with their own PSR-4 roots, so a path→namespace convention
-     * (as in ServiceProvider) does not generalize. Interfaces, traits and enums
+     * (as in a suffix rule) does not generalize. Interfaces, traits and enums
      * are ignored — only a `class` declaration yields an FQCN. Anonymous
      * classes (`new class`) and the `::class` constant are skipped.
      *

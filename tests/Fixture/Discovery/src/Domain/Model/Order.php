@@ -10,11 +10,14 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Fixture\Discovery\src;
+namespace Middag\Framework\Tests\Fixture\Discovery\src\Domain\Model;
 
 /**
- * Discovery fixture: the `Dto` ignore-suffix wins over any register match.
+ * Discovery fixture: `Domain/Model` is excluded by default.
  *
  * @internal
  */
-final class WidgetDto {}
+final readonly class Order
+{
+    public function __construct(public int $id) {}
+}

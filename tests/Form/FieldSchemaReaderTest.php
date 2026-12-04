@@ -17,7 +17,7 @@ use Middag\Framework\Form\Attribute\Field;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
-use Middag\Framework\Kernel\ServiceProvider;
+use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Tests\Form\Fixture\ProfileDto;
 use Middag\Framework\Tests\Form\Fixture\StatusDto;
 use Middag\Ui\Form\FieldDefinition;
@@ -37,7 +37,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  */
 #[CoversClass(FieldSchemaReader::class)]
 #[CoversClass(Field::class)]
-#[CoversClass(ServiceProvider::class)]
+#[CoversClass(FrameworkDefaults::class)]
 final class FieldSchemaReaderTest extends TestCase
 {
     public function testBuildsSchemaFromAnnotatedProperties(): void
@@ -77,7 +77,7 @@ final class FieldSchemaReaderTest extends TestCase
     public function testWiredContainerResolvesTheReader(): void
     {
         $container = new ContainerBuilder();
-        ServiceProvider::register($container, __DIR__);
+        FrameworkDefaults::register($container);
         $container->compile();
 
         self::assertInstanceOf(FieldSchemaReader::class, $container->get(FieldSchemaReader::class));

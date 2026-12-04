@@ -17,7 +17,7 @@ use Middag\Framework\Bus\Attribute\Schedule;
 use Middag\Framework\Bus\Schedule\CronFieldMatcher;
 use Middag\Framework\Bus\Schedule\ScheduleReader;
 use Middag\Framework\Bus\Schedule\ScheduleRunner;
-use Middag\Framework\Kernel\ServiceProvider;
+use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Logging\CleanLogsCommand;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Schedule\Fixture\AlwaysScheduledCommand;
@@ -37,7 +37,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 #[CoversClass(CronFieldMatcher::class)]
 #[CoversClass(ScheduleReader::class)]
 #[CoversClass(ScheduleRunner::class)]
-#[CoversClass(ServiceProvider::class)]
+#[CoversClass(FrameworkDefaults::class)]
 final class ScheduleSupportTest extends TestCase
 {
     public function testWildcardAndRandomAlwaysMatch(): void
@@ -157,7 +157,7 @@ final class ScheduleSupportTest extends TestCase
     public function testWiredContainerResolvesScheduleRunner(): void
     {
         $container = new ContainerBuilder();
-        ServiceProvider::register($container, __DIR__);
+        FrameworkDefaults::register($container);
         $container->compile();
 
         self::assertInstanceOf(ScheduleRunner::class, $container->get(ScheduleRunner::class));
