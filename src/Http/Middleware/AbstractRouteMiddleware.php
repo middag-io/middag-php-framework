@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Middleware;
 
-use Middag\Framework\Http\Contract\TwoPhaseRouteMiddlewareInterface;
+use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -22,7 +22,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @api
  */
-abstract class AbstractRouteMiddleware implements TwoPhaseRouteMiddlewareInterface
+abstract class AbstractRouteMiddleware implements RouteMiddlewareInterface
 {
     public function before(Request $request): ?Response
     {

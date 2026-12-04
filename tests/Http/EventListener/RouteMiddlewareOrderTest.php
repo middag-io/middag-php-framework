@@ -16,7 +16,7 @@ use ArrayObject;
 use Closure;
 use LogicException;
 use Middag\Framework\Http\Attribute\Middleware;
-use Middag\Framework\Http\Contract\TwoPhaseRouteMiddlewareInterface;
+use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\EventListener\RefuseController;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\Middleware\AbstractRouteMiddleware;
@@ -214,13 +214,13 @@ final class RouteMiddlewareOrderTest extends TestCase
         $request->attributes->set('_middleware', ['bad']);
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(TwoPhaseRouteMiddlewareInterface::class);
+        $this->expectExceptionMessage(RouteMiddlewareInterface::class);
 
         $listener->before($this->controllerEvent($request));
     }
 
     /**
-     * @param array<string, TwoPhaseRouteMiddlewareInterface> $services the locator content; the keys are the `_middleware` route default, in order
+     * @param array<string, RouteMiddlewareInterface> $services the locator content; the keys are the `_middleware` route default, in order
      */
     private function dispatch(array $services, ?Closure $action = null): Response
     {
@@ -228,7 +228,7 @@ final class RouteMiddlewareOrderTest extends TestCase
         $factories = [];
 
         foreach ($services as $id => $service) {
-            $factories[$id] = function () use ($id, $service): TwoPhaseRouteMiddlewareInterface {
+            $factories[$id] = function () use ($id, $service): RouteMiddlewareInterface {
                 $this->log->append('construct:' . $id);
 
                 return $service;
@@ -259,7 +259,7 @@ final class RouteMiddlewareOrderTest extends TestCase
         return $builder->build()->handle(Request::create('/x'), HttpKernelInterface::MAIN_REQUEST, true);
     }
 
-    private function middleware(string $name, ?Response $refuse = null): TwoPhaseRouteMiddlewareInterface
+    private function middleware(string $name, ?Response $refuse = null): RouteMiddlewareInterface
     {
         return new class($name, $refuse, $this->log) extends AbstractRouteMiddleware {
             /**
