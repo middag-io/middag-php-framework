@@ -282,13 +282,61 @@ jobs:
           MIDDAG_TEST_PASSWORD: middag
         run: vendor/bin/phpunit tests/Database tests/Persistence tests/Conformance/ConnectionDialectDefaultsTest.php
 
+  # The README quickstart, executed: bin/readme-hello-world.php writes the
+  # marked blocks (composer.json, src/HelloController.php, public/index.php)
+  # into a fresh project, Composer installs this checkout through a path
+  # repository (versioned as a 2.0 release candidate, so the README's
+  # ^2.0@RC constraint resolves), and PHP's built-in server must answer
+  # GET / with 200 and the body the README promises.
+  readme-hello-world:
+    name: readme hello world
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the library
+        uses: middag-io/actions/php-library-check@php-library-check-v1
+        with:
+          php-version: "8.3"
+          php-extensions: curl, intl, mbstring, pdo
+          static-checks: "false"
+          test-script: ""
+          audit-blocking-severities: critical, high
+
+      - name: Run the README hello world
+        run: |
+          set -eu
+          project="$RUNNER_TEMP/hello"
+          php bin/readme-hello-world.php README.md "$project"
+          cd "$project"
+          composer config repositories.framework "{\"type\":\"path\",\"url\":\"$GITHUB_WORKSPACE\",\"options\":{\"symlink\":true,\"versions\":{\"middag-io/framework\":\"2.0.0-rc.999\"}}}"
+          composer install --no-interaction --no-progress
+          php -S 127.0.0.1:8000 public/index.php > "$RUNNER_TEMP/server.log" 2>&1 &
+          for attempt in $(seq 1 50); do
+            curl -s -o /dev/null http://127.0.0.1:8000/ && break
+            sleep 0.2
+          done
+          status=$(curl -s -o "$RUNNER_TEMP/body.txt" -w '%{http_code}' http://127.0.0.1:8000/)
+          body=$(cat "$RUNNER_TEMP/body.txt")
+          echo "GET / -> ${status}: ${body}"
+          if [ "$status" != "200" ] || [ "$body" != "Hello, world!" ]; then
+            cat "$RUNNER_TEMP/server.log"
+            exit 1
+          fi
+
   # One stable check name for the branch rules: it fails if any job above
   # failed or was cancelled, so the rules do not list each PHP version of the
   # matrix. A skipped job does not fail it.
   ci-required:
     name: CI required
     if: always()
-    needs: [php-library-check, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest]
+    needs: [php-library-check, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, readme-hello-world]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
