@@ -306,6 +306,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Request\ExpectsJson`
 - `Middag\Framework\Http\Routing\ActionAttributeReader`
+- `Middag\Framework\Http\Routing\ActionPath`
 - `Middag\Framework\Http\Routing\Conformance\RouterSignatureConformanceTestCase`
 - `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
@@ -323,6 +324,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase`
 - `Middag\Framework\Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase`
 - `Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase`
+- `Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface`
 - `Middag\Framework\Http\Security\CsrfTokenShareListener`
 - `Middag\Framework\Http\Security\CsrfTokenVerifierFactory`
 - `Middag\Framework\Http\Security\CsrfTokenVerifierInterface`
@@ -1137,6 +1139,14 @@ the decision: an anonymous caller gets "login required", never a capability
 error, and then CSRF is the third check of the same function (see
 [CSRF](#csrf)). `AccessRequirementReader` is the only code that reads `#[Auth]`
 and `#[Csrf]`.
+
+A host binds `Http\Security\Contract\HostLoginPolicyInterface` when its own
+settings can require a login on a route the gate grants (a site that forces
+login everywhere) or keep the page to return to in its own store:
+`RouteAccessListener` asks `loginRequired()` on every granted request and calls
+`rememberTarget()` instead of `TargetPath::save()`. Without it nothing changes.
+`Http\Routing\ActionPath`, the effective path the attribute readers walk, is
+public for a host that reads its own attributes.
 
 **#1. With an authenticator bound, a route without `#[Auth]` requires login.**
 `#[Auth(login: false)]` in the body of the concrete controller declares a route

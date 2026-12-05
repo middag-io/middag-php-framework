@@ -403,6 +403,7 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | The route report lists the routes whose access changes | tests/Http/Console/RoutesAccessCommandTest (changedListsRoutesWithDefaultSource) | implemented |
 | The report has a `csrf` column and `--strict` prints the exempt routes | tests/Http/Console/RoutesAccessCommandTest (theCsrfColumnIsCheckedExemptOrNone, strictPrintsTheExemptRoutesAndDoesNotFailForThem) | implemented |
 | The conformance kit passes on the standalone ports (`Http\Security\Conformance\AccessConformanceTestCase`, FW-024) | tests/Conformance/AccessDefaultsTest | implemented |
+| A bound `HostLoginPolicyInterface` is asked on every granted request; `loginRequired()` true answers as `LoginRequired`; `rememberTarget()` replaces `TargetPath::save()`; without it nothing changes | tests/Http/EventListener/HostLoginPolicyTest | coded |
 | The kit is autoloadable, not in `autoload-dev` | tests/Architecture/ConformanceKitLayoutTest (FW-024) | implemented |
 | The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | implemented |
 

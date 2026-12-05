@@ -19,6 +19,7 @@ use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Security\TargetPath;
 use Middag\Framework\Tests\Http\Fixture\AccessMatrixController;
@@ -247,7 +248,7 @@ final class RouteAccessListenerTest extends TestCase
             $types[] = $type->getName();
         }
 
-        self::assertSame([AccessGate::class, AccessRequirementReader::class, AuthenticatorInterface::class, 'string', LoggerInterface::class], $types);
+        self::assertSame([AccessGate::class, AccessRequirementReader::class, AuthenticatorInterface::class, 'string', LoggerInterface::class, HostLoginPolicyInterface::class], $types);
         self::assertNotContains(ContainerInterface::class, $types);
 
         // The container never reaches the listener: no property holds one.

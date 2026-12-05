@@ -20,9 +20,10 @@ use ReflectionMethod;
  * The effective path of an action: the declarations of the executed method on
  * the concrete class, its ancestors and their traits, and the class lineage.
  * PHP does not inherit attributes, so the readers of `#[Auth]` and
- * `#[Middleware]` walk this path themselves.
+ * `#[Middleware]` walk this path themselves, and so can a host that reads its
+ * own attributes on the same path.
  *
- * @internal
+ * @api
  */
 final class ActionPath
 {

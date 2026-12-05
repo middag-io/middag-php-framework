@@ -45,6 +45,7 @@ use Middag\Framework\Http\Routing\RequestContextHolder;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Http\Session\FlashedErrors;
@@ -576,6 +577,7 @@ final readonly class HttpKernelFactory
             new Reference(AuthenticatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             '%middag.auth_challenge%',
             new Reference(self::ERROR_LOGGER_ID),
+            new Reference(HostLoginPolicyInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
         self::listener($container, 'middag.listener.route_middleware', RouteMiddlewareListener::class, [
             new Reference(RouteMiddlewareLocatorPass::LOCATOR_ID),
