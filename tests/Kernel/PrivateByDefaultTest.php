@@ -67,6 +67,35 @@ final class PrivateByDefaultTest extends TestCase
 
     private const string NAMESPACE = 'Middag\Framework\Tests\Fixture\PrivateDefaults\src';
 
+    /**
+     * Every public id of the dumped standalone container, sorted: the host
+     * entries, the listed ids, the facade accessors, the controller and the
+     * container itself. Any other public id is a regression.
+     *
+     * @var list<string>
+     */
+    private const array PUBLIC_IDS = [
+        'Middag\\Framework\\Bus\\Schedule\\RecurringCommandCatalog',
+        'Middag\\Framework\\Http\\Contract\\ResponseEmitterInterface',
+        HookManagerInterface::class,
+        'Middag\\Framework\\Logging\\LoggerFactory',
+        GreetingInterface::class,
+        ProbeController::class,
+        'Symfony\\Component\\HttpFoundation\\RequestStack',
+        HttpKernelInterface::class,
+        'event_dispatcher',
+        'http_kernel',
+        'messenger.bus.default',
+        'middag.command.routes_access',
+        'middag.facade_swaps',
+        'middag.hook_register_locator',
+        'middag.session',
+        'middag.worker_factory',
+        'request_stack',
+        'service_container',
+        'validator',
+    ];
+
     private ContainerFactory $factory;
 
     private string $cacheDirectory;
@@ -205,6 +234,21 @@ final class PrivateByDefaultTest extends TestCase
         sort($discovered);
 
         self::assertSame([GreetingInterface::class, ProbeController::class], $discovered);
+    }
+
+    #[Test]
+    public function theDumpedStandaloneContainerListsExactlyTheExpectedPublicIds(): void
+    {
+        $container = $this->container();
+        self::assertInstanceOf(Container::class, $container);
+
+        $public = array_values(array_filter(
+            $container->getServiceIds(),
+            static fn (string $id): bool => !str_starts_with($id, '.'),
+        ));
+        sort($public);
+
+        self::assertSame(self::PUBLIC_IDS, $public, 'a framework default or a discovered service became public');
     }
 
     #[Test]
