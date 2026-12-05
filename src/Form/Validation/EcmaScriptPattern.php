@@ -78,6 +78,33 @@ final class EcmaScriptPattern
      */
     public static function toPcre(string $pattern, bool $unicode = false): ?string
     {
+        try {
+            return self::translate($pattern, $unicode);
+        } catch (PatternRefusal) {
+            return null;
+        }
+    }
+
+    /**
+     * The reason {@see self::toPcre()} refuses a pattern, naming the construct
+     * that failed, or null when the pattern is translated.
+     */
+    public static function refusal(string $pattern, bool $unicode = false): ?string
+    {
+        try {
+            self::translate($pattern, $unicode);
+        } catch (PatternRefusal $patternRefusal) {
+            return $patternRefusal->getMessage();
+        }
+
+        return null;
+    }
+
+    /**
+     * @throws PatternRefusal
+     */
+    private static function translate(string $pattern, bool $unicode): string
+    {
         $out = '';
         $length = strlen($pattern);
         $inClass = false;
@@ -95,10 +122,6 @@ final class EcmaScriptPattern
             if ($char === '\\') {
                 $kind = in_array(substr($pattern, $i + 1, 1), ['b', 'B'], true) ? 'assert' : 'atom';
                 $escape = self::translateEscape($pattern, $i, $inClass, $unicode, $groups);
-
-                if ($escape === null) {
-                    return null;
-                }
 
                 $out .= $escape;
                 $previous = $kind;
@@ -133,10 +156,6 @@ final class EcmaScriptPattern
                     } elseif ($unicode) {
                         $class = self::translateClassSet($pattern, $i, $groups);
 
-                        if ($class === null) {
-                            return null;
-                        }
-
                         $out .= $class;
                     } else {
                         $inClass = true;
@@ -154,7 +173,7 @@ final class EcmaScriptPattern
                     $next = substr($pattern, $i + 1, 1);
 
                     if ($next === '*') {
-                        return null;
+                        throw new PatternRefusal('the PCRE verb "(*"');
                     }
 
                     $open[] = $next === '?' && preg_match('/\G\?(?:=|!|<=|<!)/', $pattern, $m, 0, $i + 1) === 1;
@@ -163,7 +182,7 @@ final class EcmaScriptPattern
                     if ($next === '?') {
                         // Only (?: (?= (?! (?<= (?<! and (?<name> exist in ECMAScript.
                         if (preg_match('/\G\?(?::|=|!|<[=!A-Za-z_$])/', $pattern, $m, 0, $i + 1) !== 1) {
-                            return null;
+                            throw new PatternRefusal(sprintf('the group syntax "(%s" (inline flags, atomic groups and other PCRE-only groups)', substr($pattern, $i + 1, 2)));
                         }
 
                         $out .= '(?';
@@ -179,7 +198,7 @@ final class EcmaScriptPattern
                 case ')':
                     if ($unicode) {
                         if ($open === []) {
-                            return null;
+                            throw new PatternRefusal('an unmatched ")"');
                         }
 
                         $previous = array_pop($open) ? 'look' : 'atom';
@@ -207,7 +226,7 @@ final class EcmaScriptPattern
                 case '?':
                     // A quantifier followed by "+" is possessive in PCRE and a syntax error in ECMAScript.
                     if (substr($pattern, $i + 1, 1) === '+') {
-                        return null;
+                        throw new PatternRefusal(sprintf('the possessive quantifier "%s+"', $char));
                     }
 
                     if ($unicode) {
@@ -221,7 +240,7 @@ final class EcmaScriptPattern
 
                         // Only an atom takes a quantifier: not a quantifier, an assertion, a lookaround or nothing.
                         if ($previous !== 'atom') {
-                            return null;
+                            throw new PatternRefusal(sprintf('the quantifier "%s" that follows a quantifier, an assertion, a lookaround or nothing', $char));
                         }
 
                         $previous = 'quant';
@@ -246,14 +265,14 @@ final class EcmaScriptPattern
                 case '{':
                     if ($unicode) {
                         if ($previous !== 'atom') {
-                            return null;
+                            throw new PatternRefusal('the "{" that does not follow an atom');
                         }
 
                         $previous = 'quant';
 
                         // Under "u"/"v" a brace is only ever a quantifier: {n}, {n,} or {n,m}.
                         if (preg_match('/\G\{[0-9]+(?:,[0-9]*)?\}/', $pattern, $m, 0, $i) !== 1) {
-                            return null;
+                            throw new PatternRefusal('the "{" that is not a quantifier ({n}, {n,} or {n,m})');
                         }
 
                         $out .= $m[0];
@@ -269,7 +288,7 @@ final class EcmaScriptPattern
                 case '}':
                 case ']':
                     if ($unicode) {
-                        return null;
+                        throw new PatternRefusal(sprintf('the unescaped "%s"', $char));
                     }
 
                     $out .= $char;
@@ -282,20 +301,30 @@ final class EcmaScriptPattern
             }
         }
 
-        return $inClass || ($unicode && $open !== []) ? null : $out;
+        if ($inClass) {
+            throw new PatternRefusal('the unclosed character class "["');
+        }
+
+        if ($unicode && $open !== []) {
+            throw new PatternRefusal('the unclosed group "("');
+        }
+
+        return $out;
     }
 
     /**
      * Translate the escape sequence that starts at `$i` (the backslash),
-     * advancing `$i` to its last byte, or return null when ECMAScript and PCRE
+     * advancing `$i` to its last byte, or refuse it when ECMAScript and PCRE
      * read it differently and it has no translation.
      *
      * @param null|array{int, array<string, int>, list<int>} $groups the capture group count, the group numbers by name and the numbers of the groups inside a repeated group (Unicode mode only)
+     *
+     * @throws PatternRefusal
      */
-    private static function translateEscape(string $pattern, int &$i, bool $inClass, bool $unicode, ?array $groups = null): ?string
+    private static function translateEscape(string $pattern, int &$i, bool $inClass, bool $unicode, ?array $groups = null): string
     {
         if ($i + 1 >= strlen($pattern)) {
-            return null;
+            throw new PatternRefusal('the trailing backslash');
         }
 
         $char = $pattern[++$i];
@@ -308,7 +337,7 @@ final class EcmaScriptPattern
             case 'b':
             case 'B':
                 if ($inClass && $unicode && $char === 'B') {
-                    return null;
+                    throw new PatternRefusal('the escape "\B" inside a character class');
                 }
 
                 return '\\' . $char;
@@ -325,18 +354,26 @@ final class EcmaScriptPattern
 
             case 'S':
                 // A negated set has no equivalent inside a PCRE class (a class translates it itself).
-                return $inClass ? null : '[^' . self::JS_WHITESPACE . ']';
+                if ($inClass) {
+                    throw new PatternRefusal('the escape "\S" inside a character class');
+                }
+
+                return '[^' . self::JS_WHITESPACE . ']';
 
             case 'v':
                 return '\x{0B}';
 
             case '0':
                 // "\0" followed by a digit is a legacy octal escape.
-                return preg_match('/\G[0-9]/', $pattern, $m, 0, $i + 1) === 1 ? null : '\x{0}';
+                if (preg_match('/\G[0-9]/', $pattern, $m, 0, $i + 1) === 1) {
+                    throw new PatternRefusal(sprintf('the legacy octal escape "\0%s"', $m[0]));
+                }
+
+                return '\x{0}';
 
             case 'c':
                 if (preg_match('/\G[A-Za-z]/', $pattern, $m, 0, $i + 1) !== 1) {
-                    return null;
+                    throw new PatternRefusal('the control escape "\c" without a letter');
                 }
 
                 ++$i;
@@ -345,7 +382,7 @@ final class EcmaScriptPattern
 
             case 'x':
                 if (preg_match('/\G[0-9A-Fa-f]{2}/', $pattern, $m, 0, $i + 1) !== 1) {
-                    return null;
+                    throw new PatternRefusal('the hexadecimal escape "\x" without two hex digits');
                 }
 
                 $i += 2;
@@ -355,7 +392,11 @@ final class EcmaScriptPattern
             case 'p':
             case 'P':
                 // Unicode property escapes exist only under "u"/"v"; without them "\p" is an identity escape.
-                return $unicode ? self::translateProperty($pattern, $i, $char === 'P') : null;
+                if (!$unicode) {
+                    throw new PatternRefusal(sprintf('the property escape "\%s" (valid only under the v flag)', $char));
+                }
+
+                return self::translateProperty($pattern, $i, $char === 'P');
 
             case 'u':
                 return self::translateUnicodeEscape($pattern, $i, $unicode);
@@ -364,12 +405,16 @@ final class EcmaScriptPattern
                 // A named back reference, "\k<name>", reads the same in PCRE.
                 if ($groups !== null) {
                     // Under "u"/"v" the name must exist (and a class cannot hold one).
-                    if ($inClass || preg_match('/\G<([^>]*)>/', $pattern, $m, 0, $i + 1) !== 1 || !isset($groups[1][$m[1]])) {
-                        return null;
+                    if ($inClass) {
+                        throw new PatternRefusal('the named back reference "\k" inside a character class');
+                    }
+
+                    if (preg_match('/\G<([^>]*)>/', $pattern, $m, 0, $i + 1) !== 1 || !isset($groups[1][$m[1]])) {
+                        throw new PatternRefusal(sprintf('the back reference "\k" to a group that does not exist (%s)', preg_match('/\G<[^>]*>/', $pattern, $n, 0, $i + 1) === 1 ? $n[0] : 'no name'));
                     }
 
                     if (in_array($groups[1][$m[1]], $groups[2], true)) {
-                        return null;
+                        throw new PatternRefusal(sprintf('the back reference "\k<%s>" to a group inside a repeated group', $m[1]));
                     }
 
                     $i += strlen($m[0]);
@@ -378,7 +423,11 @@ final class EcmaScriptPattern
                     return '(?(<' . $m[1] . '>)\k<' . $m[1] . '>)';
                 }
 
-                return substr($pattern, $i + 1, 1) === '<' ? '\k' : null;
+                if (substr($pattern, $i + 1, 1) !== '<') {
+                    throw new PatternRefusal('the escape "\k" without a group name');
+                }
+
+                return '\k';
         }
 
         if ($char >= '1' && $char <= '9') {
@@ -390,8 +439,16 @@ final class EcmaScriptPattern
             preg_match('/\G[0-9]*/', $pattern, $m, 0, $i + 1);
             $number = (int) ($char . $m[0]);
 
-            if ($inClass || $number > $groups[0] || in_array($number, $groups[2], true)) {
-                return null;
+            if ($inClass) {
+                throw new PatternRefusal(sprintf('the back reference "\%d" inside a character class', $number));
+            }
+
+            if ($number > $groups[0]) {
+                throw new PatternRefusal(sprintf('the back reference "\%d" to a group that does not exist', $number));
+            }
+
+            if (in_array($number, $groups[2], true)) {
+                throw new PatternRefusal(sprintf('the back reference "\%d" to a group inside a repeated group', $number));
             }
 
             $i += strlen($m[0]);
@@ -404,7 +461,7 @@ final class EcmaScriptPattern
         // or an ECMAScript legacy identity escape: neither is supported.
         // (Checked as ASCII: ctype_alnum() follows the locale.)
         if (preg_match('/[A-Za-z0-9]/', $char) === 1) {
-            return null;
+            throw new PatternRefusal(sprintf('the escape "\%s" (PCRE-only, or a legacy identity escape)', $char));
         }
 
         if ($unicode) {
@@ -412,7 +469,11 @@ final class EcmaScriptPattern
             // in a class also the reserved punctuators and "-".
             $allowed = '^$\.*+?()[]{}|/' . ($inClass ? '&-!#%,:;<=>@`~' : '');
 
-            return str_contains($allowed, $char) ? '\\' . $char : null;
+            if (!str_contains($allowed, $char)) {
+                throw new PatternRefusal(sprintf('the identity escape "\%s" (only a syntax character can be escaped)', $char));
+            }
+
+            return '\\' . $char;
         }
 
         // An escaped syntax character (or "/", or a non-ASCII byte) is literal in both.
@@ -478,7 +539,7 @@ final class EcmaScriptPattern
 
     /**
      * Translate a character class under the `v` flag (with `$i` on the "["),
-     * advancing `$i` to its "]", or return null when the browser would reject
+     * advancing `$i` to its "]", or refuse it when the browser would reject
      * it or it uses class-set syntax with no translation (nested classes,
      * `&&`, `--`, `\q{}`).
      *
@@ -487,8 +548,10 @@ final class EcmaScriptPattern
      * class: the same alternation behind a negative lookahead).
      *
      * @param null|array{int, array<string, int>, list<int>} $groups
+     *
+     * @throws PatternRefusal
      */
-    private static function translateClassSet(string $pattern, int &$i, ?array $groups): ?string
+    private static function translateClassSet(string $pattern, int &$i, ?array $groups): string
     {
         $length = strlen($pattern);
         $j = $i + 1;
@@ -502,10 +565,6 @@ final class EcmaScriptPattern
 
         while ($j < $length && $pattern[$j] !== ']') {
             $first = self::translateClassAtom($pattern, $j, $groups);
-
-            if ($first === null) {
-                return null;
-            }
 
             if (substr($pattern, $j, 1) !== '-') {
                 if ($first[2] !== null) {
@@ -522,14 +581,14 @@ final class EcmaScriptPattern
             $last = $j < $length ? self::translateClassAtom($pattern, $j, $groups) : null;
 
             if ($last === null || !$first[1] || !$last[1]) {
-                return null;
+                throw new PatternRefusal('the range in a character class whose end is missing or is not a single character (an edge "-", "--" or a set such as "\d" as an end)');
             }
 
             $items .= $first[0] . '-' . $last[0];
         }
 
         if ($j >= $length) {
-            return null;
+            throw new PatternRefusal('the unclosed character class "["');
         }
 
         $i = $j;
@@ -556,9 +615,11 @@ final class EcmaScriptPattern
      *
      * @param null|array{int, array<string, int>, list<int>} $groups
      *
-     * @return null|array{string, bool, null|string}
+     * @return array{string, bool, null|string}
+     *
+     * @throws PatternRefusal
      */
-    private static function translateClassAtom(string $pattern, int &$j, ?array $groups): ?array
+    private static function translateClassAtom(string $pattern, int &$j, ?array $groups): array
     {
         $char = $pattern[$j];
 
@@ -573,10 +634,6 @@ final class EcmaScriptPattern
 
             $escape = self::translateEscape($pattern, $j, true, true, $groups);
 
-            if ($escape === null) {
-                return null;
-            }
-
             ++$j;
 
             return [$escape, !in_array($letter, ['d', 'D', 'w', 'W', 's', 'p', 'P'], true), null];
@@ -584,12 +641,12 @@ final class EcmaScriptPattern
 
         // Syntax characters need an escape in a class, and "-" only joins a range.
         if (str_contains('()[]{}/|-', $char)) {
-            return null;
+            throw new PatternRefusal(sprintf('the unescaped "%s" in a character class', $char));
         }
 
         // A doubled punctuator is reserved (it would start a set operation).
         if (str_contains('&!#$%*+,.:;<=>?@^`~', $char) && substr($pattern, $j + 1, 1) === $char) {
-            return null;
+            throw new PatternRefusal(sprintf('the doubled punctuator "%s%s" in a character class', $char, $char));
         }
 
         if (preg_match('/\G./su', $pattern, $m, 0, $j) !== 1) {
@@ -603,19 +660,21 @@ final class EcmaScriptPattern
 
     /**
      * Translate a property escape `\p{..}` / `\P{..}` (with `$i` on the "p"
-     * or "P"), advancing `$i` to its "}", or return null when it is malformed
+     * or "P"), advancing `$i` to its "}", or refuse it when it is malformed
      * or names a property PCRE does not define alike.
+     *
+     * @throws PatternRefusal
      */
-    private static function translateProperty(string $pattern, int &$i, bool $negated): ?string
+    private static function translateProperty(string $pattern, int &$i, bool $negated): string
     {
         if (preg_match('/\G\{([A-Za-z_]+)(?:=([A-Za-z0-9_]+))?\}/', $pattern, $m, 0, $i + 1) !== 1) {
-            return null;
+            throw new PatternRefusal(sprintf('the malformed property escape "\%s"', $negated ? 'P' : 'p'));
         }
 
         $escape = UnicodeProperties::toPcre($m[1], $m[2] ?? null, $negated);
 
         if ($escape === null) {
-            return null;
+            throw new PatternRefusal(sprintf('the Unicode property "\%s%s" (unknown, or PCRE does not define it alike)', $negated ? 'P' : 'p', $m[0]));
         }
 
         $i += strlen($m[0]);
@@ -626,14 +685,16 @@ final class EcmaScriptPattern
     /**
      * Translate `\uXXXX` (with `$i` on the "u") to a code point, joining a
      * high and low surrogate pair into one; a lone surrogate is rejected.
+     *
+     * @throws PatternRefusal
      */
-    private static function translateUnicodeEscape(string $pattern, int &$i, bool $unicode): ?string
+    private static function translateUnicodeEscape(string $pattern, int &$i, bool $unicode): string
     {
         if ($unicode && preg_match('/\G\{([0-9A-Fa-f]{1,8})\}/', $pattern, $m, 0, $i + 1) === 1) {
             $point = (int) hexdec($m[1]);
 
             if ($point > 0x10FFFF || ($point >= 0xD800 && $point <= 0xDFFF)) {
-                return null;
+                throw new PatternRefusal(sprintf('the code point escape "\u{%s}" (beyond U+10FFFF, or a surrogate)', $m[1]));
             }
 
             $i += strlen($m[0]);
@@ -642,7 +703,7 @@ final class EcmaScriptPattern
         }
 
         if (preg_match('/\G[0-9A-Fa-f]{4}/', $pattern, $m, 0, $i + 1) !== 1) {
-            return null;
+            throw new PatternRefusal('the unicode escape "\u" without four hex digits');
         }
 
         $unit = (int) hexdec($m[0]);
@@ -653,7 +714,7 @@ final class EcmaScriptPattern
         }
 
         if ($unit > 0xDBFF || preg_match('/\G\\\u(d[c-f][0-9a-f]{2})/i', $pattern, $low, 0, $i + 1) !== 1) {
-            return null;
+            throw new PatternRefusal(sprintf('the lone surrogate escape "\u%s"', $m[0]));
         }
 
         $i += 6;
