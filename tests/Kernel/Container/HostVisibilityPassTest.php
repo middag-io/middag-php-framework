@@ -53,6 +53,28 @@ final class HostVisibilityPassTest extends TestCase
     }
 
     #[Test]
+    public function anIdListedInTheConstructorIsPublishedWhetherAliasOrDefinition(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register('real.service', stdClass::class);
+        $container->setAlias('listed.alias', 'real.service');
+        $container->register('listed.definition', stdClass::class);
+        $container->register('unlisted.definition', stdClass::class);
+        $container->addCompilerPass(
+            new HostVisibilityPass(['listed.alias', 'listed.definition', 'not.registered']),
+            PassConfig::TYPE_BEFORE_OPTIMIZATION,
+            HostVisibilityPass::PRIORITY,
+        );
+        $container->compile();
+
+        self::assertInstanceOf(stdClass::class, $container->get('listed.alias'));
+        self::assertInstanceOf(stdClass::class, $container->get('listed.definition'));
+        self::assertFalse($container->has('real.service'), 'the alias target stays private');
+        self::assertFalse($container->has('unlisted.definition'));
+        self::assertFalse($container->has('not.registered'), 'a listed id that is not registered stays absent');
+    }
+
+    #[Test]
     public function twoAccessorsOfOneServiceAreBothPublishedAndSwappable(): void
     {
         $container = new ContainerBuilder();
