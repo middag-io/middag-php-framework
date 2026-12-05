@@ -43,11 +43,11 @@ final class StaticFieldTest extends TestCase
     public function contentStoresI18nIntentInAttributes(): void
     {
         $def = (new StaticField('notice'))
-            ->content('page_intro', 'local_helico')
+            ->content('page_intro', 'local_example')
             ->toDefinition();
 
         self::assertSame(
-            ['key' => 'page_intro', 'component' => 'local_helico'],
+            ['key' => 'page_intro', 'component' => 'local_example'],
             $def->attributes['content'],
         );
     }

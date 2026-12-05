@@ -44,13 +44,13 @@ final class AuthTest extends TestCase
     {
         $auth = new Auth(
             login: true,
-            capabilities: ['mod/helico:manage', 'mod/helico:view'],
+            capabilities: ['mod/example:manage', 'mod/example:view'],
             context: 'module',
             instanceId: 42,
         );
 
         $this->assertTrue($auth->login);
-        $this->assertSame(['mod/helico:manage', 'mod/helico:view'], $auth->capabilities);
+        $this->assertSame(['mod/example:manage', 'mod/example:view'], $auth->capabilities);
         $this->assertSame('module', $auth->context);
         $this->assertSame(42, $auth->instanceId);
     }
@@ -113,9 +113,9 @@ final class AuthTest extends TestCase
     #[Test]
     public function capabilitiesAcceptsReferencesWithoutLosingLegacyKeys(): void
     {
-        $auth = new Auth(capabilities: [new CapabilityReference('mod/helico:manage', host: 'moodle')]);
+        $auth = new Auth(capabilities: [new CapabilityReference('mod/example:manage', host: 'moodle')]);
 
-        $this->assertSame(['mod/helico:manage'], $auth->capabilities);
+        $this->assertSame(['mod/example:manage'], $auth->capabilities);
         $this->assertSame('moodle', $auth->requirements[0]->reference?->host);
     }
 
