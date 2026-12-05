@@ -583,8 +583,29 @@ The decisions and their tests are in
   discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
   `min`, `max` and `step` (server only: `middag-io/ui` rc.7 carries no date
   hint); text length; and `pattern`, sent without delimiters and anchored by
-  the server as `/^(?:…)$/u`. A checkbox or switch absent from the input is
-  `false`.
+  the server as `/(*UTF)^(?:…)$/D`: UTF-8 comes from the `(*UTF)` verb, not the
+  `/u` modifier (which would make `\d`, `\w`, `\s` and `\b` Unicode-aware, where
+  a JavaScript `RegExp` keeps them ASCII), and `D` keeps `$` from matching
+  before a trailing newline. The pattern is read as ECMAScript under the `v`
+  flag, as the browser reads an HTML `pattern`. A pattern the server cannot
+  reproduce is refused with an `InvalidArgumentException` when the field is
+  defined (`TextField::pattern()`), and the message names the construct that
+  failed. The refusals are: PCRE-only syntax (inline flags and any `(?` group
+  other than `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!` and `(?<name>`; the `(*VERB)`
+  syntax; possessive quantifiers; `\A`, `\z`, `\Q`, `\E` and any other letter or
+  digit escape that is not an ECMAScript escape); a legacy octal escape (`\01`),
+  `\c` without a letter, `\x` without two hex digits, `\u` without four hex
+  digits, a lone surrogate, a code point past `U+10FFFF`; a Unicode property
+  that PCRE does not define alike; an unmatched `)`, an unclosed `(` or `[`; a
+  quantifier on nothing, on a quantifier, an assertion or a lookaround; a `{`
+  that is not `{n}`, `{n,}` or `{n,m}`; an unescaped `}` or `]`; an identity
+  escape of a non-syntax character; in a class, an unescaped `( ) [ ] { } / | -`,
+  a doubled punctuator, a range end that is not a single character, `\B`, and
+  the class-set syntax with no translation (nested classes, `&&`, `--`,
+  `\q{}`); and a back reference to a group that does not exist, inside a class,
+  or to a group inside a repeated group (`(a)*\1`: ECMAScript clears the
+  capture on every iteration, PCRE keeps it). A checkbox or switch absent from
+  the input is `false`.
 - **Routing:** a routed controller must be a registered service tagged
   `controller.service_arguments`: add `#[AsController]`, implement
   `ControllerInterface`, let service discovery find its `#[Route]`, or define

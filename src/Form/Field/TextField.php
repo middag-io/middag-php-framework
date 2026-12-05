@@ -40,7 +40,24 @@ final class TextField extends AbstractField
     /**
      * The HTML `pattern` the whole value must match, read as ECMAScript as the
      * browser reads it. A pattern the server cannot read the same way is
-     * refused here, when the field is defined, not on the first request.
+     * refused here, when the field is defined, not on the first request, and
+     * the exception message names the construct that failed.
+     *
+     * The server anchors it as `/(*UTF)^(?:pattern)$/D` and refuses:
+     * PCRE-only syntax (inline flags and any `(?` group other than `(?:`,
+     * `(?=`, `(?!`, `(?<=`, `(?<!`, `(?<name>`; `(*VERB)`; possessive
+     * quantifiers; `\A`, `\z`, `\Q`, `\E` and other non-ECMAScript letter or digit
+     * escapes); a legacy octal escape, `\c` without a letter, `\x` without two
+     * hex digits, `\u` without four hex digits, a lone surrogate, a code point
+     * past `U+10FFFF`; a Unicode property PCRE does not define alike; an
+     * unmatched `)`, an unclosed `(` or `[`; a quantifier on nothing, on a
+     * quantifier, an assertion or a lookaround; a `{` that is not a quantifier;
+     * an unescaped `}` or `]`; an identity escape of a non-syntax character; in
+     * a class, an unescaped `( ) [ ] { } / | -`, a doubled punctuator, a range
+     * end that is not a single character, `\B` and class-set syntax (nested
+     * classes, `&&`, `--`, `\q{}`); and a back reference to a group that does
+     * not exist, inside a class, or to a group inside a repeated group such
+     * as `(a)*\1`.
      *
      * @throws InvalidArgumentException
      */
