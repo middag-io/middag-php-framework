@@ -113,7 +113,7 @@ final class LibraryVersionGuardTest extends TestCase
         };
         $this->mixedPair();
 
-        $results = new LibraryVersionGuard($this->logger(), $notice, $this->source())->check('acme/a', $this->dir('a'));
+        $results = (new LibraryVersionGuard($this->logger(), $notice, $this->source()))->check('acme/a', $this->dir('a'));
 
         self::assertCount(1, $results);
         self::assertSame([], $this->errorLogs());

@@ -79,7 +79,7 @@ final class ErrorEnvelopeDebugMarkTest extends TestCase
      */
     private function marks(): WeakMap
     {
-        $value = new ReflectionProperty(ErrorEnvelope::class, 'debugRequests')->getValue();
+        $value = (new ReflectionProperty(ErrorEnvelope::class, 'debugRequests'))->getValue();
         self::assertInstanceOf(WeakMap::class, $value);
 
         return $value;

@@ -36,7 +36,7 @@ final class HttpResetServicesListenerTest extends TestCase
     #[Test]
     public function itListensOnTerminateAtMinus1024(): void
     {
-        $attributes = new ReflectionMethod(HttpResetServicesListener::class, '__invoke')->getAttributes(AsEventListener::class);
+        $attributes = (new ReflectionMethod(HttpResetServicesListener::class, '__invoke'))->getAttributes(AsEventListener::class);
 
         self::assertCount(1, $attributes);
         $declared = $attributes[0]->newInstance();

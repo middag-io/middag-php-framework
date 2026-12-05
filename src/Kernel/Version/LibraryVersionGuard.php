@@ -358,7 +358,7 @@ final class LibraryVersionGuard
                 continue;
             }
 
-            $file = new ReflectionClass($class)->getFileName();
+            $file = (new ReflectionClass($class))->getFileName();
             $file = false === $file ? false : realpath($file);
 
             if (false === $file) {
