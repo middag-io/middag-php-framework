@@ -239,6 +239,44 @@ final class CachedContainerParityTest extends TestCase
     }
 
     #[Test]
+    public function twoBootstrapsSharingACacheDirectoryWithoutDiscoveryNeverShareADump(): void
+    {
+        $directory = $this->cacheDirectory();
+        $first = new CountingBootstrap();
+        $second = new OtherCountingBootstrap();
+
+        $a = (new ContainerFactory(cacheDirectory: $directory))->build($first);
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+        $b = (new ContainerFactory(cacheDirectory: $directory))->build($second);
+
+        self::assertSame(1, $first->configured);
+        self::assertSame(1, $second->configured, 'the second bootstrap compiles its own container');
+        self::assertNotSame($a::class, $b::class);
+        self::assertTrue($b->has(OtherCountingBootstrap::ENTRY));
+        self::assertFalse($a->has(OtherCountingBootstrap::ENTRY));
+
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+        (new Filesystem())->remove($directory);
+    }
+
+    #[Test]
+    public function kernelDebugFollowsTheFactoryDebugFlagWhenTheBootstrapDoesNotSetIt(): void
+    {
+        $debug = (new ContainerFactory(debug: true))->build(new OtherCountingBootstrap());
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+        $plain = (new ContainerFactory())->build(new OtherCountingBootstrap());
+
+        self::assertTrue($debug->getParameter('kernel.debug'));
+        self::assertFalse($plain->getParameter('kernel.debug'));
+
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+    }
+
+    #[Test]
     public function withoutACacheDirectoryResourcesAreNotTracked(): void
     {
         $container = (new ContainerFactory())->build($this->bootstrap(), [], self::ROOT, self::NAMESPACE);
@@ -343,6 +381,46 @@ final class CountingBootstrap implements BootstrapInterface
     public function platform(): string
     {
         return 'standalone';
+    }
+
+    public function getProjectRoot(): string
+    {
+        return '';
+    }
+
+    /** @return array<string, mixed> */
+    public function getOptions(): array
+    {
+        return [];
+    }
+}
+
+/**
+ * A second bootstrap of the parity tests: another product, without kernel.debug.
+ *
+ * @internal
+ */
+final class OtherCountingBootstrap implements BootstrapInterface
+{
+    public const string ENTRY = 'other.product.entry';
+
+    public int $configured = 0;
+
+    public function configure(ContainerBuilder $builder): void
+    {
+        ++$this->configured;
+        $builder->register(self::ENTRY, stdClass::class)->setPublic(true);
+        $builder->register(RouteCollection::class, RouteCollection::class)
+            ->setFactory([PrivateByDefaultTest::class, 'routes']);
+        $builder->register(RequestContext::class, RequestContext::class);
+        $builder->register(HookManagerInterface::class, HookManager::class);
+        $builder->setAlias(AuthenticatorInterface::class, AnonymousAuthenticator::class);
+        HttpKernelFactory::registerSession($builder, SessionTarget::Standalone, ['mock_storage' => true]);
+    }
+
+    public function platform(): string
+    {
+        return 'other';
     }
 
     public function getProjectRoot(): string

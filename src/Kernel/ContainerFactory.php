@@ -129,7 +129,7 @@ final class ContainerFactory
         ?string $namespace = null,
         string $sourceDirectory = 'src',
     ): SymfonyContainerInterface {
-        $classBase = $this->cacheClassBase($projectRoot, $namespace, $sourceDirectory);
+        $classBase = $this->cacheClassBase($bootstrap, $projectRoot, $namespace, $sourceDirectory);
         $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile($classBase), $this->debug) : null;
         $container = $cache?->isFresh() === true
             ? $this->loadDumped($cache->getPath())
@@ -234,9 +234,10 @@ final class ContainerFactory
     }
 
     /**
-     * The path of the dumped container: one file per environment, debug flag
-     * and discovery scope, so a `dev` and a `prod` container, or two products
-     * sharing a cache directory, never share a file.
+     * The path of the dumped container: one file per environment, debug flag,
+     * bootstrap (class and platform) and discovery scope, so a `dev` and a
+     * `prod` container, or two bootstraps sharing a cache directory, never
+     * share a file.
      */
     private function cacheFile(string $classBase): string
     {
@@ -282,6 +283,13 @@ final class ContainerFactory
         }
 
         $bootstrap->configure($container);
+
+        // The dump key carries the debug flag: a bootstrap that leaves
+        // kernel.debug unset gets the factory's flag, so the two agree.
+        if (!$container->hasParameter('kernel.debug')) {
+            $container->setParameter('kernel.debug', $this->debug);
+        }
+
         $facades = [...$facades, ...FrameworkDefaults::register($container)];
 
         KernelPasses::register($container, $facades);
@@ -349,14 +357,14 @@ final class ContainerFactory
 
     /**
      * The class name base of the dumped container: the environment, the debug
-     * flag and a hash of the discovery scope (project root, namespace and
-     * source directory).
+     * flag and a hash of the bootstrap (class and platform) and the discovery
+     * scope (project root, namespace and source directory).
      */
-    private function cacheClassBase(?string $projectRoot, ?string $namespace, string $sourceDirectory): string
+    private function cacheClassBase(BootstrapInterface $bootstrap, ?string $projectRoot, ?string $namespace, string $sourceDirectory): string
     {
         $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
         $root = $projectRoot === null ? '' : (realpath($projectRoot) ?: $projectRoot);
-        $scope = substr(hash('sha256', implode("\0", [$root, $namespace ?? '', trim($sourceDirectory, '/')])), 0, 16);
+        $scope = substr(hash('sha256', implode("\0", [$bootstrap::class, $bootstrap->platform(), $root, $namespace ?? '', trim($sourceDirectory, '/')])), 0, 16);
 
         return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '') . '_' . $scope;
     }
