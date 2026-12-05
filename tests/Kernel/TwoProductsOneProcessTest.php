@@ -248,9 +248,14 @@ final class TwoProductsOneProcessTest extends TestCase
     #[Test]
     public function aResetOfAGuestProductKeepsTheSharedPropsOfTheServingOne(): void
     {
+        // B serves a request of its own first, so its resetter is built
+        // (Symfony resets only the services already built); then it forgets it.
+        $b = $this->bootB();
+        $b->kernel->handle(Request::create('/callback'));
+        $b->resetServices();
+
         $shared = [];
-        $a = $this->bootA(['/page' => function () use (&$shared): Response {
-            $b = $this->bootB();
+        $a = $this->bootA(['/page' => function () use ($b, &$shared): Response {
             $b->kernel->handle(Request::create('/callback'), HttpKernelInterface::SUB_REQUEST);
             $b->resetServices();
 
