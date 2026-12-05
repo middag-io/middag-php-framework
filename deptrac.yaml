@@ -22,14 +22,14 @@ deptrac:
               value: ^Middag\\Framework\\.*
           must_not:
             - type: classLike
-              value: ^Middag\\Framework\\(Http\\(Security|Session|Client)|Bus|Database|Mail|Cache|Translation)\\Conformance\\.*
-    # The conformance kits (access, session, bus, database, mail, http client, cache, translation) ship in src/ and extend PHPUnit's
+              value: ^Middag\\Framework\\([A-Za-z]+\\)+Conformance\\.*
+    # The conformance kits (one namespace segment named Conformance per concern) ship in src/ and extend PHPUnit's
     # TestCase; they are the one place the package may name PHPUnit, and nothing
     # else may name a kit.
     - name: ConformanceKit
       collectors:
         - type: classLike
-          value: ^Middag\\Framework\\(Http\\(Security|Session|Client)|Bus|Database|Mail|Cache|Translation)\\Conformance\\.*
+          value: ^Middag\\Framework\\([A-Za-z]+\\)+Conformance\\.*
     - name: PhpUnit
       collectors:
         - type: classLike
