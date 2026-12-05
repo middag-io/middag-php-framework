@@ -83,6 +83,14 @@ final class PatternRefusalMessageTest extends TestCase
             ['(a)[\1]', 'the back reference "\1" inside a character class'],
             ['[a-\d]', 'the range in a character class'],
             ['[(]', 'the unescaped "(" in a character class'],
+            ['[A-Za-z0-9_-]+', 'the range in a character class whose end is missing'],
+            ['[a-]', 'the range in a character class whose end is missing'],
+            ['[ab-]', 'the range in a character class whose end is missing'],
+            ['[\d-]', 'the range in a character class whose end is missing'],
+            ['[a--b]', 'the class-set subtraction "--" in a character class'],
+            ['[\w--\d]', 'the class-set subtraction "--" in a character class'],
+            ['[[a]]', 'the nested character class "[" in a character class'],
+            ['[\q{ab}]', 'the class-set string escape "\q{}" in a character class'],
             ['[a&&b]', 'the doubled punctuator "&&" in a character class'],
         ];
 

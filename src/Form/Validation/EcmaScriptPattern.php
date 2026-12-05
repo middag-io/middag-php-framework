@@ -578,10 +578,15 @@ final class EcmaScriptPattern
 
             // A range: both ends must be single characters ("--" and an edge "-" are refused).
             ++$j;
-            $last = $j < $length ? self::translateClassAtom($pattern, $j, $groups) : null;
+
+            if (substr($pattern, $j, 1) === '-') {
+                throw new PatternRefusal('the class-set subtraction "--" in a character class');
+            }
+
+            $last = $j < $length && $pattern[$j] !== ']' ? self::translateClassAtom($pattern, $j, $groups) : null;
 
             if ($last === null || !$first[1] || !$last[1]) {
-                throw new PatternRefusal('the range in a character class whose end is missing or is not a single character (an edge "-", "--" or a set such as "\d" as an end)');
+                throw new PatternRefusal('the range in a character class whose end is missing or is not a single character (a trailing "-", or a set such as "\d" as an end)');
             }
 
             $items .= $first[0] . '-' . $last[0];
@@ -626,6 +631,10 @@ final class EcmaScriptPattern
         if ($char === '\\') {
             $letter = substr($pattern, $j + 1, 1);
 
+            if ($letter === 'q') {
+                throw new PatternRefusal('the class-set string escape "\q{}" in a character class');
+            }
+
             if ($letter === 'S') {
                 $j += 2;
 
@@ -637,6 +646,10 @@ final class EcmaScriptPattern
             ++$j;
 
             return [$escape, !in_array($letter, ['d', 'D', 'w', 'W', 's', 'p', 'P'], true), null];
+        }
+
+        if ($char === '[') {
+            throw new PatternRefusal('the nested character class "[" in a character class');
         }
 
         // Syntax characters need an escape in a class, and "-" only joins a range.
