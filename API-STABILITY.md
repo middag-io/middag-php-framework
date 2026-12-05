@@ -574,7 +574,10 @@ The decisions and their tests are in
   `null`, in nested arrays too (`password`, `current_password`,
   `password_confirmation` and the paths of `$trimExcept` are not trimmed);
   uploaded files are not input; a malformed JSON body is a `JsonException`
-  (400). `validated()` returns only declared fields. Differences from Laravel:
+  (400). `validated()` returns only declared fields, and of a nested
+  `Assert\Collection` only its keys; under a `When` or an `AtLeastOneOf` only
+  the branch that ran (the alternative that passed) contributes keys.
+  Differences from Laravel:
   the rules are Symfony constraints, access is `#[Auth]`, a failure is a 422 or
   the Inertia error bag (no redirect back), and files stay outside the input.
 - **Validation** uses one `ValidatorInterface` from the container, for forms,
