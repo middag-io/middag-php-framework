@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Controller;
 
+use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Controller\ApiResponses;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Tests\Http\Fixture\ErrorApiController;
@@ -124,13 +125,13 @@ final class ApiErrorResponseKernelTest extends TestCase
     #[Test]
     public function theCsrfCodeIsReservedAndNoStatusMapsToIt(): void
     {
-        $this->assertSame('csrf_token_mismatch', ErrorEnvelope::CSRF_TOKEN_MISMATCH);
+        $this->assertSame('csrf_token_mismatch', ErrorCode::CSRF_TOKEN_MISMATCH);
 
         foreach (range(100, 599) as $status) {
-            $this->assertNotSame(ErrorEnvelope::CSRF_TOKEN_MISMATCH, ErrorEnvelope::errorCode($status), (string) $status);
+            $this->assertNotSame(ErrorCode::CSRF_TOKEN_MISMATCH, ErrorCode::resolve($status), (string) $status);
         }
 
-        $this->assertSame('forbidden', ErrorEnvelope::errorCode(403));
+        $this->assertSame('forbidden', ErrorCode::resolve(403));
     }
 
     #[Test]

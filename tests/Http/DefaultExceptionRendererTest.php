@@ -12,10 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Http\DefaultExceptionRenderer;
-use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
@@ -158,8 +158,8 @@ final class DefaultExceptionRendererTest extends TestCase
     {
         $exception = new MiddagInfrastructureException('Payment gateway unreachable, try later');
 
-        $json = (new DefaultExceptionRenderer(false))->render($exception, Request::create('/'), 500, ErrorEnvelope::SERVER_ERROR, $exception->getMessage(), true);
-        $html = (new DefaultExceptionRenderer(false))->render($exception, Request::create('/'), 500, ErrorEnvelope::SERVER_ERROR, $exception->getMessage(), false);
+        $json = (new DefaultExceptionRenderer(false))->render($exception, Request::create('/'), 500, ErrorCode::SERVER_ERROR, $exception->getMessage(), true);
+        $html = (new DefaultExceptionRenderer(false))->render($exception, Request::create('/'), 500, ErrorCode::SERVER_ERROR, $exception->getMessage(), false);
 
         $body = json_decode((string) $json->getContent(), true);
         self::assertIsArray($body);
@@ -193,7 +193,7 @@ final class DefaultExceptionRendererTest extends TestCase
             new MiddagInfrastructureException('db host 10.0.0.5 down'),
             Request::create('/'),
             503,
-            ErrorEnvelope::SERVER_ERROR,
+            ErrorCode::SERVER_ERROR,
             'db host 10.0.0.5 down',
             false,
         );
@@ -209,7 +209,7 @@ final class DefaultExceptionRendererTest extends TestCase
             new MiddagNotFoundException('Course 42 not found'),
             Request::create('/'),
             404,
-            ErrorEnvelope::NOT_FOUND,
+            ErrorCode::NOT_FOUND,
             'Course 42 not found',
             true,
         );
@@ -262,7 +262,7 @@ final class DefaultExceptionRendererTest extends TestCase
             new MiddagInfrastructureException('Payment gateway unreachable'),
             Request::create('/'),
             500,
-            ErrorEnvelope::SERVER_ERROR,
+            ErrorCode::SERVER_ERROR,
             'Payment gateway unreachable',
             true,
         );

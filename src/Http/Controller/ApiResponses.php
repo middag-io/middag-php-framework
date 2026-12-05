@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Controller;
 
+use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -41,14 +42,14 @@ trait ApiResponses
      *
      * The same envelope the kernel's exception renderer writes: `error` is the
      * machine code of `$status`, from the table of
-     * {@see ErrorEnvelope::errorCode()}. `$debug` is attached under `debug` only for
+     * {@see ErrorCode::resolve()}. `$debug` is attached under `debug` only for
      * a 5xx answered while the kernel runs with debug on (the host passed
      * `kernel.debug` is true, see {@see DebugMarkListener}); otherwise it is dropped, as the
      * exception renderer drops its own debug detail.
      */
     protected function errorResponse(string $message, int $status = Response::HTTP_BAD_REQUEST, mixed $debug = null): JsonResponse
     {
-        $data = ErrorEnvelope::body(ErrorEnvelope::errorCode($status), $message);
+        $data = ErrorEnvelope::body(ErrorCode::resolve($status), $message);
 
         if ($debug !== null && $status >= Response::HTTP_INTERNAL_SERVER_ERROR && ErrorEnvelope::debugEnabled($this->request)) {
             $data['debug'] = $debug;

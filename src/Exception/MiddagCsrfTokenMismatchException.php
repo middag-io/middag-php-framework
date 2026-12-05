@@ -25,7 +25,7 @@ namespace Middag\Framework\Exception;
 final class MiddagCsrfTokenMismatchException extends MiddagAuthorizationException
 {
     /** The `error` code of the envelope, a row of the one code table. */
-    public const string ERROR_CODE = 'csrf_token_mismatch';
+    public const string ERROR_CODE = ErrorCode::CSRF_TOKEN_MISMATCH;
 
     public function getErrorCode(): string
     {
