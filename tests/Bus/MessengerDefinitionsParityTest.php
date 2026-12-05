@@ -19,7 +19,6 @@ use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Observability\ProfileCollector;
-use Middag\Framework\Runtime\ServiceMap;
 use Middag\Framework\Tests\Bus\Fixture\Handlers\InvokeHandler;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -27,6 +26,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
@@ -303,7 +303,7 @@ final class MessengerDefinitionsParityTest extends TestCase
     public function theFactoryHandsTheDispatcherToTheSendMiddleware(): void
     {
         $dispatcher = new EventDispatcher();
-        $bus = (new MessageBusFactory())->create(new HandlersLocator([]), new SendersLocator([], new ServiceMap()), $dispatcher);
+        $bus = (new MessageBusFactory())->create(new HandlersLocator([]), new SendersLocator([], new ServiceLocator([])), $dispatcher);
 
         $send = $this->middleware($bus, SendMessageMiddleware::class);
 
@@ -322,7 +322,7 @@ final class MessengerDefinitionsParityTest extends TestCase
 
         $stack = BusContainer::stack((new MessageBusFactory())->create(
             new HandlersLocator([]),
-            new SendersLocator([], new ServiceMap()),
+            new SendersLocator([], new ServiceLocator([])),
             null,
             [$marker],
         ));

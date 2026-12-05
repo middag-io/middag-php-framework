@@ -17,9 +17,8 @@ use Doctrine\DBAL\DriverManager;
 use InvalidArgumentException;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
-use Middag\Framework\Runtime\ServiceMap;
-use Middag\Framework\Runtime\StandaloneRuntime;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommandHandler;
 use PDO;
@@ -27,15 +26,19 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\Stamp\BusNameStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
+use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Component\Messenger\Worker;
 
 /**
@@ -141,7 +144,7 @@ final class DoctrineTransportFactoryTest extends TestCase
      * `doctrine` over SQLite through a Symfony `Worker`, no downstream package.
      */
     #[Test]
-    public function aStandaloneRuntimeEnqueuesAndDrainsThroughDoctrine(): void
+    public function aBusEnqueuesAndDrainsThroughDoctrine(): void
     {
         $dbal = $this->connection();
 
@@ -151,15 +154,13 @@ final class DoctrineTransportFactoryTest extends TestCase
         self::assertInstanceOf(PDO::class, $pdo);
 
         $transport = $this->transport();
-        $kernel = new StandaloneRuntime(
-            pdo: $pdo,
-            services: new ServiceMap(),
-            transports: ['durable' => $transport],
-            routes: [RecordCommand::class => ['durable']],
-            handlers: [RecordCommand::class => [new RecordCommandHandler()]],
+        $bus = (new MessageBusFactory())->create(
+            new HandlersLocator([RecordCommand::class => [new RecordCommandHandler()]]),
+            new SendersLocator([RecordCommand::class => ['durable']], new ServiceLocator(['durable' => static fn (): TransportInterface => $transport])),
+            new EventDispatcher(),
         );
 
-        $kernel->bus()->dispatch(new RecordCommand('durable'));
+        $bus->dispatch(new RecordCommand('durable'));
 
         self::assertSame([], RecordCommandHandler::$handled, 'A routed command must not run at dispatch time.');
         self::assertSame(1, $this->queueDepth($dbal), 'The message must be a row, not a promise.');
@@ -170,7 +171,7 @@ final class DoctrineTransportFactoryTest extends TestCase
                 $event->getWorker()->stop();
             }
         });
-        (new Worker(['durable' => $transport], $kernel->bus(), $dispatcher))->run(['sleep' => 0]);
+        (new Worker(['durable' => $transport], $bus, $dispatcher))->run(['sleep' => 0]);
 
         self::assertSame(['durable'], RecordCommandHandler::$handled);
         self::assertSame(0, $this->queueDepth($dbal), 'An acked message must leave the pipe.');

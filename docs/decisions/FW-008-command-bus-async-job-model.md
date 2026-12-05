@@ -445,7 +445,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | A new `Worker` per call; per-run listeners are removed after the run, also when it throws; counters do not carry over | tests/Bus/Worker/WorkerFactoryIsolationTest | implemented |
 | `time_limit` run option, always passed (7.4.10 floor) | tests/Bus/Worker/WorkerTimeLimitTest | implemented |
 | `StopWorkerOnCustomStopExceptionListener` and `ResetMemoryUsageListener` under FrameworkBundle's ids, and per run in the factory; a stop in one run does not stop the next | tests/Bus/Worker/WorkerOfficialListenersTest | implemented |
-| The default retry strategy of the container and of `StandaloneRuntime` equals FrameworkBundle's (3, 1000 ms, multiplier 2, no maximum delay, jitter 0.1) | tests/Bus/RetryDefaultsParityTest | implemented |
+| The default retry strategy of the container equals FrameworkBundle's (3, 1000 ms, multiplier 2, no maximum delay, jitter 0.1) | tests/Bus/RetryDefaultsParityTest | implemented |
 | `WorkerRunOptions::$signals`: a signal stops the run, the previous handlers are restored after the run, also when it throws, an empty list installs none, a non-empty list without `pcntl` throws | tests/Bus/Worker/WorkerSignalsTest | implemented |
 | `messenger.bus.default` carries `middag.host_entry`, the alias does not, and a host reads the bus by that id | tests/Bus/MessengerHostEntryTest | implemented |
 | Allowed stamps round trip (`handled` with the name only), `int\|string` ids and codes keep their type, `ErrorDetailsStamp` carries no trace | tests/Bus/CommandSerializerStampsTest | implemented |

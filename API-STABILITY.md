@@ -481,10 +481,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Runtime\NoAuthenticator`
 - `Middag\Framework\Runtime\RateLimitPolicy`
 - `Middag\Framework\Runtime\SecurityHeaders`
-- `Middag\Framework\Runtime\ServiceMap`
 - `Middag\Framework\Runtime\SessionCookieOptions`
 - `Middag\Framework\Runtime\StandaloneApp`
-- `Middag\Framework\Runtime\StandaloneRuntime`
 
 ### Security
 
