@@ -304,7 +304,8 @@ final class AbstractFormRequestTest extends TestCase
 
     /**
      * `When` applies one of two branches (`constraints` or `otherwise`); the keys
-     * of a collection in either branch are declared, nothing else comes back.
+     * of a collection in the branch that ran are declared, nothing else comes
+     * back.
      */
     #[Test]
     public function undeclaredFieldsUnderAConditionalConstraintNeverComeBackInValidated(): void
@@ -327,8 +328,8 @@ final class AbstractFormRequestTest extends TestCase
     }
 
     /**
-     * Branches that declare different nested keys under the same parent each
-     * contribute theirs: the union is deep, not a shallow key union.
+     * The inactive branch declaring other nested keys under the same parent
+     * neither adds them nor hides the keys of the active one.
      */
     #[Test]
     public function aWhenBranchDeclaringOtherNestedKeysDoesNotShadowTheActiveOne(): void
@@ -348,7 +349,7 @@ final class AbstractFormRequestTest extends TestCase
     }
 
     #[Test]
-    public function aDeepUnionKeepsKeysDeclaredByDifferentBranchesAtEveryLevel(): void
+    public function theActiveWhenBranchDecidesTheKeysAtEveryLevel(): void
     {
         $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
         $form = new FixtureFormRequest(
@@ -365,8 +366,12 @@ final class AbstractFormRequestTest extends TestCase
         self::assertSame(['f' => ['a' => ['b' => ['q' => 2]]]], $form->validated());
     }
 
+    /**
+     * `AtLeastOneOf` stops at the first alternative that passes: the later
+     * ones never ran, so their nested keys do not come back.
+     */
     #[Test]
-    public function aDeepUnionAcrossAtLeastOneOfAlternativesMergesNestedKeys(): void
+    public function theFirstAlternativeThatPassesDecidesTheNestedKeys(): void
     {
         $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
         $form = new FixtureFormRequest(
@@ -379,18 +384,18 @@ final class AbstractFormRequestTest extends TestCase
 
         $form->validate();
 
-        self::assertSame(['f' => ['x' => ['q' => 2]]], $form->validated());
+        self::assertSame(['f' => ['x' => []]], $form->validated());
     }
 
     #[Test]
-    public function aKeyDeclaredAsAScalarInAnyBranchComesBackAsIs(): void
+    public function aKeyDeclaredAsAScalarInTheAlternativeThatPassedComesBackAsIs(): void
     {
         $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
         $form = new FixtureFormRequest(
             $this->request(['f' => ['x' => ['p' => 1, 'q' => 2], 'bad' => 1]]),
             ['f' => new Assert\AtLeastOneOf([
-                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
                 $collection(['x' => new Assert\Type('array')]),
+                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
             ])],
         );
 
@@ -503,6 +508,77 @@ final class AbstractFormRequestTest extends TestCase
         $form->validate();
 
         self::assertSame(['f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * The condition is the validator's own decision, made with the real
+     * execution context: an expression that reads the root input picks the
+     * same branch for the keys as for the validation.
+     */
+    #[Test]
+    public function aConditionOnTheRootInputPicksTheSameBranchForTheKeys(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['mode' => 'simple', 'f' => ['name' => 'x', 'role' => 'admin']]),
+            [
+                'mode' => new Assert\NotBlank(),
+                'f' => new Assert\When(
+                    expression: 'context.getRoot()["mode"] == "admin"',
+                    constraints: [$collection(['role' => new Assert\Choice(choices: ['user'])])],
+                    otherwise: [$collection(['name' => new Assert\NotBlank()])],
+                ),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame(['mode' => 'simple', 'f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * A `When` inside an alternative that failed ran, but its alternative
+     * validated nothing: its branch keys do not come back either.
+     */
+    #[Test]
+    public function aWhenInsideAFailedAlternativeContributesNoKeys(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['name' => 'x', 'role' => 'admin']]),
+            ['f' => new Assert\AtLeastOneOf([
+                new Assert\Sequentially([
+                    new Assert\When(expression: 'true', constraints: [$collection(['role' => new Assert\Optional()])]),
+                    new Assert\Collection(['must' => new Assert\NotBlank()], allowExtraFields: true),
+                ]),
+                $collection(['name' => new Assert\NotBlank()]),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * A `When` of another validation group never runs in the form request's
+     * validation, so it validated nothing and keeps no key.
+     */
+    #[Test]
+    public function aWhenOfAnotherGroupKeepsNoKey(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['role' => 'admin']]),
+            ['f' => new Assert\When(
+                expression: 'true',
+                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'], groups: ['strict'])], allowExtraFields: true, groups: ['strict'])],
+                groups: ['strict'],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => []], $form->validated());
     }
 
     #[Test]
