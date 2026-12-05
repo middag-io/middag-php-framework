@@ -45,7 +45,7 @@ final class ExceptionLogLevelTest extends TestCase
     #[Test]
     public function everyConcreteExceptionResolvesToADeclaredLevelThatFitsItsStatus(): void
     {
-        $classes = self::exceptionClasses();
+        $classes = $this->exceptionClasses();
         self::assertGreaterThan(10, count($classes), 'the scan is broken');
 
         $offenders = [];
@@ -61,7 +61,7 @@ final class ExceptionLogLevelTest extends TestCase
                 continue;
             }
 
-            $level = self::declaredLevel($reflection);
+            $level = $this->declaredLevel($reflection);
 
             if ($level === null) {
                 $offenders[] = $class . ': no #[WithLogLevel] on the class or a parent';
@@ -103,14 +103,14 @@ final class ExceptionLogLevelTest extends TestCase
         ];
 
         foreach ($expected as $short => $level) {
-            self::assertSame($level, self::declaredLevel(new ReflectionClass('Middag\Framework\Exception\\' . $short)), $short);
+            self::assertSame($level, $this->declaredLevel(new ReflectionClass('Middag\Framework\Exception\\' . $short)), $short);
         }
     }
 
     /**
      * @param ReflectionClass<object> $class
      */
-    private static function declaredLevel(ReflectionClass $class): ?string
+    private function declaredLevel(ReflectionClass $class): ?string
     {
         do {
             $attributes = $class->getAttributes(WithLogLevel::class);
@@ -128,7 +128,7 @@ final class ExceptionLogLevelTest extends TestCase
     /**
      * @return list<class-string>
      */
-    private static function exceptionClasses(): array
+    private function exceptionClasses(): array
     {
         $src = dirname(__DIR__, 2) . '/src';
         $classes = [];

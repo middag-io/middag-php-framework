@@ -184,6 +184,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Exception
 
+- `Middag\Framework\Exception\ErrorCode`
 - `Middag\Framework\Exception\MiddagAuthenticationException`
 - `Middag\Framework\Exception\MiddagAuthorizationException`
 - `Middag\Framework\Exception\MiddagCsrfTokenMismatchException`

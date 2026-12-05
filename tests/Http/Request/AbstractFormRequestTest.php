@@ -571,7 +571,7 @@ final class AbstractFormRequestTest extends TestCase
             $this->request(['f' => ['role' => 'admin']]),
             ['f' => new Assert\When(
                 expression: 'true',
-                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'], groups: ['strict'])], allowExtraFields: true, groups: ['strict'])],
+                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'], groups: ['strict'])], groups: ['strict'], allowExtraFields: true)],
                 groups: ['strict'],
             )],
         );

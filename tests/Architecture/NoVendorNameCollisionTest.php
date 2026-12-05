@@ -34,8 +34,8 @@ final class NoVendorNameCollisionTest extends TestCase
     #[Test]
     public function noFrameworkTypeSharesAShortNameWithAnHttpKernelType(): void
     {
-        $vendor = self::shortNames(dirname((string) (new ReflectionClass(HttpKernel::class))->getFileName()), skip: '/Tests/');
-        $framework = self::shortNames(dirname(__DIR__, 2) . '/src');
+        $vendor = $this->shortNames(dirname((string) (new ReflectionClass(HttpKernel::class))->getFileName()), skip: '/Tests/');
+        $framework = $this->shortNames(dirname(__DIR__, 2) . '/src');
 
         self::assertContains('KernelInterface', array_keys($vendor), 'the HttpKernel scan is broken');
         self::assertGreaterThan(100, count($framework), 'the src scan is broken');
@@ -55,7 +55,7 @@ final class NoVendorNameCollisionTest extends TestCase
      *
      * @return array<string, string>
      */
-    private static function shortNames(string $dir, ?string $skip = null): array
+    private function shortNames(string $dir, ?string $skip = null): array
     {
         $names = [];
 
