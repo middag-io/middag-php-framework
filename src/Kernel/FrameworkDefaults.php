@@ -89,9 +89,15 @@ final class FrameworkDefaults
      * binding is guarded, so an id the host or the product already defined
      * wins.
      *
+     * `HookFacade` is returned when a hook manager is bound, unless
+     * `$facadeClasses` already holds a subclass of it: a product's own hook
+     * facade, in its own slot, replaces the default one.
+     *
+     * @param list<class-string<FacadeInterface>> $facadeClasses the facade classes the composition already has
+     *
      * @return list<class-string<FacadeInterface>> the framework facades to hand to `KernelPasses::register()`
      */
-    public static function register(ContainerBuilder $container): array
+    public static function register(ContainerBuilder $container, array $facadeClasses = []): array
     {
         if (!$container->has(ClockInterface::class)) {
             $container->register(ClockInterface::class, NativeClock::class);
@@ -108,7 +114,17 @@ final class FrameworkDefaults
         self::bindLogChannels($container);
         self::tagHostEntries($container);
 
-        return $container->has(HookManagerInterface::class) ? [HookFacade::class] : [];
+        if (!$container->has(HookManagerInterface::class)) {
+            return [];
+        }
+
+        foreach ($facadeClasses as $class) {
+            if (is_subclass_of($class, HookFacade::class)) {
+                return [];
+            }
+        }
+
+        return [HookFacade::class];
     }
 
     /**
