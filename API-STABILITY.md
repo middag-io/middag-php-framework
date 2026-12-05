@@ -383,6 +383,10 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Module\AbstractModule`
 - `Middag\Framework\Kernel\ServiceDiscovery`
 - `Middag\Framework\Kernel\ShutdownCleanup`
+- `Middag\Framework\Kernel\Version\LibraryVersionGuard`
+- `Middag\Framework\Kernel\Version\LibraryVersionMismatch`
+- `Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface`
+- `Middag\Framework\Kernel\Version\NullLibraryVersionNotice`
 
 ### Logging
 
