@@ -27,6 +27,9 @@ final class RecordingLoginPolicy implements HostLoginPolicyInterface
     /** @var list<string> */
     public array $remembered = [];
 
+    /** @var list<string> the local targets the listener passed */
+    public array $targets = [];
+
     public function __construct(
         private readonly bool $required,
     ) {}
@@ -38,8 +41,9 @@ final class RecordingLoginPolicy implements HostLoginPolicyInterface
         return $this->required;
     }
 
-    public function rememberTarget(Request $request): void
+    public function rememberTarget(Request $request, string $localTarget): void
     {
         $this->remembered[] = $request->getRequestUri();
+        $this->targets[] = $localTarget;
     }
 }

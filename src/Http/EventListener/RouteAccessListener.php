@@ -59,7 +59,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * A bound {@see HostLoginPolicyInterface} is read on every request: when the
  * gate grants and the policy says the host requires a login, the answer is the
  * `LoginRequired` one; and the policy, not {@see TargetPath}, remembers the page
- * to go back to. Without a policy nothing changes.
+ * to go back to. The policy is called only when {@see TargetPath::save()} would
+ * save, with the same validated local target ({@see TargetPath::targetOf()}).
+ * Without a policy nothing changes.
  *
  * Extension point for a host adapter: the gate has no overridable step. A
  * platform check (a CSRF opt-out, a sesskey, a nonce) is a `kernel.controller`
@@ -133,7 +135,11 @@ final readonly class RouteAccessListener
         }
 
         if ($this->loginPolicy instanceof HostLoginPolicyInterface) {
-            $this->loginPolicy->rememberTarget($request);
+            $target = TargetPath::targetOf($request);
+
+            if (null !== $target) {
+                $this->loginPolicy->rememberTarget($request, $target);
+            }
         } elseif ($request->hasSession()) {
             TargetPath::save($request->getSession(), $request);
         }

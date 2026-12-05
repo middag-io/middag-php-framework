@@ -83,6 +83,42 @@ final class HostLoginPolicyTest extends TestCase
     }
 
     #[Test]
+    public function aPostSentToTheLoginRemembersNoTarget(): void
+    {
+        $policy = new RecordingLoginPolicy(true);
+
+        $response = $this->harness('optOut', $policy)->handleRequest(Request::create('/opt-out-action', 'POST'));
+
+        self::assertSame(303, $response->getStatusCode());
+        self::assertSame([], $policy->remembered, 'TargetPath saves only a safe method; the policy is held to the same rule');
+    }
+
+    #[Test]
+    public function aNonInertiaXhrSentToTheLoginRemembersNoTarget(): void
+    {
+        $policy = new RecordingLoginPolicy(true);
+        $request = Request::create('/opt-out-action');
+        $request->headers->set('X-Requested-With', 'XMLHttpRequest');
+
+        $this->harness('optOut', $policy)->handleRequest($request);
+
+        self::assertSame([], $policy->remembered);
+    }
+
+    #[Test]
+    public function theRememberedTargetIsTheLocalPathNeverTheHostFromTheHostHeader(): void
+    {
+        $policy = new RecordingLoginPolicy(true);
+        $request = Request::create('/opt-out-action?tab=1');
+        $request->headers->set('Host', 'attacker.example');
+
+        $this->harness('optOut', $policy)->handleRequest($request);
+
+        self::assertSame(['/opt-out-action?tab=1'], $policy->remembered);
+        self::assertSame(['/opt-out-action?tab=1'], $policy->targets);
+    }
+
+    #[Test]
     public function aPolicyThatRequiresLoginAnswersAJsonClientWith401(): void
     {
         $request = Request::create('/opt-out-action');

@@ -1145,7 +1145,11 @@ A host binds `Http\Security\Contract\HostLoginPolicyInterface` when its own
 settings can require a login on a route the gate grants (a site that forces
 login everywhere) or keep the page to return to in its own store:
 `RouteAccessListener` asks `loginRequired()` on every granted request and calls
-`rememberTarget()` instead of `TargetPath::save()`. Without it nothing changes.
+`rememberTarget(Request $request, string $localTarget)` instead of
+`TargetPath::save()`, only when `TargetPath::save()` would save (a safe method,
+not an XML HTTP request unless Inertia, a local path), with the validated local
+path and query from `TargetPath::targetOf()`. The host stores `$localTarget`,
+never a URL built from the request. Without it nothing changes.
 `Http\Routing\ActionPath`, the effective path the attribute readers walk, is
 public for a host that reads its own attributes.
 

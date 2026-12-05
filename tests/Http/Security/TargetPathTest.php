@@ -110,4 +110,19 @@ final class TargetPathTest extends TestCase
 
         self::assertSame('/', TargetPath::pull($session));
     }
+
+    #[Test]
+    public function targetOfGivesTheLocalPathOnlyWhenSaveWouldSave(): void
+    {
+        $xhr = Request::create('/orders');
+        $xhr->headers->set('X-Requested-With', 'XMLHttpRequest');
+        $inertia = Request::create('/orders');
+        $inertia->headers->set('X-Requested-With', 'XMLHttpRequest');
+        $inertia->headers->set('X-Inertia', 'true');
+
+        self::assertSame('/orders?page=2', TargetPath::targetOf(Request::create('http://attacker.example/orders?page=2')));
+        self::assertNull(TargetPath::targetOf(Request::create('/orders', 'POST')));
+        self::assertNull(TargetPath::targetOf($xhr));
+        self::assertSame('/orders', TargetPath::targetOf($inertia));
+    }
 }

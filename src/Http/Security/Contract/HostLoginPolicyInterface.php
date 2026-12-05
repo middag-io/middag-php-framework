@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Security\Contract;
 
 use Middag\Framework\Http\EventListener\RouteAccessListener;
+use Middag\Framework\Http\Security\TargetPath;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -36,7 +37,12 @@ interface HostLoginPolicyInterface
 
     /**
      * Remember where to go back after the login. Called instead of the
-     * framework's own target path whenever a browser is sent to the login.
+     * framework's own target path, and only when {@see TargetPath::save()}
+     * would save: a safe method, not an XML HTTP request (an Inertia visit
+     * counts), a local path. `$localTarget` is that validated path and query
+     * ({@see TargetPath::targetOf()}, accepted by {@see TargetPath::isLocalPath()});
+     * store it, never a URL built from `$request` (its host comes from the
+     * `Host` header).
      */
-    public function rememberTarget(Request $request): void;
+    public function rememberTarget(Request $request, string $localTarget): void;
 }
