@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\EventListener;
 
+use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
@@ -169,15 +170,9 @@ final readonly class ExceptionRenderListener
      */
     private function errorCode(int $status, Throwable $origin): string
     {
-        if ($status < Response::HTTP_INTERNAL_SERVER_ERROR && is_callable([$origin, 'getErrorCode'])) {
-            $declared = $origin->getErrorCode();
+        $declared = is_callable([$origin, 'getErrorCode']) ? $origin->getErrorCode() : null;
 
-            if (is_string($declared) && 1 === preg_match('/^[a-z][a-z0-9_]*$/', $declared)) {
-                return $declared;
-            }
-        }
-
-        return ErrorEnvelope::errorCode($status);
+        return ErrorCode::resolve($status, is_string($declared) ? $declared : null);
     }
 
     private function message(int $status, Throwable $origin, Request $request): string
@@ -238,7 +233,7 @@ final readonly class ExceptionRenderListener
         $errors = $this->serializer->serialize($exception->errors());
 
         return new JsonResponse(
-            ErrorEnvelope::body(ErrorEnvelope::VALIDATION_FAILED, $exception->getMessage())
+            ErrorEnvelope::body(ErrorCode::VALIDATION_FAILED, $exception->getMessage())
             + ['errors' => null !== $errorBag ? [$errorBag => $errors] : $errors],
             $status,
         );
