@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Middag\Framework\Database\Schema\IndexName;
 
 /**
  * The MySQL schema adapter against a real MySQL or MariaDB: a sequence column
@@ -85,6 +86,51 @@ final class SequenceColumnMatrixTest extends TestCase
 
         self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['title']));
         self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['note']));
+
+        $names = $this->connection->fetchAll(
+            'SELECT DISTINCT INDEX_NAME AS n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME <> ?',
+            [self::TABLE, 'PRIMARY'],
+        );
+        $found = array_map(static fn (array|object $r): string => (string) (((array) $r)['n'] ?? ((array) $r)['INDEX_NAME']), $names);
+        sort($found);
+        $expected = [
+            IndexName::generated(self::TABLE, ['note'], false, IndexName::POSTGRESQL_MAX_BYTES),
+            IndexName::generated(self::TABLE, ['title'], false, IndexName::POSTGRESQL_MAX_BYTES),
+        ];
+        sort($expected);
+        self::assertSame($expected, $found);
+    }
+
+    #[Test]
+    public function aStringDefaultOnALatin1ColumnIsStoredAsTheSameText(): void
+    {
+        $this->connection->execute(sprintf('CREATE TABLE `%s` (`id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY) DEFAULT CHARSET=latin1', self::TABLE));
+        $this->ddl->addColumn(self::TABLE, ['name' => 'label', 'type' => 'varchar', 'length' => 40, 'default' => "caf\u{e9} O'Brien"]);
+        $this->ddl->addColumn(self::TABLE, ['name' => 'blank', 'type' => 'varchar', 'length' => 20, 'default' => '']);
+
+        $this->connection->execute(sprintf('INSERT INTO `%s` (`id`) VALUES (NULL)', self::TABLE));
+        $row = $this->connection->fetch(sprintf('SELECT CONVERT(`label` USING utf8mb4) AS label, `blank` FROM `%s`', self::TABLE));
+
+        self::assertSame(['label' => "caf\u{e9} O'Brien", 'blank' => ''], $row);
+    }
+
+    #[Test]
+    public function aNumericLookingDefaultOnAStringColumnKeepsItsLeadingZeros(): void
+    {
+        $this->ddl->createTable([
+            'name' => self::TABLE,
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                ['name' => 'code', 'type' => 'varchar', 'length' => 10, 'default' => '007'],
+                ['name' => 'qty', 'type' => 'int', 'default' => '5'],
+            ],
+        ]);
+
+        $this->connection->execute(sprintf('INSERT INTO `%s` (`id`) VALUES (NULL)', self::TABLE));
+        $row = $this->connection->fetch(sprintf('SELECT `code`, `qty` FROM `%s`', self::TABLE));
+
+        self::assertSame('007', (string) $row['code']);
+        self::assertSame(5, (int) $row['qty']);
     }
 
     #[Test]

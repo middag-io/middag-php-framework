@@ -229,17 +229,36 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
      * under NO_BACKSLASH_ESCAPES, and a quote function would need the live
      * connection, which this adapter's contract does not have.
      *
-     * Only a string column (VARCHAR, TEXT) takes the hex form; a hex literal
-     * on a date, decimal or other column would be read as bytes or a number,
-     * so those keep the quoted literal.
+     * Only a string column (VARCHAR, TEXT) takes the hex form, introduced as
+     * utf8mb4 so the engine converts it to the column's charset instead of
+     * storing the raw bytes; a hex literal on a date, decimal or other column
+     * would be read as bytes or a number, so those keep the quoted literal.
+     * The kind of default follows the column type, never the value's look: a
+     * '007' in a VARCHAR is text.
      */
     private function quoteLiteral(string $value, string $mappedType): string
     {
-        if (!str_starts_with($mappedType, 'VARCHAR') && $mappedType !== 'TEXT') {
+        if (!$this->isStringType($mappedType)) {
             return "'" . addslashes($value) . "'";
         }
 
-        return $value === '' ? "''" : '0x' . bin2hex($value);
+        return $value === '' ? "''" : '_utf8mb4 0x' . bin2hex($value);
+    }
+
+    private function isStringType(string $mappedType): bool
+    {
+        return str_starts_with($mappedType, 'VARCHAR') || $mappedType === 'TEXT';
+    }
+
+    private function isNumericType(string $mappedType): bool
+    {
+        foreach (['INT', 'BIGINT', 'SMALLINT', 'TINYINT', 'DOUBLE', 'DECIMAL'] as $prefix) {
+            if (str_starts_with($mappedType, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed> $col */
@@ -254,7 +273,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         $default = '';
 
         if (isset($col['default']) && empty($col['sequence'])) {
-            $default = 'DEFAULT ' . (is_numeric($col['default'])
+            $default = 'DEFAULT ' . ($this->isNumericType($type) && is_numeric($col['default'])
                 ? $col['default']
                 : $this->quoteLiteral((string) $col['default'], $type));
         }
