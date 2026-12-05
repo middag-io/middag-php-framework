@@ -431,11 +431,11 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/ErrorListenerRedactionTest` | planned |
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | planned |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
-| `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, disabled module | `tests/Runtime/ModuleLoaderTest` | planned |
+| `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, disabled module | `tests/Runtime/ModuleLoaderTest` | coded |
 | A module's extension and compiler pass are both applied in the compiled container; its route answers | `tests/Runtime/StandaloneModuleCompositionTest` | planned |
 | Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`syntheticOptionsAndCacheKey`, FW-012) | planned |
 | The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | planned |
-| A module pass at priority 11 that tags a controller is seen by `AccessConfigurationPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassTagsAreSeenByFrameworkPasses`) | planned |
+| A module pass at priority 11 that tags a controller is seen by `AccessConfigurationPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassTagsAreSeenByFrameworkPasses`) | coded |
 | A module pass at priority 0 or 10 is not seen by `MessengerPass` or `MessageRoutingPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassBelowTheWindowIsNotSeen`) | planned |
 | `CsrfTokenShareListener` shares the token on an anonymous GET of a public route | `tests/Http/Security/CsrfTokenShareListenerTest` (`anAnonymousGetOfAPublicRouteOpensASessionAndSharesTheToken`) | implemented |
 | `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | planned |
