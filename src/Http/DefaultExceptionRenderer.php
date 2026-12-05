@@ -56,9 +56,6 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
     /** The media type of an RFC 9457 problem body. */
     public const string PROBLEM_JSON = 'application/problem+json';
 
-    /** The prefix of a problem `type`: the error code follows. */
-    public const string PROBLEM_TYPE_PREFIX = ErrorCode::PROBLEM_TYPE_PREFIX;
-
     private ValidationErrorSerializer $serializer;
 
     /**
