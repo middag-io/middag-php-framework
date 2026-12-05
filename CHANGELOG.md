@@ -39,7 +39,6 @@
 * **http:** offer the route environment mapping to host adapters ([4ecf9cf](https://github.com/middag-io/middag-php-framework/commit/4ecf9cf52a7692e36922da108b0d1338447e4a8e))
 * **http:** one validator in the container and one serializer factory for JSON responses, Inertia props and DTOs ([335081d](https://github.com/middag-io/middag-php-framework/commit/335081d5149da7c80c3d69b65d8d85a180fb41f6))
 * **http:** port Symfony's missing argument value resolvers ([8a371de](https://github.com/middag-io/middag-php-framework/commit/8a371dece6525b9454ea54259b368148e0327a9f))
-* **http:** read #[Route] with Symfony's attribute loader ([9e18edc](https://github.com/middag-io/middag-php-framework/commit/9e18edcb255fde325c407640adfb10c606c85a92))
 * **http:** read #[Route] with Symfony's attribute loader ([fba21e2](https://github.com/middag-io/middag-php-framework/commit/fba21e2d44056c6e1783ef7efe8b4042a313e651))
 * **http:** refuse null and scalar controller return values ([7e85cce](https://github.com/middag-io/middag-php-framework/commit/7e85ccee4a89eca39c369941569de163e3d0c1ab))
 * **http:** register Symfony's HttpKernel and the framework listeners ([d6f8d2b](https://github.com/middag-io/middag-php-framework/commit/d6f8d2be3a2c971f3ab808e4e8c123ff80ff3be4))
