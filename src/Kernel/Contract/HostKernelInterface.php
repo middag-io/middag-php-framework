@@ -30,7 +30,8 @@ use Psr\Container\ContainerInterface;
  * (`Runtime\StandaloneRuntime`) does not implement it.
  * The contract pins the lifecycle a host kernel must satisfy.
  *
- * @api
+ * @experimental the adapters shape the kernel differently, so the contract waits
+ *               for a second compatible user
  */
 interface HostKernelInterface
 {

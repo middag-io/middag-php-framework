@@ -357,7 +357,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\HookfileLoaderInterface`
 - `Middag\Framework\Kernel\Contract\HostComponentContextInterface`
 - `Middag\Framework\Kernel\Contract\HostEventBridgeInterface`
-- `Middag\Framework\Kernel\Contract\HostKernelInterface`
 - `Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\LoaderInterface`
 - `Middag\Framework\Kernel\Contract\MaintenanceGateInterface`
@@ -1470,7 +1469,9 @@ which writes the body. Status, log and body are three separate steps:
   `KernelPasses::register()`, `false` when unset. The environment
   (`$_ENV['APP_DEBUG']`, the `MIDDAG_DEBUG` constant) is never read. With debug,
   a 5xx JSON body adds a `debug` object (message, class, file, trace) and a
-  browser gets the developer page. A 4xx response never carries debug detail,
+  browser gets the developer page. A fatal error, which has no exception, adds
+  a `debug` object of only `{message, file}` (`file` is `file:line`) next to
+  the `reference` correlation code. A 4xx response never carries debug detail,
   and problem+json never does.
 - `handle()` with `$catch` false catches nothing, as Symfony's `HttpKernel`
   does.
