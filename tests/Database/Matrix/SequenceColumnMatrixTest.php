@@ -13,12 +13,12 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Database\Matrix;
 
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\Schema\IndexName;
 use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Middag\Framework\Database\Schema\IndexName;
 
 /**
  * The MySQL schema adapter against a real MySQL or MariaDB: a sequence column
