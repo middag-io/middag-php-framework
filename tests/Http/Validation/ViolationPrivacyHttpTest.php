@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Validation;
 
 use Generator;
+use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
@@ -20,8 +21,14 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Symfony\Component\Translation\Loader\ArrayLoader;
 use Symfony\Component\Translation\Translator;
+use Symfony\Component\Validator\Constraint;
+use Symfony\Component\Validator\Constraints\ExpressionSyntax;
+use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Constraints\Yaml;
+use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 
 /**
@@ -75,6 +82,82 @@ final class ViolationPrivacyHttpTest extends TestCase
         yield 'bic against another field' => [PrivateViolations::bicAgainstAnotherField(...), 'DE89370400440532013000'];
 
         yield 'client file name' => [PrivateViolations::fileWithClientName(...), PrivateViolations::FILE_SECRET];
+
+        yield 'yaml parser error' => [PrivateViolations::yamlError(...), PrivateViolations::SECRET];
+
+        yield 'expression syntax error' => [PrivateViolations::expressionSyntaxError(...), PrivateViolations::SECRET];
+    }
+
+    /**
+     * `name` and `extension` are private only for a File (the client's file
+     * name); another constraint keeps its own placeholders of that name.
+     */
+    #[Test]
+    public function theFileNameMasksApplyToFileConstraintsOnly(): void
+    {
+        $message = (new ValidationErrorBag())->messageFor(PrivateViolations::nameOfAnotherConstraint());
+
+        self::assertSame('The section title is required (core).', $message->defaultMessage);
+        self::assertSame(['name' => 'title', 'extension' => 'core'], array_intersect_key($message->params, ['name' => 0, 'extension' => 0]));
+
+        $errors = ['section' => $message];
+        $serializer = ValidationErrorSerializer::standalone();
+        $body = $serializer->serialize($errors)['section'];
+
+        self::assertSame('The section title is required (core).', $body['message']);
+        self::assertSame(['name' => 'title', 'extension' => 'core'], array_intersect_key($body['params'], ['name' => 0, 'extension' => 0]));
+
+        $flash = json_decode(json_encode($serializer->formErrors($errors), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR)['section'];
+
+        self::assertSame('The section title is required (core).', $flash['message']);
+        self::assertSame(['name' => 'title', 'extension' => 'core'], array_intersect_key($flash['params'], ['name' => 0, 'extension' => 0]));
+    }
+
+    /**
+     * An app translation may add a masked placeholder the source template does
+     * not mention; the text is still rendered from the template, masked.
+     */
+    #[Test]
+    #[DataProvider('constraintsWithAPrivatePlaceholder')]
+    public function aTranslationThatAddsAMaskedPlaceholderDoesNotLeakIt(Constraint $constraint, string $param): void
+    {
+        $text = 'Custom: {{ error }} | {{ syntax_error }} | {{ value }}';
+        $translator = new Translator('en');
+        $translator->addLoader('array', new ArrayLoader());
+        $translator->addResource('array', ['This value is not valid.' => $text], 'en', 'validators');
+
+        $secret = PrivateViolations::SECRET;
+        $violation = new ConstraintViolation(
+            str_replace(['{{ error }}', '{{ syntax_error }}', '{{ value }}'], $secret, $text),
+            'This value is not valid.',
+            ['{{ ' . $param . ' }}' => $secret, '{{ value }}' => $secret],
+            null,
+            'field',
+            $secret,
+            null,
+            'x',
+            $constraint,
+        );
+
+        $errors = ['field' => (new ValidationErrorBag(translator: $translator))->messageFor($violation)];
+        $serializer = new ValidationErrorSerializer($translator);
+
+        self::assertStringNotContainsString($secret, $errors['field']->defaultMessage ?? '');
+        self::assertStringNotContainsString($secret, json_encode($serializer->serialize($errors), JSON_THROW_ON_ERROR));
+        self::assertStringNotContainsString($secret, json_encode($serializer->formErrors($errors), JSON_THROW_ON_ERROR));
+        self::assertStringNotContainsString($secret, (new ViolationMessages(translator: $translator))->fieldMessage($violation)->message);
+    }
+
+    /**
+     * @return Generator<string, array{Constraint, string}>
+     */
+    public static function constraintsWithAPrivatePlaceholder(): Generator
+    {
+        yield 'value' => [new NotBlank(), 'value'];
+
+        yield 'yaml error' => [(new ReflectionClass(Yaml::class))->newInstanceWithoutConstructor(), 'error'];
+
+        yield 'expression syntax error' => [new ExpressionSyntax(), 'syntax_error'];
     }
 
     #[Test]

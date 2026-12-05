@@ -344,6 +344,24 @@ final class QueryBuilderMatrixTest extends TestCase
         $this->people()->where('age', 'LIKE; DROP TABLE ' . self::TABLE . ' --', 1)->get();
     }
 
+    #[Test]
+    public function aQualifiedOrderAfterAUnionRunsAndValueAndPluckReadAQualifiedColumn(): void
+    {
+        $this->people()->insert(['email' => 'a@x.test', 'name' => 'Ana', 'age' => 30]);
+        $this->people()->insert(['email' => 'b@x.test', 'name' => 'Bob', 'age' => 40]);
+
+        $table = self::TABLE;
+        $union = $this->people()
+            ->select($table . '.name')
+            ->where('age', 30)
+            ->union($this->people()->select($table . '.name')->where('age', 40))
+            ->orderBy($table . '.name', 'desc');
+
+        self::assertSame(['Bob', 'Ana'], array_column($union->get(), 'name'));
+        self::assertSame('Ana', $this->people()->orderBy('id')->value($table . '.name'));
+        self::assertSame(['Ana', 'Bob'], $this->people()->orderBy('id')->pluck($table . '.name'));
+    }
+
     private function people(): QueryBuilder
     {
         return QueryBuilder::on($this->connection, self::TABLE);

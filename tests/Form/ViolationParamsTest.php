@@ -156,6 +156,30 @@ final class ViolationParamsTest extends TestCase
         self::assertStringNotContainsString(PrivateViolations::FILE_SECRET, (string) json_encode($message));
     }
 
+    /**
+     * The parser error of a Yaml and the syntax error of an ExpressionSyntax
+     * quote the posted text.
+     */
+    #[Test]
+    public function aParserErrorNeverCarriesThePostedText(): void
+    {
+        foreach ([PrivateViolations::yamlError(), PrivateViolations::expressionSyntaxError()] as $violation) {
+            $message = (new ViolationMessages())->fieldMessage($violation);
+
+            self::assertStringNotContainsString(PrivateViolations::SECRET, (string) json_encode($message));
+        }
+    }
+
+    #[Test]
+    public function theFileNameMasksLeaveTheSameNamesOfAnotherConstraintAlone(): void
+    {
+        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::nameOfAnotherConstraint());
+
+        self::assertSame('The section title is required (core).', $message->message);
+        self::assertSame('title', $message->params['name'] ?? null);
+        self::assertSame('core', $message->params['extension'] ?? null);
+    }
+
     #[Test]
     public function aMaskedMessageIsStillTranslatedByTheBoundTranslator(): void
     {

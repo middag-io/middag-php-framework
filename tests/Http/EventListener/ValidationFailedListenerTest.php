@@ -36,9 +36,12 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnsupportedMediaTypeHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Serializer\Attribute\SerializedName;
+use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
+use Symfony\Component\Validator\Validation;
 use Throwable;
 
 /**
@@ -90,6 +93,69 @@ final class ValidationFailedListenerTest extends TestCase
 
         self::assertInstanceOf(MiddagValidationException::class, $converted);
         self::assertSame(['legacy_title'], array_keys($converted->errors()));
+    }
+
+    /**
+     * A comparison against another property names that field by its wire name,
+     * in the message and in `compared_value_path`, as the field key does.
+     */
+    #[Test]
+    public function aComparisonNamesTheOtherFieldByItsWireName(): void
+    {
+        $dto = new class {
+            #[SerializedName('confirm_again')]
+            public string $passwordConfirmation = 'a';
+
+            public string $repeatedPassword = 'a';
+
+            #[Assert\EqualTo(propertyPath: 'passwordConfirmation')]
+            #[Assert\IdenticalTo(propertyPath: 'repeatedPassword')]
+            public string $newPassword = 'b';
+        };
+        $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($dto);
+        $converted = $this->dispatch(HttpException::fromStatusCode(422, 'Unprocessable', new ValidationFailedException($dto, $violations)))->getThrowable();
+
+        self::assertInstanceOf(MiddagValidationException::class, $converted);
+        $messages = $converted->errors()['new_password'];
+        self::assertIsArray($messages);
+        self::assertSame('confirm_again', $messages[0]->params['compared_value_path']);
+        self::assertStringContainsString('confirm_again', (string) $messages[0]->defaultMessage);
+        self::assertStringNotContainsString('passwordConfirmation', (string) $messages[0]->defaultMessage);
+        self::assertSame('repeated_password', $messages[1]->params['compared_value_path']);
+        self::assertStringContainsString('repeated_password', (string) $messages[1]->defaultMessage);
+    }
+
+    #[Test]
+    public function aRangeLimitFromAnotherFieldNamesItByItsWireName(): void
+    {
+        $dto = new class {
+            #[SerializedName('lower_bound')]
+            public int $minimumValue = 10;
+
+            #[SerializedName('upper_bound')]
+            public int $maximumValue = 20;
+
+            #[Assert\Range(minPropertyPath: 'minimumValue')]
+            public int $belowMin = 5;
+
+            #[Assert\Range(maxPropertyPath: 'maximumValue')]
+            public int $aboveMax = 50;
+        };
+        $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($dto);
+        $converted = $this->dispatch(HttpException::fromStatusCode(422, 'Unprocessable', new ValidationFailedException($dto, $violations)))->getThrowable();
+
+        self::assertInstanceOf(MiddagValidationException::class, $converted);
+        $below = $converted->errors()['below_min'];
+        self::assertInstanceOf(MessageWithDefault::class, $below);
+        self::assertSame('lower_bound', $below->params['min_limit_path']);
+        self::assertStringContainsString('lower_bound', (string) $below->defaultMessage);
+        self::assertStringNotContainsString('minimumValue', (string) $below->defaultMessage);
+
+        $above = $converted->errors()['above_max'];
+        self::assertInstanceOf(MessageWithDefault::class, $above);
+        self::assertSame('upper_bound', $above->params['max_limit_path']);
+        self::assertStringContainsString('upper_bound', (string) $above->defaultMessage);
+        self::assertStringNotContainsString('maximumValue', (string) $above->defaultMessage);
     }
 
     #[Test]

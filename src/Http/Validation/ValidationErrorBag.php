@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Validation;
 
+use Closure;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Form\Validation\ViolationPrivacy;
 use Middag\Framework\Http\Request\AbstractFormRequest;
@@ -40,6 +41,9 @@ final readonly class ValidationErrorBag
 {
     /** Templates Symfony gives the violation of a value that could not be denormalized. */
     private const array DENORMALIZATION_TEMPLATES = ['This value should be of type {{ type }}.', 'This value was of an unexpected type.'];
+
+    /** Params that hold the property path of another field the constraint read. */
+    private const array PATH_PARAMS = ['compared_value_path', 'iban_path', 'min_limit_path', 'max_limit_path'];
 
     /**
      * @param null|TranslatorInterface $translator the translator the validator
@@ -70,8 +74,15 @@ final readonly class ValidationErrorBag
     /**
      * Build the i18n message for one violation: short key + cleaned params + the
      * interpolated English as the default fallback.
+     *
+     * `$wireName`, when given, turns the property path of another field that
+     * the constraint read (`compared_value_path`, `iban_path`, a Range limit
+     * path) into the name the client sent, so the message and the params name
+     * the field as the error keys do.
+     *
+     * @param null|Closure(string): string $wireName
      */
-    public function messageFor(ConstraintViolationInterface $violation): MessageWithDefault
+    public function messageFor(ConstraintViolationInterface $violation, ?Closure $wireName = null): MessageWithDefault
     {
         // Symfony's payload resolver reports a type mismatch found while
         // denormalizing as a violation with no constraint and no code.
@@ -81,7 +92,16 @@ final readonly class ValidationErrorBag
         }
 
         $params = ViolationPrivacy::parameters($violation);
-        $masks = ViolationPrivacy::masks($params, ViolationPrivacy::limitSide($violation->getCode()));
+
+        if ($wireName instanceof Closure) {
+            foreach ($params as $key => $value) {
+                if (is_string($value) && $value !== '' && in_array(ViolationPrivacy::name($key), self::PATH_PARAMS, true)) {
+                    $params[$key] = $wireName($value);
+                }
+            }
+        }
+
+        $masks = ViolationPrivacy::masks($params, ViolationPrivacy::limitSide($violation->getCode()), $violation->getConstraint());
 
         // A private value (the input, a temp path, another field's input, a
         // limit read from another field) never reaches the text: the template
@@ -169,6 +189,29 @@ final readonly class ValidationErrorBag
         }
 
         return implode('.', $names);
+    }
+
+    /**
+     * The wire name of `$other`, a property path relative to the object that
+     * holds the property at `$path` (how a comparison's `propertyPath` is
+     * read), itself relative to that object's field: `newPassword` compared
+     * with `passwordConfirmation` gives `password_confirmation`, and
+     * `address.zip` compared with `zipAgain` gives `zip_again`.
+     *
+     * @param null|class-string $class the class of the validated root
+     */
+    public function siblingFieldName(string $path, string $other, ?MetadataAwareNameConverter $nameConverter = null, ?string $class = null): string
+    {
+        $parent = (string) preg_replace('/(?:\.?[^.\[\]]+|\[[^\]]*\])$/', '', $path);
+
+        if ($parent === '') {
+            return $this->fieldName($other, $nameConverter, $class);
+        }
+
+        $full = $this->fieldName($parent . '.' . $other, $nameConverter, $class);
+        $prefix = $this->fieldName($parent, $nameConverter, $class) . '.';
+
+        return str_starts_with($full, $prefix) ? substr($full, strlen($prefix)) : $full;
     }
 
     /**

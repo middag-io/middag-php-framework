@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Exception;
 
+use Psr\Log\LogLevel;
+use Symfony\Component\HttpKernel\Attribute\WithLogLevel;
+
 /**
  * Authorization failure — identified user lacks permission.
  *
@@ -25,6 +28,7 @@ namespace Middag\Framework\Exception;
  *
  * @api
  */
+#[WithLogLevel(LogLevel::NOTICE)]
 class MiddagAuthorizationException extends MiddagException
 {
     public function getStatusCode(): int

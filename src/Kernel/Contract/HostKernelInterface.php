@@ -15,7 +15,9 @@ namespace Middag\Framework\Kernel\Contract;
 use Psr\Container\ContainerInterface;
 
 /**
- * Lifecycle contract for the application kernel singleton.
+ * Lifecycle contract of a host kernel, the static entry the host calls (the
+ * host entry of FW-016). It is not named `KernelInterface`, so it shares no
+ * short name with `Symfony\Component\HttpKernel\KernelInterface`.
  *
  * Defines the four static entry points an adapter kernel exposes: {@see init()}
  * (boot services + load definitions), {@see handle()} (run the current request),
@@ -30,7 +32,7 @@ use Psr\Container\ContainerInterface;
  *
  * @api
  */
-interface KernelInterface
+interface HostKernelInterface
 {
     /**
      * Initialize kernel services and load definitions.

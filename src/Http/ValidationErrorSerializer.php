@@ -113,7 +113,7 @@ final readonly class ValidationErrorSerializer
         }
 
         if ($error instanceof MessageWithDefault) {
-            return new FieldMessage($this->message($error->key, $error->domain, $error->params, $error->defaultMessage), $error->key, $error->domain, $this->wireParams($error->params, $error->key));
+            return new FieldMessage($this->message($error->key, $error->domain, $error->params, $error->defaultMessage, false), $error->key, $error->domain, $this->wireParams($error->params, $error->key, false));
         }
 
         if ($error instanceof TranslatableMessage) {
@@ -136,13 +136,24 @@ final readonly class ValidationErrorSerializer
      * resolved above, on the server, with those values masked, and the ui does
      * not translate, so the client needs no input echo.
      *
+     * The placeholders private to one constraint (`name` and `extension` of a
+     * File, `error` of a Yaml, `syntax_error` of an ExpressionSyntax) depend
+     * on the constraint, which the serializer does not see. A
+     * {@see MessageWithDefault} comes from the validation error bag, which
+     * already masked them with the constraint in hand, so only the
+     * constraint-independent masks apply to it and another constraint keeps its
+     * own `name`, `extension`, `error` and `syntax_error`. A
+     * `TranslatableMessage` has no such history and gets every mask.
+     *
      * @param array<string, mixed> $params
+     * @param bool                 $constraintMasks false for a message the bag
+     *                                              already masked
      *
      * @return array<string, mixed>
      */
-    private function wireParams(array $params, ?string $key = null): array
+    private function wireParams(array $params, ?string $key = null, bool $constraintMasks = true): array
     {
-        return ViolationPrivacy::withoutPrivate($params, ViolationPrivacy::masks($params, $this->limitSide($key)));
+        return ViolationPrivacy::withoutPrivate($params, ViolationPrivacy::masks($params, $this->limitSide($key), null, $constraintMasks));
     }
 
     /**
@@ -164,7 +175,7 @@ final readonly class ValidationErrorSerializer
      *
      * @param array<string, mixed> $params
      */
-    private function message(string $id, string $domain, array $params, ?string $default): string
+    private function message(string $id, string $domain, array $params, ?string $default, bool $constraintMasks = true): string
     {
         $fallback = $default ?? $id;
         $probe = $this->probe ?? ($this->translator instanceof TranslationProbeInterface ? $this->translator : null);
@@ -175,7 +186,7 @@ final readonly class ValidationErrorSerializer
 
         // A translator that answers has() wrongly echoes the id back from
         // trans(); that is a missing translation too.
-        $masks = ViolationPrivacy::masks($params, $this->limitSide($id));
+        $masks = ViolationPrivacy::masks($params, $this->limitSide($id), null, $constraintMasks);
         $message = $this->translator->trans($id, ViolationPrivacy::masked($params, $masks), $domain);
 
         return $message === $id ? $fallback : $message;

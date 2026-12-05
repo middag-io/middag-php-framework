@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Exception;
 
+use Psr\Log\LogLevel;
+use Symfony\Component\HttpKernel\Attribute\WithLogLevel;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Throwable;
 
@@ -23,6 +25,7 @@ use Throwable;
  *
  * @api
  */
+#[WithLogLevel(LogLevel::INFO)]
 class MiddagValidationException extends MiddagDomainException
 {
     /**

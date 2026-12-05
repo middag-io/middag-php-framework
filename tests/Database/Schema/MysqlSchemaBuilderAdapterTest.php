@@ -465,7 +465,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
 
         $sql = $connection->queries[0];
         // Sequence column carries AUTO_INCREMENT and ignores its default.
-        self::assertStringContainsString('`id` BIGINT NULL AUTO_INCREMENT', $sql);
+        self::assertStringContainsString('`id` BIGINT NOT NULL AUTO_INCREMENT', $sql);
         self::assertStringNotContainsString('DEFAULT 99', $sql);
         // Numeric default is emitted unquoted; NOT NULL honoured.
         self::assertStringContainsString('`status` INT NOT NULL', $sql);
@@ -559,6 +559,38 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             }
         };
         self::assertFalse((new MysqlSchemaBuilderAdapter($throwing))->columnExists('demo', 'slug'));
+    }
+
+    #[Test]
+    public function anIndexWithoutANameIsNamedAfterTheTableAndItsFields(): void
+    {
+        $connection = $this->capturingConnection();
+        $adapter = new MysqlSchemaBuilderAdapter($connection);
+
+        $adapter->addIndex('demo_tasks', ['name' => '', 'fields' => ['title', 'done']]);
+        $adapter->addIndex('demo_tasks', ['fields' => ['done'], 'unique' => true]);
+        $adapter->createTable([
+            'name' => 'demo_notes',
+            'columns' => [['name' => 'body', 'type' => 'text']],
+            'indexes' => [['fields' => ['body']]],
+        ]);
+
+        self::assertSame('CREATE INDEX `idx_demo_tasks_title_done` ON `demo_tasks` (`title`, `done`)', $connection->queries[0]);
+        self::assertSame('CREATE UNIQUE INDEX `idx_demo_tasks_done` ON `demo_tasks` (`done`)', $connection->queries[1]);
+        self::assertStringContainsString('INDEX `idx_demo_notes_body` (`body`)', $connection->queries[2]);
+    }
+
+    #[Test]
+    public function aSequenceColumnIsAlwaysNotNull(): void
+    {
+        $connection = $this->capturingConnection();
+        (new MysqlSchemaBuilderAdapter($connection))->createTable([
+            'name' => 'demo_seq',
+            'columns' => [['name' => 'id', 'type' => 'bigint', 'sequence' => true]],
+        ]);
+
+        self::assertStringContainsString('`id` BIGINT NOT NULL AUTO_INCREMENT', $connection->queries[0]);
+        self::assertStringNotContainsString(' NULL AUTO_INCREMENT', str_replace('NOT NULL', '', $connection->queries[0]));
     }
 
     /**

@@ -231,7 +231,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         if (array_key_exists('default', $col)) {
             $default = 'DEFAULT ' . (is_numeric($col['default'])
                 ? (string) $col['default']
-                : "'" . addslashes((string) $col['default']) . "'");
+                : "'" . str_replace("'", "''", (string) $col['default']) . "'");
         }
 
         return trim(sprintf('%s %s %s %s', $name, $type, $null, $default));

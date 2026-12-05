@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http;
 
+use Middag\Framework\Exception\ErrorCode;
+use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -24,10 +26,12 @@ use Psr\Log\NullLogger;
  * {@see error_get_last()}, and — only for fatal error types — turns a would-be
  * blank "white screen of death" into a clean, content-negotiated 500:
  *
- *   - API/XHR/JSON request  → `{"error":{"code":"…","message":"…"}}`
- *   - browser request       → minimal HTML page showing the same error code
+ *   - API/XHR/JSON request  → the error envelope of every other failure,
+ *     `{"success":false,"error":"server_error","message":"Server Error","reference":"…"}`
+ *     ({@see ErrorCode}), with `debug` (an object, `{message, file}`) added only in debug
+ *   - browser request       → minimal HTML page showing the same reference
  *
- * Every fatal gets a short **error code** (correlation id) that is logged at
+ * Every fatal gets a short **reference** (correlation id) that is logged at
  * `critical`, recorded on the {@see ProfileCollectorInterface} (when wired), and
  * shown to the user — so support can trace a screenshot back to the log line.
  * In production (`$debug = false`) the technical detail is never sent to the
@@ -116,10 +120,17 @@ final readonly class FatalErrorHandler
     public function buildResponse(array $error, string $code, bool $wantsJson): array
     {
         if ($wantsJson) {
-            $payload = ['error' => ['code' => $code, 'message' => 'Internal Server Error']];
+            // The envelope of every other failure (ErrorCode, FW-010), with the
+            // correlation id as `reference` next to the message.
+            $payload = [...ErrorEnvelope::body(ErrorCode::SERVER_ERROR, 'Server Error'), 'reference' => $code];
 
             if ($this->debug) {
-                $payload['error']['detail'] = sprintf('%s at %s:%d', $error['message'], $error['file'], $error['line']);
+                // The members DefaultExceptionRenderer uses (`file` is `file:line`);
+                // a fatal has no exception class or trace to add.
+                $payload['debug'] = [
+                    'message' => $error['message'],
+                    'file' => $error['file'] . ':' . $error['line'],
+                ];
             }
 
             return [

@@ -46,12 +46,17 @@ final class PatternCompiler
         $translated = EcmaScriptPattern::toPcre($pattern, true);
 
         if ($translated === null) {
-            throw new InvalidArgumentException(sprintf('Field pattern "%s" is not a valid ECMAScript regular expression the server supports.', $pattern));
+            throw new InvalidArgumentException(sprintf('Field pattern "%s" is refused: %s.', $pattern, EcmaScriptPattern::refusal($pattern, true) ?? 'it is not a valid ECMAScript regular expression the server supports'));
         }
 
         $compiled = '/(*UTF)^(?:' . $translated . ')$/D';
 
-        set_error_handler(static fn (): bool => true);
+        $reason = null;
+        set_error_handler(static function (int $level, string $message) use (&$reason): bool {
+            $reason = $message;
+
+            return true;
+        });
 
         try {
             $valid = preg_match($compiled, '') !== false;
@@ -60,7 +65,7 @@ final class PatternCompiler
         }
 
         if (!$valid) {
-            throw new InvalidArgumentException(sprintf('Field pattern "%s" is not a valid regular expression.', $pattern));
+            throw new InvalidArgumentException(sprintf('Field pattern "%s" is not a valid regular expression%s.', $pattern, $reason === null ? '' : ': ' . $reason));
         }
 
         return $compiled;

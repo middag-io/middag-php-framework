@@ -20,6 +20,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\TitleFormRequest;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -304,7 +305,8 @@ final class AbstractFormRequestTest extends TestCase
 
     /**
      * `When` applies one of two branches (`constraints` or `otherwise`); the keys
-     * of a collection in either branch are declared, nothing else comes back.
+     * of a collection in the branch that ran are declared, nothing else comes
+     * back.
      */
     #[Test]
     public function undeclaredFieldsUnderAConditionalConstraintNeverComeBackInValidated(): void
@@ -327,8 +329,8 @@ final class AbstractFormRequestTest extends TestCase
     }
 
     /**
-     * Branches that declare different nested keys under the same parent each
-     * contribute theirs: the union is deep, not a shallow key union.
+     * The inactive branch declaring other nested keys under the same parent
+     * neither adds them nor hides the keys of the active one.
      */
     #[Test]
     public function aWhenBranchDeclaringOtherNestedKeysDoesNotShadowTheActiveOne(): void
@@ -348,7 +350,7 @@ final class AbstractFormRequestTest extends TestCase
     }
 
     #[Test]
-    public function aDeepUnionKeepsKeysDeclaredByDifferentBranchesAtEveryLevel(): void
+    public function theActiveWhenBranchDecidesTheKeysAtEveryLevel(): void
     {
         $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
         $form = new FixtureFormRequest(
@@ -365,8 +367,12 @@ final class AbstractFormRequestTest extends TestCase
         self::assertSame(['f' => ['a' => ['b' => ['q' => 2]]]], $form->validated());
     }
 
+    /**
+     * `AtLeastOneOf` stops at the first alternative that passes: the later
+     * ones never ran, so their nested keys do not come back.
+     */
     #[Test]
-    public function aDeepUnionAcrossAtLeastOneOfAlternativesMergesNestedKeys(): void
+    public function theFirstAlternativeThatPassesDecidesTheNestedKeys(): void
     {
         $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
         $form = new FixtureFormRequest(
@@ -379,18 +385,18 @@ final class AbstractFormRequestTest extends TestCase
 
         $form->validate();
 
-        self::assertSame(['f' => ['x' => ['q' => 2]]], $form->validated());
+        self::assertSame(['f' => ['x' => []]], $form->validated());
     }
 
     #[Test]
-    public function aKeyDeclaredAsAScalarInAnyBranchComesBackAsIs(): void
+    public function aKeyDeclaredAsAScalarInTheAlternativeThatPassedComesBackAsIs(): void
     {
         $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
         $form = new FixtureFormRequest(
             $this->request(['f' => ['x' => ['p' => 1, 'q' => 2], 'bad' => 1]]),
             ['f' => new Assert\AtLeastOneOf([
-                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
                 $collection(['x' => new Assert\Type('array')]),
+                $collection(['x' => $collection(['p' => new Assert\Optional()])]),
             ])],
         );
 
@@ -417,6 +423,222 @@ final class AbstractFormRequestTest extends TestCase
         $form->validate();
 
         self::assertSame(['either' => ['a' => 'x']], $form->validated());
+    }
+
+    /**
+     * Only the branch of a `When` that ran contributes keys: a key declared only
+     * by the inactive branch was never validated, so it never comes back.
+     */
+    #[Test]
+    public function aKeyDeclaredOnlyByTheInactiveWhenBranchNeverComesBack(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['name' => 'x', 'role' => 'admin']]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'])], allowExtraFields: true)],
+                otherwise: [new Assert\Collection(['name' => new Assert\NotBlank()], allowExtraFields: true)],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * A `When` whose active branch declares no collection hands back none of the
+     * keys its other branch declares: the declared shape did not run.
+     */
+    #[Test]
+    public function aFalseWhenWithoutOtherwiseKeepsNoKeyOfItsCollection(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['role' => 'admin', 'junk' => '1']]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'])], allowExtraFields: true)],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => []], $form->validated());
+    }
+
+    /**
+     * The branch is decided per value: under `All`, each element keeps the keys
+     * of the branch its own condition chose.
+     */
+    #[Test]
+    public function eachElementKeepsTheKeysOfTheWhenBranchThatRanForIt(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['items' => [
+                ['kind' => 'a', 'a' => '1', 'b' => '2'],
+                ['kind' => 'b', 'a' => '1', 'b' => '2'],
+            ]]),
+            ['items' => new Assert\All([new Assert\When(
+                expression: 'value["kind"] == "a"',
+                constraints: [$collection(['kind' => new Assert\NotBlank(), 'a' => new Assert\NotBlank()])],
+                otherwise: [$collection(['kind' => new Assert\NotBlank(), 'b' => new Assert\NotBlank()])],
+            )])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['items' => [['kind' => 'a', 'a' => '1'], ['kind' => 'b', 'b' => '2']]], $form->validated());
+    }
+
+    /**
+     * An `AtLeastOneOf` alternative that failed validated nothing, so the keys
+     * only it declares never come back, even when another alternative passed.
+     */
+    #[Test]
+    public function aKeyDeclaredOnlyByAFailedAlternativeNeverComesBack(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['name' => 'x', 'role' => 'admin']]),
+            ['f' => new Assert\AtLeastOneOf([
+                new Assert\Collection(['role' => new Assert\Choice(choices: ['user'])], allowExtraFields: true),
+                new Assert\Collection(['name' => new Assert\NotBlank()], allowExtraFields: true),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * The condition is the validator's own decision, made with the real
+     * execution context: an expression that reads the root input picks the
+     * same branch for the keys as for the validation.
+     */
+    #[Test]
+    public function aConditionOnTheRootInputPicksTheSameBranchForTheKeys(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['mode' => 'simple', 'f' => ['name' => 'x', 'role' => 'admin']]),
+            [
+                'mode' => new Assert\NotBlank(),
+                'f' => new Assert\When(
+                    expression: 'context.getRoot()["mode"] == "admin"',
+                    constraints: [$collection(['role' => new Assert\Choice(choices: ['user'])])],
+                    otherwise: [$collection(['name' => new Assert\NotBlank()])],
+                ),
+            ],
+        );
+
+        $form->validate();
+
+        self::assertSame(['mode' => 'simple', 'f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * A `When` inside an alternative that failed ran, but its alternative
+     * validated nothing: its branch keys do not come back either.
+     */
+    #[Test]
+    public function aWhenInsideAFailedAlternativeContributesNoKeys(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['name' => 'x', 'role' => 'admin']]),
+            ['f' => new Assert\AtLeastOneOf([
+                new Assert\Sequentially([
+                    new Assert\When(expression: 'true', constraints: [$collection(['role' => new Assert\Optional()])]),
+                    // Fails after the When ran, without narrowing the keys itself.
+                    new Assert\Count(min: 5),
+                ]),
+                $collection(['name' => new Assert\NotBlank()]),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * A `When` of another validation group never runs in the form request's
+     * validation, so it validated nothing and keeps no key.
+     */
+    #[Test]
+    public function aWhenOfAnotherGroupKeepsNoKey(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['role' => 'admin']]),
+            ['f' => new Assert\When(
+                expression: 'true',
+                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'], groups: ['strict'])], groups: ['strict'], allowExtraFields: true)],
+                groups: ['strict'],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => []], $form->validated());
+    }
+
+    /**
+     * A posted JSON key that holds "][" gives two values the same property
+     * path. Two branches recorded under one path are an unknown branch: both
+     * values keep no key, and the role the Choice never saw does not come
+     * back.
+     *
+     * @param array<string, mixed> $rules
+     * @param array<string, mixed> $expected
+     */
+    #[Test]
+    #[DataProvider('collidingPaths')]
+    public function twoValuesSharingAPropertyPathKeepNoKey(array $rules, string $body, array $expected): void
+    {
+        $form = new FixtureFormRequest($this->jsonRequest($body), $rules);
+
+        $form->validate();
+
+        self::assertSame($expected, $form->validated());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string, array<string, mixed>}>
+     */
+    public static function collidingPaths(): iterable
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $when = static fn (): Assert\When => new Assert\When(
+            expression: 'value["kind"] == "a"',
+            constraints: [$collection(['kind' => new Assert\NotBlank(), 'role' => new Assert\Choice(choices: ['user'])])],
+            otherwise: [$collection(['kind' => new Assert\NotBlank(), 'name' => new Assert\NotBlank()])],
+        );
+        $body = '{"m":{"x":{"y][z":{"kind":"a","role":"user"}},"x][y":{"z":{"kind":"b","name":"n","role":"admin"}}}}';
+        $empty = ['m' => ['x' => ['y][z' => []], 'x][y' => ['z' => []]]];
+
+        yield 'All in All with When' => [['m' => new Assert\All([new Assert\All([$when()])])], $body, $empty];
+
+        yield 'All in All with AtLeastOneOf' => [
+            ['m' => new Assert\All([new Assert\All([new Assert\AtLeastOneOf([
+                $collection(['kind' => new Assert\EqualTo('a'), 'role' => new Assert\Choice(choices: ['user'])]),
+                $collection(['name' => new Assert\NotBlank()]),
+            ])])])],
+            $body,
+            $empty,
+        ];
+
+        yield 'When inside When' => [
+            ['m' => new Assert\All([new Assert\All([new Assert\When(expression: 'true', constraints: [$when()])])])],
+            $body,
+            $empty,
+        ];
+
+        yield 'All in Collection in All with When' => [
+            ['m' => new Assert\All([$collection(['i' => new Assert\All([$when()])])])],
+            '{"m":{"a":{"i":{"b][i][c":{"kind":"a","role":"user"}}},"a][i][b":{"i":{"c":{"kind":"b","name":"n","role":"admin"}}}}}',
+            ['m' => ['a' => ['i' => ['b][i][c' => []]], 'a][i][b' => ['i' => ['c' => []]]]],
+        ];
     }
 
     #[Test]

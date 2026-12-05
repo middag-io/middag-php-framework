@@ -184,6 +184,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Exception
 
+- `Middag\Framework\Exception\ErrorCode`
 - `Middag\Framework\Exception\MiddagAuthenticationException`
 - `Middag\Framework\Exception\MiddagAuthorizationException`
 - `Middag\Framework\Exception\MiddagCsrfTokenMismatchException`
@@ -356,7 +357,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\HookfileLoaderInterface`
 - `Middag\Framework\Kernel\Contract\HostComponentContextInterface`
 - `Middag\Framework\Kernel\Contract\HostEventBridgeInterface`
-- `Middag\Framework\Kernel\Contract\KernelInterface`
+- `Middag\Framework\Kernel\Contract\HostKernelInterface`
 - `Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\LoaderInterface`
 - `Middag\Framework\Kernel\Contract\MaintenanceGateInterface`
@@ -513,7 +514,7 @@ Every port either has an open-source default in this package or is needed only b
 | Port | Fulfilled by |
 |---|---|
 | `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
-| `Kernel\Contract\KernelInterface` | The Moodle and WordPress adapters |
+| `Kernel\Contract\HostKernelInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
 | `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
@@ -574,7 +575,10 @@ The decisions and their tests are in
   `null`, in nested arrays too (`password`, `current_password`,
   `password_confirmation` and the paths of `$trimExcept` are not trimmed);
   uploaded files are not input; a malformed JSON body is a `JsonException`
-  (400). `validated()` returns only declared fields. Differences from Laravel:
+  (400). `validated()` returns only declared fields, and of a nested
+  `Assert\Collection` only its keys; under a `When` or an `AtLeastOneOf` only
+  the branch that ran (the alternative that passed) contributes keys.
+  Differences from Laravel:
   the rules are Symfony constraints, access is `#[Auth]`, a failure is a 422 or
   the Inertia error bag (no redirect back), and files stay outside the input.
 - **Validation** uses one `ValidatorInterface` from the container, for forms,
@@ -583,8 +587,29 @@ The decisions and their tests are in
   discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
   `min`, `max` and `step` (server only: `middag-io/ui` rc.7 carries no date
   hint); text length; and `pattern`, sent without delimiters and anchored by
-  the server as `/^(?:…)$/u`. A checkbox or switch absent from the input is
-  `false`.
+  the server as `/(*UTF)^(?:…)$/D`: UTF-8 comes from the `(*UTF)` verb, not the
+  `/u` modifier (which would make `\d`, `\w`, `\s` and `\b` Unicode-aware, where
+  a JavaScript `RegExp` keeps them ASCII), and `D` keeps `$` from matching
+  before a trailing newline. The pattern is read as ECMAScript under the `v`
+  flag, as the browser reads an HTML `pattern`. A pattern the server cannot
+  reproduce is refused with an `InvalidArgumentException` when the field is
+  defined (`TextField::pattern()`), and the message names the construct that
+  failed. The refusals are: PCRE-only syntax (inline flags and any `(?` group
+  other than `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!` and `(?<name>`; the `(*VERB)`
+  syntax; possessive quantifiers; `\A`, `\z`, `\Q`, `\E` and any other letter or
+  digit escape that is not an ECMAScript escape); a legacy octal escape (`\01`),
+  `\c` without a letter, `\x` without two hex digits, `\u` without four hex
+  digits, a lone surrogate, a code point past `U+10FFFF`; a Unicode property
+  that PCRE does not define alike; an unmatched `)`, an unclosed `(` or `[`; a
+  quantifier on nothing, on a quantifier, an assertion or a lookaround; a `{`
+  that is not `{n}`, `{n,}` or `{n,m}`; an unescaped `}` or `]`; an identity
+  escape of a non-syntax character; in a class, an unescaped `( ) [ ] { } / | -`,
+  a doubled punctuator, a range end that is not a single character, `\B`, and
+  the class-set syntax with no translation (nested classes, `&&`, `--`,
+  `\q{}`); and a back reference to a group that does not exist, inside a class,
+  or to a group inside a repeated group (`(a)*\1`: ECMAScript clears the
+  capture on every iteration, PCRE keeps it). A checkbox or switch absent from
+  the input is `false`.
 - **Routing:** a routed controller must be a registered service tagged
   `controller.service_arguments`: add `#[AsController]`, implement
   `ControllerInterface`, let service discovery find its `#[Route]`, or define
@@ -1620,7 +1645,7 @@ and refuses a second dispatcher. The `event_dispatcher` service answers the
 Component, Contracts and PSR-14 interfaces, `#[AsEventListener]` and
 `EventSubscriberInterface` are autoconfigured, and the kernel event aliases
 apply. Listener order and priorities are Symfony's. There is no framework
-event dispatcher contract. `Kernel\Contract\KernelInterface::dispatch(object
+event dispatcher contract. `Kernel\Contract\HostKernelInterface::dispatch(object
 $event, ?string $eventName = null): object` has Symfony's signature; a host
 implements it with `EventDispatcherRegistrar::resolve($container)`, which
 fails loudly, naming the registrar, when the dispatcher is missing.

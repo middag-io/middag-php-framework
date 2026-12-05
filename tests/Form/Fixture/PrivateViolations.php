@@ -98,6 +98,60 @@ final class PrivateViolations
         return self::first(Validation::createValidator()->validate($upload, new Assert\File(extensions: ['png'])));
     }
 
+    /**
+     * A Yaml violation: Symfony puts the parser error, which quotes the posted
+     * text, in `{{ error }}`.
+     */
+    public static function yamlError(): ConstraintViolationInterface
+    {
+        // Built by hand: the constraint needs symfony/yaml to be constructed.
+        $yaml = (new ReflectionClass(Assert\Yaml::class))->newInstanceWithoutConstructor();
+        $error = 'Malformed inline YAML string at line 1 (near "a: [' . self::SECRET . '").';
+
+        return new ConstraintViolation(
+            'This value is not valid YAML: ' . $error,
+            'This value is not valid YAML: {{ error }}',
+            ['{{ error }}' => $error, '{{ line }}' => 1],
+            null,
+            'config',
+            'a: [' . self::SECRET,
+            null,
+            Assert\Yaml::INVALID_YAML_ERROR,
+            $yaml,
+        );
+    }
+
+    /**
+     * An ExpressionSyntax violation: Symfony puts the syntax error, which
+     * quotes the posted expression, in `{{ syntax_error }}`.
+     */
+    public static function expressionSyntaxError(): ConstraintViolationInterface
+    {
+        return self::first(Validation::createValidator()->validate(
+            'a + ' . self::SECRET . ' $$',
+            new Assert\ExpressionSyntax(message: 'This value should be a valid expression: {{ syntax_error }}'),
+        ));
+    }
+
+    /**
+     * A violation of a constraint that is not a File, whose own `{{ name }}`
+     * and `{{ extension }}` are no client file name.
+     */
+    public static function nameOfAnotherConstraint(): ConstraintViolationInterface
+    {
+        return new ConstraintViolation(
+            'The section title is required (core).',
+            'The section {{ name }} is required ({{ extension }}).',
+            ['{{ name }}' => 'title', '{{ extension }}' => 'core'],
+            null,
+            'title',
+            '',
+            null,
+            Assert\NotBlank::IS_BLANK_ERROR,
+            new Assert\NotBlank(),
+        );
+    }
+
     private static function validator(?TranslatorInterface $translator = null): ValidatorInterface
     {
         $builder = Validation::createValidatorBuilder()->enableAttributeMapping();

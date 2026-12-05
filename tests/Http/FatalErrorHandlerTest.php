@@ -17,6 +17,7 @@ use Middag\Framework\Observability\ProfileCollector;
 use Middag\Framework\Tests\Http\Fixture\FatalShutdownState;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use ReflectionMethod;
@@ -43,7 +44,8 @@ final class FatalErrorHandlerTest extends TestCase
         FatalShutdownState::reset();
     }
 
-    public function testBuildsJsonBodyWithCodeAndNoDetailInProduction(): void
+    #[Test]
+    public function fatalResponseUsesTheEnvelope(): void
     {
         $handler = new FatalErrorHandler(debug: false);
 
@@ -53,9 +55,7 @@ final class FatalErrorHandlerTest extends TestCase
         self::assertSame('application/json', $type);
 
         $decoded = json_decode($body, true);
-        self::assertSame('ABCD1234', $decoded['error']['code']);
-        self::assertSame('Internal Server Error', $decoded['error']['message']);
-        self::assertArrayNotHasKey('detail', $decoded['error'], 'no technical detail leaks in production');
+        self::assertSame(['success' => false, 'error' => 'server_error', 'message' => 'Server Error', 'reference' => 'ABCD1234'], $decoded, 'no technical detail leaks in production');
     }
 
     public function testJsonBodyIncludesDetailInDebug(): void
@@ -65,8 +65,9 @@ final class FatalErrorHandlerTest extends TestCase
         [, , $body] = $handler->buildResponse(self::ERROR, 'ABCD1234', wantsJson: true);
 
         $decoded = json_decode($body, true);
-        self::assertStringContainsString('Allowed memory size exhausted', $decoded['error']['detail']);
-        self::assertStringContainsString('/app/Foo.php:42', $decoded['error']['detail']);
+        self::assertIsArray($decoded['debug'], 'debug is an object, like the one DefaultExceptionRenderer emits');
+        self::assertStringContainsString('Allowed memory size exhausted', $decoded['debug']['message']);
+        self::assertSame('/app/Foo.php:42', $decoded['debug']['file'], 'file carries file:line, as in DefaultExceptionRenderer');
     }
 
     public function testHtmlBodyShowsCodeButHidesDetailInProduction(): void
@@ -210,8 +211,10 @@ final class FatalErrorHandlerTest extends TestCase
 
         $decoded = json_decode((string) $body, true);
         self::assertIsArray($decoded);
-        self::assertStringContainsString('Allowed memory size exhausted', $decoded['error']['detail']);
-        self::assertSame($logger->records[0]['context']['code'], $decoded['error']['code']);
+        self::assertIsArray($decoded['debug']);
+        self::assertStringContainsString('Allowed memory size exhausted', $decoded['debug']['message']);
+        self::assertSame($logger->records[0]['context']['code'], $decoded['reference']);
+        self::assertSame('server_error', $decoded['error']);
     }
 
     public function testHandleShutdownStopsAfterReportingWhenHeadersAlreadySent(): void

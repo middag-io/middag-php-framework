@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Response;
 
-use Middag\Framework\Exception\MiddagCsrfTokenMismatchException;
 use Middag\Framework\Http\Controller\ApiResponses;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Symfony\Component\HttpFoundation\Request;
@@ -28,34 +27,6 @@ use WeakMap;
  */
 final class ErrorEnvelope
 {
-    /** Any 5xx, a `MiddagException` included. */
-    public const string SERVER_ERROR = 'server_error';
-
-    /** 401. */
-    public const string UNAUTHORIZED = 'unauthorized';
-
-    /** 403. */
-    public const string FORBIDDEN = 'forbidden';
-
-    /** 404. */
-    public const string NOT_FOUND = 'not_found';
-
-    /** 405. */
-    public const string METHOD_NOT_ALLOWED = 'method_not_allowed';
-
-    /** 422, a failed validation. */
-    public const string VALIDATION_FAILED = 'validation_failed';
-
-    /** Any other 4xx. */
-    public const string HTTP_ERROR = 'http_error';
-
-    /**
-     * The 403 of a request whose CSRF token is missing or does not match. No
-     * status maps to it: {@see MiddagCsrfTokenMismatchException} declares it
-     * through `getErrorCode()`, which the renderer honours on a 4xx.
-     */
-    public const string CSRF_TOKEN_MISMATCH = MiddagCsrfTokenMismatchException::ERROR_CODE;
-
     /**
      * The requests dispatched by a kernel running with debug on. Weak keys:
      * an entry goes away with its request, and the request attributes stay
@@ -64,28 +35,6 @@ final class ErrorEnvelope
      * @var null|WeakMap<Request, true>
      */
     private static ?WeakMap $debugRequests = null;
-
-    /**
-     * The `error` code of a status, from the one table of the envelope:
-     * `server_error` for any 5xx, `unauthorized` (401), `forbidden` (403),
-     * `not_found` (404), `method_not_allowed` (405), `validation_failed`
-     * (422) and `http_error` for any other status.
-     */
-    public static function errorCode(int $status): string
-    {
-        if ($status >= Response::HTTP_INTERNAL_SERVER_ERROR) {
-            return self::SERVER_ERROR;
-        }
-
-        return match ($status) {
-            Response::HTTP_UNAUTHORIZED => self::UNAUTHORIZED,
-            Response::HTTP_FORBIDDEN => self::FORBIDDEN,
-            Response::HTTP_NOT_FOUND => self::NOT_FOUND,
-            Response::HTTP_METHOD_NOT_ALLOWED => self::METHOD_NOT_ALLOWED,
-            Response::HTTP_UNPROCESSABLE_ENTITY => self::VALIDATION_FAILED,
-            default => self::HTTP_ERROR,
-        };
-    }
 
     /**
      * The envelope body.

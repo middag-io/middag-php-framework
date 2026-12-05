@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http;
 
+use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Response\ErrorEnvelope;
@@ -54,9 +55,6 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
 {
     /** The media type of an RFC 9457 problem body. */
     public const string PROBLEM_JSON = 'application/problem+json';
-
-    /** The prefix of a problem `type`: the error code follows. */
-    public const string PROBLEM_TYPE_PREFIX = 'urn:middag:error:';
 
     private ValidationErrorSerializer $serializer;
 
@@ -177,7 +175,7 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
     private function renderProblem(Throwable $throwable, int $statusCode, string $errorCode, string $message): JsonResponse
     {
         $body = [
-            'type' => self::PROBLEM_TYPE_PREFIX . $errorCode,
+            'type' => ErrorCode::problemType($errorCode),
             'title' => Response::$statusTexts[$statusCode] ?? 'Error',
             'status' => $statusCode,
             'detail' => $message,

@@ -113,7 +113,7 @@ The OSS has no `SignalDispatcherInterface`. It speaks `Symfony\Contracts\EventDi
 - The PSR-14 alias of the MIDDAG container points to the product's Symfony dispatcher. It never points to `\core\hook\manager`.
 - **WordPress.** The WordPress adapter implements the contract over the native action API, so native code hears the broadcast.
 
-### `KernelInterface::dispatch()`
+### `HostKernelInterface::dispatch()`
 
 ```php
 public static function dispatch(object $event, ?string $eventName = null): object;

@@ -202,7 +202,7 @@ The framework's reference page for this ADR lists the three treatments.
 - **Normalization.** Applied inside `input()`, in Laravel's order: trim, then `''` to `null`.
   - Trim is `Illuminate\Support\Str::trim()`: whitespace, the invisible characters and `" \n\r\t\v\0"` are removed, with Laravel's linear expression (`StringTrimmer`). The `$except` keys are matched as `Str::is()` does. The keys `password`, `current_password` and `password_confirmation` are never trimmed (Laravel's default `$except`). A subclass extends the list with `protected array $trimExcept`.
   - Both steps run on nested arrays.
-- **Rules.** `rules()` returns `array<string, Constraint|list<Constraint>>` and runs as an `Assert\Collection` with extra fields allowed. `validated()` returns only the declared fields.
+- **Rules.** `rules()` returns `array<string, Constraint|list<Constraint>>` and runs as an `Assert\Collection` with extra fields allowed. `validated()` returns only the declared fields. A field declared with a nested `Assert\Collection` keeps only the keys of that collection, through every composite (`Optional`, `Required`, `All`, `Sequentially`, a compound). Under a `When` only the branch that ran contributes keys, and under an `AtLeastOneOf` only the alternative that passed: a key declared only by a branch that did not run was never validated and never comes back. The branch is the one the validator chose, recorded while it ran, so a condition that reads `value`, `this` or `context` is not evaluated twice. When the branch that ran declares no collection but another branch does, the field keeps no key.
 - **Failure.** `validate()` throws `MiddagValidationException`, so it takes the response path above.
 - **Documented differences from Laravel (four).**
   1. Rules are Symfony constraints, not Laravel rule strings.
@@ -309,7 +309,7 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 | The mapping gives the same result on 7.4 and 8.1, apart from the listed differences | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` (the case table of Symfony's `RequestPayloadValueResolverTest` on 7.4 and 8.1) | implemented |
 | A 422 from `#[Map*]` is the JSON 422 body, or the Inertia flash and a 303 back; another status passes through; a 400 is not converted | `tests/Http/EventListener/ValidationFailedListenerTest` | implemented |
 | The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | implemented |
-| A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | planned |
+| A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | implemented |
 | `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | implemented |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | implemented |

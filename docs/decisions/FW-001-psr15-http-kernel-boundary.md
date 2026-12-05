@@ -35,7 +35,7 @@ The supported Symfony range is 7.4 to 8.x. Where 7.4 and 8.1 differ, this record
 
 ### Core: Symfony HttpKernel with `kernel.*` events
 
-- The kernel is `Symfony\Component\HttpKernel\HttpKernel`. The framework does not subclass it and does not ship a class named `HttpKernel` or `HttpKernelInterface`. Consumers type against `Symfony\Component\HttpKernel\HttpKernelInterface`.
+- The kernel is `Symfony\Component\HttpKernel\HttpKernel`. The framework does not subclass it and does not ship a class named `HttpKernel` or `HttpKernelInterface`. Consumers type against `Symfony\Component\HttpKernel\HttpKernelInterface`. No framework class shares a short name with a class of the HttpKernel component: the static lifecycle contract of a host kernel is `Middag\Framework\Kernel\Contract\HostKernelInterface` (FW-016), not a second `KernelInterface`.
 - `Middag\Framework\Http\HttpKernelFactory::register(ContainerBuilder $container): void` registers the kernel services. It mirrors FrameworkBundle's wiring and reads the `kernel.debug` parameter:
 
   | Service id | Class | Notes |
@@ -335,7 +335,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | Clause | Test | State |
 |---|---|---|
 | The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest; session and CSRF listener priorities: tests/Http/Session/RequestSessionListenerTest (128), tests/Http/Session/SaveSessionListenerTest (-1001), tests/Http/Session/SessionCacheControlListenerTest (-1000), tests/Http/DependencyInjection/CsrfServicesTest (118, -90, -100) | implemented |
-| No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | planned |
+| No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | implemented |
 | `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | implemented |
 | `RequestExceptionInterface` is a 400: invalid host, malformed JSON, invalid method override; 404 and 405 with `Allow` | tests/Http/KernelRequestErrorMappingTest | coded |
 | Route matching, trailing-slash and scheme redirects, request context | tests/Http/KernelRouterParityTest | coded |
