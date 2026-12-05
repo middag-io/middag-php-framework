@@ -28,7 +28,7 @@ use Psr\Log\NullLogger;
  *
  *   - API/XHR/JSON request  → the error envelope of every other failure,
  *     `{"success":false,"error":"server_error","message":"Server Error","reference":"…"}`
- *     ({@see ErrorCode}), with `debug` added only in debug
+ *     ({@see ErrorCode}), with `debug` (an object, `{message, file}`) added only in debug
  *   - browser request       → minimal HTML page showing the same reference
  *
  * Every fatal gets a short **reference** (correlation id) that is logged at
@@ -125,7 +125,12 @@ final readonly class FatalErrorHandler
             $payload = [...ErrorEnvelope::body(ErrorCode::SERVER_ERROR, 'Server Error'), 'reference' => $code];
 
             if ($this->debug) {
-                $payload['debug'] = sprintf('%s at %s:%d', $error['message'], $error['file'], $error['line']);
+                // The members DefaultExceptionRenderer uses (`file` is `file:line`);
+                // a fatal has no exception class or trace to add.
+                $payload['debug'] = [
+                    'message' => $error['message'],
+                    'file' => $error['file'] . ':' . $error['line'],
+                ];
             }
 
             return [
