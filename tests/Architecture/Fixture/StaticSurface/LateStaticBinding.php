@@ -29,9 +29,7 @@ class LateStaticBinding
     public function name(): string
     {
         $upper = static fn (string $value): string => strtoupper($value);
-        $lower = static function (string $value): string {
-            return strtolower($value);
-        };
+        $lower = (static fn (string $value): string => strtolower($value));
 
         return $upper(static::NAME) . $lower(static::class);
     }

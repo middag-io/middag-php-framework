@@ -55,12 +55,12 @@ final readonly class LibraryVersionMismatch
         public ?string $otherVendorDir,
         ?string $reason,
     ) {
-        $this->product = self::clean($product);
-        $this->package = null === $package ? null : self::clean($package);
-        $this->expected = null === $expected ? null : self::clean($expected);
-        $this->found = null === $found ? null : self::clean($found);
-        $this->lowerProduct = null === $lowerProduct ? null : self::clean($lowerProduct);
-        $this->reason = null === $reason ? null : self::clean($reason);
+        $this->product = $this->clean($product);
+        $this->package = null === $package ? null : $this->clean($package);
+        $this->expected = null === $expected ? null : $this->clean($expected);
+        $this->found = null === $found ? null : $this->clean($found);
+        $this->lowerProduct = null === $lowerProduct ? null : $this->clean($lowerProduct);
+        $this->reason = null === $reason ? null : $this->clean($reason);
     }
 
     /**
@@ -100,7 +100,7 @@ final readonly class LibraryVersionMismatch
         return hash('sha256', implode("\0", $parts));
     }
 
-    private static function clean(string $value): string
+    private function clean(string $value): string
     {
         $value = (string) preg_replace('/[\x00-\x1F\x7F]/', '', $value);
 

@@ -12,12 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel;
 
+use InvalidArgumentException;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Logging\Attribute\LogChannel;
 use Middag\Framework\Shared\Util\Environment;
 use ReflectionClass;
 use Symfony\Component\Config\FileLocator;
-use InvalidArgumentException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
@@ -175,7 +175,7 @@ final class ServiceDiscovery
             || str_starts_with($trimmed, '\\')
             || 1 === preg_match('#^[A-Za-z]:#', $trimmed)
             || str_contains($trimmed, '://')
-            || in_array('..', preg_split('#[/\\\\]#', $trimmed) ?: [], true)) {
+            || in_array('..', preg_split('#[/\\\]#', $trimmed) ?: [], true)) {
             throw new InvalidArgumentException(sprintf('The source directory must be a relative directory under the project root, without "..": got "%s".', $sourceDirectory));
         }
 

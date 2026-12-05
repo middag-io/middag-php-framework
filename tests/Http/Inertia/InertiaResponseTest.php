@@ -883,30 +883,6 @@ final class InertiaResponseTest extends TestCase
         self::assertArrayNotHasKey('matchPropsOn', $page);
     }
 
-    /**
-     * Decode the full page object from a JSON (X-Inertia) response body.
-     *
-     * @return array<string, mixed>
-     */
-    private function page(Response $response): array
-    {
-        $decoded = json_decode((string) $response->getContent(), true);
-
-        return is_array($decoded) ? $decoded : [];
-    }
-
-    /**
-     * Decode the props map from a JSON (X-Inertia) response body.
-     *
-     * @return array<string, mixed>
-     */
-    private function props(Response $response): array
-    {
-        $decoded = json_decode((string) $response->getContent(), true);
-
-        return is_array($decoded) ? ($decoded['props'] ?? []) : [];
-    }
-
     #[Test]
     public function anInertiaResponseInASubRequestThrows(): void
     {
@@ -937,11 +913,11 @@ final class InertiaResponseTest extends TestCase
         try {
             $serving->handle(Request::create('/page'));
             self::fail('the guest rendered a page inside the served request');
-        } catch (LogicException $exception) {
-            self::assertStringContainsString('"page"', $exception->getMessage());
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('"page"', $logicException->getMessage());
         }
 
-        self::assertSame(0, $identityReads, 'the guest never read the serving product\'s shared props');
+        self::assertSame(0, $identityReads, "the guest never read the serving product's shared props");
         self::assertArrayHasKey('identity', InertiaManager::getShared());
     }
 
@@ -972,5 +948,29 @@ final class InertiaResponseTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('"copy"');
         $kernel->handle(Request::create('/page'));
+    }
+
+    /**
+     * Decode the full page object from a JSON (X-Inertia) response body.
+     *
+     * @return array<string, mixed>
+     */
+    private function page(Response $response): array
+    {
+        $decoded = json_decode((string) $response->getContent(), true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Decode the props map from a JSON (X-Inertia) response body.
+     *
+     * @return array<string, mixed>
+     */
+    private function props(Response $response): array
+    {
+        $decoded = json_decode((string) $response->getContent(), true);
+
+        return is_array($decoded) ? ($decoded['props'] ?? []) : [];
     }
 }

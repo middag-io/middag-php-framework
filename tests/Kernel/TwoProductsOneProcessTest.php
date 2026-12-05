@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel;
 
+use Closure;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Inertia\InertiaFactory;
@@ -36,6 +37,7 @@ use Middag\Framework\Tests\Persistence\Fixture\ProductBModel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -180,7 +182,7 @@ final class TwoProductsOneProcessTest extends TestCase
         self::assertSame($b->hooks(), ProductBHookFacade::getFacadeRoot());
         self::assertNotSame(ProductAHookFacade::getFacadeRoot(), ProductBHookFacade::getFacadeRoot());
 
-        $default = new \ReflectionMethod(AbstractFacade::class, 'slot');
+        $default = new ReflectionMethod(AbstractFacade::class, 'slot');
         $state = $default->invoke(null, AbstractFacade::class);
         self::assertIsArray($state);
         self::assertNull($state['container'], 'the default facade slot stays untouched');
@@ -230,6 +232,7 @@ final class TwoProductsOneProcessTest extends TestCase
                 }
             });
             $container->get(HttpKernelFactory::REQUEST_STACK_ID);
+
             $factory->reset();
             $current[] = InertiaFactory::currentRequest()?->getPathInfo();
 
@@ -249,6 +252,7 @@ final class TwoProductsOneProcessTest extends TestCase
             $b = $this->bootB();
             $b->kernel->handle(Request::create('/callback'), HttpKernelInterface::SUB_REQUEST);
             $b->resetServices();
+
             $shared = $this->resolvedShared();
 
             return new Response('a');
@@ -286,6 +290,7 @@ final class TwoProductsOneProcessTest extends TestCase
         $a = $this->bootA(['/page' => function () use (&$state): Response {
             $b = $this->bootB();
             $b->kernel->handle(Request::create('/callback'), HttpKernelInterface::SUB_REQUEST);
+
             $state = $this->inertiaState();
 
             return new Response('a');
@@ -318,7 +323,7 @@ final class TwoProductsOneProcessTest extends TestCase
     }
 
     /**
-     * @param array<string, \Closure> $routes
+     * @param array<string, Closure> $routes
      */
     private function bootA(array $routes = []): Product
     {
@@ -326,7 +331,7 @@ final class TwoProductsOneProcessTest extends TestCase
     }
 
     /**
-     * @param array<string, \Closure> $routes
+     * @param array<string, Closure> $routes
      */
     private function bootB(array $routes = []): Product
     {
@@ -338,7 +343,7 @@ final class TwoProductsOneProcessTest extends TestCase
      */
     private function resolvedShared(): array
     {
-        return array_map(static fn (mixed $value): mixed => $value instanceof \Closure ? $value() : $value, InertiaManager::getShared());
+        return array_map(static fn (mixed $value): mixed => $value instanceof Closure ? $value() : $value, InertiaManager::getShared());
     }
 
     /**

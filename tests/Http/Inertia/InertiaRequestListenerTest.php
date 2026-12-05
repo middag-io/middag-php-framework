@@ -12,10 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Inertia;
 
+use Closure;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Middag\Framework\Http\HttpKernelFactory;
-use Middag\Framework\Http\Session\SessionTarget;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaFactory;
@@ -23,10 +22,13 @@ use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaRequestListener;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
+use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -62,7 +64,7 @@ final class InertiaRequestListenerTest extends TestCase
                 $seen = [
                     'version' => InertiaVersionManager::getVersion(),
                     'appId' => InertiaFactory::getAppId(),
-                    'bootstrap' => InertiaFactory::getHtmlBootstrap() !== null,
+                    'bootstrap' => InertiaFactory::getHtmlBootstrap() instanceof Closure,
                     'url' => InertiaAdapter::redirect('dashboard')->getTargetUrl(),
                     'shared' => array_keys(InertiaManager::getShared()),
                     'request' => InertiaFactory::currentRequest()?->getPathInfo(),
@@ -126,7 +128,7 @@ final class InertiaRequestListenerTest extends TestCase
         self::assertSame('app', $seen['appId']);
         self::assertNull($seen['bootstrap']);
         self::assertArrayNotHasKey('otherProp', $seen['shared']);
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(RuntimeException::class);
         InertiaAdapter::redirect('home');
     }
 

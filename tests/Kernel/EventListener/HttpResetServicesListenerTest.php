@@ -14,9 +14,11 @@ namespace Middag\Framework\Tests\Kernel\EventListener;
 
 use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
+use stdClass;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -65,16 +67,15 @@ final class HttpResetServicesListenerTest extends TestCase
             $order[] = 'default-listener';
         });
 
-        $dispatcher->dispatch(new \stdClass(), KernelEvents::TERMINATE);
+        $dispatcher->dispatch(new stdClass(), KernelEvents::TERMINATE);
 
         self::assertSame(['default-listener', 'late-listener', 'reset'], $order);
     }
 
     #[Test]
+    #[DoesNotPerformAssertions]
     public function withoutAResetterItDoesNothing(): void
     {
         new HttpResetServicesListener()();
-
-        $this->addToAssertionCount(1);
     }
 }

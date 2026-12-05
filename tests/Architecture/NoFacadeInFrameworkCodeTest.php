@@ -55,7 +55,7 @@ final class NoFacadeInFrameworkCodeTest extends TestCase
                 }
             }
 
-            foreach (self::facadeNames((string) file_get_contents($file->getPathname())) as $name) {
+            foreach ($this->facadeNames((string) file_get_contents($file->getPathname())) as $name) {
                 $offenders[] = $relative . ': ' . $name;
             }
         }
@@ -81,14 +81,14 @@ final class NoFacadeInFrameworkCodeTest extends TestCase
             }
             PHP;
 
-        self::assertSame(['HookFacade'], self::facadeNames($source));
-        self::assertSame([], self::facadeNames("<?php\nuse Middag\\Framework\\Kernel\\Facade\\HookFacade;\n/** @see HookFacade */\nfinal class A {}\n"));
+        self::assertSame(['HookFacade'], $this->facadeNames($source));
+        self::assertSame([], $this->facadeNames("<?php\nuse Middag\\Framework\\Kernel\\Facade\\HookFacade;\n/** @see HookFacade */\nfinal class A {}\n"));
     }
 
     /**
      * @return list<string>
      */
-    private static function facadeNames(string $source): array
+    private function facadeNames(string $source): array
     {
         $names = [];
         $inUse = false;

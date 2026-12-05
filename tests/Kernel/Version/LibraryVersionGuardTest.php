@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Version;
 
+use Closure;
 use Middag\Framework\Kernel\Version\LibraryVersionGuard;
 use Middag\Framework\Kernel\Version\LibraryVersionMismatch;
 use Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface;
@@ -511,7 +512,7 @@ final class LibraryVersionGuardTest extends TestCase
     #[Test]
     public function aMissingComposerMethodNeverThrows(): void
     {
-        self::assertNull(LibraryVersionGuard::registeredSets('Not\\A\\Loaded\\ClassLoader'));
+        self::assertNull(LibraryVersionGuard::registeredSets('Not\A\Loaded\ClassLoader'));
         self::assertNull(LibraryVersionGuard::registeredSets(stdClass::class));
     }
 
@@ -628,9 +629,9 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     /**
-     * @return \Closure(): (null|array<string, null|array<mixed>>)
+     * @return Closure(): (null|array<string, null|array<mixed>>)
      */
-    private function source(): \Closure
+    private function source(): Closure
     {
         return static fn (): ?array => LibraryVersionGuard::registeredSets(FakeClassLoader::class);
     }
@@ -656,7 +657,7 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     /**
-     * @return object{calls: list<LibraryVersionMismatch>}&LibraryVersionNoticeInterface
+     * @return LibraryVersionNoticeInterface&object{calls: list<LibraryVersionMismatch>}
      */
     private function recordingNotice(): LibraryVersionNoticeInterface
     {
@@ -703,6 +704,7 @@ final class LibraryVersionGuardTest extends TestCase
         @mkdir($dir, 0o777, true);
         $file = $dir . '/' . $class . '.php';
         file_put_contents($file, "<?php\nnamespace Middag\\Framework\\Tests\\Kernel\\Version\\Probe;\nfinal class {$class} {}\n");
+
         require $file;
     }
 

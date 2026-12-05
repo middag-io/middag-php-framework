@@ -96,7 +96,7 @@ final readonly class Product
 
     public function hooks(): HookManagerInterface
     {
-        $hooks = $this->container()->get(HookManagerInterface::class);
+        $hooks = $this->kernel->harness->container->get(HookManagerInterface::class);
         \assert($hooks instanceof HookManagerInterface);
 
         return $hooks;
@@ -104,7 +104,7 @@ final readonly class Product
 
     public function context(): HostComponentContextInterface
     {
-        $context = $this->container()->get(HostComponentContextInterface::class);
+        $context = $this->kernel->harness->container->get(HostComponentContextInterface::class);
         \assert($context instanceof HostComponentContextInterface);
 
         return $context;
@@ -112,12 +112,12 @@ final readonly class Product
 
     public function dispatcher(): object
     {
-        return (object) $this->container()->get('event_dispatcher');
+        return (object) $this->kernel->harness->container->get('event_dispatcher');
     }
 
     public function resetServices(): void
     {
-        $resetter = $this->container()->get(MessengerDefinitions::SERVICES_RESETTER);
+        $resetter = $this->kernel->harness->container->get(MessengerDefinitions::SERVICES_RESETTER);
         \assert($resetter instanceof ResetInterface);
         $resetter->reset();
     }

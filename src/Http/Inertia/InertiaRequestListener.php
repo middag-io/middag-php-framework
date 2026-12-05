@@ -85,11 +85,11 @@ final class InertiaRequestListener
             InertiaVersionManager::setBundlePath($configuration->bundlePath);
         }
 
-        if (null !== $configuration->urlGenerator) {
+        if ($configuration->urlGenerator instanceof Closure) {
             InertiaAdapter::setUrlGenerator($configuration->urlGenerator);
         }
 
-        if (null !== $configuration->htmlBootstrap) {
+        if ($configuration->htmlBootstrap instanceof Closure) {
             InertiaFactory::setHtmlBootstrap($configuration->htmlBootstrap);
         }
 
@@ -132,7 +132,7 @@ final class InertiaRequestListener
      */
     public function isRecorded(Request $request): bool
     {
-        return null !== $this->recorded && $this->recorded === $request;
+        return $this->recorded instanceof Request && $this->recorded === $request;
     }
 
     /**
@@ -141,7 +141,7 @@ final class InertiaRequestListener
      */
     public function hasRecorded(): bool
     {
-        return null !== $this->recorded;
+        return $this->recorded instanceof Request;
     }
 
     /**

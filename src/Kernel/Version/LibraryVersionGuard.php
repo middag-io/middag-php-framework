@@ -58,12 +58,12 @@ final class LibraryVersionGuard
 
     /**
      * @param null|Closure(): (null|array<string, null|array<mixed>>) $source the `installed.php` data of each
-     *                                                                         registered vendor directory, keyed by
-     *                                                                         that directory (null for a set that
-     *                                                                         cannot be read), or null when the
-     *                                                                         registered directories cannot be listed;
-     *                                                                         the default reads Composer's registered
-     *                                                                         loaders
+     *                                                                        registered vendor directory, keyed by
+     *                                                                        that directory (null for a set that
+     *                                                                        cannot be read), or null when the
+     *                                                                        registered directories cannot be listed;
+     *                                                                        the default reads Composer's registered
+     *                                                                        loaders
      */
     public function __construct(
         private readonly LoggerInterface $logger,
@@ -127,16 +127,12 @@ final class LibraryVersionGuard
         }
 
         if (!\is_array($sets)) {
-            return $this->report($product.'|'.$vendorDir.'|none', [LibraryVersionMismatch::unverifiable($product, 'The Composer autoloader cannot list the registered vendor directories.')]);
+            return $this->report($product . '|' . $vendorDir . '|none', [LibraryVersionMismatch::unverifiable($product, 'The Composer autoloader cannot list the registered vendor directories.')]);
         }
 
-        $memoKey = $vendorDir."\0".implode("\0", array_keys($sets));
+        $memoKey = $vendorDir . "\0" . implode("\0", array_keys($sets));
 
-        if (isset($this->memo[$memoKey])) {
-            return $this->memo[$memoKey];
-        }
-
-        return $this->report($memoKey, $this->compare($product, $vendorDir, $sets));
+        return $this->memo[$memoKey] ?? $this->report($memoKey, $this->compare($product, $vendorDir, $sets));
     }
 
     /**
@@ -163,7 +159,7 @@ final class LibraryVersionGuard
             return [LibraryVersionMismatch::unverifiable($product, 'The product vendor directory is not a registered Composer vendor directory.')];
         }
 
-        $own = self::versions($sets[$ownKey]);
+        $own = $this->versions($sets[$ownKey]);
 
         if (null === $own) {
             return [LibraryVersionMismatch::unverifiable($product, 'The Composer metadata of the product cannot be read.')];
@@ -180,22 +176,22 @@ final class LibraryVersionGuard
                 continue;
             }
 
-            $versions = self::versions($set);
+            $versions = $this->versions($set);
 
             if (null === $versions) {
                 // An unreadable set counts only when it belongs to a product.
-                if (!$unreadableProduct && is_dir($dir.'/middag-io')) {
+                if (!$unreadableProduct && is_dir($dir . '/middag-io')) {
                     $unreadableProduct = true;
                 }
 
                 continue;
             }
 
-            if (!self::holdsLibraries($versions)) {
+            if (!$this->holdsLibraries($versions)) {
                 continue;
             }
 
-            $others[$dir] = ['versions' => $versions, 'name' => self::rootName($set)];
+            $others[$dir] = ['versions' => $versions, 'name' => $this->rootName($set)];
         }
 
         foreach ($own as $package => $entry) {
@@ -205,7 +201,7 @@ final class LibraryVersionGuard
 
             $isLibrary = str_starts_with($package, self::LIBRARY_VENDOR);
 
-            if (!$isLibrary && !self::isComparedSymfony($package, $entry)) {
+            if (!$isLibrary && !$this->isComparedSymfony($package, $entry)) {
                 continue;
             }
 
@@ -244,19 +240,19 @@ final class LibraryVersionGuard
     {
         $ownVersion = (string) $own['version'];
         $theirVersion = (string) $theirs['version'];
-        $ownDev = self::isDev($ownVersion);
-        $theirDev = self::isDev($theirVersion);
+        $ownDev = $this->isDev($ownVersion);
+        $theirDev = $this->isDev($theirVersion);
 
         if ($ownDev && $theirDev) {
-            if ($ownVersion === $theirVersion && self::reference($own) === self::reference($theirs)) {
+            if ($ownVersion === $theirVersion && $this->reference($own) === $this->reference($theirs)) {
                 return null;
             }
 
-            return LibraryVersionMismatch::mismatch($product, $package, self::display($own), self::display($theirs), null, $dir);
+            return LibraryVersionMismatch::mismatch($product, $package, $this->display($own), $this->display($theirs), null, $dir);
         }
 
         if ($ownDev || $theirDev) {
-            return LibraryVersionMismatch::mismatch($product, $package, self::display($own), self::display($theirs), null, $dir);
+            return LibraryVersionMismatch::mismatch($product, $package, $this->display($own), $this->display($theirs), null, $dir);
         }
 
         $order = version_compare($ownVersion, $theirVersion);
@@ -265,7 +261,7 @@ final class LibraryVersionGuard
             return null;
         }
 
-        return LibraryVersionMismatch::mismatch($product, $package, self::display($own), self::display($theirs), $order < 0 ? $product : $otherName, $dir);
+        return LibraryVersionMismatch::mismatch($product, $package, $this->display($own), $this->display($theirs), $order < 0 ? $product : $otherName, $dir);
     }
 
     /**
@@ -274,8 +270,8 @@ final class LibraryVersionGuard
      */
     private function compareSymfony(string $product, string $package, array $own, array $theirs, string $otherName, string $dir): ?LibraryVersionMismatch
     {
-        $ownMinor = self::minor((string) $own['version']);
-        $theirMinor = self::minor((string) $theirs['version']);
+        $ownMinor = $this->minor((string) $own['version']);
+        $theirMinor = $this->minor((string) $theirs['version']);
 
         if (null === $ownMinor || null === $theirMinor || $ownMinor === $theirMinor) {
             return null;
@@ -284,8 +280,8 @@ final class LibraryVersionGuard
         return LibraryVersionMismatch::mismatch(
             $product,
             $package,
-            self::display($own),
-            self::display($theirs),
+            $this->display($own),
+            $this->display($theirs),
             version_compare($ownMinor, $theirMinor) < 0 ? $product : $otherName,
             $dir,
         );
@@ -362,9 +358,9 @@ final class LibraryVersionGuard
                 continue;
             }
 
-            if (str_starts_with($file, $ownPath.\DIRECTORY_SEPARATOR)) {
+            if (str_starts_with($file, $ownPath . \DIRECTORY_SEPARATOR)) {
                 $servedBy['own'] = true;
-            } elseif (str_starts_with($file, $theirPath.\DIRECTORY_SEPARATOR)) {
+            } elseif (str_starts_with($file, $theirPath . \DIRECTORY_SEPARATOR)) {
                 $servedBy['other'] = true;
             }
         }
@@ -386,7 +382,7 @@ final class LibraryVersionGuard
      */
     private static function readSet(string $dir): ?array
     {
-        $file = $dir.'/composer/installed.php';
+        $file = $dir . '/composer/installed.php';
 
         try {
             if (!is_file($file) || !is_readable($file)) {
@@ -406,7 +402,7 @@ final class LibraryVersionGuard
      *
      * @return null|array<mixed>
      */
-    private static function versions(?array $set): ?array
+    private function versions(?array $set): ?array
     {
         if (null === $set || !\is_array($set['versions'] ?? null)) {
             return null;
@@ -418,7 +414,7 @@ final class LibraryVersionGuard
     /**
      * @param array<mixed> $versions
      */
-    private static function holdsLibraries(array $versions): bool
+    private function holdsLibraries(array $versions): bool
     {
         foreach (array_keys($versions) as $package) {
             if (\is_string($package) && str_starts_with($package, self::LIBRARY_VENDOR)) {
@@ -432,7 +428,7 @@ final class LibraryVersionGuard
     /**
      * @param array<mixed> $set
      */
-    private static function rootName(?array $set): string
+    private function rootName(?array $set): string
     {
         $name = $set['root']['name'] ?? null;
 
@@ -442,7 +438,7 @@ final class LibraryVersionGuard
     /**
      * @param array<mixed> $entry
      */
-    private static function isComparedSymfony(string $package, array $entry): bool
+    private function isComparedSymfony(string $package, array $entry): bool
     {
         return str_starts_with($package, 'symfony/')
             && !str_starts_with($package, 'symfony/polyfill-')
@@ -450,20 +446,20 @@ final class LibraryVersionGuard
             && empty($entry['dev_requirement']);
     }
 
-    private static function isDev(string $version): bool
+    private function isDev(string $version): bool
     {
         return str_starts_with($version, 'dev-') || str_ends_with($version, '-dev');
     }
 
-    private static function minor(string $version): ?string
+    private function minor(string $version): ?string
     {
-        return 1 === preg_match('/^v?(\d+)\.(\d+)/', $version, $match) ? $match[1].'.'.$match[2] : null;
+        return 1 === preg_match('/^v?(\d+)\.(\d+)/', $version, $match) ? $match[1] . '.' . $match[2] : null;
     }
 
     /**
      * @param array<mixed> $entry
      */
-    private static function reference(array $entry): string
+    private function reference(array $entry): string
     {
         return \is_string($entry['reference'] ?? null) ? $entry['reference'] : '';
     }
@@ -473,12 +469,12 @@ final class LibraryVersionGuard
      *
      * @param array<mixed> $entry
      */
-    private static function display(array $entry): string
+    private function display(array $entry): string
     {
         $pretty = \is_string($entry['pretty_version'] ?? null) ? $entry['pretty_version'] : (string) $entry['version'];
 
-        if (self::isDev((string) $entry['version']) && '' !== self::reference($entry)) {
-            return $pretty.'@'.substr(self::reference($entry), 0, 7);
+        if ($this->isDev((string) $entry['version']) && '' !== $this->reference($entry)) {
+            return $pretty . '@' . substr($this->reference($entry), 0, 7);
         }
 
         return $pretty;

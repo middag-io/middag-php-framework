@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Kernel;
 
 use Closure;
+use InvalidArgumentException;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
@@ -57,7 +58,6 @@ use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use InvalidArgumentException;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException;
 
@@ -308,7 +308,7 @@ final class ServiceDiscoveryTest extends TestCase
     #[Test]
     public function anAbsoluteOrParentSourceDirectoryIsRefused(): void
     {
-        foreach (['/etc', '../Discovery/src', 'classes/../../x', '', 'C:\\src', 'phar://x'] as $directory) {
+        foreach (['/etc', '../Discovery/src', 'classes/../../x', '', 'C:\src', 'phar://x'] as $directory) {
             try {
                 ServiceDiscovery::register(new ContainerBuilder(), self::CLASSES, self::CLASSES_NS, [], $directory);
                 self::fail('accepted "' . $directory . '"');
