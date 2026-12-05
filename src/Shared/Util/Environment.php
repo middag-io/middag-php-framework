@@ -19,7 +19,8 @@ use Middag\Framework\Kernel\Loader\DiscoveryConditions;
  *
  * Static helper exposing `isDevelopment()` / `isProduction()` / `isTesting()`.
  * The class is not an extension point: the adapters call it directly, so a
- * subclass changes nothing. Its protected hooks are internal.
+ * subclass changes nothing. The host reports its hint through
+ * {@see self::reportHostHint()}; its protected helper is internal.
  *
  * @api
  */
@@ -80,8 +81,7 @@ class Environment
      *   1. `PHPUNIT_TEST` constant defined → test.
      *   2. `MIDDAG_ENV` / `APP_ENV` environment variable → normalized.
      *   3. the hint reported through `reportHostHint()` → normalized.
-     *   4. `static::detectHostEnvironment()` adapter hook → normalized.
-     *   5. default: prod (unknown values count as prod).
+     *   4. default: prod (unknown values count as prod).
      */
     public static function getEnvironment(): string
     {
@@ -100,22 +100,7 @@ class Environment
             return self::normalizeEnv(self::$hostHint);
         }
 
-        $host = static::detectHostEnvironment();
-        if ($host !== null && $host !== '') {
-            return self::normalizeEnv($host);
-        }
-
         return self::ENV_PROD;
-    }
-
-    /**
-     * The host platform's environment hint, or null: none by default.
-     *
-     * @internal
-     */
-    protected static function detectHostEnvironment(): ?string
-    {
-        return null;
     }
 
     /**

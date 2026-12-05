@@ -41,6 +41,7 @@ final class EnvironmentTest extends TestCase
 
     protected function tearDown(): void
     {
+        Environment::reset();
         $this->restore('MIDDAG_ENV', $this->originalMiddagEnv);
         $this->restore('APP_ENV', $this->originalAppEnv);
     }
@@ -99,30 +100,44 @@ final class EnvironmentTest extends TestCase
     }
 
     #[Test]
-    public function hostEnvironmentHookIsConsultedWhenNoEnvVarsPresent(): void
+    public function theReportedHostHintIsReadWhenNoEnvVarsPresent(): void
     {
-        $probe = new class extends Environment {
-            protected static function detectHostEnvironment(): string
-            {
-                return 'debug';
-            }
-        };
+        Environment::reportHostHint('debug');
 
-        self::assertSame(Environment::ENV_DEV, $probe::getEnvironment());
-        self::assertTrue($probe::isDevelopment());
+        self::assertSame(Environment::ENV_DEV, Environment::getEnvironment());
+        self::assertTrue(Environment::isDevelopment());
     }
 
     #[Test]
-    public function emptyHostEnvironmentHintFallsThroughToProduction(): void
+    public function anEnvVarWinsOverTheReportedHostHint(): void
     {
-        $probe = new class extends Environment {
-            protected static function detectHostEnvironment(): string
-            {
-                return '';
-            }
-        };
+        Environment::reportHostHint('debug');
+        putenv('MIDDAG_ENV=production');
 
-        self::assertSame(Environment::ENV_PROD, $probe::getEnvironment());
+        self::assertSame(Environment::ENV_PROD, Environment::getEnvironment());
+    }
+
+    #[Test]
+    public function anEmptyHostHintFallsThroughToProduction(): void
+    {
+        Environment::reportHostHint('');
+
+        self::assertSame(Environment::ENV_PROD, Environment::getEnvironment());
+    }
+
+    #[Test]
+    public function resetClearsTheReportedHostHint(): void
+    {
+        Environment::reportHostHint('debug');
+        Environment::reset();
+
+        self::assertSame(Environment::ENV_PROD, Environment::getEnvironment());
+    }
+
+    #[Test]
+    public function aSubclassHasNoHostEnvironmentHook(): void
+    {
+        self::assertFalse(method_exists(Environment::class, 'detectHostEnvironment'));
     }
 
     #[Test]
