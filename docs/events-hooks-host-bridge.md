@@ -39,7 +39,7 @@ final class SendWelcomeMail
 $dispatcher->dispatch(new UserRegistered($userId));
 ```
 
-A host kernel's `KernelInterface::dispatch(object $event, ?string $eventName = null): object` has the signature of Symfony's `dispatch()`. It delegates to `EventDispatcherRegistrar::resolve($container)`. If the dispatcher is missing, it fails with a message that names the registrar. A listener exception reaches the caller unwrapped.
+A host kernel's `HostKernelInterface::dispatch(object $event, ?string $eventName = null): object` has the signature of Symfony's `dispatch()`. It delegates to `EventDispatcherRegistrar::resolve($container)`. If the dispatcher is missing, it fails with a message that names the registrar. A listener exception reaches the caller unwrapped.
 
 ### Messenger and worker events are not domain events
 

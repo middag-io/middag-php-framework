@@ -24,7 +24,7 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Contracts\EventDispatcher\Event;
 
 /**
- * `KernelInterface::dispatch()` as a host kernel implements it, with
+ * `HostKernelInterface::dispatch()` as a host kernel implements it, with
  * `EventDispatcherRegistrar::resolve()`: the same event object comes back, a
  * listener exception is not wrapped, an explicit event name is honoured, a
  * stopped event skips the later listeners, and a container without the dispatcher
