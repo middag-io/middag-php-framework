@@ -34,6 +34,30 @@ class Environment
     /** @var string Test environment name (Symfony's `test`) */
     public const ENV_TEST = 'test';
 
+    /** The raw environment hint the host adapter reported at boot, or null. */
+    private static ?string $hostHint = null;
+
+    /**
+     * Records the host platform's raw environment hint (for example the
+     * host's own debug or site mode name). {@see self::getEnvironment()} reads
+     * it after the `PHPUNIT_TEST` constant and the `MIDDAG_ENV` / `APP_ENV`
+     * variables, and maps it through the framework's names. Null clears it.
+     *
+     * A boot slot: the composition root writes it once, during boot.
+     */
+    public static function reportHostHint(?string $hint): void
+    {
+        self::$hostHint = $hint;
+    }
+
+    /**
+     * Clears the reported host hint.
+     */
+    public static function reset(): void
+    {
+        self::$hostHint = null;
+    }
+
     public static function isDevelopment(): bool
     {
         return static::getEnvironment() === self::ENV_DEV;
@@ -55,8 +79,9 @@ class Environment
      * Resolution order:
      *   1. `PHPUNIT_TEST` constant defined → test.
      *   2. `MIDDAG_ENV` / `APP_ENV` environment variable → normalized.
-     *   3. `static::detectHostEnvironment()` adapter hook → normalized.
-     *   4. default: prod (unknown values count as prod).
+     *   3. the hint reported through `reportHostHint()` → normalized.
+     *   4. `static::detectHostEnvironment()` adapter hook → normalized.
+     *   5. default: prod (unknown values count as prod).
      */
     public static function getEnvironment(): string
     {
@@ -69,6 +94,10 @@ class Environment
             if ($value !== false && $value !== '') {
                 return self::normalizeEnv($value);
             }
+        }
+
+        if (self::$hostHint !== null && self::$hostHint !== '') {
+            return self::normalizeEnv(self::$hostHint);
         }
 
         $host = static::detectHostEnvironment();
