@@ -85,7 +85,7 @@ final class ViolationPrivacy
         $masks = ['value' => self::NEUTRAL, 'file' => self::NEUTRAL];
 
         foreach (self::CONSTRAINT_MASKS as $class => $names) {
-            if ($constraint === null || $constraint instanceof $class) {
+            if (!$constraint instanceof Constraint || $constraint instanceof $class) {
                 foreach ($names as $name) {
                     $masks[$name] = self::NEUTRAL;
                 }

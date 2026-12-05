@@ -59,7 +59,7 @@ final class BranchTracker
             $copy = clone $constraint;
             $alternatives = [];
 
-            foreach (self::listed($constraint->constraints) as $key => $alternative) {
+            foreach ($this->listed($constraint->constraints) as $key => $alternative) {
                 $alternatives[$key] = new Assert\Sequentially(
                     [$this->instrument($alternative), new TakenBranch($this, $constraint, $key)],
                     groups: $alternative->groups,
@@ -95,7 +95,7 @@ final class BranchTracker
      */
     public function record(Constraint $owner, string $path, int|string $branch): void
     {
-        $this->taken[self::key($owner, $path)][$branch] = true;
+        $this->taken[$this->key($owner, $path)][$branch] = true;
     }
 
     /**
@@ -105,7 +105,7 @@ final class BranchTracker
      */
     public function took(Constraint $owner, string $path, int|string $branch): bool
     {
-        return isset($this->taken[self::key($owner, $path)][$branch]);
+        return isset($this->taken[$this->key($owner, $path)][$branch]);
     }
 
     /**
@@ -117,7 +117,7 @@ final class BranchTracker
     {
         $instrumented = [];
 
-        foreach (self::listed($constraints) as $key => $constraint) {
+        foreach ($this->listed($constraints) as $key => $constraint) {
             $instrumented[$key] = $constraint instanceof Constraint ? $this->instrument($constraint) : $constraint;
         }
 
@@ -129,12 +129,12 @@ final class BranchTracker
      *
      * @return array<array-key, mixed>
      */
-    private static function listed(array|Constraint $constraints): array
+    private function listed(array|Constraint $constraints): array
     {
         return $constraints instanceof Constraint ? [$constraints] : $constraints;
     }
 
-    private static function key(Constraint $owner, string $path): string
+    private function key(Constraint $owner, string $path): string
     {
         return spl_object_id($owner) . '@' . $path;
     }
