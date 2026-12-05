@@ -68,13 +68,15 @@ final class ViolationPrivacy
      * `$constraint` is the violated constraint: the placeholders private to
      * one constraint (see {@see self::CONSTRAINT_MASKS}) are masked only for
      * it, and for every violation when the caller does not know the
-     * constraint.
+     * constraint. `$constraintMasks` false leaves those out: for params the
+     * violation's own constraint has already masked (the validation error
+     * bag), where only the constraint-independent masks are left to apply.
      *
      * @param array<int|string, mixed> $params
      *
      * @return array<string, string>
      */
-    public static function masks(array $params, ?string $limitSide = null, ?Constraint $constraint = null): array
+    public static function masks(array $params, ?string $limitSide = null, ?Constraint $constraint = null, bool $constraintMasks = true): array
     {
         $byName = [];
 
@@ -84,10 +86,12 @@ final class ViolationPrivacy
 
         $masks = ['value' => self::NEUTRAL, 'file' => self::NEUTRAL];
 
-        foreach (self::CONSTRAINT_MASKS as $class => $names) {
-            if (!$constraint instanceof Constraint || $constraint instanceof $class) {
-                foreach ($names as $name) {
-                    $masks[$name] = self::NEUTRAL;
+        if ($constraintMasks) {
+            foreach (self::CONSTRAINT_MASKS as $class => $names) {
+                if (!$constraint instanceof Constraint || $constraint instanceof $class) {
+                    foreach ($names as $name) {
+                        $masks[$name] = self::NEUTRAL;
+                    }
                 }
             }
         }
@@ -230,15 +234,26 @@ final class ViolationPrivacy
      * The message rendered from its template with the masked params, as
      * Symfony renders it (plural forms included), through the given translator
      * in `$domain` (the identity translator when there is none); null when the
-     * template names no masked placeholder, so the message the validator
-     * resolved can stay as it is.
+     * params hold no masked placeholder, so the message the validator resolved
+     * can stay as it is. With a translator the decision reads the params, not
+     * the template: a translation may add a masked placeholder the source
+     * template lacks, and the message the validator resolved would then carry
+     * the raw value. Without one the render is English only, so a template that
+     * names no masked placeholder keeps the validator's message.
      *
      * @param array<int|string, mixed> $params
      * @param array<string, string>    $masks
      */
     public static function render(string $template, array $params, array $masks, ?int $plural = null, ?TranslatorInterface $translator = null, string $domain = 'validators'): ?string
     {
-        if (!self::mentionsMasked($template, $masks)) {
+        if (!self::holdsMasked($params, $masks)) {
+            return null;
+        }
+
+        // Without the validator's translator the render cannot reproduce the
+        // locale of the message the validator resolved, so it keeps that
+        // message unless the source template itself names a masked placeholder.
+        if (!$translator instanceof TranslatorInterface && !self::mentionsMasked($template, $masks)) {
             return null;
         }
 
@@ -268,6 +283,21 @@ final class ViolationPrivacy
     {
         foreach (array_keys($masks) as $name) {
             if (str_contains($template, '{{ ' . $name . ' }}') || str_contains($template, '%' . $name . '%')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<int|string, mixed> $params
+     * @param array<string, string>    $masks
+     */
+    private static function holdsMasked(array $params, array $masks): bool
+    {
+        foreach (array_keys($params) as $key) {
+            if (isset($masks[self::name($key)])) {
                 return true;
             }
         }
