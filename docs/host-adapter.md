@@ -30,12 +30,22 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 
 final class HostFilesystemTest extends FilesystemConformanceTestCase
 {
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/host-fs-' . bin2hex(random_bytes(8));
+        mkdir($this->root);
+    }
+
     protected function createFilesystem(): FilesystemInterface
     {
-        return new HostFilesystem($this->testRoot());
+        return new HostFilesystem($this->root);
     }
 }
 ```
+
+The kit gives no root of its own: the subclass owns its fixtures. `createFilesystem()` is the only abstract method of this class; each clause writes under a random directory of the root you hand over.
 
 The kit classes:
 
@@ -75,6 +85,45 @@ Cut a release of the adapter only when your subclasses pass.
 ### The response emitter kit
 
 The emitter clauses are about `header()` and `flush()`, which PHP ignores on the command line, so the kit starts a child `php -S` process. You supply `hostBootstrapFile()` (a PHP file that prepares your host in the child process) and `emitterExpression()` (a PHP expression that builds your emitter). The rules it checks: the first value of a header replaces what the host already sent and later values append, `Set-Cookie` always appends, the body goes out through `sendContent()`, nothing calls `fastcgi_finish_request()` or `flush()`, and with headers already sent the body still goes out.
+
+## Services are private by default
+
+Every service the framework registers is private. A host reads a service by id (`$container->get()`) only when it is a host entry, and one compiler pass, `Kernel\Container\HostVisibilityPass`, is the only place that makes one public:
+
+- a definition tagged `middag.host_entry` (the constant `HostVisibilityPass::HOST_ENTRY_TAG`);
+- an id listed in the constructor, `new HostVisibilityPass(array $hostEntryIds = [])`. Symfony aliases carry no tags, so an alias a host reads by id is listed here. `KernelPasses::register()` passes its own list: the HTTP kernel, the request stack, the validator, `Psr\Log\LoggerInterface` and the module hook locator;
+- a facade accessor registered by `FacadeSwapPass`.
+
+A listed id that is not registered is skipped. To read one of your own services by id, tag its definition `middag.host_entry`; never call `setPublic(true)` yourself.
+
+The worker factory is a host entry: `middag.worker_factory` (`WorkerServices::FACTORY_ID`) is tagged, so a host cron or CLI script reads it by id to run the consumer. It is guarded: a host that registers its own id keeps it. See [The worker](worker.md).
+
+## Host hooks in the HTTP layer
+
+### Requests without a host session
+
+Bind your `HostSessionStorage` id in the parameter `middag.session.host_storage` (`AccessConfigurationPass::HOST_STORAGE_PARAMETER`). With it, `hostSessionActive()` gates the session listeners: when it returns `false` (a web service call, a CLI), `RequestSessionListener` attaches no session to the request and `FlashShareListener` neither reads nor consumes the flash, so nothing starts or saves a session in that request.
+
+### Stateless CSRF hook
+
+A host CSRF verifier extends `AbstractCsrfTokenVerifier`. When the parameter above is set, the container wiring calls `useHostSession()` on it once (a second call throws). A request with no host session open (a web service token, an application password) is then offered to your hook:
+
+```php
+protected function statelessRequestIsValid(Request $request, string $tokenId): ?bool;
+```
+
+Return `true` to accept, `false` to refuse, or `null` when it is not a stateless request of your host, and the token decides. The hook runs only after the safe-method and origin checks, and only with the storage set and the host session closed; the decision of when to consult it is private, so a host cannot widen it.
+
+### Host login policy
+
+Bind `Http\Security\Contract\HostLoginPolicyInterface` when your host can require a login on a route the framework sees as public, or keeps the page to return to after login in its own store:
+
+```php
+public function loginRequired(Request $request): bool;
+public function rememberTarget(Request $request, string $localTarget): void;
+```
+
+`RouteAccessListener` reads it on every request. When the gate grants and `loginRequired()` returns `true`, the answer is the login refusal. Whenever a browser is sent to the login, `rememberTarget()` is called instead of the framework's own target path, with `$localTarget` the local page to return to. Without a bound policy nothing changes.
 
 ## The router
 
