@@ -20,8 +20,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Stringable;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 
@@ -99,6 +101,39 @@ final class ErrorListenerRedactionTest extends TestCase
         }
 
         self::assertStringNotContainsString('ARGVAL', (string) $exception);
+    }
+
+    #[Test]
+    public function theLoggerTheHostBindsIsTheInnerOfTheErrorLoggerAndGetsTheLineRedacted(): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $messages = [];
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                $this->messages[] = (string) $message;
+            }
+        };
+
+        $harness = KernelHarness::create()
+            ->route('fail', '/fail', static function (): never {
+                self::explode('a', 'b');
+            })
+            ->service(LoggerInterface::class, $logger)
+            ->build();
+
+        $definition = $harness->container()->getDefinition(HttpKernelFactory::ERROR_LOGGER_ID);
+        self::assertSame(FailSafeLogger::class, $definition->getClass());
+        $redacting = $definition->getArgument(0);
+        self::assertInstanceOf(Definition::class, $redacting);
+        self::assertSame(RedactingLogger::class, $redacting->getClass());
+        self::assertSame(LoggerInterface::class, (string) $redacting->getArgument(0), 'the host binds only the inner logger');
+
+        self::assertSame(500, $harness->handleRequest(Request::create('/fail'))->getStatusCode());
+        self::assertCount(1, $logger->messages);
+        self::assertStringContainsString('password=[REDACTED]', $logger->messages[0]);
+        self::assertStringNotContainsString('hunter2', $logger->messages[0]);
     }
 
     private static function explode(string $first, string $second): never
