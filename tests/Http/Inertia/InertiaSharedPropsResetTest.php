@@ -57,7 +57,7 @@ final class InertiaSharedPropsResetTest extends TestCase
         $listener->onRequest($this->mainRequestEvent());
         InertiaManager::share('flash', ['ok']);
 
-        new InertiaSharedPropsResetter($listener)->reset();
+        (new InertiaSharedPropsResetter($listener))->reset();
 
         self::assertSame([], InertiaManager::getShared());
         self::assertFalse($listener->hasRecorded());
@@ -69,7 +69,7 @@ final class InertiaSharedPropsResetTest extends TestCase
         InertiaManager::share('identity', 'serving');
         $guest = new InertiaRequestListener(new RequestStack(), new InertiaConfiguration());
 
-        new InertiaSharedPropsResetter($guest)->reset();
+        (new InertiaSharedPropsResetter($guest))->reset();
 
         self::assertSame(['identity' => 'serving'], InertiaManager::getShared());
     }

@@ -136,7 +136,7 @@ final class LibraryVersionGuardTest extends TestCase
             }
         };
         $this->mixedPair();
-        self::assertCount(1, new LibraryVersionGuard($this->logger(), $notice, $this->source())->check('acme/a', $this->dir('a')));
+        self::assertCount(1, (new LibraryVersionGuard($this->logger(), $notice, $this->source()))->check('acme/a', $this->dir('a')));
     }
 
     #[Test]
@@ -586,8 +586,8 @@ final class LibraryVersionGuardTest extends TestCase
         $notice = new NullLibraryVersionNotice();
 
         // Two guards (two requests in one process) share the notice channel.
-        new LibraryVersionGuard($this->logger(), $notice, $this->source())->check('acme/a', $this->dir('a'));
-        new LibraryVersionGuard($this->logger(), $notice, $this->source())->check('acme/a', $this->dir('a'));
+        (new LibraryVersionGuard($this->logger(), $notice, $this->source()))->check('acme/a', $this->dir('a'));
+        (new LibraryVersionGuard($this->logger(), $notice, $this->source()))->check('acme/a', $this->dir('a'));
 
         self::assertCount(1, $this->errorLogs());
     }

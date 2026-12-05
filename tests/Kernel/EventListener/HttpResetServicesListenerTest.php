@@ -76,6 +76,6 @@ final class HttpResetServicesListenerTest extends TestCase
     #[DoesNotPerformAssertions]
     public function withoutAResetterItDoesNothing(): void
     {
-        new HttpResetServicesListener()();
+        (new HttpResetServicesListener())();
     }
 }
