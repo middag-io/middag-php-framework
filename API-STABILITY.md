@@ -356,7 +356,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\HookfileLoaderInterface`
 - `Middag\Framework\Kernel\Contract\HostComponentContextInterface`
 - `Middag\Framework\Kernel\Contract\HostEventBridgeInterface`
-- `Middag\Framework\Kernel\Contract\KernelInterface`
+- `Middag\Framework\Kernel\Contract\HostKernelInterface`
 - `Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\LoaderInterface`
 - `Middag\Framework\Kernel\Contract\MaintenanceGateInterface`
@@ -513,7 +513,7 @@ Every port either has an open-source default in this package or is needed only b
 | Port | Fulfilled by |
 |---|---|
 | `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
-| `Kernel\Contract\KernelInterface` | The Moodle and WordPress adapters |
+| `Kernel\Contract\HostKernelInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
 | `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
@@ -1620,7 +1620,7 @@ and refuses a second dispatcher. The `event_dispatcher` service answers the
 Component, Contracts and PSR-14 interfaces, `#[AsEventListener]` and
 `EventSubscriberInterface` are autoconfigured, and the kernel event aliases
 apply. Listener order and priorities are Symfony's. There is no framework
-event dispatcher contract. `Kernel\Contract\KernelInterface::dispatch(object
+event dispatcher contract. `Kernel\Contract\HostKernelInterface::dispatch(object
 $event, ?string $eventName = null): object` has Symfony's signature; a host
 implements it with `EventDispatcherRegistrar::resolve($container)`, which
 fails loudly, naming the registrar, when the dispatcher is missing.
