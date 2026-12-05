@@ -94,14 +94,15 @@ final class HostLoginPolicyTest extends TestCase
     }
 
     #[Test]
-    public function aNonInertiaXhrSentToTheLoginRemembersNoTarget(): void
+    public function aNonInertiaXhrIsRefusedWith401AndRemembersNoTarget(): void
     {
         $policy = new RecordingLoginPolicy(true);
         $request = Request::create('/opt-out-action');
         $request->headers->set('X-Requested-With', 'XMLHttpRequest');
 
-        $this->harness('optOut', $policy)->handleRequest($request);
+        $response = $this->harness('optOut', $policy)->handleRequest($request);
 
+        self::assertSame(401, $response->getStatusCode(), 'an XHR is refused before any login redirect');
         self::assertSame([], $policy->remembered);
     }
 
