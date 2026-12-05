@@ -12,8 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Security;
 
-use Middag\Framework\Http\Session\HostSessionStorage;
 use LogicException;
+use Middag\Framework\Http\Session\HostSessionStorage;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 
