@@ -277,6 +277,46 @@ final class CachedContainerParityTest extends TestCase
     }
 
     #[Test]
+    public function inDebugAChangedBootstrapRecompilesAndWithoutDebugItDoesNot(): void
+    {
+        foreach ([true, false] as $debug) {
+            $directory = $this->cacheDirectory();
+            $bootstrap = new CountingBootstrap();
+            $file = (string) (new \ReflectionClass($bootstrap))->getFileName();
+            $mtime = (int) filemtime($file);
+
+            try {
+                $first = (new ContainerFactory(cacheDirectory: $directory, debug: $debug))->build($bootstrap);
+                AbstractFacade::setFacadeContainer(null);
+                Model::unsetEventDispatcher();
+
+                // Date the dump before the bootstrap file, as an edit of the bootstrap would.
+                foreach (glob($directory . '/*.meta') ?: [] as $meta) {
+                    touch($meta, $mtime - 10);
+                }
+
+                foreach (glob($directory . '/*.php') ?: [] as $dumped) {
+                    touch($dumped, $mtime - 10);
+                }
+
+                $again = (new ContainerFactory(cacheDirectory: $directory, debug: $debug))->build($bootstrap);
+
+                if ($debug) {
+                    self::assertSame(2, $bootstrap->configured, 'debug recompiles when the bootstrap changes');
+                    self::assertNotSame($first::class, $again::class);
+                } else {
+                    self::assertSame(1, $bootstrap->configured, 'without debug the dump is trusted');
+                    self::assertSame($first::class, $again::class);
+                }
+            } finally {
+                AbstractFacade::setFacadeContainer(null);
+                Model::unsetEventDispatcher();
+                (new Filesystem())->remove($directory);
+            }
+        }
+    }
+
+    #[Test]
     public function withoutACacheDirectoryResourcesAreNotTracked(): void
     {
         $container = (new ContainerFactory())->build($this->bootstrap(), [], self::ROOT, self::NAMESPACE);

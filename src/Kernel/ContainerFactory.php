@@ -269,6 +269,12 @@ final class ContainerFactory
         // non-lazy definitions, so this is free unless a service opts in.
         $container->setProxyInstantiator(new LazyServiceInstantiator());
 
+        // In debug, an edit of the bootstrap (the main source of definitions)
+        // refreshes the cache, as Symfony's kernel tracks itself.
+        if ($container->isTrackingResources()) {
+            $container->addObjectResource($bootstrap);
+        }
+
         $this->registerSyntheticDefinitions($container, $syntheticDefinitions);
 
         $facades = [];
