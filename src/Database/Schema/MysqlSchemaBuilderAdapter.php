@@ -228,9 +228,17 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
      * session's sql_mode is. Backslash escaping (addslashes) changes the value
      * under NO_BACKSLASH_ESCAPES, and a quote function would need the live
      * connection, which this adapter's contract does not have.
+     *
+     * Only a string column (VARCHAR, TEXT) takes the hex form; a hex literal
+     * on a date, decimal or other column would be read as bytes or a number,
+     * so those keep the quoted literal.
      */
-    private function quoteLiteral(string $value): string
+    private function quoteLiteral(string $value, string $mappedType): string
     {
+        if (!str_starts_with($mappedType, 'VARCHAR') && $mappedType !== 'TEXT') {
+            return "'" . addslashes($value) . "'";
+        }
+
         return $value === '' ? "''" : '0x' . bin2hex($value);
     }
 
@@ -248,7 +256,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         if (isset($col['default']) && empty($col['sequence'])) {
             $default = 'DEFAULT ' . (is_numeric($col['default'])
                 ? $col['default']
-                : $this->quoteLiteral((string) $col['default']));
+                : $this->quoteLiteral((string) $col['default'], $type));
         }
 
         return trim(sprintf('%s %s %s %s %s', $name, $type, $null, $auto, $default));

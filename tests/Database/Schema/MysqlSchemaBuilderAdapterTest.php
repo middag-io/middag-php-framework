@@ -460,6 +460,9 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
                 ['name' => 'id', 'type' => 'bigint', 'sequence' => true, 'default' => 99],
                 ['name' => 'status', 'type' => 'int', 'notnull' => true, 'default' => 0],
                 ['name' => 'label', 'type' => 'varchar', 'default' => "O'Brien"],
+                ['name' => 'notes', 'type' => 'text', 'default' => 'n/a'],
+                ['name' => 'since', 'type' => 'date', 'default' => '2026-01-01'],
+                ['name' => 'price', 'type' => 'decimal', 'default' => 'abc'],
             ],
         ]);
 
@@ -473,6 +476,10 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         // A string default is a hex literal: no quote or backslash to escape,
         // so the value is the same under every sql_mode.
         self::assertStringContainsString('DEFAULT 0x' . bin2hex("O'Brien"), $sql);
+        self::assertStringContainsString('`notes` TEXT NULL  DEFAULT 0x' . bin2hex('n/a'), $sql);
+        // A hex literal only on a string column: other types keep the quoted literal.
+        self::assertStringContainsString("`since` DATE NULL  DEFAULT '2026-01-01'", $sql);
+        self::assertStringContainsString("`price` DECIMAL(10,2) NULL  DEFAULT 'abc'", $sql);
         self::assertStringNotContainsString("O'Brien", $sql);
     }
 
