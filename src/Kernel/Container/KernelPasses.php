@@ -22,7 +22,11 @@ use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\DependencyInjection\RemoveEmptyControllerArgumentLocatorsPass;
 use Symfony\Component\Messenger\DependencyInjection\MessengerPass;
@@ -47,6 +51,21 @@ use Symfony\Component\Scheduler\DependencyInjection\AddScheduleMessengerPass;
 final class KernelPasses
 {
     /**
+     * Ids that host code reads by id and that may be Symfony aliases, which
+     * carry no `middag.host_entry` tag: the HTTP kernel entry, the request
+     * stack, the validator service and the host's PSR-3 logger. A listed id
+     * the builder does not register stays absent.
+     *
+     * @var list<string>
+     */
+    private const array HOST_ENTRY_IDS = [
+        HttpKernelInterface::class,
+        RequestStack::class,
+        RequestSerializerDefinitions::VALIDATOR_ID,
+        LoggerInterface::class,
+    ];
+
+    /**
      * @param iterable<class-string<FacadeInterface>> $facadeClasses the facades whose accessors become swappable
      */
     public static function register(ContainerBuilder $container, iterable $facadeClasses = []): void
@@ -57,7 +76,10 @@ final class KernelPasses
             $facades[] = $facade;
         }
 
-        FacadeSwapPass::register($container, array_values(array_unique($facades)));
+        // FacadeSwapPass::register() with the host entries listed by id: the
+        // swap pass at -8, then the visibility pass at -16.
+        $container->addCompilerPass(new FacadeSwapPass(array_values(array_unique($facades))), PassConfig::TYPE_BEFORE_OPTIMIZATION, FacadeSwapPass::PRIORITY);
+        $container->addCompilerPass(new HostVisibilityPass(self::HOST_ENTRY_IDS), PassConfig::TYPE_BEFORE_OPTIMIZATION, HostVisibilityPass::PRIORITY);
 
         // The one call site of the HTTP kernel services (FW-001): they need the
         // event dispatcher and the passes below, both owned here, and run after
