@@ -30,17 +30,6 @@ use PHPUnit\Framework\TestCase;
 final class StandaloneTransportsTest extends TestCase
 {
     /**
-     * @return iterable<string, array{0: string, 1: array<string, string>, 2: null|string, 3: null|string, 4: string}>
-     */
-    public static function refusedOptions(): iterable
-    {
-        yield 'durable without a failure transport' => ['test', ['async' => 'doctrine://default'], null, 'sqlite:///:memory:', '"failureTransport" option is required'];
-        yield 'failure transport that is not a transport' => ['test', ['async' => 'in-memory://'], 'failed', null, '"failureTransport" option "failed" is not a key'];
-        yield 'in-memory in prod' => ['prod', ['async' => 'in-memory://'], null, null, 'loses every message in prod'];
-        yield 'doctrine without a database' => ['test', ['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'], 'failed', null, 'needs the "databaseUrl" option'];
-    }
-
-    /**
      * @param array<string, string> $transports
      */
     #[Test]
@@ -60,5 +49,19 @@ final class StandaloneTransportsTest extends TestCase
             failureTransport: $failure,
             databaseUrl: $database,
         );
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: array<string, string>, 2: null|string, 3: null|string, 4: string}>
+     */
+    public static function refusedOptions(): iterable
+    {
+        yield 'durable without a failure transport' => ['test', ['async' => 'doctrine://default'], null, 'sqlite:///:memory:', '"failureTransport" option is required'];
+
+        yield 'failure transport that is not a transport' => ['test', ['async' => 'in-memory://'], 'failed', null, '"failureTransport" option "failed" is not a key'];
+
+        yield 'in-memory in prod' => ['prod', ['async' => 'in-memory://'], null, null, 'loses every message in prod'];
+
+        yield 'doctrine without a database' => ['test', ['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'], 'failed', null, 'needs the "databaseUrl" option'];
     }
 }
