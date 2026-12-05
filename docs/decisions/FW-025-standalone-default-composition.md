@@ -427,7 +427,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | planned |
 | Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` | planned |
 | The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Runtime/StandaloneHttpClientTest` | planned |
-| Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | planned |
+| Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/ErrorListenerRedactionTest` | planned |
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | planned |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |

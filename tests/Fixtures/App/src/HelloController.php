@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Fixtures\App\src;
 
 use Middag\Framework\Http\Attribute\Auth;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -62,6 +63,15 @@ final class HelloController
     public function scheme(Request $request): JsonResponse
     {
         return new JsonResponse(['secure' => $request->isSecure()]);
+    }
+
+    #[Route('/log', name: 'log', methods: ['GET'])]
+    #[Auth(login: false)]
+    public function log(LoggerInterface $logger): Response
+    {
+        $logger->warning('login failed for token=abc123', ['password' => 'hunter2', 'token' => 'abc123', 'user' => 'ana']);
+
+        return new Response('logged');
     }
 
     #[Route('/boom', name: 'boom', methods: ['GET'])]
