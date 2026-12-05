@@ -162,11 +162,14 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
             return false;
         }
 
-        $wanted = array_map('strtolower', $columns);
+        // Same case rule as findColumn(): exact on PostgreSQL, folded elsewhere.
+        $caseSensitive = $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+        $fold = static fn (string $name): string => $caseSensitive ? $name : strtolower($name);
+        $wanted = array_map($fold, $columns);
 
         foreach ($schemaManager->introspectTableByQuotedName($tableName)->getIndexes() as $index) {
             $indexed = array_map(
-                static fn (IndexedColumn $column): string => strtolower($column->getColumnName()->getIdentifier()->getValue()),
+                static fn (IndexedColumn $column): string => $fold($column->getColumnName()->getIdentifier()->getValue()),
                 $index->getIndexedColumns(),
             );
 
