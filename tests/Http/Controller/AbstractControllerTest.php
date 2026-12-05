@@ -295,6 +295,7 @@ final class AbstractControllerTest extends TestCase
     {
         $request = new Request();
         $request->setSession(self::createStub(SessionInterface::class));
+
         $stack = new RequestStack();
         $stack->push($request);
 

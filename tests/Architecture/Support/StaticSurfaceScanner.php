@@ -151,7 +151,7 @@ final class StaticSurfaceScanner
                     // the next name.
                     $nesting = 0;
 
-                    for ($k = $j + 1; $k < $count && !(0 === $nesting && ';' === $tokens[$k]); ++$k) {
+                    for ($k = $j + 1; $k < $count && (0 !== $nesting || ';' !== $tokens[$k]); ++$k) {
                         if (\in_array($tokens[$k], ['(', '[', '{'], true)) {
                             ++$nesting;
                         } elseif (\in_array($tokens[$k], [')', ']', '}'], true)) {

@@ -299,8 +299,8 @@ final class TwoProductsOneProcessTest extends TestCase
 
             try {
                 $guestBody = $b->kernel->handle(InertiaKernel::inertiaRequest('/guest'), HttpKernelInterface::SUB_REQUEST)->getContent();
-            } catch (LogicException $e) {
-                $thrown = $e;
+            } catch (LogicException $logicException) {
+                $thrown = $logicException;
             }
 
             return new Response('a');
@@ -308,7 +308,7 @@ final class TwoProductsOneProcessTest extends TestCase
 
         $a->kernel->handle(InertiaKernel::inertiaRequest('/page'));
 
-        self::assertNull($guestBody, 'the guest page must not be built with the serving product\'s props');
+        self::assertNull($guestBody, "the guest page must not be built with the serving product's props");
         self::assertInstanceOf(LogicException::class, $thrown);
         self::assertStringContainsString('did not serve as its main request', $thrown->getMessage());
     }
