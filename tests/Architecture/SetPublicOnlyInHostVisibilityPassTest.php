@@ -47,6 +47,8 @@ final class SetPublicOnlyInHostVisibilityPassTest extends TestCase
     private const array ALLOWED = [
         'Kernel/Container/HostVisibilityPass.php' => ['publish' => 2],
         'Kernel/ContainerFactory.php' => ['registerSyntheticDefinitions' => 2],
+        // Carries the visibility the swapped definition already had.
+        'Kernel/Facade/FacadeSwapPass.php' => ['process' => 1],
     ];
 
     /** The synthetic ids the factory always registers, besides the host's. */
@@ -108,8 +110,20 @@ final class SetPublicOnlyInHostVisibilityPassTest extends TestCase
         self::assertSame($expected, $synthetics, 'no other synthetic definition is registered by the framework');
     }
 
+    #[Test]
+    public function theScanSeesEveryFormThatCanMakeAnIdPublic(): void
+    {
+        $code = "<?php\nfunction a(\$d) { \$d->setPublic(\\true); }\nfunction b(\$d) { \$d->setPublic(1 === 1); }\nfunction c(\$d, \$v) { \$d->setPublic(\$v); }\nfunction d() { return new Alias('x', true); }\nfunction e() { return new \\Symfony\\Component\\DependencyInjection\\Alias('x', \\true); }\nfunction f(\$d) { \$d->setPublic(false); \$d->setPublic(\\false); return [new Alias('x'), new Alias('x', false)]; }\n";
+
+        self::assertSame(['a', 'b', 'c', 'd', 'e'], $this->setPublicTrueCalls($code));
+    }
+
     /**
-     * @return list<string> the enclosing function of each `setPublic(true)` call
+     * Every call that can make an id public: `setPublic()` with any argument
+     * other than `false`, and `new Alias()` with a second argument other than
+     * `false`.
+     *
+     * @return list<string> the enclosing function of each such call
      */
     private function setPublicTrueCalls(string $code): array
     {
@@ -125,19 +139,66 @@ final class SetPublicOnlyInHostVisibilityPassTest extends TestCase
                 $function = $tokens[$i + 1][1];
             }
 
-            if (!is_array($token) || $token[0] !== T_STRING || strcasecmp($token[1], 'setPublic') !== 0) {
+            if (!is_array($token) || ($tokens[$i + 1] ?? null) !== '(') {
                 continue;
             }
 
-            $open = $tokens[$i + 1] ?? null;
-            $argument = $tokens[$i + 2] ?? null;
+            $name = ltrim($token[1], '\\');
+            $position = strrpos($name, '\\');
+            $short = $position === false ? $name : substr($name, $position + 1);
 
-            if ($open === '(' && is_array($argument) && strcasecmp($argument[1], 'true') === 0) {
+            if ($token[0] === T_STRING && strcasecmp($short, 'setPublic') === 0) {
+                $public = $this->arguments($tokens, $i + 1)[0] ?? '';
+            } elseif (in_array($token[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)
+                && strcasecmp($short, 'Alias') === 0
+                && is_array($tokens[$i - 1] ?? null) && $tokens[$i - 1][0] === T_NEW) {
+                $public = $this->arguments($tokens, $i + 1)[1] ?? 'false';
+            } else {
+                continue;
+            }
+
+            if (strcasecmp(ltrim($public, '\\'), 'false') !== 0) {
                 $calls[] = $function;
             }
         }
 
         return $calls;
+    }
+
+    /**
+     * The top-level arguments of the call whose `(` is at $open, each as its
+     * tokens' text joined.
+     *
+     * @param list<array{0: int, 1: string, 2: int}|string> $tokens
+     *
+     * @return list<string>
+     */
+    private function arguments(array $tokens, int $open): array
+    {
+        $arguments = [''];
+        $depth = 0;
+
+        for ($k = $open, $count = count($tokens); $k < $count; ++$k) {
+            $text = is_array($tokens[$k]) ? $tokens[$k][1] : $tokens[$k];
+
+            if (in_array($text, ['(', '[', '{'], true)) {
+                if (++$depth === 1) {
+                    continue;
+                }
+            } elseif (in_array($text, [')', ']', '}'], true)) {
+                if (--$depth === 0) {
+                    break;
+                }
+            } elseif ($text === ',' && $depth === 1) {
+                $arguments[] = '';
+
+                continue;
+            }
+
+            $arguments[count($arguments) - 1] .= $text;
+        }
+
+        return array_values(array_filter($arguments, static fn (string $argument): bool => $argument !== ''));
     }
 
     private function bootstrap(): BootstrapInterface
