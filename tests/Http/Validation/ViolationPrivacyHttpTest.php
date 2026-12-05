@@ -75,6 +75,23 @@ final class ViolationPrivacyHttpTest extends TestCase
         yield 'bic against another field' => [PrivateViolations::bicAgainstAnotherField(...), 'DE89370400440532013000'];
 
         yield 'client file name' => [PrivateViolations::fileWithClientName(...), PrivateViolations::FILE_SECRET];
+
+        yield 'yaml parser error' => [PrivateViolations::yamlError(...), PrivateViolations::SECRET];
+
+        yield 'expression syntax error' => [PrivateViolations::expressionSyntaxError(...), PrivateViolations::SECRET];
+    }
+
+    /**
+     * `name` and `extension` are private only for a File (the client's file
+     * name); another constraint keeps its own placeholders of that name.
+     */
+    #[Test]
+    public function theFileNameMasksApplyToFileConstraintsOnly(): void
+    {
+        $message = (new ValidationErrorBag())->messageFor(PrivateViolations::nameOfAnotherConstraint());
+
+        self::assertSame('The section title is required (core).', $message->defaultMessage);
+        self::assertSame(['name' => 'title', 'extension' => 'core'], array_intersect_key($message->params, ['name' => 0, 'extension' => 0]));
     }
 
     #[Test]
