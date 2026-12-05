@@ -15,7 +15,11 @@ namespace Middag\Framework\Kernel\Contract;
 /**
  * Contract for module loaders.
  *
- * @api
+ * Public and documented, but its shape waits on a second implementation: it may
+ * change in an incompatible way in a MINOR release (see API-STABILITY.md,
+ * "Experimental types").
+ *
+ * @experimental
  */
 interface ModuleLoaderInterface extends LoaderInterface
 {

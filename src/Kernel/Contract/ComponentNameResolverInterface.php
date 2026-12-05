@@ -21,7 +21,11 @@ namespace Middag\Framework\Kernel\Contract;
  * {@see BootFailurePolicyInterface} implementation may use it to tell the classes
  * of the running component (native) from those of third-party modules.
  *
- * @api
+ * Public and documented, but its shape waits on a second implementation: it may
+ * change in an incompatible way in a MINOR release (see API-STABILITY.md,
+ * "Experimental types").
+ *
+ * @experimental
  */
 interface ComponentNameResolverInterface
 {

@@ -18,6 +18,10 @@ namespace Middag\Framework\Kernel\Contract;
  * Implementations scan namespaces to register facade definitions discovered
  * during kernel bootstrap.
  *
- * @api
+ * Public and documented, but its shape waits on a second implementation: it may
+ * change in an incompatible way in a MINOR release (see API-STABILITY.md,
+ * "Experimental types").
+ *
+ * @experimental
  */
 interface FacadeLoaderInterface extends LoaderInterface {}
