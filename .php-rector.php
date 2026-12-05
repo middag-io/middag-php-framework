@@ -85,5 +85,5 @@ return RectorConfig::configure()
         // builds with a method name, so they must not get a constructor.
         ParentTestClassConstructorRector::class => [__DIR__ . '/tests/Conformance/Violation'],
         // The containers the example applications dump at test time.
-        __DIR__ . '/tests/Fixtures/*/var',
+        __DIR__ . '/tests/Fixtures/*/var/*',
     ]);
