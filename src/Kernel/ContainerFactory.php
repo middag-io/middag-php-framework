@@ -25,7 +25,12 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Middag\Framework\Shared\Util\Environment;
+use Symfony\Component\Config\ConfigCache;
+use Symfony\Component\Config\ConfigCacheInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
+use Symfony\Component\DependencyInjection\LazyProxy\PhpDumper\LazyServiceDumper;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\LazyProxy\Instantiator\LazyServiceInstantiator;
 use Throwable;
@@ -51,11 +56,14 @@ use Throwable;
  * and {@see self::bootModules()}. This is the supported boot entry point.
  *
  * {@see self::build()} and {@see self::getContainer()} promise Symfony's
- * `ContainerInterface`, not the `ContainerBuilder` they return today: services
- * stay public and the container is compiled on every boot, but a caller must
- * not rely on builder-only methods (definitions, tags, compiler passes), so a
- * later release can hand out a dumped, cached container. Configure the graph
- * in {@see BootstrapInterface::configure()}, which still receives the builder.
+ * `ContainerInterface`. Services are private by default; only host entries,
+ * facade accessors, controllers and synthetic services are public. With a
+ * cache directory the compiled container is dumped with `PhpDumper` into a
+ * `ConfigCache` keyed by the environment and the debug flag, and later boots
+ * load the dumped class without compiling; without one, the compiled
+ * `ContainerBuilder` is returned. A caller must not rely on builder-only
+ * methods (definitions, tags, compiler passes). Configure the graph in
+ * {@see BootstrapInterface::configure()}, which receives the builder.
  *
  * @api
  */
@@ -72,15 +80,22 @@ final class ContainerFactory
     private readonly BootFailurePolicyInterface $failurePolicy;
 
     /**
-     * @param null|BootFailurePolicyInterface $failurePolicy the policy for a module that fails to boot
-     * @param class-string<Model>             $modelSlot     the Model slot of the product: its `ProductModel` (a class that
-     *                                                       uses {@see OwnsModelSlot}), whose event dispatcher
-     *                                                       {@see self::build()} sets; the default is the standalone
-     *                                                       slot of `Model` itself
+     * @param null|BootFailurePolicyInterface $failurePolicy  the policy for a module that fails to boot
+     * @param class-string<Model>             $modelSlot      the Model slot of the product: its `ProductModel` (a class that
+     *                                                        uses {@see OwnsModelSlot}), whose event dispatcher
+     *                                                        {@see self::build()} sets; the default is the standalone
+     *                                                        slot of `Model` itself
+     * @param null|string                     $cacheDirectory a writable directory for the dumped container; null compiles on
+     *                                                        every boot and dumps nothing
+     * @param bool                            $debug          with a cache directory: track resources, so the dump refreshes
+     *                                                        when a source file changes; without debug the dump is trusted
+     *                                                        until it is cleared
      */
     public function __construct(
         ?BootFailurePolicyInterface $failurePolicy = null,
         private readonly string $modelSlot = Model::class,
+        private readonly ?string $cacheDirectory = null,
+        private readonly bool $debug = false,
     ) {
         $this->failurePolicy = $failurePolicy ?? new BootRethrowFailurePolicy();
     }
@@ -110,11 +125,62 @@ final class ContainerFactory
         ?string $projectRoot = null,
         ?string $namespace = null,
     ): SymfonyContainerInterface {
+        $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile(), $this->debug) : null;
+        $container = $cache?->isFresh() === true
+            ? $this->loadDumped($cache->getPath())
+            : $this->compile($cache, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace);
+
+        foreach ($this->synthetics as $id => $instance) {
+            $container->set($id, $instance);
+        }
+
+        AbstractFacade::setFacadeContainer($container);
+
+        // Model events are delivered by the container's own dispatcher, set
+        // on the product's slot after the compile and before any module boots.
+        // The alias by type is private (EventDispatcherRegistrar keeps the
+        // dispatcher the one public entry), so the public service id is read
+        // through the registrar's constant and checked by type.
+        if ($container->has(EventDispatcherRegistrar::SERVICE_ID)) {
+            $dispatcher = $container->get(EventDispatcherRegistrar::SERVICE_ID);
+
+            if ($dispatcher instanceof EventDispatcherInterface) {
+                $this->modelSlot::setEventDispatcher($dispatcher);
+            }
+        }
+
+        $this->container = $container;
+        $this->built = true;
+
+        return $container;
+    }
+
+    /**
+     * The path of the dumped container: one file per environment and debug
+     * flag, so a `dev` and a `prod` container never share a file.
+     */
+    private function cacheFile(): string
+    {
+        return sprintf('%s/%s.php', rtrim($this->cacheDirectory, '/'), $this->cacheClassBase());
+    }
+
+    /**
+     * Compile the container, and dump it when there is a cache.
+     *
+     * @param array<string, null|string> $syntheticDefinitions
+     */
+    private function compile(
+        ?ConfigCacheInterface $cache,
+        BootstrapInterface $bootstrap,
+        array $syntheticDefinitions,
+        ?string $projectRoot,
+        ?string $namespace,
+    ): SymfonyContainerInterface {
         $container = new ContainerBuilder();
 
-        // The container is not dumped to a cache file, so the file resources
-        // that discovery would track are never read: skip collecting them.
-        $container->setResourceTracking(false);
+        // Resources are only useful to a cache that refreshes in debug: skip
+        // collecting them otherwise.
+        $container->setResourceTracking($cache !== null && $this->debug);
 
         // Enable lazy services: definitions marked lazy (via #[Lazy] or setLazy)
         // are handed out as ghost proxies and built only on first use. No-op for
@@ -140,29 +206,70 @@ final class ContainerFactory
 
         $container->compile();
 
-        foreach ($this->synthetics as $id => $instance) {
-            $container->set($id, $instance);
+        if (!$cache instanceof ConfigCacheInterface) {
+            return $container;
         }
 
-        AbstractFacade::setFacadeContainer($container);
+        // The dumped class carries a unique suffix, so a refreshed dump never
+        // redeclares a class an earlier boot of this process loaded; the cache
+        // file itself only names it.
+        $class = $this->cacheClassBase() . '_' . bin2hex(random_bytes(8));
+        $dumper = new PhpDumper($container);
+        $dumper->setProxyDumper(new LazyServiceDumper());
+        $code = $dumper->dump(['class' => $class, 'debug' => $this->debug]);
+        $directory = dirname($cache->getPath());
 
-        // Model events are delivered by the container's own dispatcher, set
-        // on the product's slot after the compile and before any module boots.
-        // The alias by type is private (EventDispatcherRegistrar keeps the
-        // dispatcher the one public entry), so the public service id is read
-        // through the registrar's constant and checked by type.
-        if ($container->has(EventDispatcherRegistrar::SERVICE_ID)) {
-            $dispatcher = $container->get(EventDispatcherRegistrar::SERVICE_ID);
+        $this->writeAtomically($directory . '/' . $class . '.php', is_string($code) ? $code : '');
+        $cache->write(sprintf("<?php\n\nreturn %s;\n", var_export($class, true)), $container->getResources());
 
-            if ($dispatcher instanceof EventDispatcherInterface) {
-                $this->modelSlot::setEventDispatcher($dispatcher);
-            }
+        return $this->loadDumped($cache->getPath());
+    }
+
+    /**
+     * Load the dumped container a cache file names; no compile.
+     */
+    private function loadDumped(string $cacheFile): SymfonyContainerInterface
+    {
+        $class = require $cacheFile;
+
+        if (!is_string($class) || preg_match('/^\w+$/', $class) !== 1) {
+            throw new MiddagLifecycleViolationException(sprintf('The container cache file "%s" does not name a container class; clear the cache directory.', $cacheFile));
         }
 
-        $this->container = $container;
-        $this->built = true;
+        if (!class_exists($class, false)) {
+            require dirname($cacheFile) . '/' . $class . '.php';
+        }
+
+        $container = new $class();
+
+        if (!$container instanceof SymfonyContainerInterface) {
+            throw new MiddagLifecycleViolationException(sprintf('The dumped class "%s" is not a container; clear the cache directory.', $class));
+        }
 
         return $container;
+    }
+
+    private function writeAtomically(string $file, string $content): void
+    {
+        $directory = dirname($file);
+
+        if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
+            throw new MiddagLifecycleViolationException(sprintf('Cannot create the container cache directory "%s".', $directory));
+        }
+
+        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+
+        if (file_put_contents($temporary, $content) === false || !rename($temporary, $file)) {
+            throw new MiddagLifecycleViolationException(sprintf('Cannot write the dumped container "%s".', $file));
+        }
+    }
+
+    /** The class name base of the dumped container: the environment and the debug flag. */
+    private function cacheClassBase(): string
+    {
+        $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
+
+        return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '');
     }
 
     /**
