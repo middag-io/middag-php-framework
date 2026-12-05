@@ -1592,11 +1592,33 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
 `Kernel\ContainerFactory::build()` and `getContainer()` are typed with
 Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
 
-- The container is compiled on every boot and is not dumped to a cache file;
-  services registered public stay public.
-- The object returned today is a compiled `ContainerBuilder`, but that is not
-  part of the promise: do not call builder-only methods (definitions, tags,
-  compiler passes) on it. A later release may return a dumped container.
+- Services are private by default: discovered services and framework
+  defaults are reached by injection or through a Symfony service locator,
+  never by id from outside. What is public: the ids tagged
+  `middag.host_entry`, the ids the `HostVisibilityPass` constructor lists
+  (`KernelPasses::register()` lists `HttpKernelInterface`, `RequestStack`,
+  `validator`, `LoggerInterface` and `middag.hook_register_locator`), the facade
+  accessors, the controllers (Symfony's controller argument pass) and the
+  synthetic services, which Symfony requires public. A host that reads one of
+  its own services by id tags it `middag.host_entry`.
+- `setPublic(true)` appears in `src/` only in `HostVisibilityPass` and in the
+  synthetic definitions of `ContainerFactory`
+  (`tests/Architecture/SetPublicOnlyInHostVisibilityPassTest`).
+- Module hooks (`HookRegisterInterface` services) are tagged
+  `middag.hook_register` by autoconfiguration and reached by module boot
+  through the `middag.hook_register_locator` locator
+  (`KernelPasses::HOOK_REGISTER_TAG`, `KernelPasses::HOOK_REGISTER_LOCATOR`).
+- `new ContainerFactory(cacheDirectory: $dir, debug: $debug)`: with a cache
+  directory, the compiled container is dumped with `PhpDumper` into a
+  `ConfigCache` whose file name carries the environment and the debug flag
+  (`MiddagContainer<Env>[Debug].php`), and a later boot loads the dumped class
+  without compiling or calling `configure()`. With debug on, resources are
+  tracked and a changed source refreshes the dump; with debug off, the dump is
+  trusted until the directory is cleared. Without a cache directory the
+  container is compiled on every boot, with no resource tracking, and the
+  object returned is a compiled `ContainerBuilder`.
+- Do not call builder-only methods (definitions, tags, compiler passes) on the
+  returned container: with a cache directory it is the dumped class.
 - The graph is configured in `BootstrapInterface::configure()`, which receives
   the `ContainerBuilder` before compilation.
 - `build()` runs, in this order: the synthetic placeholders;
