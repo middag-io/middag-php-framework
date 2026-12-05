@@ -116,6 +116,7 @@ final class TargetPathTest extends TestCase
     {
         $xhr = Request::create('/orders');
         $xhr->headers->set('X-Requested-With', 'XMLHttpRequest');
+
         $inertia = Request::create('/orders');
         $inertia->headers->set('X-Requested-With', 'XMLHttpRequest');
         $inertia->headers->set('X-Inertia', 'true');
