@@ -1775,18 +1775,26 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   `configure()` replaces a discovered one with the same id, as later
   definitions do in Symfony. The defaults are guarded, so a binding the host or
   the product already made wins.
-- `build($bootstrap, $synthetics, $projectRoot, $namespace)`: the namespace is
-  the PSR-4 prefix of `{$projectRoot}/src`. When it is null, `build()` reads it
-  from the `autoload.psr-4` entry of `{$projectRoot}/composer.json` that maps
-  `src/`, and fails with a `LogicException` that says how to pass it.
+- `build($bootstrap, $synthetics, $projectRoot, $namespace, string $sourceDirectory = 'src')`:
+  the namespace is the PSR-4 prefix of `{$projectRoot}/{$sourceDirectory}`.
+  When it is null, `build()` reads it from the `autoload.psr-4` entry of
+  `{$projectRoot}/composer.json` that maps that directory, and fails with a
+  `LogicException` that says how to pass it. `build()` passes
+  `$sourceDirectory` to discovery (see below).
 
 ### Service discovery
 
-`Kernel\ServiceDiscovery::register($builder, $projectRoot, $namespace, $exclude)`
-registers every class under `{$projectRoot}/src` through Symfony's
-`FileLoader::registerClasses()`, autowired and autoconfigured:
+`Kernel\ServiceDiscovery::register($builder, $projectRoot, $namespace, $exclude, string $sourceDirectory = 'src')`
+registers every class under `{$projectRoot}/{$sourceDirectory}` through
+Symfony's `FileLoader::registerClasses()`, autowired and autoconfigured, as
+private services:
 
-- The `exclude` globs are relative to `src/`. The default,
+- `$sourceDirectory` (also on `ServiceDiscovery::namespaceFromComposer()`) is
+  a directory relative to the project root, `classes` on a Moodle plugin. An
+  empty value, an absolute path, a stream URL, or one with a `.` or `..`
+  segment throws `InvalidArgumentException`. A missing directory fails with a
+  `LogicException`.
+- The `exclude` globs are relative to the source directory. The default,
   `ServiceDiscovery::DEFAULT_EXCLUDE`, skips `Entity`, `Dto` and
   `Domain/Model` directories at any depth. Passing a list replaces it.
 - Symfony's `#[Exclude]`, `#[When]` and `#[WhenNot]` decide per class, with
@@ -1794,14 +1802,17 @@ registers every class under `{$projectRoot}/src` through Symfony's
   `#[Autowire]`, `#[Target]` and the other Symfony DI attributes work as in
   Symfony. A project interface with exactly one discovered implementation is
   aliased to it.
-- There is no suffix rule. A class under `src/` that cannot be autowired (a
+- There is no suffix rule. A class under the source directory that cannot be autowired (a
   scalar constructor argument without a default, a private constructor) fails
   the compile with Symfony's message. Exclude it with `#[Exclude]` or a glob.
 - `config/services.php`, when present, is loaded after discovery, so its
   definitions win.
 - Facade classes are never services: `register()` returns them, for
   `KernelPasses::register()`.
-- Discovered services and the default bindings are public in this release.
+- Discovered services and the default bindings are private, as described in
+  the Container section: the framework reads them through injection, locators
+  and the host visibility pass, and a host reads only the ids published
+  there.
 - A host that builds its own `ContainerBuilder` calls `ServiceDiscovery::register()`,
   then its own definitions, then `FrameworkDefaults::register()`, then
   `KernelPasses::register()` with the facades both returned.
