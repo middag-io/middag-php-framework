@@ -28,6 +28,10 @@ use Symfony\Component\Validator\Constraints as Assert;
  * so an expression that reads `value`, `this` or `context` is never
  * evaluated a second time with different variables.
  *
+ * The record is keyed by the constraint and the property path, and a path
+ * is ambiguous (see {@see self::taken()}): the defence is that the reader
+ * fails closed, keeping no key unless exactly one branch was recorded.
+ *
  * @internal
  */
 final class BranchTracker
@@ -99,13 +103,21 @@ final class BranchTracker
     }
 
     /**
-     * Whether the branch (`0` the `When` constraints, `1` its otherwise; the
-     * key of an `AtLeastOneOf` alternative) ran, and passed for an
-     * alternative, on the value at the property path.
+     * The branches recorded for the constraint on the value at the property
+     * path (`0` the `When` constraints, `1` its otherwise; the key of an
+     * `AtLeastOneOf` alternative that passed).
+     *
+     * A property path is not unique: Symfony joins the keys as `[a][b]`
+     * without escaping, so a posted JSON key that holds `][` names the same
+     * path as two nested keys. Two values of the same constraint can then
+     * share a record. The reader must treat more than one recorded branch as
+     * unknown and keep no key ({@see AbstractFormRequest}).
+     *
+     * @return list<int|string>
      */
-    public function took(Constraint $owner, string $path, int|string $branch): bool
+    public function taken(Constraint $owner, string $path): array
     {
-        return isset($this->taken[$this->key($owner, $path)][$branch]);
+        return array_keys($this->taken[$this->key($owner, $path)] ?? []);
     }
 
     /**

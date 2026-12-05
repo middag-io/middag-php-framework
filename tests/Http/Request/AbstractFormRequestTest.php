@@ -20,6 +20,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\TitleFormRequest;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -549,7 +550,8 @@ final class AbstractFormRequestTest extends TestCase
             ['f' => new Assert\AtLeastOneOf([
                 new Assert\Sequentially([
                     new Assert\When(expression: 'true', constraints: [$collection(['role' => new Assert\Optional()])]),
-                    new Assert\Collection(['must' => new Assert\NotBlank()], allowExtraFields: true),
+                    // Fails after the When ran, without narrowing the keys itself.
+                    new Assert\Count(min: 5),
                 ]),
                 $collection(['name' => new Assert\NotBlank()]),
             ])],
@@ -579,6 +581,64 @@ final class AbstractFormRequestTest extends TestCase
         $form->validate();
 
         self::assertSame(['f' => []], $form->validated());
+    }
+
+    /**
+     * A posted JSON key that holds "][" gives two values the same property
+     * path. Two branches recorded under one path are an unknown branch: both
+     * values keep no key, and the role the Choice never saw does not come
+     * back.
+     *
+     * @param array<string, mixed> $rules
+     * @param array<string, mixed> $expected
+     */
+    #[Test]
+    #[DataProvider('collidingPaths')]
+    public function twoValuesSharingAPropertyPathKeepNoKey(array $rules, string $body, array $expected): void
+    {
+        $form = new FixtureFormRequest($this->jsonRequest($body), $rules);
+
+        $form->validate();
+
+        self::assertSame($expected, $form->validated());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string, array<string, mixed>}>
+     */
+    public static function collidingPaths(): iterable
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $when = static fn (): Assert\When => new Assert\When(
+            expression: 'value["kind"] == "a"',
+            constraints: [$collection(['kind' => new Assert\NotBlank(), 'role' => new Assert\Choice(choices: ['user'])])],
+            otherwise: [$collection(['kind' => new Assert\NotBlank(), 'name' => new Assert\NotBlank()])],
+        );
+        $body = '{"m":{"x":{"y][z":{"kind":"a","role":"user"}},"x][y":{"z":{"kind":"b","name":"n","role":"admin"}}}}';
+        $empty = ['m' => ['x' => ['y][z' => []], 'x][y' => ['z' => []]]];
+
+        yield 'All in All with When' => [['m' => new Assert\All([new Assert\All([$when()])])], $body, $empty];
+
+        yield 'All in All with AtLeastOneOf' => [
+            ['m' => new Assert\All([new Assert\All([new Assert\AtLeastOneOf([
+                $collection(['kind' => new Assert\EqualTo('a'), 'role' => new Assert\Choice(choices: ['user'])]),
+                $collection(['name' => new Assert\NotBlank()]),
+            ])])])],
+            $body,
+            $empty,
+        ];
+
+        yield 'When inside When' => [
+            ['m' => new Assert\All([new Assert\All([new Assert\When(expression: 'true', constraints: [$when()])])])],
+            $body,
+            $empty,
+        ];
+
+        yield 'All in Collection in All with When' => [
+            ['m' => new Assert\All([$collection(['i' => new Assert\All([$when()])])])],
+            '{"m":{"a":{"i":{"b][i][c":{"kind":"a","role":"user"}}},"a][i][b":{"i":{"c":{"kind":"b","name":"n","role":"admin"}}}}}',
+            ['m' => ['a' => ['i' => ['b][i][c' => []]], 'a][i][b' => ['i' => ['c' => []]]]],
+        ];
     }
 
     #[Test]

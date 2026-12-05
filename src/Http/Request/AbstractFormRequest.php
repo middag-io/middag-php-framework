@@ -300,7 +300,10 @@ abstract class AbstractFormRequest implements FormRequestInterface
      * that did not run validated nothing, so a key only it declares never
      * comes back. When the branch that ran declares no collection but another
      * branch does, the value keeps no key: the declared shape did not run on
-     * it. When no branch declares a collection, the constraint does not narrow.
+     * it. When more than one branch was recorded at the path (two values
+     * sharing an ambiguous property path), the branch is unknown and the
+     * value keeps no key either. When no branch declares a collection, the
+     * constraint does not narrow.
      *
      * @param array<array-key, mixed>             $value
      * @param array<array-key, array<Constraint>> $branches
@@ -310,6 +313,12 @@ abstract class AbstractFormRequest implements FormRequestInterface
     private function takenBranch(array $value, Assert\AtLeastOneOf|Assert\When $owner, array $branches, string $path): ?array
     {
         $tracker = $this->branches ?? throw new LogicException('The branches are read only while validate() narrows the input.');
+
+        // Exactly one recorded branch, or none is trusted: two branches under
+        // one key mean two values share the property path (a posted key that
+        // holds "][" collides with nested keys), so the branch is unknown.
+        $taken = $tracker->taken($owner, $path);
+        $only = count($taken) === 1 ? (string) $taken[0] : null;
         $declares = false;
 
         foreach ($branches as $key => $branch) {
@@ -319,7 +328,7 @@ abstract class AbstractFormRequest implements FormRequestInterface
                 continue;
             }
 
-            if ($tracker->took($owner, $path, $key)) {
+            if ($only === (string) $key) {
                 return $result;
             }
 
