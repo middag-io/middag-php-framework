@@ -68,7 +68,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         foreach ($descriptor['indexes'] ?? [] as $idx) {
             $unique = empty($idx['unique']) ? '' : 'UNIQUE ';
             $fields = $this->quoteList($this->indexFields($idx));
-            $idxName = IndexName::fit((string) $idx['name'], IndexName::MYSQL_MAX_BYTES);
+            $idxName = $this->indexName((string) $table, $idx);
             $cols[] = sprintf('%sINDEX %s (%s)', $unique, $this->quote($idxName), $fields);
         }
 
@@ -96,7 +96,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
     {
         $unique = empty($index['unique']) ? '' : 'UNIQUE ';
         $fields = $this->quoteList($this->indexFields($index));
-        $name = IndexName::fit((string) $index['name'], IndexName::MYSQL_MAX_BYTES);
+        $name = $this->indexName($tableName, $index);
         $this->connection->execute(sprintf('CREATE %sINDEX %s ON %s (%s)', $unique, $this->quote($name), $this->quote($tableName), $fields));
     }
 
@@ -200,12 +200,30 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         return implode(', ', array_map($this->quote(...), $names));
     }
 
+    /**
+     * The index name: the descriptor's, fitted to the engine limit, or
+     * `idx_<table>_<fields>` when it has none (as the SQLite adapter names it).
+     *
+     * @param array<string, mixed> $index
+     */
+    private function indexName(string $tableName, array $index): string
+    {
+        $explicit = (string) ($index['name'] ?? '');
+        $name = $explicit !== ''
+            ? $explicit
+            : sprintf('idx_%s_%s', $tableName, implode('_', $this->indexFields($index)));
+
+        return IndexName::fit($name, IndexName::MYSQL_MAX_BYTES);
+    }
+
     /** @param array<string, mixed> $col */
     private function columnDdl(array $col): string
     {
         $name = $this->quote((string) $col['name']);
         $type = $this->mapType($col);
-        $null = empty($col['notnull']) ? 'NULL' : 'NOT NULL';
+        // A sequence (AUTO_INCREMENT) column is always NOT NULL: MySQL rejects
+        // an explicit NULL on it (error 1171).
+        $null = empty($col['notnull']) && empty($col['sequence']) ? 'NULL' : 'NOT NULL';
         $auto = empty($col['sequence']) ? '' : 'AUTO_INCREMENT';
         $default = '';
 

@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Database\Matrix;
+
+use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The MySQL schema adapter against a real MySQL or MariaDB: a sequence column
+ * declared without `notnull` is still created (the engine refuses NULL on an
+ * AUTO_INCREMENT column, error 1171), and an unnamed index gets a usable name.
+ * Skipped without MIDDAG_TEST_DSN, and on engines other than MySQL.
+ *
+ * @internal
+ */
+#[CoversNothing]
+final class SequenceColumnMatrixTest extends TestCase
+{
+    private const string TABLE = 'middag_matrix_sequence';
+
+    private PdoConnectionAdapter $connection;
+
+    private MysqlSchemaBuilderAdapter $ddl;
+
+    protected function setUp(): void
+    {
+        if (MatrixConnection::driver() !== 'mysql') {
+            self::markTestSkipped('The MySQL schema adapter targets MySQL and MariaDB only.');
+        }
+
+        $this->connection = new PdoConnectionAdapter(MatrixConnection::pdo());
+        $this->ddl = new MysqlSchemaBuilderAdapter($this->connection);
+        $this->ddl->dropTable(self::TABLE);
+    }
+
+    protected function tearDown(): void
+    {
+        if (MatrixConnection::dsn() !== null && MatrixConnection::driver() === 'mysql') {
+            $this->ddl->dropTable(self::TABLE);
+        }
+    }
+
+    #[Test]
+    public function aSequenceColumnWithoutNotNullIsCreated(): void
+    {
+        $this->ddl->createTable([
+            'name' => self::TABLE,
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                ['name' => 'title', 'type' => 'varchar', 'length' => 40],
+            ],
+        ]);
+
+        self::assertTrue($this->ddl->tableExists(self::TABLE));
+        self::assertGreaterThan(0, $this->connection->insert(self::TABLE, ['title' => 'a']));
+    }
+
+    #[Test]
+    public function anIndexWithoutANameIsCreatedUnderTheGeneratedName(): void
+    {
+        $this->ddl->createTable([
+            'name' => self::TABLE,
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                ['name' => 'title', 'type' => 'varchar', 'length' => 40],
+                ['name' => 'note', 'type' => 'varchar', 'length' => 40],
+            ],
+            'indexes' => [['fields' => ['title']]],
+        ]);
+        $this->ddl->addIndex(self::TABLE, ['name' => '', 'fields' => ['note']]);
+
+        self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['title']));
+        self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['note']));
+    }
+}
