@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Database\Matrix;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -84,5 +85,41 @@ final class SequenceColumnMatrixTest extends TestCase
 
         self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['title']));
         self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['note']));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sqlModes(): iterable
+    {
+        yield 'default sql_mode' => [''];
+
+        yield 'NO_BACKSLASH_ESCAPES' => ['NO_BACKSLASH_ESCAPES'];
+    }
+
+    #[Test]
+    #[DataProvider('sqlModes')]
+    public function aStringDefaultKeepsItsExactValueUnderEverySqlMode(string $extraMode): void
+    {
+        $this->connection->execute('SET SESSION sql_mode = ' . ($extraMode === '' ? '@@GLOBAL.sql_mode' : "CONCAT(@@GLOBAL.sql_mode, ',{$extraMode}')"));
+        $value = "O'Brien \\n back\\slash \"quoted\" caf\u{e9}";
+
+        try {
+            $this->ddl->createTable([
+                'name' => self::TABLE,
+                'columns' => [
+                    ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                    ['name' => 'label', 'type' => 'varchar', 'length' => 80, 'default' => $value],
+                    ['name' => 'blank', 'type' => 'varchar', 'length' => 20, 'default' => ''],
+                ],
+            ]);
+
+            $this->connection->execute(sprintf('INSERT INTO `%s` (`id`) VALUES (NULL)', self::TABLE));
+            $row = $this->connection->fetch(sprintf('SELECT `label`, `blank` FROM `%s`', self::TABLE));
+        } finally {
+            $this->connection->execute('SET SESSION sql_mode = @@GLOBAL.sql_mode');
+        }
+
+        self::assertSame(['label' => $value, 'blank' => ''], $row);
     }
 }

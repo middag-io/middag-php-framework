@@ -223,6 +223,17 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         return IndexName::fit($explicit, IndexName::MYSQL_MAX_BYTES);
     }
 
+    /**
+     * A string DEFAULT as a hex literal: it holds the exact bytes whatever the
+     * session's sql_mode is. Backslash escaping (addslashes) changes the value
+     * under NO_BACKSLASH_ESCAPES, and a quote function would need the live
+     * connection, which this adapter's contract does not have.
+     */
+    private function quoteLiteral(string $value): string
+    {
+        return $value === '' ? "''" : '0x' . bin2hex($value);
+    }
+
     /** @param array<string, mixed> $col */
     private function columnDdl(array $col): string
     {
@@ -237,7 +248,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         if (isset($col['default']) && empty($col['sequence'])) {
             $default = 'DEFAULT ' . (is_numeric($col['default'])
                 ? $col['default']
-                : "'" . addslashes((string) $col['default']) . "'");
+                : $this->quoteLiteral((string) $col['default']));
         }
 
         return trim(sprintf('%s %s %s %s %s', $name, $type, $null, $auto, $default));

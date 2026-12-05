@@ -470,8 +470,10 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         // Numeric default is emitted unquoted; NOT NULL honoured.
         self::assertStringContainsString('`status` INT NOT NULL', $sql);
         self::assertStringContainsString('DEFAULT 0', $sql);
-        // String default is quoted and escaped.
-        self::assertStringContainsString("DEFAULT 'O\\'Brien'", $sql);
+        // A string default is a hex literal: no quote or backslash to escape,
+        // so the value is the same under every sql_mode.
+        self::assertStringContainsString('DEFAULT 0x' . bin2hex("O'Brien"), $sql);
+        self::assertStringNotContainsString("O'Brien", $sql);
     }
 
     #[Test]
