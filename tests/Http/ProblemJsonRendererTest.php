@@ -109,6 +109,25 @@ final class ProblemJsonRendererTest extends TestCase
     }
 
     #[Test]
+    public function theFallbackKeepsSymfonysRawPropertyPath(): void
+    {
+        $violations = new ConstraintViolationList([
+            new ConstraintViolation('This value should not be blank.', null, [], null, 'streetName', ''),
+            new ConstraintViolation('This value should be positive.', null, [], null, 'items[0].unitPrice', -1),
+            new ConstraintViolation('The form is not valid.', null, [], null, '', null),
+        ]);
+        $failure = new HttpException(422, 'Unprocessable', new ValidationFailedException(null, $violations));
+
+        $problem = $this->decode($this->handle($failure, ['HTTP_ACCEPT' => self::PROBLEM]));
+
+        self::assertSame(
+            ['streetName', 'items[0].unitPrice', ''],
+            array_column($problem['violations'], 'propertyPath'),
+            'FW-010: the shape of ConstraintViolationListNormalizer, the raw path',
+        );
+    }
+
+    #[Test]
     public function aWrappedViolationListNeverLeaksThePostedValueIntoTheProblem(): void
     {
         $violations = new ConstraintViolationList([

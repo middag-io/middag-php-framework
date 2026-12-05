@@ -214,12 +214,15 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
             if ($current instanceof ValidationFailedException) {
                 // Never the raw message: Symfony renders it from the posted
                 // value. The bag renders the masked template, as the listener
-                // does for the violations it converts.
-                $errors = (new ValidationErrorBag())->fromViolations($current->getViolations());
+                // does for the violations it converts. The path stays Symfony's
+                // raw one (FW-010, the ConstraintViolationListNormalizer shape).
+                $bag = new ValidationErrorBag();
 
-                foreach ($this->serializer->serialize($errors) as $field => $entry) {
-                    foreach ($this->titles($entry) as $title) {
-                        $violations[] = ['propertyPath' => (string) $field, 'title' => $title];
+                foreach ($current->getViolations() as $violation) {
+                    foreach ($this->serializer->serialize(['_' => $bag->messageFor($violation)]) as $entry) {
+                        foreach ($this->titles($entry) as $title) {
+                            $violations[] = ['propertyPath' => $violation->getPropertyPath(), 'title' => $title];
+                        }
                     }
                 }
 
