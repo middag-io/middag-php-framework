@@ -1909,9 +1909,21 @@ slot.
   `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
   `clearResolvedInstances()` followed by `setFacadeContainer(null)` resets a
   slot.
+- `AbstractFacade::slotOf(string $facadeClass): string` returns the slot of a
+  facade class and throws `InvalidArgumentException` for a class outside the
+  facade hierarchy.
+- `ContainerFactory::build(..., ?string $facadeBase = null)` takes the
+  product's facade base: `build()` binds and `reset()` clears that slot, never
+  the default one. With a base, a facade class that reaches the compile on the
+  default slot (`HookFacade` without a subclass included) is refused with a
+  `LogicException` before the compile, and a base without its own slot is
+  refused too. Null is the default slot, for the standalone runtime only.
+- `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = []): array`
+  omits `HookFacade` when `$facadeClasses` holds a subclass of it.
 - `setFacadeContainer()` on a slot that already holds another container
-  replaces it and logs a warning through the new container's
-  `Psr\Log\LoggerInterface`, or PHP's error log when it has none; the
+  replaces it and logs a warning, naming the slot and both container
+  classes, through the `Psr\Log\LoggerInterface` of the new container and
+  that of the previous one, or PHP's error log for one that has none; the
   warning never throws, even when the logger fails. Before the
   new container is stored, the slot's cached and swapped instances are
   cleared, as by `clearResolvedInstances()`, so none of the previous container
