@@ -41,7 +41,7 @@ use Symfony\Component\Routing\RouteCollection;
  * origin or method outside it) is still a 204, with no `Access-Control-Allow-*`
  * header, so the browser blocks the actual request.
  *
- * {@see self::onResponse()} (`kernel.response`, priority -15) adds the policy's
+ * {@see self::onResponse()} (`kernel.response`, priority -15) adds the headers of the route policy, or of the global policy for a route without one,
  * headers (and `Vary: Origin`) to the actual response, an error response built
  * from an exception included (401, 422, 500). It only adds `Access-Control-*`
  * and `Vary`, so it does not depend on the order against `Response::prepare()`.
@@ -53,15 +53,20 @@ use Symfony\Component\Routing\RouteCollection;
  */
 final readonly class CorsListener
 {
+    /** The optional service id of the global policy: a `Cors` that adds response headers to a route without `#[Cors]`. */
+    public const string GLOBAL_POLICY_ID = 'middag.cors.global_policy';
+
     /**
      * @param null|ContainerInterface $controllers       where the actual response finds a `_controller` that is a service id and not a class, when the class map does not name it
      * @param array<string, string>   $controllerClasses controller service id => class, so a preflight reads `#[Cors]` from the class and never builds the controller
+     * @param null|Cors               $global            the global policy: response headers for a route without `#[Cors]`, never a preflight answer
      */
     public function __construct(
         private RouteCollection $routes,
         private RequestContext $context,
         private ?ContainerInterface $controllers = null,
         private array $controllerClasses = [],
+        private ?Cors $global = null,
     ) {}
 
     #[AsEventListener(event: KernelEvents::REQUEST, method: 'onRequest', priority: 250)]
@@ -93,12 +98,11 @@ final readonly class CorsListener
     {
         $request = $event->getRequest();
         $target = $this->target($request->attributes->get('_controller'));
+        $cors = (null === $target ? null : $this->resolve($target[0], $target[1])) ?? $this->global;
 
-        if (null === $target) {
-            return;
+        if ($cors instanceof Cors) {
+            $this->apply($cors, $request, $event->getResponse());
         }
-
-        $this->apply($target[0], $target[1], $request, $event->getResponse());
     }
 
     /**
@@ -189,14 +193,8 @@ final readonly class CorsListener
         return is_object($class) || is_string($class) ? [$class, $method] : null;
     }
 
-    private function apply(object|string $controller, string $method, Request $request, Response $response): void
+    private function apply(Cors $cors, Request $request, Response $response): void
     {
-        $cors = $this->resolve($controller, $method);
-
-        if (!$cors instanceof Cors) {
-            return;
-        }
-
         $allowOrigin = $this->allowOrigin($cors, $request, $response);
 
         if ($allowOrigin === null) {

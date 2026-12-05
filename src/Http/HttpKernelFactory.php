@@ -564,6 +564,7 @@ final readonly class HttpKernelFactory
             new Reference(RequestContext::class),
             new Reference(ControllerLocatorPass::LOCATOR_ID),
             '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
+            new Reference(CorsListener::GLOBAL_POLICY_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
         if (!$container->hasParameter('middag.auth_challenge')) {
             $container->setParameter('middag.auth_challenge', 'Session');
