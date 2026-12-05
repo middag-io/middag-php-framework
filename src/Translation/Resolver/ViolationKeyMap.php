@@ -27,6 +27,11 @@ use Symfony\Component\Validator\ConstraintViolationInterface;
  * report several distinct conditions (Length, Range, Count) are refined by the
  * violation's error code.
  *
+ * The container holds one private instance under the class name; a host
+ * adapter swaps the keys by binding its own instance under that id (or an
+ * alias of it), built with its own refinement table, and every validation
+ * message the framework renders uses it.
+ *
  * @api
  */
 final class ViolationKeyMap
@@ -36,7 +41,7 @@ final class ViolationKeyMap
      *
      * @var array<string, string>
      */
-    private const array CODE_REFINEMENTS = [
+    public const array DEFAULT_CODE_REFINEMENTS = [
         Assert\Length::TOO_SHORT_ERROR => 'length.too_short',
         Assert\Length::TOO_LONG_ERROR => 'length.too_long',
         Assert\Range::TOO_LOW_ERROR => 'range.too_low',
@@ -45,12 +50,23 @@ final class ViolationKeyMap
         Assert\Count::TOO_MANY_ERROR => 'count.too_many',
     ];
 
+    /**
+     * @param array<string, string> $codeRefinements error code → sub-key under
+     *                                               `validation.`; the whole
+     *                                               table, so a host that
+     *                                               extends the default spreads
+     *                                               {@see DEFAULT_CODE_REFINEMENTS}
+     */
+    public function __construct(
+        private readonly array $codeRefinements = self::DEFAULT_CODE_REFINEMENTS,
+    ) {}
+
     public function keyFor(ConstraintViolationInterface $violation): string
     {
         $code = $violation->getCode();
 
-        if ($code !== null && isset(self::CODE_REFINEMENTS[$code])) {
-            return 'validation.' . self::CODE_REFINEMENTS[$code];
+        if ($code !== null && isset($this->codeRefinements[$code])) {
+            return 'validation.' . $this->codeRefinements[$code];
         }
 
         $constraint = $violation->getConstraint();

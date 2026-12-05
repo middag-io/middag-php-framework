@@ -18,6 +18,8 @@ use Middag\Framework\Form\Field\IntField;
 use Middag\Framework\Form\Field\TextField;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\FieldConstraints;
@@ -200,7 +202,7 @@ final class FormValidatorTest extends TestCase
             }
         };
 
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidatorBuilder()->setTranslator($translator)->setTranslationDomain('validators')->getValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidatorBuilder()->setTranslator($translator)->setTranslationDomain('validators')->getValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         // A required-but-empty field still errors; the translator-backed builder
         // resolves the (passthrough) message, which becomes the fallback.
@@ -335,6 +337,6 @@ final class FormValidatorTest extends TestCase
 
     private function validator(): FormValidator
     {
-        return new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        return new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
     }
 }

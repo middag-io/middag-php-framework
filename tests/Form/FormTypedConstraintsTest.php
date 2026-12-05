@@ -16,6 +16,8 @@ use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Field\GenericField;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Validation\ServerConstraints;
+use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Shared\Enum\FieldType;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -43,7 +45,7 @@ final class FormTypedConstraintsTest extends TestCase
     public function theTypedConstraintAcceptsItsTypeAndRefusesAnother(FieldType $type, array $valid, array $invalid): void
     {
         $field = new GenericField('f', $type);
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         foreach ($valid as $value) {
             self::assertSame([], $validator->validate([$field], ['f' => $value]), $type->value . ' accepts ' . json_encode($value));

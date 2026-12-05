@@ -16,6 +16,7 @@ use Exception;
 use FilesystemIterator;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
@@ -24,6 +25,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\SerializedNameDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -282,7 +284,7 @@ final class ValidationFailedListenerTest extends TestCase
         $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
             $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
         });
-        $harness->dispatcher->addSubscriber(new ValidationFailedListener());
+        $harness->dispatcher->addSubscriber(new ValidationFailedListener(new ValidationErrorBag(new ViolationKeyMap())));
 
         $seen = null;
         $harness->dispatcher->addListener(KernelEvents::EXCEPTION, static function (ExceptionEvent $event) use (&$seen): void {
@@ -309,7 +311,7 @@ final class ValidationFailedListenerTest extends TestCase
         };
         $event = new ExceptionEvent($kernel, new Request(), HttpKernelInterface::MAIN_REQUEST, $throwable);
 
-        (new ValidationFailedListener())->onKernelException($event);
+        (new ValidationFailedListener(new ValidationErrorBag(new ViolationKeyMap())))->onKernelException($event);
 
         return $event;
     }

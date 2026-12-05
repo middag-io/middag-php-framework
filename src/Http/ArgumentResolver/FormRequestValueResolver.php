@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\ArgumentResolver;
 
 use Middag\Framework\Http\Contract\FormRequestInterface;
 use Middag\Framework\Http\Request\AbstractFormRequest;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
@@ -41,6 +42,7 @@ final readonly class FormRequestValueResolver implements ValueResolverInterface
 
     public function __construct(
         private ContainerInterface $locator,
+        private ViolationKeyMap $keyMap,
         private ?ValidatorInterface $validator = null,
         private ?TranslatorInterface $translator = null,
     ) {}
@@ -64,7 +66,7 @@ final readonly class FormRequestValueResolver implements ValueResolverInterface
         assert($formRequest instanceof FormRequestInterface);
 
         if ($this->validator instanceof ValidatorInterface && $formRequest instanceof AbstractFormRequest) {
-            $formRequest->useValidator($this->validator, $this->translator);
+            $formRequest->useValidator($this->validator, $this->keyMap, $this->translator);
         }
 
         $formRequest->initialize($request);

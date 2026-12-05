@@ -19,6 +19,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PrivateMessageFormReque
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\RecordingFormRequest;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -68,7 +69,7 @@ final class FormRequestValueResolverTest extends TestCase
         $this->expectExceptionMessage(RecordingFormRequest::class);
         $this->expectExceptionMessage('middag.form_request');
 
-        (new FormRequestValueResolver(new ServiceLocator([])))->resolve(new Request(), $this->argument());
+        (new FormRequestValueResolver(new ServiceLocator([]), new ViolationKeyMap()))->resolve(new Request(), $this->argument());
     }
 
     #[Test]
@@ -121,7 +122,7 @@ final class FormRequestValueResolverTest extends TestCase
     {
         return new FormRequestValueResolver(new ServiceLocator([
             RecordingFormRequest::class => static fn (): RecordingFormRequest => new RecordingFormRequest(new Greeter()),
-        ]));
+        ]), new ViolationKeyMap());
     }
 
     private function argument(): ArgumentMetadata

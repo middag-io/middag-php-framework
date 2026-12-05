@@ -17,6 +17,7 @@ use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -216,7 +217,9 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
                 // value. The bag renders the masked template, as the listener
                 // does for the violations it converts. The path stays Symfony's
                 // raw one (FW-010, the ConstraintViolationListNormalizer shape).
-                $bag = new ValidationErrorBag();
+                // Only the message text is read here, never the key, so the
+                // container's key map has no bearing on this output.
+                $bag = new ValidationErrorBag(new ViolationKeyMap());
 
                 foreach ($current->getViolations() as $violation) {
                     foreach ($this->serializer->serialize(['_' => $bag->messageFor($violation)]) as $entry) {

@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Request;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
 use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -35,7 +36,7 @@ final class ValidationErrorBagTest extends TestCase
             new Assert\Collection(['agent_id' => new Assert\Type('int')]),
         );
 
-        $errors = (new ValidationErrorBag())->fromViolations($violations);
+        $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations($violations);
 
         self::assertArrayHasKey('agent_id', $errors);
         $message = $errors['agent_id'];
@@ -49,7 +50,7 @@ final class ValidationErrorBagTest extends TestCase
     #[Test]
     public function promotesAFieldToAListOnTheSecondError(): void
     {
-        $bag = new ValidationErrorBag();
+        $bag = new ValidationErrorBag(new ViolationKeyMap());
         $errors = [];
 
         $bag->add($errors, 'title', new MessageWithDefault('validation.not_blank', 'validators'));
@@ -62,7 +63,7 @@ final class ValidationErrorBagTest extends TestCase
     #[Test]
     public function fieldNameStripsBracketsAndCamelCases(): void
     {
-        $bag = new ValidationErrorBag();
+        $bag = new ValidationErrorBag(new ViolationKeyMap());
 
         self::assertSame('agent_id', $bag->fieldName('[agentId]'));
         self::assertSame('subject', $bag->fieldName('subject'));
@@ -72,7 +73,7 @@ final class ValidationErrorBagTest extends TestCase
     #[Test]
     public function fieldNameKeepsIndexesOfPathsThatStartOrEndWithBrackets(): void
     {
-        $bag = new ValidationErrorBag();
+        $bag = new ValidationErrorBag(new ViolationKeyMap());
 
         self::assertSame('tags.0', $bag->fieldName('[tags][0]'));
         self::assertSame('items.0', $bag->fieldName('items[0]'));
@@ -90,7 +91,7 @@ final class ValidationErrorBagTest extends TestCase
             new Assert\Collection(['tags' => new Assert\All([new Assert\NotBlank()])]),
         );
 
-        $errors = (new ValidationErrorBag())->fromViolations($violations);
+        $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations($violations);
 
         self::assertSame(['tags.1'], array_keys($errors));
     }
@@ -98,7 +99,7 @@ final class ValidationErrorBagTest extends TestCase
     #[Test]
     public function denormalizationMessageCarriesItsKeyAndEnglishFallback(): void
     {
-        $message = (new ValidationErrorBag())->denormalizationMessage();
+        $message = (new ValidationErrorBag(new ViolationKeyMap()))->denormalizationMessage();
 
         self::assertSame('validation.invalid_type', $message->key);
         self::assertSame('This value is not valid.', $message->defaultMessage);
@@ -107,7 +108,7 @@ final class ValidationErrorBagTest extends TestCase
     #[Test]
     public function anotherFieldIsNamedRelativeToTheObjectThatHoldsTheViolatedProperty(): void
     {
-        $bag = new ValidationErrorBag();
+        $bag = new ValidationErrorBag(new ViolationKeyMap());
 
         self::assertSame('password_confirmation', $bag->siblingFieldName('newPassword', 'passwordConfirmation'));
         self::assertSame('zip_again', $bag->siblingFieldName('address.zip', 'zipAgain'));
@@ -120,7 +121,7 @@ final class ValidationErrorBagTest extends TestCase
     {
         $violation = PrivateViolations::bicAgainstAnotherField();
 
-        $message = (new ValidationErrorBag())->messageFor(
+        $message = (new ValidationErrorBag(new ViolationKeyMap()))->messageFor(
             $violation,
             static fn (string $path): string => 'bank_iban' . ($path === 'iban' ? '' : '_other'),
         );

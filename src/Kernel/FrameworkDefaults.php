@@ -39,6 +39,7 @@ use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
@@ -263,11 +264,14 @@ final class FrameworkDefaults
         // TranslatorInterface, domain `validators`); a host binding wins.
         RequestSerializerDefinitions::registerValidator($container);
 
+        HttpKernelFactory::registerViolationKeyMap($container);
+
         if (!$container->has(FormValidator::class)) {
             $container->register(FormValidator::class, FormValidator::class)
                 ->setArguments([new Reference(ConditionEvaluator::class), new Reference(ValidatorInterface::class)])
                 // Messages re-rendered without a private value keep the locale.
                 ->setArgument('$messages', (new Definition(ViolationMessages::class))
+                    ->setArgument('$keyMap', new Reference(ViolationKeyMap::class))
                     ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         }
 

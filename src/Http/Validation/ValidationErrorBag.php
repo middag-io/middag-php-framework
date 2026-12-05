@@ -46,13 +46,15 @@ final readonly class ValidationErrorBag
     private const array PATH_PARAMS = ['compared_value_path', 'iban_path', 'min_limit_path', 'max_limit_path'];
 
     /**
+     * @param ViolationKeyMap          $keyMap     the key map of the container
+     *                                             (a host may bind its own)
      * @param null|TranslatorInterface $translator the translator the validator
      *                                             uses (domain `validators`), so
      *                                             a masked message keeps the
      *                                             locale
      */
     public function __construct(
-        private ViolationKeyMap $keyMap = new ViolationKeyMap(),
+        private ViolationKeyMap $keyMap,
         private ?TranslatorInterface $translator = null,
     ) {}
 

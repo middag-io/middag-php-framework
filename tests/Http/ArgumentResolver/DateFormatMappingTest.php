@@ -15,11 +15,13 @@ namespace Middag\Framework\Tests\Http\ArgumentResolver;
 use DateTimeImmutable;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\DateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\FormDateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -131,7 +133,7 @@ final class DateFormatMappingTest extends TestCase
         } catch (HttpException $httpException) {
             self::assertSame(422, $httpException->getStatusCode());
             $event = new ExceptionEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST, $httpException);
-            (new ValidationFailedListener())->onKernelException($event);
+            (new ValidationFailedListener(new ValidationErrorBag(new ViolationKeyMap())))->onKernelException($event);
 
             $converted = $event->getThrowable();
             self::assertInstanceOf(MiddagValidationException::class, $converted);

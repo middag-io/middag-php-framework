@@ -16,6 +16,7 @@ use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver;
 use Middag\Framework\Http\Request\AbstractFormRequest;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -64,6 +65,7 @@ final class SingleValidatorWiringTest extends TestCase
 
         $resolver = new FormRequestValueResolver(
             new ServiceLocator([$formRequest::class => static fn (): AbstractFormRequest => $formRequest]),
+            new ViolationKeyMap(),
             $validator,
         );
         $violations = new ConstraintViolationList();

@@ -68,8 +68,8 @@ final readonly class FormValidator implements FormValidatorInterface
     public function __construct(
         private ConditionEvaluator $evaluator,
         private ValidatorInterface $validator,
+        private ViolationMessages $messages,
         private InputNormalizer $normalizer = new InputNormalizer(),
-        private ViolationMessages $messages = new ViolationMessages(),
     ) {}
 
     /**
