@@ -111,8 +111,8 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 | Each logging and observability port resolves to its OSS default, and an adapter's binding replaces it | `tests/Logging/LoggingPortsDefaultsTest` | planned |
 | No product-named default in `src/`: a string-literal default that holds `middag` (any case) is outside the closed list of `_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV`; the fallback logger channel is `app` | `tests/Architecture/NoProductIdentityDefaultTest` | planned |
 | Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | planned |
-| Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | planned |
-| Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | planned |
+| Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | coded |
+| Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | coded |
 
 ## Consumer impact
 
