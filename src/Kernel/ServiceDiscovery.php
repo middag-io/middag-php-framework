@@ -81,7 +81,7 @@ final class ServiceDiscovery
      *
      * @return list<class-string<FacadeInterface>> the facade classes found, for `KernelPasses::register()`
      *
-     * @throws InvalidArgumentException when the source directory is absolute or climbs out with `..`
+     * @throws InvalidArgumentException when the source directory is absolute or has a `.` or `..` segment
      * @throws LogicException           when the source directory does not exist
      */
     public static function register(
@@ -134,7 +134,7 @@ final class ServiceDiscovery
      * Read the PSR-4 prefix that `{$projectRoot}/composer.json` maps to the
      * source directory (`src/` by default).
      *
-     * @throws InvalidArgumentException when the source directory is absolute or climbs out with `..`
+     * @throws InvalidArgumentException when the source directory is absolute or has a `.` or `..` segment
      * @throws LogicException           when the file has no such mapping
      */
     public static function namespaceFromComposer(string $projectRoot, string $sourceDirectory = 'src'): string
@@ -164,7 +164,7 @@ final class ServiceDiscovery
      * The source directory, without surrounding slashes, checked to be a
      * relative name under the project root.
      *
-     * @throws InvalidArgumentException when it is empty, absolute or contains `..`
+     * @throws InvalidArgumentException when it is empty, absolute or has a `.` or `..` segment
      */
     private static function sourceDirectory(string $sourceDirectory): string
     {
@@ -175,8 +175,8 @@ final class ServiceDiscovery
             || str_starts_with($trimmed, '\\')
             || 1 === preg_match('#^[A-Za-z]:#', $trimmed)
             || str_contains($trimmed, '://')
-            || in_array('..', preg_split('#[/\\\]#', $trimmed) ?: [], true)) {
-            throw new InvalidArgumentException(sprintf('The source directory must be a relative directory under the project root, without "..": got "%s".', $sourceDirectory));
+            || array_intersect(['.', '..'], preg_split('#[/\\\]#', $trimmed) ?: []) !== []) {
+            throw new InvalidArgumentException(sprintf('The source directory must be a relative directory under the project root, without "." or "..": got "%s".', $sourceDirectory));
         }
 
         return $trimmed;

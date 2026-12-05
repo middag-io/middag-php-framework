@@ -314,7 +314,7 @@ final class ServiceDiscoveryTest extends TestCase
     #[Test]
     public function anAbsoluteOrParentSourceDirectoryIsRefused(): void
     {
-        foreach (['/etc', '../Discovery/src', 'classes/../../x', '', 'C:\src', 'phar://x'] as $directory) {
+        foreach (['/etc', '../Discovery/src', 'classes/../../x', '', 'C:\src', 'phar://x', '.', './', 'classes/./x'] as $directory) {
             try {
                 ServiceDiscovery::register(new ContainerBuilder(), self::CLASSES, self::CLASSES_NS, [], $directory);
                 self::fail('accepted "' . $directory . '"');
