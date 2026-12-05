@@ -35,6 +35,15 @@ final class InertiaVersionManager
     private static ?string $bundlePath = null;
 
     /**
+     * Restore the defaults: no manual version and no bundle path.
+     */
+    public static function reset(): void
+    {
+        self::$manualVersion = null;
+        self::$bundlePath = null;
+    }
+
+    /**
      * Set the application version manually (useful for cache busting).
      */
     public static function setVersion(string $version): void

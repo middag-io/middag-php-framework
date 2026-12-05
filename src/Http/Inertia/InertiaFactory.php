@@ -62,6 +62,17 @@ final class InertiaFactory
     private static ?RequestStack $requestStack = null;
 
     /**
+     * Restore the defaults: no HTML bootstrap, the mount id `"app"` and no
+     * bound request stack.
+     */
+    public static function reset(): void
+    {
+        self::$htmlBootstrap = null;
+        self::$appId = 'app';
+        self::$requestStack = null;
+    }
+
+    /**
      * Binds (or, with null, unbinds) the request stack the static entry points
      * read the dispatched request from. The composition calls it once, as the
      * configurator of the `request_stack` service.

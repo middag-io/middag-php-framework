@@ -47,6 +47,14 @@ final class InertiaAdapter
     private static ?Closure $urlGenerator = null;
 
     /**
+     * Restore the default: no URL generator.
+     */
+    public static function reset(): void
+    {
+        self::$urlGenerator = null;
+    }
+
+    /**
      * Register the host-supplied URL generator.
      *
      * Signature: `fn(string $route, array $params): string` returning an
