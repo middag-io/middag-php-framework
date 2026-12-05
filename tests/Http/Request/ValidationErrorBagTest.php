@@ -102,4 +102,15 @@ final class ValidationErrorBagTest extends TestCase
         self::assertSame('validation.invalid_type', $message->key);
         self::assertSame('This value is not valid.', $message->defaultMessage);
     }
+
+    #[Test]
+    public function anotherFieldIsNamedRelativeToTheObjectThatHoldsTheViolatedProperty(): void
+    {
+        $bag = new ValidationErrorBag();
+
+        self::assertSame('password_confirmation', $bag->siblingFieldName('newPassword', 'passwordConfirmation'));
+        self::assertSame('zip_again', $bag->siblingFieldName('address.zip', 'zipAgain'));
+        self::assertSame('zip_again', $bag->siblingFieldName('items[0].zip', 'zipAgain'));
+        self::assertSame('other.inner_value', $bag->siblingFieldName('a.b', 'other.innerValue'));
+    }
 }

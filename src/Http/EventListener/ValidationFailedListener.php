@@ -105,7 +105,9 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
                 ? ($path === '' ? '_' : $path)
                 : $this->errorBag->fieldName($path, $this->nameConverter, $class);
 
-            $this->errorBag->add($errors, $field, $this->errorBag->messageFor($violation));
+            $wireName = $class === null ? null : fn (string $other): string => $this->errorBag->siblingFieldName($path, $other, $this->nameConverter, $class);
+
+            $this->errorBag->add($errors, $field, $this->errorBag->messageFor($violation, $wireName));
         }
 
         return $errors;
