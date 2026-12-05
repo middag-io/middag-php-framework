@@ -25,7 +25,7 @@ A prose list of "categories" is not enough. A category such as "composition-root
 - **The framework classes are not prefixed.** Products in one process share the same `Middag\Framework\*` classes, so a static slot in the framework is shared by every product in the process. PHP loads each class once, and which copy serves a class that is not loaded yet depends on the autoload order (FW-011).
 - **Request-scoped state outlives the request.** The Inertia shared props are written on every request. In a long-running worker nothing clears them, and one request's flash messages, validation errors and CSRF token leak into the next.
 
-The framework holds static mutable state in these places (a grep for `static` property declarations and function-static variables over `src/` finds them): the Inertia classes, the Model, the facade base, the host identity registry, the environment hint, the debug tracer, the error envelope's debug marks, and two caches derived from code. Nothing prevents a fourth kind from appearing.
+The framework holds static mutable state in these places (a grep for `static` property declarations and function-static variables over `src/` finds them): the Inertia classes, the Model, the facade base, the host identity registry, the environment hint, the debug tracer, the error envelope's debug marks, the response serializer, the conformance handler's record, and one cache derived from code. Nothing prevents a fourth kind from appearing.
 
 ## Decision
 
@@ -41,7 +41,7 @@ Each key is the path under `src/`, without `.php`, plus the member. The same key
 | `Http/Inertia/InertiaFactory::$htmlBootstrap`, `Http/Inertia/InertiaFactory::$appId`, `Http/Inertia/InertiaFactory::$requestStack` (the stack that `currentRequest()` reads for `InertiaResponse` and `InertiaAdapter`) | A: boot slot | `InertiaFactory::setHtmlBootstrap(Closure)`, `setAppId(string)`, `bindRequestStack(?RequestStack)` | `InertiaFactory::reset()` (clears all three) |
 | `Http/Inertia/InertiaVersionManager::$manualVersion`, `Http/Inertia/InertiaVersionManager::$bundlePath` | A: boot slot | `InertiaVersionManager::setVersion(string)`, `setBundlePath(string)` | `InertiaVersionManager::reset()` |
 | `Http/Inertia/InertiaManager::$shared` | B: request-scoped | `InertiaManager::share(string, mixed)` | `InertiaManager::flush()`, called by the kernel after every main request (see below) |
-| `Persistence/OwnsModelSlot::$resolver`, `$castResolver`, `$castInstances`, `$dispatcher`, `$globalScopes`, `$listeners`, `$mutedEvents` (all `protected static`; the Model connection, the cast container, the cast instance cache, the Model event dispatcher, the global scope registry, the listener wrappers added per class, and the counter of `withoutEvents()`) | A: boot slot | `Model::setConnection(ConnectionAdapterInterface)`, `setCastResolver(?ContainerInterface)`, `setEventDispatcher(?Psr\EventDispatcher\EventDispatcherInterface)`, `Model::addGlobalScope()`, the event registration helpers (FW-013), `Model::withoutEvents()` | `Model::unsetEventDispatcher()`, `Model::flushEventListeners()`, `Model::resetSlot()` (clears all seven) |
+| `Persistence/OwnsModelSlot::$resolver`, `Persistence/OwnsModelSlot::$castResolver`, `Persistence/OwnsModelSlot::$castInstances`, `Persistence/OwnsModelSlot::$dispatcher`, `Persistence/OwnsModelSlot::$globalScopes`, `Persistence/OwnsModelSlot::$listeners`, `Persistence/OwnsModelSlot::$mutedEvents` (all `protected static`; the Model connection, the cast container, the cast instance cache, the Model event dispatcher, the global scope registry, the listener wrappers added per class, and the counter of `withoutEvents()`) | A: boot slot | `Model::setConnection(ConnectionAdapterInterface)`, `setCastResolver(?ContainerInterface)`, `setEventDispatcher(?Psr\EventDispatcher\EventDispatcherInterface)`, `Model::addGlobalScope()`, the event registration helpers (FW-013), `Model::withoutEvents()` | `Model::unsetEventDispatcher()`, `Model::flushEventListeners()`, `Model::resetSlot()` (clears all seven) |
 | `Kernel/Facade/AbstractFacade::$slots` (per facade base: the facade container, its resolved-instance cache and its swaps) | A: boot slot, keyed by slot | `AbstractFacade::setFacadeContainer(?ContainerInterface)`; on a slot that holds another container it warns, clears the slot and rebinds (FW-022) | `AbstractFacade::clearResolvedInstances()` then `AbstractFacade::setFacadeContainer(null)` |
 | `Kernel/Facade/AbstractFacade::$cached` | D: declaration | a facade redeclares it as `false` to opt out of the instance cache | none: it is read, never assigned at run time |
 | `Kernel/HostContext::$context` (the host identity registry) | A: boot slot | `HostContext::set(HostComponentContextInterface)` | `HostContext::reset()` |
@@ -49,7 +49,8 @@ Each key is the path under `src/`, without `.php`, plus the member. The same key
 | `Shared/Util/Debug::$logger`, `Shared/Util/Debug::$configReader`, `Shared/Util/Debug::$intrace` (the debug tracer runtime) | A: boot slot, plus a reentrancy guard | `Debug::setRuntime(LoggerInterface, Closure)` | `Debug::resetRuntime()` (also clears the guard) |
 | `Http/Response/ErrorEnvelope::$debugRequests` (a `WeakMap` from a `Request` to its kernel's debug flag) | B: request-scoped, weak key | `ErrorEnvelope::markDebug(Request, bool)` | none: the entry goes with its `Request` |
 | `Http/Serializer/SerializerFactory::$metadataFactory` | C: derived cache | none | none |
-| `Http/Inertia/InertiaResponse::normalize()::$serializer` | C: derived cache | none | none |
+| `Http/Serializer/ResponseNormalizer::$serializer` (the serializer of JSON response bodies and Inertia props, built lazily from `SerializerFactory`) | A: boot slot | `ResponseNormalizer::use(?Serializer)` | `ResponseNormalizer::use(null)` restores the default |
+| `Bus/Conformance/ConformanceCommandHandler::$handled` (the record of the conformance handler, which a host registers in its own container and the kit reads back) | B: request-scoped, test record | none: the handler appends | `ConformanceCommandHandler::reset()`, called by the kit before each case |
 
 The kinds:
 
@@ -59,8 +60,6 @@ The kinds:
 - **D: declaration.** A class-level switch that a subclass redeclares and no code assigns.
 
 The service discovery and the container factory keep their pass state in instance fields. The list has no entry for them, and the architecture test keeps it that way.
-
-Two rows name members that the implementation adds with this record: the Model members move from `Persistence/Model` into `OwnsModelSlot`, and `Environment::$hostHint` is new. `StaticSurfaceListTest` marks both as pending until the members exist, and removes the mark in the change that adds them.
 
 A new point needs a new row here, a seam, and a row in the test list, in the same change. A listed class that leaves the framework leaves the list in the same change.
 
@@ -173,11 +172,11 @@ Symfony is not static-free either: `Request` keeps the trusted proxies, hosts an
 
 | Clause | Test | State |
 |---|---|---|
-| No static point in `src/` outside the closed list | `tests/Architecture/StaticSurfaceListTest` (`srcDeclaresNoStaticStateOutsideTheList`) | planned |
-| A new static property or function-static variable fails the scan; `static::`, `new static` and `static fn` do not | `tests/Architecture/StaticSurfaceListTest` (`anUnlistedStaticPointFailsTheScan`, `lateStaticBindingIsNotState`) | planned |
-| The list has no stale entry and every listed seam is a public static method | `tests/Architecture/StaticSurfaceListTest` (`everyListedPointStillExists`, `everyListedSeamExists`) | planned |
-| Every key of the list is named in this record | `tests/Architecture/StaticSurfaceListTest` (`everyListedPointIsNamedInTheRecord`) | planned |
-| No facade use inside framework code | `tests/Architecture/NoFacadeInFrameworkCodeTest` | planned |
+| No static point in `src/` outside the closed list | `tests/Architecture/StaticSurfaceListTest` (`srcDeclaresNoStaticStateOutsideTheList`) | coded |
+| A new static property or function-static variable fails the scan; `static::`, `new static` and `static fn` do not | `tests/Architecture/StaticSurfaceListTest` (`anUnlistedStaticPointFailsTheScan`, `lateStaticBindingIsNotState`) | coded |
+| The list has no stale entry and every listed seam is a public static method | `tests/Architecture/StaticSurfaceListTest` (`everyListedPointStillExists`, `everyListedSeamExists`) | coded |
+| Every key of the list is named in this record | `tests/Architecture/StaticSurfaceListTest` (`everyListedPointIsNamedInTheRecord`) | coded |
+| No facade use inside framework code | `tests/Architecture/NoFacadeInFrameworkCodeTest` | coded |
 | The host identity registry is a boot-time slot that can be read safely when unset, and resets | `tests/Kernel/HostContextTest` | coded |
 | The hook registry is per instance | `tests/Kernel/Manager/HookManagerTest` (`testInstancesDoNotShareState`) | coded |
 | The debug tracer runtime resets, including the reentrancy guard | `tests/Shared/Util/DebugTest` (`resetRuntimeClearsWiringSoTraceBecomesDisabled`, `traceExceptionGuardsAgainstReentrancy`) | coded |
