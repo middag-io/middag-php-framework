@@ -34,7 +34,7 @@ use Symfony\Component\Validator\ConstraintViolationInterface;
  *
  * @api
  */
-final class ViolationKeyMap
+final readonly class ViolationKeyMap
 {
     /**
      * Error-code → refined sub-key, for constraints with more than one outcome.
@@ -58,7 +58,7 @@ final class ViolationKeyMap
      *                                               {@see DEFAULT_CODE_REFINEMENTS}
      */
     public function __construct(
-        private readonly array $codeRefinements = self::DEFAULT_CODE_REFINEMENTS,
+        private array $codeRefinements = self::DEFAULT_CODE_REFINEMENTS,
     ) {}
 
     public function keyFor(ConstraintViolationInterface $violation): string
