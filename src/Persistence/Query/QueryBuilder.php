@@ -560,8 +560,17 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function compile(): array
     {
-        $dialect = $this->dialect();
+        return $this->compileWith($this->dialect());
+    }
 
+    /**
+     * Compile with $dialect: a union member is written in the dialect of the
+     * query that owns the union, not in its own (an OFF-mode member has none).
+     *
+     * @return array{0: string, 1: array<int, mixed>}
+     */
+    private function compileWith(SqlDialectInterface $dialect): array
+    {
         $columns = ($this->distinct ? 'DISTINCT ' : '') . $this->compileColumns($dialect);
         $sql = 'SELECT ' . $columns . ' FROM ' . $this->compileFrom($dialect);
 
@@ -582,7 +591,7 @@ final class QueryBuilder implements QueryBuilderInterface
         // combined result, so they follow the last part (an ORDER BY or LIMIT
         // before a UNION is invalid SQL).
         foreach ($this->unions as $index => $union) {
-            [$unionSql, $unionBindings] = $union['query']->compile();
+            [$unionSql, $unionBindings] = $union['query']->compileWith($dialect);
 
             // A part with its own order or bounds must be a derived table:
             // parentheses around a compound member are not valid on SQLite.
