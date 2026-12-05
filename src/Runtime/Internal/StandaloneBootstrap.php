@@ -1,0 +1,346 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Runtime\Internal;
+
+use Doctrine\DBAL\Connection as DbalConnection;
+use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
+use Middag\Framework\Bus\DependencyInjection\TransportOptions;
+use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Auth\SessionCapabilityChecker;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
+use Middag\Framework\Http\EventListener\CorsListener;
+use Middag\Framework\Http\EventListener\RateLimitListener;
+use Middag\Framework\Http\EventListener\SecurityHeadersListener;
+use Middag\Framework\Http\HttpClientFactory;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Http\Session\SessionTarget;
+use Middag\Framework\Kernel\Container\ControllerLocatorPass;
+use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Module\AbstractModule;
+use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\RedactingLogger;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Monolog\Handler\ErrorLogHandler;
+use Monolog\Level;
+use Monolog\Logger;
+use PDO;
+use Psr\Log\LoggerInterface;
+use ReflectionClass;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\DependencyInjection\AddConsoleCommandPass;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
+use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\Routing\RouteCollection;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+
+/**
+ * The definitions of {@see \Middag\Framework\Runtime\StandaloneApp}, given to
+ * the container factory as its bootstrap. It holds only scalars and value
+ * objects, so the compiled container stays dumpable, and it runs only when the
+ * container is compiled: everything that must happen on every boot lives in
+ * `StandaloneApp::create()`.
+ *
+ * @internal
+ */
+final class StandaloneBootstrap implements BootstrapInterface
+{
+    /** Prefix of the composition's own service ids. */
+    public const string PREFIX = 'middag.standalone.';
+
+    public const string INNER_LOGGER_ID = self::PREFIX . 'logger.inner';
+
+    public const string FLASH_BAG_ID = self::PREFIX . 'flash_bag';
+
+    public const string RATE_LIMITER_ID = self::PREFIX . 'rate_limiter';
+
+    public const string RATE_LIMITER_POOL_ID = self::PREFIX . 'rate_limiter.pool';
+
+    public const string CSRF_ENABLED_PARAMETER = self::PREFIX . 'csrf_enabled';
+
+    /** @var null|list<AbstractModule> */
+    private ?array $modules = null;
+
+    /**
+     * @param array<string, mixed> $parameters the scalar parameters of the composition, written as they are
+     * @param array<string, string> $transports transport name => DSN
+     */
+    public function __construct(
+        private readonly string $projectDir,
+        private readonly string $environment,
+        private readonly bool $debug,
+        private readonly bool $authenticated,
+        private readonly bool $injectedLogger,
+        private readonly ModuleLoader $moduleLoader,
+        private readonly array $parameters,
+        private readonly array $transports,
+        private readonly ?string $failureTransport,
+        private readonly bool $database,
+        private readonly ?Cors $cors,
+        private readonly bool $inertia,
+    ) {}
+
+    public function configure(ContainerBuilder $builder): void
+    {
+        foreach ($this->parameters as $name => $value) {
+            $builder->setParameter($name, $value);
+        }
+
+        $builder->setParameter('kernel.debug', $this->debug);
+        $builder->setParameter('kernel.environment', $this->environment);
+        $builder->setParameter('kernel.project_dir', $this->projectDir);
+        $builder->setParameter('kernel.cache_dir', $this->cacheDir());
+        $builder->setParameter(AccessConfigurationPass::DEFAULT_PARAMETER, ($this->authenticated ? AccessDefault::RequireLogin : AccessDefault::Public)->name);
+
+        $this->registerCache($builder);
+        $this->registerLogger($builder);
+        $this->registerSession($builder);
+        $this->registerAccess($builder);
+        $this->registerListeners($builder);
+        $this->registerInfrastructure($builder);
+        $this->registerMessenger($builder);
+        $this->registerConsole($builder);
+        $this->registerRoutes($builder);
+        $this->discoverModules($builder);
+
+        $this->modules = $this->moduleLoader->applyTo($builder);
+
+        if (!$this->inertia && $builder->hasDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID)) {
+            $builder->removeDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
+        }
+    }
+
+    public function platform(): string
+    {
+        return 'standalone';
+    }
+
+    public function getProjectRoot(): string
+    {
+        return $this->projectDir;
+    }
+
+    public function getOptions(): array
+    {
+        return [];
+    }
+
+    /**
+     * The modules {@see self::configure()} composed, or null when the container
+     * came from the dump and configure() did not run.
+     *
+     * @return null|list<AbstractModule>
+     */
+    public function composedModules(): ?array
+    {
+        return $this->modules;
+    }
+
+    /**
+     * The namespace of the application cache, seeded by the project directory
+     * and the environment, as Symfony seeds `cache.prefix.seed` with the
+     * project directory: two applications on one machine never share entries.
+     */
+    public static function cacheNamespace(string $projectDir, string $environment, string $pool): string
+    {
+        return substr(ContainerBuilder::hash($projectDir . '|' . $environment . '|' . $pool), 0, 10);
+    }
+
+    private function cacheDir(): string
+    {
+        return $this->projectDir . '/var/cache/' . $this->environment;
+    }
+
+    private function registerCache(ContainerBuilder $builder): void
+    {
+        $builder->setDefinition(CacheBindings::SERVICE_ID, CacheBindings::defaultPool($this->cacheDir(), $this->environment, self::cacheNamespace($this->projectDir, $this->environment, 'app')));
+
+        // The limiter counts across requests and workers in every environment,
+        // tests included: a per-process pool would forget the count.
+        $builder->register(self::RATE_LIMITER_POOL_ID, FilesystemAdapter::class)
+            ->setArguments([self::cacheNamespace($this->projectDir, $this->environment, 'rate_limiter'), 0, $this->cacheDir() . '/pools/rate_limiter']);
+    }
+
+    /**
+     * The logger chain, from the inside out: the injected or default Monolog
+     * logger, then {@see RedactingLogger}; the kernel's error layer adds the
+     * fail-safe around it.
+     */
+    private function registerLogger(ContainerBuilder $builder): void
+    {
+        if (!$this->injectedLogger) {
+            $builder->register(self::INNER_LOGGER_ID, Logger::class)
+                ->setArguments(['app', [new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, $this->debug ? Level::Debug : Level::Warning])]]);
+        }
+
+        if (!$builder->has(SecretRedactorInterface::class)) {
+            $builder->register(DefaultSecretRedactor::class, DefaultSecretRedactor::class);
+            $builder->setAlias(SecretRedactorInterface::class, DefaultSecretRedactor::class);
+        }
+
+        $builder->register(LoggerInterface::class, RedactingLogger::class)
+            ->setArguments([new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)]);
+    }
+
+    private function registerSession(ContainerBuilder $builder): void
+    {
+        HttpKernelFactory::registerSession($builder, SessionTarget::Standalone, ['environment' => $this->environment]);
+
+        // The flash bag given as an option, a synthetic service, is the session's bag.
+        $builder->setAlias(HttpKernelFactory::SESSION_FLASH_BAG_ID, self::FLASH_BAG_ID);
+    }
+
+    private function registerAccess(ContainerBuilder $builder): void
+    {
+        if ($this->authenticated && !$builder->has(CapabilityCheckerInterface::class)) {
+            $builder->register(SessionCapabilityChecker::class, SessionCapabilityChecker::class)
+                ->setArguments([new Reference(AuthenticatorInterface::class)]);
+            $builder->setAlias(CapabilityCheckerInterface::class, SessionCapabilityChecker::class);
+        }
+    }
+
+    private function registerListeners(ContainerBuilder $builder): void
+    {
+        // Symfony's host and proxy validation at 256: an untrusted Host is a 400.
+        $builder->register('validate_request_listener', ValidateRequestListener::class)
+            ->addTag('kernel.event_subscriber');
+
+        $headers = $builder->getParameter(self::PREFIX . 'security_headers');
+        \assert(\is_array($headers));
+
+        $builder->register(self::PREFIX . 'listener.security_headers', SecurityHeadersListener::class)
+            ->setArguments([$headers['frame_ancestors'], $headers['referrer_policy'], $headers['hsts_max_age'], '%kernel.debug%'])
+            ->addTag('kernel.event_listener', ['event' => 'kernel.response', 'method' => '__invoke', 'priority' => -200]);
+
+        $rate = $builder->getParameter(self::PREFIX . 'rate_limit');
+
+        if (\is_array($rate)) {
+            $builder->register(self::RATE_LIMITER_ID, RateLimiterFactory::class)
+                ->setFactory([RateLimitListener::class, 'createFactory'])
+                ->setArguments([$rate['limit'], $rate['interval'], new Reference(self::RATE_LIMITER_POOL_ID)]);
+            $builder->register(self::PREFIX . 'listener.rate_limit', RateLimitListener::class)
+                ->setArguments([new Reference(self::RATE_LIMITER_ID)])
+                ->addTag('kernel.event_listener', ['event' => 'kernel.request', 'method' => '__invoke', 'priority' => 252]);
+        }
+
+        if ($this->cors instanceof Cors) {
+            $builder->register(CorsListener::GLOBAL_POLICY_ID, Cors::class)->setArguments([
+                $this->cors->origins,
+                $this->cors->methods,
+                $this->cors->headers,
+                $this->cors->credentials,
+                $this->cors->exposeHeaders,
+                $this->cors->maxAge,
+            ]);
+        }
+    }
+
+    private function registerInfrastructure(ContainerBuilder $builder): void
+    {
+        // The guarded client of FW-023: NoPrivateNetworkHttpClient over HttpClient::create().
+        $builder->register(HttpClientInterface::class, HttpClientInterface::class)
+            ->setFactory([HttpClientFactory::class, 'create']);
+
+        $builder->register(MailerTransportInterface::class, MailerTransportInterface::class)
+            ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'mailerTransport'])
+            ->setArguments([
+                new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]);
+
+        if (!$this->database) {
+            return;
+        }
+
+        $builder->register(DbalConnection::class, DbalConnection::class)
+            ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'connection']);
+
+        // The framework's adapter over the native PDO of the same connection:
+        // one connection, one transaction scope.
+        $builder->register(ConnectionAdapterInterface::class, PdoConnectionAdapter::class)
+            ->setArguments([(new Definition(PDO::class))->setFactory([new Reference(DbalConnection::class), 'getNativeConnection'])]);
+    }
+
+    private function registerMessenger(ContainerBuilder $builder): void
+    {
+        MessengerDefinitions::register($builder);
+
+        $transports = [];
+
+        foreach ($this->transports as $name => $dsn) {
+            $transports[$name] = new TransportOptions($dsn);
+        }
+
+        MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport));
+    }
+
+    private function registerConsole(ContainerBuilder $builder): void
+    {
+        $builder->registerForAutoconfiguration(Command::class)->addTag('console.command');
+
+        // Between the facade swap (-8) and the visibility pass (-16), so the
+        // loader exists and is tagged before it is published.
+        $builder->addCompilerPass(new AddConsoleCommandPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
+        $builder->addCompilerPass(new ConsoleEntryPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -12);
+    }
+
+    private function registerRoutes(ContainerBuilder $builder): void
+    {
+        $builder->register(RouteCollection::class, RouteCollection::class)
+            ->setFactory([RouteCollectionFactory::class, 'create'])
+            ->setArguments([
+                new Reference(ControllerLocatorPass::LOCATOR_ID),
+                '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
+                $this->environment,
+            ]);
+    }
+
+    /**
+     * The one discovery over the module directories: each directory outside
+     * the project's `src/` (already discovered) is registered once.
+     */
+    private function discoverModules(ContainerBuilder $builder): void
+    {
+        $source = realpath($this->projectDir . '/src') ?: $this->projectDir . '/src';
+        $seen = [];
+
+        foreach ($this->moduleLoader->getDefinitions() as $row) {
+            $class = $row['class'];
+            $reflection = new ReflectionClass($class);
+            $directory = \dirname((string) $reflection->getFileName());
+            $real = realpath($directory) ?: $directory;
+
+            if (str_starts_with($real . '/', $source . '/') || isset($seen[$real])) {
+                continue;
+            }
+
+            $seen[$real] = true;
+            ServiceDiscovery::register($builder, \dirname($real), $reflection->getNamespaceName(), sourceDirectory: basename($real));
+        }
+    }
+}
