@@ -217,7 +217,10 @@ final class LibraryVersionGuard
                     : $this->compareSymfony($product, $package, $entry, $theirs, $other['name'], $dir);
 
                 if ($mismatch instanceof LibraryVersionMismatch) {
-                    $this->logServingCopy($mismatch, $entry, $theirs);
+                    if (!$mismatch->isUnverifiable()) {
+                        $this->logServingCopy($mismatch, $entry, $theirs);
+                    }
+
                     $results[] = $mismatch;
 
                     break;
@@ -273,7 +276,11 @@ final class LibraryVersionGuard
         $ownMinor = $this->minor((string) $own['version']);
         $theirMinor = $this->minor((string) $theirs['version']);
 
-        if (null === $ownMinor || null === $theirMinor || $ownMinor === $theirMinor) {
+        if (null === $ownMinor || null === $theirMinor) {
+            return LibraryVersionMismatch::unverifiable($product, sprintf('Unparsable %s: %s vs %s', $package, $this->display($own), $this->display($theirs)));
+        }
+
+        if ($ownMinor === $theirMinor) {
             return null;
         }
 

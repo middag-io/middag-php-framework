@@ -253,6 +253,21 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     #[Test]
+    public function anUnparsableSymfonyVersionIsUnverifiable(): void
+    {
+        $a = $this->vendor('a', ['middag-io/framework' => $this->pkg('2.1.0.0'), 'symfony/http-kernel' => $this->pkg('7.4.25.0', 'v7.4.25')]);
+        $b = $this->vendor('b', ['middag-io/framework' => $this->pkg('2.1.0.0'), 'symfony/http-kernel' => $this->pkg('dev-main', 'dev-main')], 'acme/b');
+        $this->register($a, $b);
+
+        $results = $this->guard()->check('acme/a', $a);
+
+        self::assertCount(1, $results);
+        self::assertTrue($results[0]->isUnverifiable());
+        self::assertStringContainsString('symfony/http-kernel', (string) $results[0]->reason);
+        self::assertStringContainsString('dev-main', (string) $results[0]->reason);
+    }
+
+    #[Test]
     public function aSymfonyPatchDifferenceGivesNoResult(): void
     {
         $a = $this->vendor('a', ['middag-io/framework' => $this->pkg('2.1.0.0'), 'symfony/http-kernel' => $this->pkg('7.4.25.0')]);
