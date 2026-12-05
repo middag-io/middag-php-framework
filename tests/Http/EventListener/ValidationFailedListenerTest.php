@@ -15,6 +15,9 @@ namespace Middag\Framework\Tests\Http\EventListener;
 use Exception;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
+use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Logging\NullActorResolver;
+use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\SerializedNameDto;
@@ -74,7 +77,7 @@ final class ValidationFailedListenerTest extends TestCase
 
         $converted = $event->getThrowable();
         self::assertInstanceOf(MiddagValidationException::class, $converted);
-        self::assertSame($original, $converted->getPrevious());
+        self::assertNull($converted->getPrevious(), 'the raw Symfony chain is not carried');
         self::assertSame(422, $converted->getStatusCode());
         self::assertSame(['price', 'full_name'], array_keys($converted->errors()));
         self::assertInstanceOf(MessageWithDefault::class, $converted->errors()['price']);
@@ -158,6 +161,41 @@ final class ValidationFailedListenerTest extends TestCase
         self::assertStringNotContainsString('maximumValue', (string) $above->defaultMessage);
     }
 
+    /**
+     * The exception the listener hands on carries no Symfony exception whose
+     * message Symfony built from the raw params: the default file logger
+     * prints the previous chain, and the posted password would land on disk.
+     */
+    #[Test]
+    public function thePostedValueNeverReachesTheLogFile(): void
+    {
+        $dto = new class {
+            public string $password = 'Tr0ub4dor-SECRET';
+
+            #[Assert\EqualTo(propertyPath: 'password')]
+            public string $passwordConfirmation = 'other';
+        };
+        $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($dto);
+        $original = HttpException::fromStatusCode(422, 'Unprocessable', new ValidationFailedException($dto, $violations));
+        self::assertStringContainsString('Tr0ub4dor-SECRET', (string) $original->getPrevious()?->getMessage(), 'the probe needs a raw Symfony message');
+
+        $converted = $this->dispatch($original)->getThrowable();
+        self::assertNull($converted->getPrevious());
+
+        $dir = sys_get_temp_dir() . '/middag-log-' . bin2hex(random_bytes(4));
+        (new LoggerFactory($dir, new NullActorResolver(), new NullOriginResolver()))
+            ->forChannel()
+            ->error('request failed', ['exception' => $converted]);
+
+        $written = '';
+        foreach (glob($dir . '/*/*') ?: glob($dir . '/*') ?: [] as $file) {
+            $written .= is_file($file) ? (string) file_get_contents($file) : '';
+        }
+
+        self::assertStringContainsString('Validation failed', $written, 'the log line was written');
+        self::assertStringNotContainsString('Tr0ub4dor-SECRET', $written);
+    }
+
     #[Test]
     public function aValueThatIsNotAnObjectKeepsTheViolationPath(): void
     {
@@ -227,7 +265,7 @@ final class ValidationFailedListenerTest extends TestCase
         self::assertSame(422, $response->getStatusCode());
         self::assertInstanceOf(MiddagValidationException::class, $seen);
         self::assertSame(['price'], array_keys($seen->errors()));
-        self::assertInstanceOf(HttpException::class, $seen->getPrevious());
+        self::assertNull($seen->getPrevious());
     }
 
     private function dispatch(Throwable $throwable): ExceptionEvent
