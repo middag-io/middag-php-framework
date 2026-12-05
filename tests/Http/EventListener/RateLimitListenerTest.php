@@ -44,9 +44,9 @@ final class RateLimitListenerTest extends TestCase
         try {
             $this->hit($listener, '203.0.113.5');
             self::fail('the third request is refused');
-        } catch (TooManyRequestsHttpException $refused) {
-            self::assertSame(429, $refused->getStatusCode());
-            self::assertGreaterThanOrEqual(1, (int) $refused->getHeaders()['Retry-After']);
+        } catch (TooManyRequestsHttpException $tooManyRequestsHttpException) {
+            self::assertSame(429, $tooManyRequestsHttpException->getStatusCode());
+            self::assertGreaterThanOrEqual(1, (int) $tooManyRequestsHttpException->getHeaders()['Retry-After']);
         }
 
         $this->hit($listener, '203.0.113.6');

@@ -39,18 +39,6 @@ final readonly class RateLimitListener
 {
     public function __construct(private RateLimiterFactoryInterface $limiter) {}
 
-    /**
-     * The sliding-window factory over a cache pool, as the composition builds it.
-     * The limiter id carries the policy, so a changed policy starts a fresh count.
-     */
-    public static function createFactory(int $limit, string $interval, CacheItemPoolInterface $pool): RateLimiterFactory
-    {
-        return new RateLimiterFactory(
-            ['id' => sprintf('middag_http_%d_%s', $limit, substr(hash('xxh128', $interval), 0, 8)), 'policy' => 'sliding_window', 'limit' => $limit, 'interval' => $interval],
-            new CacheStorage($pool),
-        );
-    }
-
     #[AsEventListener(event: KernelEvents::REQUEST, priority: 252)]
     public function __invoke(RequestEvent $event): void
     {
@@ -70,5 +58,17 @@ final readonly class RateLimitListener
         $wait = $limit->getRetryAfter()->getTimestamp() - (new DateTimeImmutable())->getTimestamp();
 
         throw new TooManyRequestsHttpException(max(1, $wait), 'Too many requests.');
+    }
+
+    /**
+     * The sliding-window factory over a cache pool, as the composition builds it.
+     * The limiter id carries the policy, so a changed policy starts a fresh count.
+     */
+    public static function createFactory(int $limit, string $interval, CacheItemPoolInterface $pool): RateLimiterFactory
+    {
+        return new RateLimiterFactory(
+            ['id' => sprintf('middag_http_%d_%s', $limit, substr(hash('xxh128', $interval), 0, 8)), 'policy' => 'sliding_window', 'limit' => $limit, 'interval' => $interval],
+            new CacheStorage($pool),
+        );
     }
 }

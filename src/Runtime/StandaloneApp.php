@@ -87,21 +87,21 @@ final class StandaloneApp
     /**
      * Build the application.
      *
-     * @param string                             $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
-     * @param bool                               $debug            required, as for Symfony's kernel
-     * @param AuthenticatorInterface|NoAuthenticator $authenticator  the authenticator, or `NoAuthenticator::None` written out
-     * @param AccessDefault                      $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
-     * @param null|string                        $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise
-     * @param list<string>                       $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
-     * @param int                                $trustedHeaders   a `Request::HEADER_*` bit set
-     * @param list<string>                       $trustedHosts     host regexes; required when debug is false
-     * @param list<class-string<AbstractModule>> $modules          the closed module list
-     * @param array<string, string>              $transports       transport name => Messenger DSN; empty handles every message in the request
-     * @param null|string                        $failureTransport a key of `transports`; required with a durable transport
-     * @param null|string                        $databaseUrl      the DBAL URL of the one connection
-     * @param null|Cors                          $cors             global CORS response headers; never a preflight answer
-     * @param null|RateLimitPolicy               $rateLimit        on by default; null turns it off
-     * @param null|InertiaConfiguration          $inertia          the Inertia settings; null renders no Inertia page
+     * @param string                                 $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
+     * @param bool                                   $debug            required, as for Symfony's kernel
+     * @param AuthenticatorInterface|NoAuthenticator $authenticator    the authenticator, or `NoAuthenticator::None` written out
+     * @param AccessDefault                          $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
+     * @param null|string                            $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise
+     * @param list<string>                           $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
+     * @param int                                    $trustedHeaders   a `Request::HEADER_*` bit set
+     * @param list<string>                           $trustedHosts     host regexes; required when debug is false
+     * @param list<class-string<AbstractModule>>     $modules          the closed module list
+     * @param array<string, string>                  $transports       transport name => Messenger DSN; empty handles every message in the request
+     * @param null|string                            $failureTransport a key of `transports`; required with a durable transport
+     * @param null|string                            $databaseUrl      the DBAL URL of the one connection
+     * @param null|Cors                              $cors             global CORS response headers; never a preflight answer
+     * @param null|RateLimitPolicy                   $rateLimit        on by default; null turns it off
+     * @param null|InertiaConfiguration              $inertia          the Inertia settings; null renders no Inertia page
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
@@ -139,7 +139,7 @@ final class StandaloneApp
         self::checkCookie($debug, $cookie);
         self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
 
-        $moduleLoader = new ModuleLoader(array_values($modules));
+        $moduleLoader = new ModuleLoader($modules);
         $moduleLoader->load();
 
         // Step 1: process-wide state, set once and identically on every boot.
@@ -175,12 +175,12 @@ final class StandaloneApp
         // synthetic services. A DSN enters only through the hash.
         $key = substr(hash('sha256', serialize([
             $parameters, $modules, $transports, $failureTransport, $databaseUrl, $mailerDsn,
-            null === $cors ? null : get_object_vars($cors), $inertia instanceof InertiaConfiguration,
+            $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration,
             $authenticated, $authenticator::class, $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
             $trustedProxies, $trustedHeaders, $trustedHosts,
         ])), 0, 16);
 
-        $factory = new ContainerFactory(cacheDirectory: $projectDir . '/var/cache/' . $resolved . '/container/' . $key, debug: $debug);
+        $factory = new ContainerFactory(cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
 
         $synthetics = [
             StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn),
@@ -302,7 +302,7 @@ final class StandaloneApp
     {
         $real = realpath($projectDir);
 
-        if ('' === $projectDir || !str_starts_with($projectDir, '/') && 1 !== preg_match('#^[A-Za-z]:[\\\\/]#', $projectDir) || false === $real || !is_dir($real)) {
+        if ('' === $projectDir || !str_starts_with($projectDir, '/') && 1 !== preg_match('#^[A-Za-z]:[\\\/]#', $projectDir) || false === $real || !is_dir($real)) {
             throw new InvalidArgumentException(sprintf('The "projectDir" option must be an absolute, existing directory: got "%s".', $projectDir));
         }
 

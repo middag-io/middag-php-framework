@@ -63,19 +63,6 @@ final class ModuleLoaderTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{0: list<string>, 1: string}>
-     */
-    public static function invalidLists(): iterable
-    {
-        yield 'not a class' => [['App\Missing\Module'], 'is not a class'];
-        yield 'abstract' => [[AbstractBrokenModule::class], 'must be a concrete class'];
-        yield 'not a module' => [[stdClass::class], 'must be a concrete class'];
-        yield 'duplicate' => [[BaseModule::class, BaseModule::class], 'listed twice'];
-        yield 'missing dependency' => [[OrphanModule::class], 'depends on "ghost"'];
-        yield 'cycle' => [[CycleAModule::class, CycleBModule::class], 'cycle: cycle-a -> cycle-b -> cycle-a'];
-    }
-
-    /**
      * @param list<string> $modules
      */
     #[Test]
@@ -87,6 +74,24 @@ final class ModuleLoaderTest extends TestCase
 
         // @phpstan-ignore argument.type (the invalid entries are the point)
         (new ModuleLoader($modules))->load();
+    }
+
+    /**
+     * @return iterable<string, array{0: list<string>, 1: string}>
+     */
+    public static function invalidLists(): iterable
+    {
+        yield 'not a class' => [['App\Missing\Module'], 'is not a class'];
+
+        yield 'abstract' => [[AbstractBrokenModule::class], 'must be a concrete class'];
+
+        yield 'not a module' => [[stdClass::class], 'must be a concrete class'];
+
+        yield 'duplicate' => [[BaseModule::class, BaseModule::class], 'listed twice'];
+
+        yield 'missing dependency' => [[OrphanModule::class], 'depends on "ghost"'];
+
+        yield 'cycle' => [[CycleAModule::class, CycleBModule::class], 'cycle: cycle-a -> cycle-b -> cycle-a'];
     }
 
     #[Test]

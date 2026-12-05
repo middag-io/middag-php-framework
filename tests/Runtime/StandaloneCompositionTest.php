@@ -164,9 +164,9 @@ final class StandaloneCompositionTest extends TestCase
         try {
             $this->create(projectDir: realpath(self::GUARDED) ?: self::GUARDED, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
             self::fail('an #[Auth] route without an authenticator does not boot');
-        } catch (LogicException $refused) {
-            self::assertStringContainsString('AccountController', $refused->getMessage());
-            self::assertStringContainsString('#[Auth]', $refused->getMessage());
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('AccountController', $logicException->getMessage());
+            self::assertStringContainsString('#[Auth]', $logicException->getMessage());
         }
     }
 
@@ -246,8 +246,8 @@ final class StandaloneCompositionTest extends TestCase
         try {
             $this->create(projectDir: self::APP, debug: false, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
             self::fail('hosts are required without debug');
-        } catch (InvalidArgumentException $refused) {
-            self::assertStringContainsString('"trustedHosts"', $refused->getMessage());
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            self::assertStringContainsString('"trustedHosts"', $invalidArgumentException->getMessage());
         }
 
         $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', trustedProxies: ['10.0.0.1']);

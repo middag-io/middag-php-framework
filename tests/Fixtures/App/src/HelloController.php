@@ -14,12 +14,12 @@ namespace Middag\Framework\Tests\Fixtures\App\src;
 
 use Middag\Framework\Http\Attribute\Auth;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\Routing\Attribute\Route;
-use RuntimeException;
 
 /**
  * The routes of the example application.

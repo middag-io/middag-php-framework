@@ -40,6 +40,7 @@ use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Runtime\StandaloneApp;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Level;
 use Monolog\Logger;
@@ -54,16 +55,16 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
+use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\Messenger\Command\SetupTransportsCommand;
 use Symfony\Component\Messenger\Command\StatsCommand;
 use Symfony\Component\Messenger\Command\StopWorkersCommand;
-use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * The definitions of {@see \Middag\Framework\Runtime\StandaloneApp}, given to
+ * The definitions of {@see StandaloneApp}, given to
  * the container factory as its bootstrap. It holds only scalars and value
  * objects, so the compiled container stays dumpable, and it runs only when the
  * container is compiled: everything that must happen on every boot lives in
@@ -86,11 +87,14 @@ final class StandaloneBootstrap implements BootstrapInterface
 
     public const string CSRF_ENABLED_PARAMETER = self::PREFIX . 'csrf_enabled';
 
+    /** The directory under the project that holds the cache and other runtime files. */
+    public const string VAR_DIRECTORY = 'var';
+
     /** @var null|list<AbstractModule> */
     private ?array $modules = null;
 
     /**
-     * @param array<string, mixed> $parameters the scalar parameters of the composition, written as they are
+     * @param array<string, mixed>  $parameters the scalar parameters of the composition, written as they are
      * @param array<string, string> $transports transport name => DSN
      */
     public function __construct(
@@ -174,9 +178,17 @@ final class StandaloneBootstrap implements BootstrapInterface
         return substr(ContainerBuilder::hash($projectDir . '|' . $environment . '|' . $pool), 0, 10);
     }
 
+    /**
+     * The cache directory of an environment: `<projectDir>/var/cache/<environment>`.
+     */
+    public static function cacheDirectory(string $projectDir, string $environment): string
+    {
+        return implode('/', [$projectDir, self::VAR_DIRECTORY, 'cache', $environment]);
+    }
+
     private function cacheDir(): string
     {
-        return $this->projectDir . '/var/cache/' . $this->environment;
+        return self::cacheDirectory($this->projectDir, $this->environment);
     }
 
     private function registerCache(ContainerBuilder $builder): void

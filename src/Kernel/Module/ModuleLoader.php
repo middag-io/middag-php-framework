@@ -60,8 +60,8 @@ final class ModuleLoader implements ModuleLoaderInterface
         $seen = [];
 
         foreach ($this->modules as $class) {
-            if (!\is_string($class) || !class_exists($class)) {
-                throw new LogicException(sprintf('The module "%s" is not a class.', \is_string($class) ? $class : get_debug_type($class)));
+            if (!class_exists($class)) {
+                throw new LogicException(sprintf('The module "%s" is not a class.', $class));
             }
 
             $reflection = new ReflectionClass($class);
@@ -75,9 +75,10 @@ final class ModuleLoader implements ModuleLoaderInterface
             }
 
             $seen[$class] = true;
+
             /** @var AbstractModule $module */
             $module = new $class();
-            $name = self::slugOf($module);
+            $name = $this->slugOf($module);
 
             if (isset($byName[$name])) {
                 throw new LogicException(sprintf('The modules "%s" and "%s" share the name "%s".', $byName[$name]::class, $class, $name));
@@ -94,7 +95,7 @@ final class ModuleLoader implements ModuleLoaderInterface
             }
         }
 
-        $this->ordered = self::sort($byName);
+        $this->ordered = $this->sort($byName);
     }
 
     /**
@@ -108,7 +109,7 @@ final class ModuleLoader implements ModuleLoaderInterface
         foreach ($this->ordered ?? [] as $position => $module) {
             $rows[] = [
                 'class' => $module::class,
-                'slug' => self::slugOf($module),
+                'slug' => $this->slugOf($module),
                 'group' => 'standalone',
                 'priority' => $position,
                 'hidden' => false,
@@ -154,7 +155,7 @@ final class ModuleLoader implements ModuleLoaderInterface
     /**
      * The module name, or the kebab-case short class name when it is empty.
      */
-    private static function slugOf(AbstractModule $module): string
+    private function slugOf(AbstractModule $module): string
     {
         $name = $module->getName();
 
@@ -175,7 +176,7 @@ final class ModuleLoader implements ModuleLoaderInterface
      *
      * @return list<AbstractModule>
      */
-    private static function sort(array $byName): array
+    private function sort(array $byName): array
     {
         $ordered = [];
         $state = [];

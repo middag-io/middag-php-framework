@@ -25,13 +25,13 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-final class TaggingPass implements CompilerPassInterface
+final readonly class TaggingPass implements CompilerPassInterface
 {
     /**
      * @param class-string $controller
      * @param class-string $command
      */
-    public function __construct(private readonly string $controller, private readonly string $command) {}
+    public function __construct(private string $controller, private string $command) {}
 
     public function process(ContainerBuilder $container): void
     {

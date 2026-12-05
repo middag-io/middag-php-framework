@@ -38,7 +38,7 @@ final readonly class SecurityHeaders
         }
 
         foreach ($frameAncestors as $source) {
-            if (!\is_string($source) || '' === $source || 1 === preg_match('/[\s;,]/', $source)) {
+            if ('' === $source || 1 === preg_match('/[\s;,]/', $source)) {
                 throw new InvalidArgumentException('A frame-ancestors source is a non-empty string without spaces, ";" or ",".');
             }
         }
@@ -54,7 +54,7 @@ final readonly class SecurityHeaders
     public function toArray(): array
     {
         return [
-            'frame_ancestors' => array_values($this->frameAncestors),
+            'frame_ancestors' => $this->frameAncestors,
             'referrer_policy' => $this->referrerPolicy,
             'hsts_max_age' => $this->hstsMaxAge,
         ];
