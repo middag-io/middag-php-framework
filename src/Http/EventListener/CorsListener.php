@@ -42,7 +42,7 @@ use Symfony\Component\Routing\RouteCollection;
  * header, so the browser blocks the actual request.
  *
  * {@see self::onResponse()} (`kernel.response`, priority -15) adds the headers of the route policy, or of the global policy for a route without one,
- * headers (and `Vary: Origin`) to the actual response, an error response built
+ * and `Vary: Origin` to the actual response, an error response built
  * from an exception included (401, 422, 500). It only adds `Access-Control-*`
  * and `Vary`, so it does not depend on the order against `Response::prepare()`.
  * It runs below Symfony 7.4's `CacheAttributeListener` (-10), which skips a
