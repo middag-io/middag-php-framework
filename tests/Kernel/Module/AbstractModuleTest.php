@@ -12,12 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Module;
 
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Tests\Kernel\Module\Fixture\RecordingHooks;
 use Middag\Framework\Tests\Kernel\Module\Fixture\TestableModule;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use stdClass;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 
 /**
  * @internal
@@ -30,40 +35,48 @@ final class AbstractModuleTest extends TestCase
         RecordingHooks::$calls = 0;
     }
 
-    public function testRegisterHooksInvokesDiscoveredHookRegister(): void
+    #[Test]
+    public function bootRunsTheTaggedHooksUnderTheModuleNamespace(): void
     {
         $module = new TestableModule();
-        $module->register($this->containerWithHook());
-
-        $module->registerHooks();
-
-        self::assertSame(1, RecordingHooks::$calls);
-    }
-
-    public function testBootRunsHookRegistration(): void
-    {
-        $module = new TestableModule();
-        $module->register($this->containerWithHook());
+        $module->register($this->containerWithHooks([
+            RecordingHooks::class => static fn (): RecordingHooks => new RecordingHooks(),
+            'Other\Vendor\Hooks' => static fn (): never => self::fail('a hook outside the module namespace never runs'),
+        ]));
 
         $module->boot();
 
         self::assertSame(1, RecordingHooks::$calls);
     }
 
-    public function testRegisterHooksSkipsWhenContainerLacksHook(): void
+    #[Test]
+    public function aContainerWithoutTheHookLocatorRunsNothing(): void
     {
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturn(false);
 
         $module = new TestableModule();
         $module->register($container);
+        $module->registerHooks();
+
+        self::assertSame(0, RecordingHooks::$calls);
+    }
+
+    #[Test]
+    public function aServiceThatIsNotAHookIsIgnored(): void
+    {
+        $module = new TestableModule();
+        $module->register($this->containerWithHooks([
+            RecordingHooks::class => static fn (): stdClass => new stdClass(),
+        ]));
 
         $module->registerHooks();
 
         self::assertSame(0, RecordingHooks::$calls);
     }
 
-    public function testLifecycleDefaultsComeFromConstants(): void
+    #[Test]
+    public function lifecycleDefaultsComeFromConstants(): void
     {
         $module = new TestableModule();
 
@@ -75,81 +88,29 @@ final class AbstractModuleTest extends TestCase
         self::assertTrue($module->isAvailable());
     }
 
-    public function testDiscoverClassesBySuffixHandlesMissingDirsAndNonPhpFiles(): void
+    #[Test]
+    public function bundleHooksDefaultToNothingAndThePathIsTheClassDirectory(): void
     {
-        $module = new class extends AbstractModule {
-            public ?string $dirOverride = null;
+        $module = new TestableModule();
+        $builder = new ContainerBuilder();
+        $before = $builder->getCompilerPassConfig()->getPasses();
 
-            /** @return string[] */
-            public function exposeDiscover(string $suffix): array
-            {
-                return $this->discoverClassesBySuffix($suffix);
-            }
+        $module->build($builder);
 
-            protected function getModuleDirectory(): ?string
-            {
-                return $this->dirOverride;
-            }
-        };
-
-        // A missing directory yields nothing (the is_dir guard).
-        $module->dirOverride = sys_get_temp_dir() . '/middag-no-such-module-dir';
-        self::assertSame([], $module->exposeDiscover('Hooks'));
-
-        // A directory holding only a non-PHP file is skipped by the extension guard.
-        $tmp = sys_get_temp_dir() . '/middag-mod-' . getmypid();
-        mkdir($tmp, 0o777, true);
-        file_put_contents($tmp . '/notes.txt', 'not php');
-        $module->dirOverride = $tmp;
-
-        try {
-            self::assertSame([], $module->exposeDiscover('Hooks'));
-        } finally {
-            unlink($tmp . '/notes.txt');
-            rmdir($tmp);
-        }
+        self::assertNull($module->getContainerExtension());
+        self::assertEquals($before, $builder->getCompilerPassConfig()->getPasses());
+        self::assertSame(__DIR__ . '/Fixture', $module->getPath());
     }
 
-    public function testDiscoverClassesBySuffixBuildsSubNamespaceForNestedFiles(): void
+    /**
+     * @param array<string, callable(): object> $hooks
+     */
+    private function containerWithHooks(array $hooks): ContainerInterface
     {
-        $module = new class extends AbstractModule {
-            public ?string $dirOverride = null;
-
-            /** @return string[] */
-            public function exposeDiscover(string $suffix): array
-            {
-                return $this->discoverClassesBySuffix($suffix);
-            }
-
-            protected function getModuleDirectory(): ?string
-            {
-                return $this->dirOverride;
-            }
-        };
-
-        // A matching file inside a subdirectory of the module dir takes the
-        // sub-namespace branch of the FQCN ternary. The crafted FQCN does not
-        // resolve to a real class, so the result stays empty either way.
-        $tmp = sys_get_temp_dir() . '/middag-mod-nested-' . getmypid();
-        $subdir = $tmp . '/Sub';
-        mkdir($subdir, 0o777, true);
-        file_put_contents($subdir . '/NestedHooks.php', '<?php // fixture only, never loaded');
-        $module->dirOverride = $tmp;
-
-        try {
-            self::assertSame([], $module->exposeDiscover('Hooks'));
-        } finally {
-            unlink($subdir . '/NestedHooks.php');
-            rmdir($subdir);
-            rmdir($tmp);
-        }
-    }
-
-    private function containerWithHook(): ContainerInterface
-    {
+        $locator = new ServiceLocator($hooks);
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnCallback(static fn (string $id): bool => $id === RecordingHooks::class);
-        $container->method('get')->willReturn(new RecordingHooks());
+        $container->method('has')->willReturnCallback(static fn (string $id): bool => KernelPasses::HOOK_REGISTER_LOCATOR === $id);
+        $container->method('get')->willReturn($locator);
 
         return $container;
     }
