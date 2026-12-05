@@ -84,7 +84,11 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
             return;
         }
 
-        $event->setThrowable(new MiddagValidationException('Validation failed', $this->errors($failed), $throwable));
+        // No previous: Symfony built the messages of the HTTP exception and of
+        // ValidationFailedException from the raw params, so the posted value
+        // would reach any logger that prints the previous chain (the default
+        // file logger does). The errors above are the masked ones.
+        $event->setThrowable(new MiddagValidationException('Validation failed', $this->errors($failed)));
     }
 
     /**

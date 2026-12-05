@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\EventListener;
 
 use Exception;
+use FilesystemIterator;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Logging\LoggerFactory;
@@ -27,6 +28,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
@@ -188,8 +191,9 @@ final class ValidationFailedListenerTest extends TestCase
             ->error('request failed', ['exception' => $converted]);
 
         $written = '';
-        foreach (glob($dir . '/*/*') ?: glob($dir . '/*') ?: [] as $file) {
-            $written .= is_file($file) ? (string) file_get_contents($file) : '';
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $written .= (string) file_get_contents((string) $file);
         }
 
         self::assertStringContainsString('Validation failed', $written, 'the log line was written');
