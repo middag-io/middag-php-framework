@@ -126,6 +126,39 @@ final class ValidationFailedListenerTest extends TestCase
     }
 
     #[Test]
+    public function aRangeLimitFromAnotherFieldNamesItByItsWireName(): void
+    {
+        $dto = new class {
+            #[SerializedName('lower_bound')]
+            public int $minimumValue = 10;
+
+            #[SerializedName('upper_bound')]
+            public int $maximumValue = 20;
+
+            #[Assert\Range(minPropertyPath: 'minimumValue')]
+            public int $belowMin = 5;
+
+            #[Assert\Range(maxPropertyPath: 'maximumValue')]
+            public int $aboveMax = 50;
+        };
+        $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($dto);
+        $converted = $this->dispatch(HttpException::fromStatusCode(422, 'Unprocessable', new ValidationFailedException($dto, $violations)))->getThrowable();
+
+        self::assertInstanceOf(MiddagValidationException::class, $converted);
+        $below = $converted->errors()['below_min'];
+        self::assertInstanceOf(MessageWithDefault::class, $below);
+        self::assertSame('lower_bound', $below->params['min_limit_path']);
+        self::assertStringContainsString('lower_bound', (string) $below->defaultMessage);
+        self::assertStringNotContainsString('minimumValue', (string) $below->defaultMessage);
+
+        $above = $converted->errors()['above_max'];
+        self::assertInstanceOf(MessageWithDefault::class, $above);
+        self::assertSame('upper_bound', $above->params['max_limit_path']);
+        self::assertStringContainsString('upper_bound', (string) $above->defaultMessage);
+        self::assertStringNotContainsString('maximumValue', (string) $above->defaultMessage);
+    }
+
+    #[Test]
     public function aValueThatIsNotAnObjectKeepsTheViolationPath(): void
     {
         $failed = new ValidationFailedException(null, new ConstraintViolationList([

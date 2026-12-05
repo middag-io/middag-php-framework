@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Request;
 
 use Middag\Framework\Http\Validation\ValidationErrorBag;
+use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
 use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -112,5 +113,21 @@ final class ValidationErrorBagTest extends TestCase
         self::assertSame('zip_again', $bag->siblingFieldName('address.zip', 'zipAgain'));
         self::assertSame('zip_again', $bag->siblingFieldName('items[0].zip', 'zipAgain'));
         self::assertSame('other.inner_value', $bag->siblingFieldName('a.b', 'other.innerValue'));
+    }
+
+    #[Test]
+    public function anIbanPathIsTurnedIntoTheWireNameOfTheOtherField(): void
+    {
+        $violation = PrivateViolations::bicAgainstAnotherField();
+
+        $message = (new ValidationErrorBag())->messageFor(
+            $violation,
+            static fn (string $path): string => 'bank_iban' . ($path === 'iban' ? '' : '_other'),
+        );
+
+        self::assertSame('bank_iban', $message->params['iban_path']);
+        self::assertStringNotContainsString('DE89370400440532013000', (string) $message->defaultMessage, 'the other field value stays private');
+        self::assertStringContainsString('bank_iban', (string) $message->defaultMessage);
+        self::assertStringNotContainsString(' iban.', (string) $message->defaultMessage);
     }
 }
