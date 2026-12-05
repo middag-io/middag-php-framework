@@ -120,9 +120,11 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $self = $this;
         $onProgress = $options['on_progress'] ?? null;
 
-        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $self, $proxyOptions): void {
-            static $lastPrimaryIp = '';
+        // The last connected address of this request, kept by reference in
+        // the callback rather than as a function-static variable.
+        $lastPrimaryIp = '';
 
+        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $self, $proxyOptions, &$lastPrimaryIp): void {
             if (!\in_array($info['primary_ip'] ?? '', ['', $lastPrimaryIp], true)) {
                 if (!self::isProxyAddress($info['primary_ip'], $self->proxyAddresses($proxyOptions, (string) parse_url($info['url'] ?? '', \PHP_URL_HOST)))) {
                     $guard->assertConnected($info['primary_ip'], $info['url']);
