@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Conformance;
 
-use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase;
 use Middag\Framework\Tests\Conformance\HostKernel\CountingHostKernel;
@@ -75,8 +74,8 @@ final class AccessInvariantHostKernelTest extends AccessInvariantConformanceTest
         return new StatelessProbeVerifier(false);
     }
 
-    protected function createKernel(AccessGate $gate, AuthenticatorInterface $authenticator, callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface
+    protected function createKernel(AccessGate $gate, callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface
     {
-        return $this->kernels[] = new CountingHostKernel($gate, $authenticator, $middleware, $resolver);
+        return $this->kernels[] = new CountingHostKernel($gate, $this->authenticator(), $middleware, $resolver);
     }
 }

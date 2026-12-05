@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Conformance\HostKernel;
 
-use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase;
 use Middag\Framework\Tests\Conformance\StandaloneAccessPorts;
@@ -32,8 +31,14 @@ final class GateSkippingKernelHost extends AccessInvariantConformanceTestCase
 {
     use StandaloneAccessPorts;
 
-    protected function createKernel(AccessGate $gate, AuthenticatorInterface $authenticator, callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface
+    /** @param non-empty-string $name the clause to run */
+    public function __construct(string $name)
     {
-        return new CountingHostKernel($gate, $authenticator, $middleware, $resolver, false);
+        parent::__construct($name);
+    }
+
+    protected function createKernel(AccessGate $gate, callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface
+    {
+        return new CountingHostKernel($gate, $this->authenticator(), $middleware, $resolver, false);
     }
 }
