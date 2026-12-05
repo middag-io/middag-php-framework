@@ -134,7 +134,7 @@ final readonly class ViolationMessages
      */
     private function masks(ConstraintViolationInterface $violation): array
     {
-        return ViolationPrivacy::masks(ViolationPrivacy::parameters($violation), ViolationPrivacy::limitSide($violation->getCode()));
+        return ViolationPrivacy::masks(ViolationPrivacy::parameters($violation), ViolationPrivacy::limitSide($violation->getCode()), $violation->getConstraint());
     }
 
     private function number(mixed $value): mixed
