@@ -15,9 +15,11 @@ namespace Middag\Framework\Tests\Tooling;
 use FilesystemIterator;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
+use Normalizer;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionMethod;
 
 /**
  * The open-source framework must not leak proprietary product names: no file
@@ -75,12 +77,27 @@ final class NoProprietaryNamesTest extends TestCase
         self::assertSame([], $hits, "proprietary product name found at:\n" . implode("\n", $hits));
     }
 
+    #[Test]
+    public function aDecomposedAccentFoldsLikeAComposedOne(): void
+    {
+        $folded = new ReflectionMethod($this, 'folded');
+
+        self::assertSame('cafe', $folded->invoke($this, "CAFE\u{301}"));
+        self::assertSame('cafe', $folded->invoke($this, "CAF\u{c9}"));
+        self::assertSame('c', $folded->invoke($this, "C\u{327}"));
+    }
+
     /**
      * The line in lower case with the accents of Latin vowels and the cedilla
-     * taken off, so an accented or upper-case spelling of a name still matches.
+     * taken off (after NFC normalisation), so an accented, decomposed or
+     * upper-case spelling of a name still matches.
      */
     private function folded(string $line): string
     {
+        // NFC first: a decomposed accent (letter plus combining mark) is one
+        // character after it, so the table below matches both spellings.
+        $line = Normalizer::normalize($line, Normalizer::FORM_C) ?: $line;
+
         return strtr(mb_strtolower($line, 'UTF-8'), [
             'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
             'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
