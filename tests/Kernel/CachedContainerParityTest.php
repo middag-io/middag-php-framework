@@ -316,7 +316,8 @@ final class CachedContainerParityTest extends TestCase
                 Model::unsetEventDispatcher();
 
                 // Date the bootstrap file after the dump, as an edit of it would; the dump stays untouched.
-                touch($file, $mtime + 100);
+                // The checkout mtime may be far in the past, so date it from now, not from the old mtime.
+                touch($file, max($mtime, time()) + 100);
                 clearstatcache(true, $file);
 
                 $again = (new ContainerFactory(cacheDirectory: $directory, debug: $debug))->build($bootstrap);
