@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Security;
 
 use Middag\Framework\Http\Session\HostSessionStorage;
+use LogicException;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 
@@ -53,13 +54,22 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
 
     private ?HostSessionStorage $hostSession = null;
 
+    private bool $hostSessionSet = false;
+
     /**
-     * The host's session storage, set by the container wiring. Without it the
-     * stateless hook is never consulted.
+     * The host's session storage, set once by the container wiring. Without it
+     * the stateless hook is never consulted.
+     *
+     * @throws LogicException on a second call, so nothing but the wiring sets the gate
      */
     final public function useHostSession(?HostSessionStorage $storage): void
     {
+        if ($this->hostSessionSet) {
+            throw new LogicException(sprintf('The host session storage of "%s" is already set; only the container wiring sets it, once.', static::class));
+        }
+
         $this->hostSession = $storage;
+        $this->hostSessionSet = true;
     }
 
     final public function isRequestValid(Request $request, string $tokenId): bool

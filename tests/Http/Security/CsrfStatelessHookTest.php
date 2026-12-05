@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Security;
 
+use LogicException;
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
@@ -103,6 +104,18 @@ final class CsrfStatelessHookTest extends TestCase
 
         self::assertFalse($verifier->isRequestValid($request, 'id'));
         self::assertSame(0, $verifier->hookCalls);
+    }
+
+    #[Test]
+    public function theHostStorageIsSetOnlyOnce(): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession(null);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('already set');
+
+        $verifier->useHostSession($this->storage(false));
     }
 
     #[Test]
