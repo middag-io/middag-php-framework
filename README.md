@@ -48,13 +48,13 @@ A controller that loads your domain and renders an Inertia page: a route declare
 ```php
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
-use Symfony\Component\HttpFoundation\Response;
+use Middag\Framework\Http\Inertia\InertiaResponse;
 use Symfony\Component\Routing\Attribute\Route;
 
 final class CourseController extends AbstractController
 {
     #[Route('/courses', name: 'courses')]
-    public function index(CourseCatalog $catalog): Response
+    public function index(CourseCatalog $catalog): InertiaResponse
     {
         // CourseCatalog is your own domain service, injected by the container.
         // No $DB, no $CFG, no host — just your code, described in PHP.
@@ -64,6 +64,8 @@ final class CourseController extends AbstractController
     }
 }
 ```
+
+`InertiaAdapter::render()` returns the `InertiaResponse` unconverted: the controller returns it, and the kernel's `InertiaRequestListener` turns it into the HTTP response on `kernel.view`, only for the main request it serves. A sub-request, or a guest product inside another product's request, gets a `LogicException` instead of a page built with the serving product's props.
 
 `CourseCatalog` is your service and `index()` stays plain PHP, so the domain it calls runs unchanged standalone, inside Moodle, or inside WordPress. On a host, the controller itself extends the adapter's base controller instead of `AbstractController`; the method body does not change.
 

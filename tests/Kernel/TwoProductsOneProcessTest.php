@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Kernel;
 
 use Closure;
+use LogicException;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Inertia\InertiaFactory;
@@ -281,6 +282,30 @@ final class TwoProductsOneProcessTest extends TestCase
         self::assertSame('v-a', $page['version']);
         self::assertSame('user-of-a', $page['props']['identity']);
         self::assertSame('product-a', InertiaFactory::getAppId());
+    }
+
+    #[Test]
+    public function aGuestProductThatRendersThroughTheAdapterGetsNoPropOfTheServingOne(): void
+    {
+        $thrown = null;
+        $guestBody = null;
+        $a = $this->bootA(['/page' => function () use (&$thrown, &$guestBody): Response {
+            $b = $this->bootB(['/guest' => static fn (): mixed => InertiaAdapter::render('Guest')]);
+
+            try {
+                $guestBody = $b->kernel->handle(InertiaKernel::inertiaRequest('/guest'), HttpKernelInterface::SUB_REQUEST)->getContent();
+            } catch (LogicException $e) {
+                $thrown = $e;
+            }
+
+            return new Response('a');
+        }]);
+
+        $a->kernel->handle(InertiaKernel::inertiaRequest('/page'));
+
+        self::assertNull($guestBody, 'the guest page must not be built with the serving product\'s props');
+        self::assertInstanceOf(LogicException::class, $thrown);
+        self::assertStringContainsString('did not serve as its main request', $thrown->getMessage());
     }
 
     #[Test]

@@ -1695,6 +1695,17 @@ section of the specification in its docblock:
   `Vary: X-Inertia` to every response. A `409` with `X-Inertia-Location` answers
   a `GET` whose `X-Inertia-Version` is stale. The access gate answers an
   unauthenticated Inertia visit with that 409 to the login path.
+- A page is built only on `kernel.view` by `InertiaRequestListener::onView`
+  of the product's own kernel, for the main request it recorded.
+  `InertiaAdapter::render()` and `InertiaAdapter::page()` return the
+  `InertiaResponse` unconverted, as `InertiaFactory::render()` and
+  `InertiaFactory::page()` do; the controller returns it. Any other request (a
+  sub-request, a guest product inside another product's request) gets a
+  `LogicException` before the shared props are read.
+  `InertiaResponse::toResponse()` is `@internal`: only the listener calls it.
+  Up to `2.0.0-rc.9`, `render()` and `page()` returned the converted
+  `Response`; a controller typed `: Response` that returns them now declares
+  `: InertiaResponse` (or a union with `Response`).
 - The protocol runs on the request the kernel dispatched. `InertiaResponse`
   takes it from the request stack (`InertiaFactory` holds the stack) or from its
   constructor, and throws a `LogicException` when there is none: it never builds

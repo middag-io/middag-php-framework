@@ -27,6 +27,8 @@ use Middag\Framework\Http\Contract\MergeableInterface;
  * {@see InertiaAdapter::deepMerge()}:
  *
  * ```php
+ * // The controller returns the InertiaResponse unconverted; the kernel's
+ * // InertiaRequestListener converts it on kernel.view.
  * return InertiaAdapter::render('Feed', [
  *     'posts' => InertiaAdapter::merge($pagePosts, matchOn: ['id']),
  * ]);
