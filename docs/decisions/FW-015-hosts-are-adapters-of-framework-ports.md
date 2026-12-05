@@ -105,12 +105,12 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 | No adapter directory in `src/` | `tests/Architecture/NoHostAdapterDirectoryTest` (`thereIsNoAdapterDirectoryInSrc`) | coded |
 | No source file names a host namespace | `tests/Architecture/NoHostAdapterDirectoryTest` (`noSourceFileReferencesAHostNamespace`) | coded |
 | No host layer dependency, no host global or function | deptrac `Host` layer and `bin/portability-scan.php`, both in `composer check:portability` | coded |
-| The framework runs standalone: a command goes through the bus with no adapter | `tests/Runtime/StandaloneCompositionTest` (`commandThroughTheBus`) | planned |
+| The framework runs standalone: a command goes through the bus with no adapter | `tests/Runtime/StandaloneCompositionTest` (`commandThroughTheBus`) | coded |
 | The standalone composition resolves the OSS default of every class A and class C port that is not on the closed list, with no adapter bound | `tests/Runtime/StandaloneCompositionTest` (`portDefaults`) | planned |
 | Every class C port has a default binding, and every other port has one or is on the closed list of ports bound by the composition or the host (authenticator and capability checker, CSRF token verifier, `HostSessionStorage`, class B ports, `ServiceLoaderInterface`) | `tests/Architecture/PortDefaultsTest` | planned |
 | Each logging and observability port resolves to its OSS default, and an adapter's binding replaces it | `tests/Logging/LoggingPortsDefaultsTest` | planned |
 | No product-named default in `src/`: a string-literal default that holds `middag` (any case) is outside the closed list of `_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV`; the fallback logger channel is `app` | `tests/Architecture/NoProductIdentityDefaultTest` | planned |
-| Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | planned |
+| Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | coded |
 | Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | coded |
 | Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | coded |
 
