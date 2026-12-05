@@ -170,7 +170,8 @@ final class ValidationFailedListenerTest extends TestCase
      * prints the previous chain, and the posted password would land on disk.
      */
     #[Test]
-    public function thePostedValueNeverReachesTheLogFile(): void
+    #[DataProvider('validationStatuses')]
+    public function thePostedValueNeverReachesTheLogFile(int $status): void
     {
         $dto = new class {
             public string $password = 'Tr0ub4dor-SECRET';
@@ -179,11 +180,14 @@ final class ValidationFailedListenerTest extends TestCase
             public string $passwordConfirmation = 'other';
         };
         $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($dto);
-        $original = HttpException::fromStatusCode(422, 'Unprocessable', new ValidationFailedException($dto, $violations));
+        $failed = new ValidationFailedException($dto, $violations);
+        // Symfony's resolver builds the HTTP message from the raw violation messages.
+        $original = HttpException::fromStatusCode($status, $failed->getMessage(), $failed);
         self::assertStringContainsString('Tr0ub4dor-SECRET', (string) $original->getPrevious()?->getMessage(), 'the probe needs a raw Symfony message');
 
         $converted = $this->dispatch($original)->getThrowable();
         self::assertNull($converted->getPrevious());
+        self::assertStringNotContainsString('Tr0ub4dor-SECRET', $converted->getMessage());
 
         $dir = sys_get_temp_dir() . '/middag-log-' . bin2hex(random_bytes(4));
         (new LoggerFactory($dir, new NullActorResolver(), new NullOriginResolver()))
@@ -196,8 +200,37 @@ final class ValidationFailedListenerTest extends TestCase
             $written .= (string) file_get_contents((string) $file);
         }
 
-        self::assertStringContainsString('Validation failed', $written, 'the log line was written');
+        self::assertStringContainsString('request failed', $written, 'the log line was written');
         self::assertStringNotContainsString('Tr0ub4dor-SECRET', $written);
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function validationStatuses(): iterable
+    {
+        yield '422' => [422];
+
+        yield '400 (validationFailedStatusCode)' => [400];
+
+        yield '404 from MapQueryString' => [404];
+    }
+
+    #[Test]
+    public function aValidationFailureWithAnotherStatusKeepsTheStatusAndHeadersWithoutThePreviousChain(): void
+    {
+        $failed = new ValidationFailedException(new PayloadDto(1, 'a'), new ConstraintViolationList([$this->violation('The value "hunter2" is not valid.', 'title')]));
+        $original = HttpException::fromStatusCode(400, 'The value "hunter2" is not valid.', $failed, ['X-Probe' => '1'], 7);
+
+        $converted = $this->dispatch($original)->getThrowable();
+
+        self::assertInstanceOf(HttpException::class, $converted);
+        self::assertNotInstanceOf(MiddagValidationException::class, $converted);
+        self::assertSame(400, $converted->getStatusCode());
+        self::assertSame(['X-Probe' => '1'], $converted->getHeaders());
+        self::assertSame(7, $converted->getCode());
+        self::assertNull($converted->getPrevious());
+        self::assertSame('Bad Request', $converted->getMessage());
     }
 
     #[Test]
@@ -226,12 +259,6 @@ final class ValidationFailedListenerTest extends TestCase
      */
     public static function untouched(): iterable
     {
-        $failed = new ValidationFailedException(new PayloadDto(1, 'a'), new ConstraintViolationList([]));
-
-        yield '404 from MapQueryString' => [HttpException::fromStatusCode(404, 'x', $failed)];
-
-        yield '400 with a validation failure' => [HttpException::fromStatusCode(400, 'x', $failed)];
-
         yield 'malformed json 400' => [new BadRequestHttpException('Request body is not valid JSON.')];
 
         yield '415' => [new UnsupportedMediaTypeHttpException('Unsupported Media Type')];

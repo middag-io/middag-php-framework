@@ -158,7 +158,7 @@ Uploads use POST. `Request::createFromGlobals()` parses a PUT, PATCH or DELETE b
   - a JSON or XHR client gets 422 with `{success: false, error: 'validation_failed', message, errors}`, each message in the ui `FieldMessage` shape;
   - an Inertia or browser client with a session gets the errors stored in `FlashedErrors` (FW-021) and a redirect back with status 303, which the Inertia client follows with GET. The bag name comes from `X-Inertia-Error-Bag`;
   - a request with no session gets the 422.
-- A status other than 422 passes through untouched and renders as the plain `HttpException`. `#[MapQueryString]` therefore answers 404 by default, as in Symfony. A product that wants the field-level shape for a query DTO sets `validationFailedStatusCode: 422`, and the listener then converts it.
+- A status other than 422 keeps its status, headers and code and renders as the plain `HttpException`, but the listener replaces it with one whose message is the status text and that has no previous, because Symfony built both messages from the posted value. `#[MapQueryString]` therefore answers 404 by default, as in Symfony. A product that wants the field-level shape for a query DTO sets `validationFailedStatusCode: 422`, and the listener then converts it.
 - A 400 (malformed JSON, `+xml` that cannot be decoded), a 415 and an `HttpFoundation` `JsonException` (a `RequestExceptionInterface`, which the kernel turns into a 400, `HttpKernel.php` 7.4 `:83`, 8.1 `:86`) are not validation failures and are never converted.
 
 ### Dates from a form
