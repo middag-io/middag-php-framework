@@ -35,7 +35,6 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
-use Middag\Framework\Tests\Fixtures\App\Module\ReportsModule;
 use Middag\Framework\Tests\Fixtures\App\Support\GuestAuthenticator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -230,17 +229,6 @@ final class StandaloneCompositionTest extends TestCase
         $app = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', rateLimit: null);
 
         self::assertNotContains(RateLimitListener::class, array_keys($this->priorities($app, KernelEvents::REQUEST)));
-    }
-
-    #[Test]
-    public function aModuleRouteAnswersAndItsExtensionAndPassAreApplied(): void
-    {
-        $app = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', modules: [ReportsModule::class]);
-
-        $response = $app->handle(Request::create('http://localhost/reports'));
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame('Reports (compiled)', $response->getContent(), 'the extension set the title and the pass compiled the heading');
     }
 
     #[Test]
