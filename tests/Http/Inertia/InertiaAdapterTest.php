@@ -14,9 +14,9 @@ namespace Middag\Framework\Tests\Http\Inertia;
 
 use Middag\Framework\Http\Inertia\DeferProp;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
-use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaManager;
+use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Http\Inertia\MergeProp;
 use Middag\Framework\Http\Inertia\OptionalProp;
