@@ -1104,6 +1104,17 @@ verification port. The framework does not use Symfony's security firewall.
   own. `SymfonyCsrfTokenVerifier` is the standalone one.
   `Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase` is the kit
   an adapter extends.
+- **Stateless host requests.** A request that carries no cookie session (a
+  web service token) is checked by the protected hook
+  `AbstractCsrfTokenVerifier::statelessRequestIsValid(Request, string): ?bool`
+  (`null` by default). `isRequestValid()` stays final: after the safe-method
+  and origin checks, it consults the hook only when the container gave the
+  verifier a `HostSessionStorage` (`useHostSession()`, final, called by the
+  wiring) and `hostSessionActive()` is false. `true` and `false` decide; `null`
+  falls back to the token. Without the storage, or with the host session open,
+  the hook is never consulted. With the host session closed,
+  `RequestSessionListener` attaches no session and `FlashShareListener` neither
+  reads nor consumes the flash.
 - **Dependency.** `symfony/security-csrf` and `symfony/security-core` are in
   `require`, with the same constraint, because the default composition carries
   the guarantee.
