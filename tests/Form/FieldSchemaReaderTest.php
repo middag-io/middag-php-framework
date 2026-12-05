@@ -35,6 +35,7 @@ use Symfony\Component\Serializer\NameConverter\CamelCaseToSnakeCaseNameConverter
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Validation;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * #[Field] turns DTO properties into a form field schema: name in snake_case,
@@ -85,6 +86,7 @@ final class FieldSchemaReaderTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, FieldSchemaReader::class);
         $container->compile();
 
         self::assertInstanceOf(FieldSchemaReader::class, $container->get(FieldSchemaReader::class));

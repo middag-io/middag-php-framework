@@ -26,6 +26,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Translation\Translator;
 use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal
@@ -38,6 +39,7 @@ final class TranslatorBindingTest extends TestCase
     {
         $container = new ContainerBuilder();
         StandaloneTranslator::register($container);
+        PublishForTestPass::publish($container, TranslatorInterface::class, TranslationProbeInterface::class);
         $container->compile();
 
         $translator = $container->get(TranslatorInterface::class);
@@ -75,6 +77,7 @@ final class TranslatorBindingTest extends TestCase
     {
         $container = new ContainerBuilder();
         StandaloneTranslator::register($container);
+        PublishForTestPass::publish($container, TranslatorInterface::class);
         $container->compile();
         $translator = $container->get(TranslatorInterface::class);
         self::assertInstanceOf(Translator::class, $translator);

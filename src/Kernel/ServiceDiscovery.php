@@ -46,8 +46,10 @@ use Symfony\Contracts\Service\ServiceSubscriberInterface;
  * Discovery runs before the host's own definitions: a definition registered
  * later for the same id replaces the discovered one, as in Symfony.
  *
- * Discovered services stay public until the container turns private by
- * default.
+ * Discovered services are private. Controllers become public through
+ * Symfony's controller argument pass; a class that host code reads by id is
+ * tagged `middag.host_entry` (for instance by the host's autoconfiguration
+ * of its callback interfaces), which the `HostVisibilityPass` publishes.
  *
  * @api
  */
@@ -97,8 +99,7 @@ final class ServiceDiscovery
 
         $prototype = (new Definition())
             ->setAutowired(true)
-            ->setAutoconfigured(true)
-            ->setPublic(true);
+            ->setAutoconfigured(true);
 
         $before = array_fill_keys(array_keys($container->getDefinitions()), true);
 

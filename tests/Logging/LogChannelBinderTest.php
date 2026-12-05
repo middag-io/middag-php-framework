@@ -28,6 +28,7 @@ use ReflectionClass;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * #[LogChannel] binds a service's injected logger to its declared
@@ -47,6 +48,7 @@ final class LogChannelBinderTest extends TestCase
         $definition = $container->autowire(ChanneledService::class, ChanneledService::class)->setPublic(true);
 
         LogChannelBinder::apply($container, $definition, new ReflectionClass(ChanneledService::class));
+        PublishForTestPass::publish($container, ChanneledService::class);
         $container->compile();
 
         $service = $container->get(ChanneledService::class);
@@ -79,6 +81,7 @@ final class LogChannelBinderTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, LoggerFactory::class, ActorResolverInterface::class, OriginResolverInterface::class);
         $container->compile();
 
         self::assertInstanceOf(LoggerFactory::class, $container->get(LoggerFactory::class));

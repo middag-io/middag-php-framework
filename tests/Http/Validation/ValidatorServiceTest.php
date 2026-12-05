@@ -21,6 +21,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal
@@ -36,6 +37,7 @@ final class ValidatorServiceTest extends TestCase
         $container->register(NeedsGreetingValidator::class, NeedsGreetingValidator::class)
             ->setArguments(['hello'])
             ->addTag(RequestSerializerDefinitions::VALIDATOR_TAG);
+        PublishForTestPass::publish($container, ValidatorInterface::class, 'validator');
         $container->compile();
 
         $validator = $container->get(ValidatorInterface::class);
@@ -62,6 +64,7 @@ final class ValidatorServiceTest extends TestCase
         $container->register(NeedsGreetingValidator::class, NeedsGreetingValidator::class)
             ->setArguments(['hey'])
             ->setAutoconfigured(true);
+        PublishForTestPass::publish($container, 'validator');
         $container->compile();
 
         $dto = new MappedDto();
@@ -75,6 +78,7 @@ final class ValidatorServiceTest extends TestCase
     {
         $container = new ContainerBuilder();
         RequestSerializerDefinitions::register($container);
+        PublishForTestPass::publish($container, 'validator');
         $container->compile();
 
         self::assertCount(1, $container->get('validator')->validate('', new NotBlank()));

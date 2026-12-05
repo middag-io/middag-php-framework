@@ -24,6 +24,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The standalone entity-type registrar populates the registry from both
@@ -78,6 +79,7 @@ final class EntityTypeRegistrarTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, EntityTypeRegistrar::class, EntityTypeRegistryInterface::class);
         $container->compile();
 
         self::assertInstanceOf(EntityTypeRegistrar::class, $container->get(EntityTypeRegistrar::class));

@@ -38,6 +38,7 @@ use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * `HttpKernelFactory::registerSession()`: one `Session` service, the listeners
@@ -237,6 +238,7 @@ final class SessionRegistrationTest extends TestCase
                 }
 
                 HttpKernelFactory::registerSession($container, $target, $options);
+                PublishForTestPass::publish($container, SessionInterface::class);
             },
         );
     }

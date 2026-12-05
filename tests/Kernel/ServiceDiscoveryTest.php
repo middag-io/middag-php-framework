@@ -56,6 +56,7 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * Service discovery over Symfony's `FileLoader::registerClasses()`: the
@@ -108,7 +109,7 @@ final class ServiceDiscoveryTest extends TestCase
         foreach ([WidgetService::class, PlainThing::class, IgnoredService::class, LazyReportService::class] as $class) {
             self::assertTrue($container->hasDefinition($class), $class);
             self::assertTrue($container->getDefinition($class)->isAutowired(), $class);
-            self::assertTrue($container->getDefinition($class)->isPublic(), $class . ' stays public until the container turns private');
+            self::assertFalse($container->getDefinition($class)->isPublic(), $class . ' is private by default');
         }
 
         self::assertFalse($this->isService($container, AbstractBaseService::class), 'an abstract class is not a service');
@@ -193,6 +194,7 @@ final class ServiceDiscoveryTest extends TestCase
     {
         $container = $this->discover();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, LazyReportService::class, WidgetService::class);
         $container->compile();
 
         self::assertTrue($container->getDefinition(LazyReportService::class)->isLazy(), "Symfony's #[Lazy] is read by autoconfiguration");
@@ -262,10 +264,13 @@ final class ServiceDiscoveryTest extends TestCase
     {
         $container = new ContainerBuilder();
         ServiceDiscovery::register($container, self::UNWIRABLE, 'Middag\Framework\Tests\Fixture\DiscoveryUnwirable\src');
+        // A private class that nothing uses is removed before its autowiring
+        // error is reported, as in Symfony; one that is used fails the compile.
+        PublishForTestPass::publish($container, MailerService::class);
 
         try {
             $container->compile();
-            self::fail('a public discovered class that cannot be autowired must fail the compile');
+            self::fail('a used discovered class that cannot be autowired must fail the compile');
         } catch (RuntimeException $runtimeException) {
             self::assertStringContainsString(MailerService::class, $runtimeException->getMessage());
             self::assertStringContainsString('$dsn', $runtimeException->getMessage());

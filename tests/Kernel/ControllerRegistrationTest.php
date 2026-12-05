@@ -25,6 +25,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\RouteCollection;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * Every controller is a service tagged `controller.service_arguments` (FW-019):
@@ -89,6 +90,7 @@ final class ControllerRegistrationTest extends TestCase
         $container->register(RouteCollection::class, RouteCollection::class);
         ServiceDiscovery::register($container, self::ROOT, self::FIXTURE_NAMESPACE);
         KernelPasses::register($container);
+        PublishForTestPass::publish($container, PlainService::class);
         $container->compile();
 
         return $container;

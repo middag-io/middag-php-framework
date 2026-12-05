@@ -94,8 +94,7 @@ final class FrameworkDefaults
     public static function register(ContainerBuilder $container): array
     {
         if (!$container->has(ClockInterface::class)) {
-            $container->register(ClockInterface::class, NativeClock::class)
-                ->setPublic(true);
+            $container->register(ClockInterface::class, NativeClock::class);
         }
 
         self::registerCacheDefaults($container);
@@ -136,10 +135,8 @@ final class FrameworkDefaults
     private static function registerInfrastructureDefaults(ContainerBuilder $container): void
     {
         if (!$container->has(PasswordHasherInterface::class)) {
-            $container->register(NativePasswordHasher::class, NativePasswordHasher::class)
-                ->setPublic(true);
-            $container->setAlias(PasswordHasherInterface::class, NativePasswordHasher::class)
-                ->setPublic(true);
+            $container->register(NativePasswordHasher::class, NativePasswordHasher::class);
+            $container->setAlias(PasswordHasherInterface::class, NativePasswordHasher::class);
         }
 
         // The standalone mailer drops mail over null://null; a host binds its
@@ -151,8 +148,7 @@ final class FrameworkDefaults
                     MailerFactory::DEFAULT_DSN,
                     new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
                     new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
-                ])
-                ->setPublic(true);
+                ]);
         }
 
         if (!$container->has(MailerInterface::class)) {
@@ -161,21 +157,18 @@ final class FrameworkDefaults
                     new Reference(TransportInterface::class),
                     null,
                     new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
-                ])
-                ->setPublic(true);
+                ]);
         }
 
         if (!$container->has(HttpClientInterface::class)) {
             $container->register(HttpClientInterface::class, HttpClientInterface::class)
-                ->setFactory([HttpClientFactory::class, 'create'])
-                ->setPublic(true);
+                ->setFactory([HttpClientFactory::class, 'create']);
         }
 
         if (!$container->has(Psr18ClientInterface::class)) {
             $container->register(Psr18ClientInterface::class, Psr18ClientInterface::class)
                 ->setFactory([HttpClientFactory::class, 'createPsr18'])
-                ->setArguments([new Reference(HttpClientInterface::class)])
-                ->setPublic(true);
+                ->setArguments([new Reference(HttpClientInterface::class)]);
         }
 
         StandaloneTranslator::register($container);
@@ -194,8 +187,7 @@ final class FrameworkDefaults
         $class = $container->findDefinition(ClockInterface::class)->getClass();
 
         if ($class !== null && is_a($class, SymfonyClockInterface::class, true)) {
-            $container->setAlias(SymfonyClockInterface::class, ClockInterface::class)
-                ->setPublic(true);
+            $container->setAlias(SymfonyClockInterface::class, ClockInterface::class);
         }
     }
 
@@ -218,19 +210,13 @@ final class FrameworkDefaults
     /**
      * Make the host's PSR-3 logger readable by `LoggerInterface::class`: code
      * outside the container (the facade slot warning) reads it by that id.
-     * A definition gets the `middag.host_entry` tag; an alias is published
-     * itself, because Symfony removes a private alias at compile and a tag on
-     * its target would publish only the target id.
+     * A definition gets the `middag.host_entry` tag. An alias carries no tag:
+     * `KernelPasses` lists `LoggerInterface::class` in the constructor of the
+     * `HostVisibilityPass`, which publishes the alias.
      */
     private static function tagHostEntries(ContainerBuilder $container): void
     {
-        if ($container->hasAlias(LoggerInterface::class)) {
-            $container->getAlias(LoggerInterface::class)->setPublic(true);
-
-            return;
-        }
-
-        if (!$container->hasDefinition(LoggerInterface::class)) {
+        if ($container->hasAlias(LoggerInterface::class) || !$container->hasDefinition(LoggerInterface::class)) {
             return;
         }
 
@@ -254,8 +240,7 @@ final class FrameworkDefaults
     private static function registerFormDefaults(ContainerBuilder $container): void
     {
         if (!$container->has(ConditionEvaluator::class)) {
-            $container->register(ConditionEvaluator::class, ConditionEvaluator::class)
-                ->setPublic(true);
+            $container->register(ConditionEvaluator::class, ConditionEvaluator::class);
         }
 
         // The one validator of the container (translated through the bound
@@ -267,37 +252,31 @@ final class FrameworkDefaults
                 ->setArguments([new Reference(ConditionEvaluator::class), new Reference(ValidatorInterface::class)])
                 // Messages re-rendered without a private value keep the locale.
                 ->setArgument('$messages', (new Definition(ViolationMessages::class))
-                    ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)))
-                ->setPublic(true);
+                    ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         }
 
         // The @api contract every AbstractForm constructor takes; a host that
         // bound its own validator in configure() keeps it.
         if (!$container->has(FormValidatorInterface::class)) {
-            $container->setAlias(FormValidatorInterface::class, FormValidator::class)
-                ->setPublic(true);
+            $container->setAlias(FormValidatorInterface::class, FormValidator::class);
         }
 
         if (!$container->has(InertiaFieldMapper::class)) {
-            $container->register(InertiaFieldMapper::class, InertiaFieldMapper::class)
-                ->setPublic(true);
+            $container->register(InertiaFieldMapper::class, InertiaFieldMapper::class);
         }
 
         if (!$container->has(InertiaRenderer::class)) {
             $container->register(InertiaRenderer::class, InertiaRenderer::class)
-                ->setArguments([new Reference(InertiaFieldMapper::class)])
-                ->setPublic(true);
+                ->setArguments([new Reference(InertiaFieldMapper::class)]);
         }
 
         if (!$container->has(RendererRegistry::class)) {
             $container->register(RendererRegistry::class, RendererRegistry::class)
-                ->setArguments([[new Reference(InertiaRenderer::class)]])
-                ->setPublic(true);
+                ->setArguments([[new Reference(InertiaRenderer::class)]]);
         }
 
         if (!$container->has(FieldSchemaReader::class)) {
-            $container->register(FieldSchemaReader::class, FieldSchemaReader::class)
-                ->setPublic(true);
+            $container->register(FieldSchemaReader::class, FieldSchemaReader::class);
         }
     }
 
@@ -328,16 +307,13 @@ final class FrameworkDefaults
     private static function registerPersistenceDefaults(ContainerBuilder $container): void
     {
         if (!$container->has(EntityTypeRegistryInterface::class)) {
-            $container->register(EntityTypeRegistry::class, EntityTypeRegistry::class)
-                ->setPublic(true);
-            $container->setAlias(EntityTypeRegistryInterface::class, EntityTypeRegistry::class)
-                ->setPublic(true);
+            $container->register(EntityTypeRegistry::class, EntityTypeRegistry::class);
+            $container->setAlias(EntityTypeRegistryInterface::class, EntityTypeRegistry::class);
         }
 
         if (!$container->has(EntityTypeRegistrar::class)) {
             $container->register(EntityTypeRegistrar::class, EntityTypeRegistrar::class)
-                ->setArguments([new Reference(EntityTypeRegistryInterface::class)])
-                ->setPublic(true);
+                ->setArguments([new Reference(EntityTypeRegistryInterface::class)]);
         }
     }
 
@@ -353,17 +329,13 @@ final class FrameworkDefaults
     private static function registerLoggingDefaults(ContainerBuilder $container): void
     {
         if (!$container->has(ActorResolverInterface::class)) {
-            $container->register(NullActorResolver::class, NullActorResolver::class)
-                ->setPublic(true);
-            $container->setAlias(ActorResolverInterface::class, NullActorResolver::class)
-                ->setPublic(true);
+            $container->register(NullActorResolver::class, NullActorResolver::class);
+            $container->setAlias(ActorResolverInterface::class, NullActorResolver::class);
         }
 
         if (!$container->has(OriginResolverInterface::class)) {
-            $container->register(NullOriginResolver::class, NullOriginResolver::class)
-                ->setPublic(true);
-            $container->setAlias(OriginResolverInterface::class, NullOriginResolver::class)
-                ->setPublic(true);
+            $container->register(NullOriginResolver::class, NullOriginResolver::class);
+            $container->setAlias(OriginResolverInterface::class, NullOriginResolver::class);
         }
 
         if (!$container->has(LoggerFactory::class)) {
@@ -374,7 +346,8 @@ final class FrameworkDefaults
                     new Reference(OriginResolverInterface::class),
                     false,
                 ])
-                ->setPublic(true);
+                // A host adapter reads the factory by id to open its channels.
+                ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
     }
 }

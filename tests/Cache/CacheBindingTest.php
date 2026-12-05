@@ -30,6 +30,7 @@ use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 use function file_exists;
 use function sys_get_temp_dir;
 use function uniqid;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal
@@ -69,6 +70,7 @@ final class CacheBindingTest extends TestCase
         $container = new ContainerBuilder();
         $container->register('cache.app', PlainPool::class)->setPublic(true);
         CacheBindings::register($container, $this->directory);
+        PublishForTestPass::publish($container, CacheContract::class, Psr16::class);
         $container->compile();
 
         $contracts = $container->get(CacheContract::class);
@@ -117,6 +119,7 @@ final class CacheBindingTest extends TestCase
         $container = new ContainerBuilder();
         $container->setDefinition('cache.app', (new Definition(ArrayAdapter::class))->setPublic(true));
         CacheBindings::register($container, $this->directory, 'prod');
+        PublishForTestPass::publish($container, 'cache.app', CacheContract::class);
         $container->compile();
 
         $this->assertInstanceOf(ArrayAdapter::class, $container->get('cache.app'));
@@ -127,6 +130,7 @@ final class CacheBindingTest extends TestCase
     {
         $container = new ContainerBuilder();
         CacheBindings::register($container, $this->directory, $environment);
+        PublishForTestPass::publish($container, 'cache.app', AdapterInterface::class, CacheContract::class, Psr16::class);
         $container->compile();
 
         return $container;

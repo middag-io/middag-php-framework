@@ -357,7 +357,7 @@ final readonly class HttpKernelFactory
             ->setFactory([new Reference(self::SESSION_STORAGE_FACTORY_ID), 'createSession'])
             ->setArguments([new Reference(self::REQUEST_STACK_ID), new Reference(self::SESSION_FLASH_BAG_ID), new Reference(self::SESSION_ATTRIBUTE_BAG_ID)])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $container->setAlias(SessionInterface::class, self::SESSION_ID)->setPublic(true);
+        $container->setAlias(SessionInterface::class, self::SESSION_ID);
 
         self::listener($container, 'middag.listener.request_session', RequestSessionListener::class, [new Reference(self::SESSION_ID)]);
         self::listener($container, 'middag.listener.flash_share', FlashShareListener::class, ['%' . self::ERRORS_KEY_PARAMETER . '%']);
@@ -441,7 +441,7 @@ final readonly class HttpKernelFactory
         $container->register(self::REQUEST_STACK_ID, RequestStack::class)
             ->setConfigurator([InertiaFactory::class, 'bindRequestStack'])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $container->setAlias(RequestStack::class, self::REQUEST_STACK_ID)->setPublic(true);
+        $container->setAlias(RequestStack::class, self::REQUEST_STACK_ID);
 
         $container->register(self::CONTROLLER_RESOLVER_ID, LocatorControllerResolver::class)
             ->setArguments([new Reference(ControllerLocatorPass::LOCATOR_ID), null]);
@@ -461,7 +461,7 @@ final readonly class HttpKernelFactory
             ])
             ->addTag('container.hot_path')
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $container->setAlias(HttpKernelInterface::class, self::KERNEL_ID)->setPublic(true);
+        $container->setAlias(HttpKernelInterface::class, self::KERNEL_ID);
     }
 
     /**
@@ -574,14 +574,12 @@ final readonly class HttpKernelFactory
             ->setArguments([
                 new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(TranslationProbeInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            ])
-            ->setPublic(true);
+            ]);
 
         // The bag renders a masked message through the bound translator, as the
         // form engine does, so the 422 and the flash keep the locale.
         $container->register(ValidationErrorBag::class, ValidationErrorBag::class)
-            ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
-            ->setPublic(true);
+            ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
 
         // A subscriber: it declares its own event and priority.
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)

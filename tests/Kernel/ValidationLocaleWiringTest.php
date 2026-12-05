@@ -28,6 +28,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Translation\Loader\ArrayLoader;
 use Symfony\Component\Translation\Translator;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The real container hands the bound translator to every engine that renders a
@@ -81,6 +82,7 @@ final class ValidationLocaleWiringTest extends TestCase
                     ->setFactory([ValidationLocaleWiringTest::class, 'translator'])
                     ->setPublic(true);
                 HttpKernelFactory::register($builder);
+                PublishForTestPass::publish($builder, FormValidator::class, ValidationErrorBag::class, ValidationErrorSerializer::class);
             }
 
             public function platform(): string

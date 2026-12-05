@@ -14,6 +14,7 @@ namespace Middag\Framework\Bus\Worker;
 
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
@@ -40,7 +41,7 @@ final class WorkerServices
         }
 
         $container->register(self::FACTORY_ID, WorkerFactory::class)
-            ->setPublic(true)
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG)
             ->setArguments([
                 new Reference(MessengerDefinitions::EVENT_DISPATCHER),
                 new Reference('messenger.default_bus'),

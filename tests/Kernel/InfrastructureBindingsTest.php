@@ -37,6 +37,7 @@ use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The FW-023 bindings of {@see FrameworkDefaults}: Symfony contracts for the
@@ -53,6 +54,7 @@ final class InfrastructureBindingsTest extends TestCase
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', 'test');
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, PasswordHasherInterface::class, MailerInterface::class, HttpClientInterface::class, Psr18ClientInterface::class, Psr16CacheInterface::class, CacheContract::class, TranslatorInterface::class, TranslationProbeInterface::class, FormValidatorInterface::class);
         $container->compile();
 
         self::assertInstanceOf(NativePasswordHasher::class, $container->get(PasswordHasherInterface::class));
@@ -71,6 +73,7 @@ final class InfrastructureBindingsTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, MailerInterface::class, TransportInterface::class);
         $container->compile();
 
         $mailer = $container->get(MailerInterface::class);
@@ -85,6 +88,7 @@ final class InfrastructureBindingsTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, HttpClientInterface::class);
         $container->compile();
 
         $client = $container->get(HttpClientInterface::class);
@@ -104,6 +108,7 @@ final class InfrastructureBindingsTest extends TestCase
         $prod->setParameter('kernel.cache_dir', $dir);
         $prod->setParameter('kernel.environment', 'prod');
         FrameworkDefaults::register($prod);
+        PublishForTestPass::publish($prod, AdapterInterface::class, 'cache.app', CacheContract::class, Psr16CacheInterface::class);
         $prod->compile();
 
         $pool = $prod->get(AdapterInterface::class);
@@ -116,6 +121,7 @@ final class InfrastructureBindingsTest extends TestCase
         $test = new ContainerBuilder();
         $test->setParameter('kernel.environment', 'test');
         FrameworkDefaults::register($test);
+        PublishForTestPass::publish($test, AdapterInterface::class);
         $test->compile();
         self::assertInstanceOf(ArrayAdapter::class, $test->get(AdapterInterface::class));
 

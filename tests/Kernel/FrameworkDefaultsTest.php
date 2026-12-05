@@ -35,6 +35,7 @@ use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The framework's default bindings: present and public until the container
@@ -58,6 +59,7 @@ final class FrameworkDefaultsTest extends TestCase
         }
 
         KernelPasses::register($container);
+        PublishForTestPass::publish($container, 'messenger.bus.default', FormValidatorInterface::class);
         $container->compile();
 
         self::assertInstanceOf(MessageBusInterface::class, $container->get('messenger.bus.default'), 'the bus is a host entry: the visibility pass publishes it');
@@ -71,6 +73,7 @@ final class FrameworkDefaultsTest extends TestCase
         $container->register(ClockInterface::class, MockClock::class)->setPublic(true);
 
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, ClockInterface::class);
         $container->compile();
 
         self::assertInstanceOf(MockClock::class, $container->get(ClockInterface::class));
@@ -81,6 +84,7 @@ final class FrameworkDefaultsTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, ClockInterface::class, SymfonyClockInterface::class);
         $container->compile();
 
         self::assertSame($container->get(ClockInterface::class), $container->get(SymfonyClockInterface::class));
@@ -112,6 +116,7 @@ final class FrameworkDefaultsTest extends TestCase
 
         FrameworkDefaults::register($container);
         KernelPasses::register($container);
+        PublishForTestPass::publish($container, LoggerInterface::class);
         $container->compile();
 
         self::assertTrue($container->has(LoggerInterface::class), 'the slot warning reads the logger by id');

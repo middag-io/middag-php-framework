@@ -19,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal
@@ -41,6 +42,7 @@ final class HostValidatorOverrideTest extends TestCase
             ->setFactory([self::class, 'hostValidator'])
             ->setPublic(true);
         RequestSerializerDefinitions::register($container);
+        PublishForTestPass::publish($container, 'validator', ValidatorInterface::class);
         $container->compile();
 
         $viaId = $container->get('validator');
@@ -57,6 +59,7 @@ final class HostValidatorOverrideTest extends TestCase
             ->setFactory([self::class, 'hostValidator'])
             ->setPublic(true);
         RequestSerializerDefinitions::register($container);
+        PublishForTestPass::publish($container, 'validator', ValidatorInterface::class);
         $container->compile();
 
         $viaId = $container->get('validator');
