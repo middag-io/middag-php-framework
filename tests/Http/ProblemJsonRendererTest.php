@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Exception\MiddagValidationException;
@@ -21,7 +22,6 @@ use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use LogicException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;

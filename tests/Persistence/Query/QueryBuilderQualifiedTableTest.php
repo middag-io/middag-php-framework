@@ -213,7 +213,7 @@ final class QueryBuilderQualifiedTableTest extends TestCase
     {
         $query = QueryBuilder::on($this->connection, 'writers')
             ->select('writers.name')
-            ->union(QueryBuilder::for('mdl_books')->select('title'))
+            ->union(QueryBuilder::for('books')->select('title'))
             ->orderBy('writers.name', 'desc');
 
         self::assertStringEndsWith('ORDER BY "name" desc', $query->toSql());

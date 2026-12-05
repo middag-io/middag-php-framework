@@ -78,13 +78,14 @@ final class UnnamedIndexNameTest extends TestCase
     {
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
         $adapter = new SqliteSchemaBuilderAdapter(new PdoConnectionAdapter($pdo));
         $adapter->createTable(['name' => 'jobs', 'columns' => self::COLUMNS]);
         foreach (self::INDEXES as $index) {
             $adapter->addIndex('jobs', $index);
         }
 
-        $names = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'jobs' AND name NOT LIKE 'sqlite_%'")?->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        $names = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'jobs' AND name NOT LIKE 'sqlite_%'")?->fetchAll(PDO::FETCH_COLUMN);
         sort($names);
 
         return array_values($names);

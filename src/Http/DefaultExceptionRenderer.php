@@ -16,10 +16,10 @@ use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Response\ErrorEnvelope;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 use Throwable;
 

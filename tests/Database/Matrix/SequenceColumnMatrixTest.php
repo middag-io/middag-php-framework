@@ -87,16 +87,6 @@ final class SequenceColumnMatrixTest extends TestCase
         self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['note']));
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function sqlModes(): iterable
-    {
-        yield 'default sql_mode' => [''];
-
-        yield 'NO_BACKSLASH_ESCAPES' => ['NO_BACKSLASH_ESCAPES'];
-    }
-
     #[Test]
     #[DataProvider('sqlModes')]
     public function aStringDefaultKeepsItsExactValueUnderEverySqlMode(string $extraMode): void
@@ -121,5 +111,15 @@ final class SequenceColumnMatrixTest extends TestCase
         }
 
         self::assertSame(['label' => $value, 'blank' => ''], $row);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sqlModes(): iterable
+    {
+        yield 'default sql_mode' => [''];
+
+        yield 'NO_BACKSLASH_ESCAPES' => ['NO_BACKSLASH_ESCAPES'];
     }
 }

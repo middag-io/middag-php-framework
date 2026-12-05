@@ -13,9 +13,9 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Tooling;
 
 use FilesystemIterator;
+use Normalizer;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
-use Normalizer;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
