@@ -202,18 +202,25 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
 
     /**
      * The index name: the descriptor's, fitted to the engine limit, or
-     * `idx_<table>_<fields>` when it has none (as the SQLite adapter names it).
+     * the name DBAL generates ({@see IndexName::generated()}) when it has none.
      *
      * @param array<string, mixed> $index
      */
     private function indexName(string $tableName, array $index): string
     {
         $explicit = (string) ($index['name'] ?? '');
-        $name = $explicit !== ''
-            ? $explicit
-            : sprintf('idx_%s_%s', $tableName, implode('_', $this->indexFields($index)));
+        if ($explicit === '') {
+            // The name DBAL generates, so one descriptor gets one name on
+            // every adapter.
+            return IndexName::generated(
+                $tableName,
+                $this->indexFields($index),
+                !empty($index['unique']),
+                IndexName::POSTGRESQL_MAX_BYTES,
+            );
+        }
 
-        return IndexName::fit($name, IndexName::MYSQL_MAX_BYTES);
+        return IndexName::fit($explicit, IndexName::MYSQL_MAX_BYTES);
     }
 
     /** @param array<string, mixed> $col */

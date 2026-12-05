@@ -376,7 +376,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         (new SqliteSchemaBuilderAdapter($connection))->addIndex('grows', ['columns' => ['a', 'b']]);
 
         self::assertSame(
-            ['CREATE  INDEX IF NOT EXISTS "idx_grows_a_b" ON "grows" ("a", "b")'],
+            ['CREATE  INDEX IF NOT EXISTS "IDX_C6FF77FDE8B7BE4371BEEFF9" ON "grows" ("a", "b")'],
             $connection->queries,
         );
     }

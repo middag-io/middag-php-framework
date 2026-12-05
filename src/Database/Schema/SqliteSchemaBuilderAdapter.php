@@ -100,14 +100,14 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         // whose index namespace is per-table), but SQLite namespaces indexes per
         // schema, so a bare name reused across tables (e.g. `status`, `userid`)
         // collides — and `CREATE INDEX IF NOT EXISTS` silently no-ops the
-        // duplicate, dropping the second table's index. The auto-generated
-        // fallback is already table-qualified. Mirrors DbalSchemaBuilderAdapter,
+        // duplicate, dropping the second table's index. An unnamed index gets the
+        // name IndexName::generated() computes, the one DBAL gives it. Mirrors DbalSchemaBuilderAdapter,
         // including the 63-byte fit: SQLite has no length limit, but the same
         // descriptor then gets the same index name here and through DBAL.
         $explicit = (string) ($index['name'] ?? '');
         $name = $explicit !== ''
             ? IndexName::qualified($tableName, $explicit, IndexName::POSTGRESQL_MAX_BYTES)
-            : sprintf('idx_%s_%s', $tableName, implode('_', $fields));
+            : IndexName::generated($tableName, $fields, $unique !== '', IndexName::POSTGRESQL_MAX_BYTES);
 
         // An index stored under the full name before names were fitted is the
         // same index: IF NOT EXISTS only checks the fitted name, so skip it

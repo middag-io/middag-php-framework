@@ -575,9 +575,9 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             'indexes' => [['fields' => ['body']]],
         ]);
 
-        self::assertSame('CREATE INDEX `idx_demo_tasks_title_done` ON `demo_tasks` (`title`, `done`)', $connection->queries[0]);
-        self::assertSame('CREATE UNIQUE INDEX `idx_demo_tasks_done` ON `demo_tasks` (`done`)', $connection->queries[1]);
-        self::assertStringContainsString('INDEX `idx_demo_notes_body` (`body`)', $connection->queries[2]);
+        self::assertSame('CREATE INDEX `IDX_70C0A9592B36786B102DE0AB` ON `demo_tasks` (`title`, `done`)', $connection->queries[0]);
+        self::assertSame('CREATE UNIQUE INDEX `UNIQ_70C0A959102DE0AB` ON `demo_tasks` (`done`)', $connection->queries[1]);
+        self::assertStringContainsString('INDEX `IDX_21836A42DBA80BB2` (`body`)', $connection->queries[2]);
     }
 
     #[Test]
