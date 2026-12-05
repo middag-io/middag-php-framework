@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Exception;
 
+use Psr\Log\LogLevel;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Attribute\WithLogLevel;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
@@ -30,6 +32,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  *
  * @api
  */
+#[WithLogLevel(LogLevel::ERROR)]
 abstract class MiddagException extends RuntimeException implements HttpExceptionInterface
 {
     /**
