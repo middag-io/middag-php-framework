@@ -33,10 +33,13 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class InertiaConfiguration
 {
+    /** @var array<string, Closure(): mixed> */
+    public array $sharedProps;
+
     /**
-     * @param null|Closure(string, array<string, mixed>): string $urlGenerator
+     * @param null|Closure(string, array<string, mixed>): string           $urlGenerator
      * @param null|Closure(array<string, mixed>, string, string): Response $htmlBootstrap
-     * @param array<string, Closure(): mixed> $sharedProps
+     * @param array<array-key, mixed>                                      $sharedProps   a closure per prop name
      *
      * @throws InvalidArgumentException when a shared prop is not a closure or has an empty key
      */
@@ -46,12 +49,18 @@ final readonly class InertiaConfiguration
         public ?Closure $urlGenerator = null,
         public ?Closure $htmlBootstrap = null,
         public string $appId = 'app',
-        public array $sharedProps = [],
+        array $sharedProps = [],
     ) {
+        $props = [];
+
         foreach ($sharedProps as $key => $value) {
             if (!is_string($key) || '' === $key || !$value instanceof Closure) {
                 throw new InvalidArgumentException('An Inertia shared prop needs a non-empty string key and a Closure value.');
             }
+
+            $props[$key] = $value;
         }
+
+        $this->sharedProps = $props;
     }
 }
