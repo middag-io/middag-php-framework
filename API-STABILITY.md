@@ -45,7 +45,11 @@ additive change that ships in a MINOR.
 
 ## Process-wide state
 
-The framework keeps process-wide static state: the facade container, the Inertia configuration, the Model resolvers and the host identity (`HostContext`). Two consumers that share one PHP process therefore share these slots. Isolation between them requires each to ship its own namespaced (scoped) copy of the framework.
+The framework keeps process-wide static state only at the points of a closed list (FW-016): the facade container, the Inertia configuration and shared props, the Model resolvers, the host identity (`HostContext`) and a few others, each with a seam to set and reset it. Several products can share one PHP process on a host (Moodle, WordPress), and they share the framework classes:
+
+- **Each product boots its own kernel.** It declares its own facade slot, Model slot (`OwnsModelSlot`) and component context, writes the Inertia state only through `InertiaRequestListener` on the request it serves, and never reads `HostContext`. The unscoped slots serve the standalone runtime, which runs one application per process.
+- **One library version per site.** Every product on a site must run the same versions of the `middag-io/*` libraries and the same minor of the `symfony/*` packages. Namespace-prefixed (scoped) copies are not supported.
+- **A mismatch is reported, not prevented.** `LibraryVersionGuard` compares the Composer metadata of every registered vendor directory and reports a difference through the host adapter's notice channel, which only the site administrator sees. The product keeps running on the loaded classes.
 
 ## Lifecycle
 
