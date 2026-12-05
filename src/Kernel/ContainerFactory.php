@@ -129,10 +129,11 @@ final class ContainerFactory
         ?string $namespace = null,
         string $sourceDirectory = 'src',
     ): SymfonyContainerInterface {
-        $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile(), $this->debug) : null;
+        $classBase = $this->cacheClassBase($projectRoot, $namespace, $sourceDirectory);
+        $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile($classBase), $this->debug) : null;
         $container = $cache?->isFresh() === true
             ? $this->loadDumped($cache->getPath())
-            : $this->compile($cache, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace, $sourceDirectory);
+            : $this->compile($cache, $classBase, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace, $sourceDirectory);
 
         foreach ($this->synthetics as $id => $instance) {
             $container->set($id, $instance);
@@ -233,12 +234,13 @@ final class ContainerFactory
     }
 
     /**
-     * The path of the dumped container: one file per environment and debug
-     * flag, so a `dev` and a `prod` container never share a file.
+     * The path of the dumped container: one file per environment, debug flag
+     * and discovery scope, so a `dev` and a `prod` container, or two products
+     * sharing a cache directory, never share a file.
      */
-    private function cacheFile(): string
+    private function cacheFile(string $classBase): string
     {
-        return sprintf('%s/%s.php', rtrim($this->cacheDirectory, '/'), $this->cacheClassBase());
+        return sprintf('%s/%s.php', rtrim((string) $this->cacheDirectory, '/'), $classBase);
     }
 
     /**
@@ -248,6 +250,7 @@ final class ContainerFactory
      */
     private function compile(
         ?ConfigCacheInterface $cache,
+        string $classBase,
         BootstrapInterface $bootstrap,
         array $syntheticDefinitions,
         ?string $projectRoot,
@@ -292,7 +295,7 @@ final class ContainerFactory
         // The dumped class carries a unique suffix, so a refreshed dump never
         // redeclares a class an earlier boot of this process loaded; the cache
         // file itself only names it.
-        $class = $this->cacheClassBase() . '_' . bin2hex(random_bytes(8));
+        $class = $classBase . '_' . bin2hex(random_bytes(8));
         $dumper = new PhpDumper($container);
         $dumper->setProxyDumper(new LazyServiceDumper());
 
@@ -344,12 +347,18 @@ final class ContainerFactory
         }
     }
 
-    /** The class name base of the dumped container: the environment and the debug flag. */
-    private function cacheClassBase(): string
+    /**
+     * The class name base of the dumped container: the environment, the debug
+     * flag and a hash of the discovery scope (project root, namespace and
+     * source directory).
+     */
+    private function cacheClassBase(?string $projectRoot, ?string $namespace, string $sourceDirectory): string
     {
         $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
+        $root = $projectRoot === null ? '' : (realpath($projectRoot) ?: $projectRoot);
+        $scope = substr(hash('sha256', implode("\0", [$root, $namespace ?? '', trim($sourceDirectory, '/')])), 0, 16);
 
-        return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '');
+        return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '') . '_' . $scope;
     }
 
     /**

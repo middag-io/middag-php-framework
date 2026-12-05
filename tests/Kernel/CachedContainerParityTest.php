@@ -31,6 +31,7 @@ use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\LoudGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
+use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -58,10 +59,15 @@ final class CachedContainerParityTest extends TestCase
 
     private const string NAMESPACE = 'Middag\Framework\Tests\Fixture\PrivateDefaults\src';
 
+    private const string OTHER_ROOT = __DIR__ . '/../Fixture/DiscoveryClasses';
+
+    private const string OTHER_NAMESPACE = 'Middag\Framework\Tests\Fixture\DiscoveryClasses\classes';
+
     protected function tearDown(): void
     {
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
     }
 
     #[Test]
@@ -192,14 +198,41 @@ final class CachedContainerParityTest extends TestCase
         $first = (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, [], self::ROOT, self::NAMESPACE);
         (new ContainerFactory(cacheDirectory: $directory, debug: true))->build($bootstrap, [], self::ROOT, self::NAMESPACE);
 
-        self::assertFileExists($directory . '/MiddagContainer' . $environment . '.php');
-        self::assertFileExists($directory . '/MiddagContainer' . $environment . 'Debug.php');
+        self::assertCount(1, $this->cacheFiles($directory, 'MiddagContainer' . $environment), 'one cache file without debug');
+        self::assertCount(1, $this->cacheFiles($directory, 'MiddagContainer' . $environment . 'Debug'), 'one cache file with debug');
         self::assertSame(2, $bootstrap->configured, 'one compile per environment and debug flag');
 
         $again = (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, [], self::ROOT, self::NAMESPACE);
 
         self::assertSame(2, $bootstrap->configured, 'a boot that loads the dumped class does not compile');
         self::assertSame($first::class, $again::class);
+
+        AbstractFacade::setFacadeContainer(null);
+        (new Filesystem())->remove($directory);
+    }
+
+    #[Test]
+    public function twoProjectsSharingACacheDirectoryNeverLoadEachOthersContainer(): void
+    {
+        $directory = $this->cacheDirectory();
+        $bootstrap = $this->bootstrap();
+
+        $a = (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, [], self::ROOT, self::NAMESPACE);
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+        $b = (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, [], self::OTHER_ROOT, self::OTHER_NAMESPACE, 'classes');
+
+        self::assertSame(2, $bootstrap->configured, 'the second project compiles its own container');
+        self::assertNotSame($a::class, $b::class);
+
+        $environment = ucfirst(Environment::getEnvironment());
+        self::assertCount(2, $this->cacheFiles($directory, 'MiddagContainer' . $environment));
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+
+        $again = (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, [], self::OTHER_ROOT, self::OTHER_NAMESPACE, 'classes/');
+        self::assertSame(2, $bootstrap->configured, 'the same scope loads its own dump');
+        self::assertSame($b::class, $again::class);
 
         AbstractFacade::setFacadeContainer(null);
         (new Filesystem())->remove($directory);
@@ -229,6 +262,17 @@ final class CachedContainerParityTest extends TestCase
 
         $factory->reset();
         (new Filesystem())->remove($directory);
+    }
+
+    /**
+     * @return list<string> the cache files (not the dumped classes) of one base
+     */
+    private function cacheFiles(string $directory, string $base): array
+    {
+        return array_values(array_filter(
+            glob($directory . '/' . $base . '_*.php') ?: [],
+            static fn (string $file): bool => preg_match('/^' . preg_quote($base, '/') . '_[0-9a-f]{16}\.php$/', basename($file)) === 1,
+        ));
     }
 
     private function cacheDirectory(): string
