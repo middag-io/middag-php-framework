@@ -15,20 +15,20 @@ namespace Middag\Framework\Kernel;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 
 /**
- * A static slot where the host bootstrap stores its
+ * A static slot where the standalone composition stores its
  * {@see HostComponentContextInterface}.
  *
- * The bootstrap calls {@see self::set()} once; {@see self::get()} returns what
- * it stored, or null when nothing was stored. No library reads this slot: the
- * neutral bridge between the adapters is {@see HostComponentContextInterface},
- * which adapters receive by injection. The slot only keeps the value for host
- * code that has no container at hand.
+ * The slot serves the standalone runtime only, where one application runs per
+ * process: the composition calls {@see self::set()} once and {@see self::get()}
+ * returns what it stored, or null. No library reads it: the neutral bridge
+ * between the adapters is {@see HostComponentContextInterface}, received by
+ * injection.
  *
- * It is one global slot per process. When several host components built on
- * these libraries share a process (several WordPress plugins in one request),
- * each would call {@see self::set()} and the last write wins, so such
- * components must not read the slot: each injects its own
- * {@see HostComponentContextInterface} through its own container.
+ * On a host (Moodle, WordPress) every product boots its own kernel, and several
+ * products can share one request. A host product never reads this slot and
+ * never writes it: it injects its own {@see HostComponentContextInterface}
+ * through its own container, and a static host entry point takes the context
+ * from the container of the product's own kernel.
  *
  * @api
  */
