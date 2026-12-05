@@ -37,7 +37,7 @@ use Throwable;
  * queue) store a command as plain primitives: no reflection, no PHP
  * serialize(), no class named by the row other than a {@see CommandInterface}.
  *
- * This is the deliberate exception S10 of FW-008 to Symfony's own
+ * This is a deliberate exception to Symfony's own
  * {@see Serializer}, which instantiates the class named by the `type` header
  * and every `X-Message-Stamp-*` class.
  *
