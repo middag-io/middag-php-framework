@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Exception;
 
+use Psr\Log\LogLevel;
+use Symfony\Component\HttpKernel\Attribute\WithLogLevel;
 use Throwable;
 
 /**
@@ -31,6 +33,7 @@ use Throwable;
  *
  * @api
  */
+#[WithLogLevel(LogLevel::NOTICE)]
 class MiddagAuthenticationException extends MiddagException
 {
     public function __construct(

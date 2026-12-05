@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Exception;
 
+use Psr\Log\LogLevel;
+use Symfony\Component\HttpKernel\Attribute\WithLogLevel;
+
 /**
  * The request carries no CSRF token, or one that does not validate, or comes
  * from another origin.
@@ -22,6 +25,7 @@ namespace Middag\Framework\Exception;
  *
  * @api
  */
+#[WithLogLevel(LogLevel::WARNING)]
 final class MiddagCsrfTokenMismatchException extends MiddagAuthorizationException
 {
     /** The `error` code of the envelope, a row of the one code table. */

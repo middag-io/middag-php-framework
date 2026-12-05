@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Exception;
 
+use Psr\Log\LogLevel;
+use Symfony\Component\HttpKernel\Attribute\WithLogLevel;
+
 /**
  * Domain rule violated or business invariant broken.
  *
@@ -20,6 +23,7 @@ namespace Middag\Framework\Exception;
  *
  * @api
  */
+#[WithLogLevel(LogLevel::INFO)]
 class MiddagDomainException extends MiddagException
 {
     public function getStatusCode(): int

@@ -226,9 +226,9 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | Single root; each subclass fixes its status | `tests/Exception/ExceptionHierarchyTest` | coded |
 | Every exception class declared in `src/` extends the root | `tests/Architecture/ExceptionRootTest` | coded |
 | The root implements `HttpExceptionInterface`; `getHeaders()` default; `getErrorCode()` default | `tests/Exception/MiddagExceptionHttpContractTest` | implemented |
-| Code table: 5xx always `server_error`, 404, 405, 401, 403, 422, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | planned |
-| Problem `type` is `urn:middag:error:<code>` and differs only for a declaring class | `tests/Exception/ErrorCodeTest` (`problemType`) | planned |
-| Every concrete subclass declares a log level; 5xx never below `error`; no `#[WithHttpStatus]` on a subclass | `tests/Architecture/ExceptionLogLevelTest` | planned |
+| Code table: 5xx always `server_error`, 404, 405, 401, 403, 422, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | implemented |
+| Problem `type` is `urn:middag:error:<code>` and differs only for a declaring class | `tests/Exception/ErrorCodeTest` (`problemType`) | implemented |
+| Every concrete subclass declares a log level; 5xx never below `error`; no `#[WithHttpStatus]` on a subclass | `tests/Architecture/ExceptionLogLevelTest` | implemented |
 | Status precedence: mapping, own status, `#[WithHttpStatus]` on a foreign class, 500; `MiddagException` with status 409 is 409, `#[WithHttpStatus(418)]` is 418, a `RequestExceptionInterface` is 400, a 5xx is logged once; a mapping entry of the host decides before a framework default; a foreign exception with neither mapping nor attribute is a 500 with no headers | `tests/Http/EventListener/ErrorStatusPrecedenceTest` | implemented |
 | In every composition the `ErrorListener` logger is `FailSafeLogger(RedactingLogger(inner))`: a 5xx with `password` and `token` in its context reaches the test logger redacted, and the trace has no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest` | implemented |
 | One log line per failure; level from mapping, then attribute, then default; a failing logger does not change the response | `tests/Http/EventListener/ErrorListenerLoggingTest` | implemented |
@@ -242,7 +242,7 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | Wrapped foreign exception shows the status text, not its message | `tests/Http/EventListener/ErrorStatusPrecedenceTest` (`aWrappedExceptionShowsTheStatusTextNotItsMessage`) | implemented |
 | problem+json by `Accept`, with `violations` (`propertyPath`, `title`) and the `code` member on a 422; the JSON envelope keeps `errors`; Inertia never gets JSON; `$isJson` is the detection of FW-020 | `tests/Http/ProblemJsonRendererTest` | implemented |
 | CSRF failure is 403 `csrf_token_mismatch` | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | implemented |
-| Fatal-error response uses the envelope, `server_error` and `reference` | `tests/Http/FatalErrorHandlerTest` (new case `fatalResponseUsesTheEnvelope`) | planned |
+| Fatal-error response uses the envelope, `server_error` and `reference` | `tests/Http/FatalErrorHandlerTest` (new case `fatalResponseUsesTheEnvelope`) | implemented |
 
 ## Consumer impact
 
