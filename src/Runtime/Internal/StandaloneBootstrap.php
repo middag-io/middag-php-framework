@@ -54,6 +54,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
+use Symfony\Component\Messenger\Command\SetupTransportsCommand;
+use Symfony\Component\Messenger\Command\StatsCommand;
+use Symfony\Component\Messenger\Command\StopWorkersCommand;
 use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\RouteCollection;
@@ -302,6 +305,19 @@ final class StandaloneBootstrap implements BootstrapInterface
     private function registerConsole(ContainerBuilder $builder): void
     {
         $builder->registerForAutoconfiguration(Command::class)->addTag('console.command');
+
+        // The Messenger commands FW-008 does not define, under FrameworkBundle's
+        // ids, which MessengerPass fills with the transport names.
+        $receivers = new Reference(MessengerDefinitions::RECEIVER_LOCATOR);
+        $builder->register('console.command.messenger_setup_transports', SetupTransportsCommand::class)
+            ->setArguments([$receivers, []])
+            ->addTag('console.command');
+        $builder->register('console.command.messenger_stats', StatsCommand::class)
+            ->setArguments([$receivers, []])
+            ->addTag('console.command');
+        $builder->register('console.command.messenger_stop_workers', StopWorkersCommand::class)
+            ->setArguments([new Reference(CacheBindings::SERVICE_ID)])
+            ->addTag('console.command');
 
         // Between the facade swap (-8) and the visibility pass (-16), so the
         // loader exists and is tagged before it is published.
