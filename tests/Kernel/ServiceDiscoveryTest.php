@@ -52,6 +52,7 @@ use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ReportInterface;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\StripeGatewayService;
 use Middag\Framework\Tests\Fixture\DiscoveryUnwirable\src\MailerService;
 use Middag\Framework\Tests\Fixture\DiscoveryUnwirableExcluded\src\MailerService as ExcludedMailerService;
+use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -102,6 +103,8 @@ final class ServiceDiscoveryTest extends TestCase
 
     protected function tearDown(): void
     {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
         putenv($this->middagEnv === false ? 'MIDDAG_ENV' : 'MIDDAG_ENV=' . $this->middagEnv);
         putenv($this->appEnv === false ? 'APP_ENV' : 'APP_ENV=' . $this->appEnv);
         AbstractFacade::clearResolvedInstances();
@@ -280,7 +283,10 @@ final class ServiceDiscoveryTest extends TestCase
     #[Test]
     public function buildPassesTheSourceDirectory(): void
     {
-        $container = (new ContainerFactory())->build($this->bootstrap(), [], self::CLASSES, sourceDirectory: 'classes');
+        $bootstrap = $this->bootstrap(static function (ContainerBuilder $builder): void {
+            PublishForTestPass::publish($builder, GadgetService::class);
+        });
+        $container = (new ContainerFactory())->build($bootstrap, [], self::CLASSES, sourceDirectory: 'classes');
 
         self::assertInstanceOf(GadgetService::class, $container->get(GadgetService::class));
         self::assertSame(self::CLASSES_NS . '\\', ServiceDiscovery::namespaceFromComposer(self::CLASSES, 'classes'));
