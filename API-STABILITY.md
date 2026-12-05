@@ -514,6 +514,15 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Translation\StandaloneTranslator`
 - `Middag\Framework\Translation\TranslationProbeInterface`
 
+`ViolationKeyMap` is a private service of the container under its class name.
+Its constructor takes the error-code table
+(`array $codeRefinements = ViolationKeyMap::DEFAULT_CODE_REFINEMENTS`, the
+public constant of the default table); a host binds its own instance under the
+id, or an alias of it, to change the keys.
+`FormRequestValueResolver::__construct()` takes the key map as its second
+argument, and `AbstractFormRequest::useValidator()` takes it after the
+validator.
+
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
 `TranslationProbeInterface::has()` answers whether the catalogue holds the id;
 `ValidationErrorSerializer` asks it before using a translation and falls back
