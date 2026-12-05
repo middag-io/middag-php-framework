@@ -419,6 +419,92 @@ final class AbstractFormRequestTest extends TestCase
         self::assertSame(['either' => ['a' => 'x']], $form->validated());
     }
 
+    /**
+     * Only the branch of a `When` that ran contributes keys: a key declared only
+     * by the inactive branch was never validated, so it never comes back.
+     */
+    #[Test]
+    public function aKeyDeclaredOnlyByTheInactiveWhenBranchNeverComesBack(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['name' => 'x', 'role' => 'admin']]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'])], allowExtraFields: true)],
+                otherwise: [new Assert\Collection(['name' => new Assert\NotBlank()], allowExtraFields: true)],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['name' => 'x']], $form->validated());
+    }
+
+    /**
+     * A `When` whose active branch declares no collection hands back none of the
+     * keys its other branch declares: the declared shape did not run.
+     */
+    #[Test]
+    public function aFalseWhenWithoutOtherwiseKeepsNoKeyOfItsCollection(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['role' => 'admin', 'junk' => '1']]),
+            ['f' => new Assert\When(
+                expression: 'false',
+                constraints: [new Assert\Collection(['role' => new Assert\Choice(choices: ['user'])], allowExtraFields: true)],
+            )],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => []], $form->validated());
+    }
+
+    /**
+     * The branch is decided per value: under `All`, each element keeps the keys
+     * of the branch its own condition chose.
+     */
+    #[Test]
+    public function eachElementKeepsTheKeysOfTheWhenBranchThatRanForIt(): void
+    {
+        $collection = static fn (array $fields): Assert\Collection => new Assert\Collection($fields, allowExtraFields: true);
+        $form = new FixtureFormRequest(
+            $this->request(['items' => [
+                ['kind' => 'a', 'a' => '1', 'b' => '2'],
+                ['kind' => 'b', 'a' => '1', 'b' => '2'],
+            ]]),
+            ['items' => new Assert\All([new Assert\When(
+                expression: 'value["kind"] == "a"',
+                constraints: [$collection(['kind' => new Assert\NotBlank(), 'a' => new Assert\NotBlank()])],
+                otherwise: [$collection(['kind' => new Assert\NotBlank(), 'b' => new Assert\NotBlank()])],
+            )])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['items' => [['kind' => 'a', 'a' => '1'], ['kind' => 'b', 'b' => '2']]], $form->validated());
+    }
+
+    /**
+     * An `AtLeastOneOf` alternative that failed validated nothing, so the keys
+     * only it declares never come back, even when another alternative passed.
+     */
+    #[Test]
+    public function aKeyDeclaredOnlyByAFailedAlternativeNeverComesBack(): void
+    {
+        $form = new FixtureFormRequest(
+            $this->request(['f' => ['name' => 'x', 'role' => 'admin']]),
+            ['f' => new Assert\AtLeastOneOf([
+                new Assert\Collection(['role' => new Assert\Choice(choices: ['user'])], allowExtraFields: true),
+                new Assert\Collection(['name' => new Assert\NotBlank()], allowExtraFields: true),
+            ])],
+        );
+
+        $form->validate();
+
+        self::assertSame(['f' => ['name' => 'x']], $form->validated());
+    }
+
     #[Test]
     public function aFieldSentInTheQueryStringButNotDeclaredIsNotValidated(): void
     {
