@@ -15,7 +15,6 @@ namespace Middag\Framework\Http\Security\Conformance;
 use ArrayObject;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Http\Attribute\Auth;
-use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\Framework\Http\Security\AccessDefault;
@@ -203,7 +202,8 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
     /**
      * The kernel the order clauses drive. The default composes a Symfony
      * `HttpKernel` with {@see RouteAccessListener} over `$gate` at priority 128
-     * on `kernel.controller`.
+     * on `kernel.controller`, with {@see self::authenticator()} as the
+     * listener's authenticator.
      *
      * A host adapter overrides it to return the kernel it composes itself.
      * That kernel must decide access with the ports this fixture returns, so
@@ -214,19 +214,17 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
      * kit's action and asks for JSON; the kernel is handled with
      * `$catch = false`, so a refusal reaches the kit as the thrown exception.
      *
-     * @param AccessGate                      $gate          the gate built from this fixture's ports
-     * @param AuthenticatorInterface          $authenticator the authenticator of `$gate`
-     * @param callable(ControllerEvent): void $middleware    the stand-in for the route middleware
-     * @param ValueResolverInterface          $resolver      the instrumented resolver of the action's argument
+     * @param AccessGate                      $gate       the gate built from this fixture's ports
+     * @param callable(ControllerEvent): void $middleware the stand-in for the route middleware
+     * @param ValueResolverInterface          $resolver   the instrumented resolver of the action's argument
      */
     protected function createKernel(
         AccessGate $gate,
-        AuthenticatorInterface $authenticator,
         callable $middleware,
         ValueResolverInterface $resolver,
     ): HttpKernelInterface {
         $dispatcher = new EventDispatcher();
-        $dispatcher->addListener(KernelEvents::CONTROLLER, new RouteAccessListener($gate, new AccessRequirementReader(), $authenticator), 128);
+        $dispatcher->addListener(KernelEvents::CONTROLLER, new RouteAccessListener($gate, new AccessRequirementReader(), $this->authenticator()), 128);
         $dispatcher->addListener(KernelEvents::CONTROLLER, $middleware, 64);
 
         return new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver(null, [$resolver]));
@@ -296,7 +294,7 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
             return new Response($probe);
         });
 
-        $kernel = $this->createKernel($gate, $authenticator, $middleware, $resolver);
+        $kernel = $this->createKernel($gate, $middleware, $resolver);
 
         $code = null;
 
