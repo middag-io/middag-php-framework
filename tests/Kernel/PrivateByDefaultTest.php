@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel;
 
+use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\ResponseEmitterInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
@@ -23,6 +25,7 @@ use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\AnonymousAuthenticator;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\Greeting;
@@ -42,6 +45,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\RequestContext;
@@ -75,13 +79,13 @@ final class PrivateByDefaultTest extends TestCase
      * @var list<string>
      */
     private const array PUBLIC_IDS = [
-        'Middag\Framework\Bus\Schedule\RecurringCommandCatalog',
-        'Middag\Framework\Http\Contract\ResponseEmitterInterface',
+        RecurringCommandCatalog::class,
+        ResponseEmitterInterface::class,
         HookManagerInterface::class,
-        'Middag\Framework\Logging\LoggerFactory',
+        LoggerFactory::class,
         GreetingInterface::class,
         ProbeController::class,
-        'Symfony\Component\HttpFoundation\RequestStack',
+        RequestStack::class,
         HttpKernelInterface::class,
         'event_dispatcher',
         'http_kernel',
