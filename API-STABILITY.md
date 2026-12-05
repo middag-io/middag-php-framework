@@ -1327,7 +1327,11 @@ the controller lifecycle, argument coercion or DTO validation: an anonymous
 caller gets a 401, not a 422. Tests:
 `tests/Http/KernelListenerOrderTest::gateThenMiddlewareThenArguments`,
 `tests/Http/KernelListenerOrderTest::anAnonymousCallerGets401NotAValidationError`
-and the conformance test `tests/Conformance/AccessInvariantTest`.
+and the conformance test `tests/Conformance/AccessInvariantTest`. A host
+adapter runs the same kit against its own kernel by overriding
+`AccessInvariantConformanceTestCase::createKernel(AccessGate $gate,
+AuthenticatorInterface $authenticator, callable $middleware,
+ValueResolverInterface $resolver): HttpKernelInterface` (FW-024).
 
 How a refusal is answered: an Inertia visit gets a 409 with `X-Inertia-Location`
 set to the login URL; a client that expects JSON gets a 401 with
