@@ -38,10 +38,82 @@ We did not reinvent the wheel. Under the hood it is Symfony (dependency injectio
 Requires PHP `^8.3` (8.3, 8.4, 8.5 and 8.6) and the `intl`, `json`, `mbstring` and `pdo` extensions; `curl` is recommended for the HTTP client. Every Symfony component it depends on is required as `^7.4 || ^8.1`: PHP 8.3 resolves Symfony 7.4, PHP 8.4, 8.5 and 8.6 can resolve 8.x. Runs standalone or behind a host adapter.
 
 ```bash
-composer require middag-io/framework
+composer require "middag-io/framework:^2.0@RC"
 ```
 
+While `2.0` is a release candidate, the `@RC` flag (or `"minimum-stability": "rc"` in your `composer.json`) is needed, because the framework and `middag-io/ui` are published as release candidates.
+
 ## Quick start
+
+A runnable hello world: three files, one command. CI runs exactly these blocks (the `readme-hello-world` job), so they stay correct.
+
+<!-- readme-hello-world: composer.json -->
+```json
+{
+    "require": {
+        "middag-io/framework": "^2.0@RC"
+    },
+    "minimum-stability": "rc",
+    "prefer-stable": true,
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    }
+}
+```
+
+<!-- readme-hello-world: src/HelloController.php -->
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
+final class HelloController
+{
+    #[Route('/', name: 'hello', methods: ['GET'])]
+    public function __invoke(): Response
+    {
+        return new Response('Hello, world!');
+    }
+}
+```
+
+<!-- readme-hello-world: public/index.php -->
+```php
+<?php
+
+declare(strict_types=1);
+
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Runtime\NoAuthenticator;
+use Middag\Framework\Runtime\StandaloneApp;
+use Symfony\Component\HttpFoundation\Request;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+StandaloneApp::create(
+    projectDir: dirname(__DIR__),
+    debug: true,
+    authenticator: NoAuthenticator::None,
+    accessDefault: AccessDefault::Public,
+)->run(Request::createFromGlobals());
+```
+
+```bash
+composer install
+php -S 127.0.0.1:8000 public/index.php
+curl http://127.0.0.1:8000/   # Hello, world!
+```
+
+`StandaloneApp::create()` takes typed named options and nothing else: `debug`, `authenticator` and `accessDefault` have no default, and `NoAuthenticator::None` is the only way to run without login. Discovery registers every class under `src/`, the routes come from `#[Route]`, and the composition adds the session, CSRF on every unsafe request, security headers, a rate limit of 120 requests per minute per client, and an error page with no detail outside debug. In production, pass `debug: false` and `trustedHosts` (required then), and `trustedProxies` when a proxy sits in front. The whole path, with an authenticator, modules, the console and a queue, is in [the standalone tutorial](docs/standalone.md); `tests/Fixtures/App` is a complete example application.
+
+### A controller with your domain
 
 A controller that loads your domain and renders an Inertia page: a route declared with Symfony's `#[Route]` attribute, a domain service injected by the container, and not a single host API in sight.
 
@@ -69,52 +141,7 @@ final class CourseController extends AbstractController
 
 `CourseCatalog` is your service and `index()` stays plain PHP, so the domain it calls runs unchanged standalone, inside Moodle, or inside WordPress. On a host, the controller itself extends the adapter's base controller instead of `AbstractController`; the method body does not change.
 
-The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). Coming from `2.0.0-rc.9`, some URLs change: a class prefix with an empty method path is `/api`, no longer `/api/`; an invokable class with only a class-level `#[Route]` now gets a route; the class's `methods`, `host` and `schemes` now apply to its routes; a parameter default makes its placeholder optional; repeated unnamed `#[Route]` on one method each register (`_1`, `_2`). See [Route changes](API-STABILITY.md#route-changes-from-200-rc9). A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). A `condition` sees `request`, `context` and `params` as in Symfony and needs `symfony/expression-language` (`composer require symfony/expression-language`); without it the route fails when it loads. A host adapter builds the loader for you and decides which environment it passes. A standalone app calls it while it configures the container, so the controller is registered as a service before the container is compiled:
-
-```php
-use Middag\Framework\Http\Contract\ResponseEmitterInterface;
-use Middag\Framework\Http\Routing\RouteLoader;
-use Middag\Framework\Kernel\ContainerFactory;
-use Middag\Framework\Kernel\Contract\BootstrapInterface;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\Routing\RouteCollection;
-
-final class AppBootstrap implements BootstrapInterface
-{
-    public RouteCollection $routes;
-
-    public function configure(ContainerBuilder $builder): void
-    {
-        $builder->autowire(CourseCatalog::class)->setPublic(true);
-
-        // Reads #[Route] and registers the controller as an autowired service;
-        // an unknown or abstract class throws an InvalidArgumentException.
-        // RouteLoader::discoverRoutes() scans whole directories instead.
-        // The env ('dev', 'test' or 'prod') selects the #[Route(env: ...)] routes.
-        $this->routes = new RouteCollection();
-        (new RouteLoader(env: 'prod'))->loadRoutes($this->routes, $builder, CourseController::class);
-
-        // The kernel matches this collection; it is handed over after the build.
-        $builder->register(RouteCollection::class, RouteCollection::class)->setSynthetic(true)->setPublic(true);
-    }
-
-    // platform(), getProjectRoot() and getOptions() omitted.
-}
-
-$bootstrap = new AppBootstrap();
-$container = (new ContainerFactory())->build($bootstrap);
-$container->set(RouteCollection::class, $bootstrap->routes);
-
-// The entry point builds the request once, the only place that reads the PHP globals.
-$request = Request::createFromGlobals();
-$kernel = $container->get(HttpKernelInterface::class); // Symfony's HttpKernel, registered by the framework
-$response = $kernel->handle($request);
-
-$container->get(ResponseEmitterInterface::class)->emit($response);
-$kernel->terminate($request, $response);
-```
+The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). Coming from `2.0.0-rc.9`, some URLs change: a class prefix with an empty method path is `/api`, no longer `/api/`; an invokable class with only a class-level `#[Route]` now gets a route; the class's `methods`, `host` and `schemes` now apply to its routes; a parameter default makes its placeholder optional; repeated unnamed `#[Route]` on one method each register (`_1`, `_2`). See [Route changes](API-STABILITY.md#route-changes-from-200-rc9). A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). A `condition` sees `request`, `context` and `params` as in Symfony and needs `symfony/expression-language` (`composer require symfony/expression-language`); without it the route fails when it loads. A host adapter builds the loader for you and decides which environment it passes. The standalone composition loads the routes of every controller its discovery registered.
 
 The kernel is Symfony's `HttpKernel`, and the framework's own pieces are listeners on its events: the access gate, route middleware, CORS, Inertia, the error renderer. [`docs/request-lifecycle.md`](docs/request-lifecycle.md) lists the events in order and where each piece runs. A PSR-15 pipeline can sit in front of it through `Http\Psr15\Psr15RequestHandler`.
 
