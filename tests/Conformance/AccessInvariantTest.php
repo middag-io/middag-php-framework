@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase;
+use Middag\Framework\Tests\Http\Support\StatelessProbeVerifier;
 use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
@@ -24,4 +25,13 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 final class AccessInvariantTest extends AccessInvariantConformanceTestCase
 {
     use StandaloneAccessPorts;
+
+    /**
+     * A verifier whose stateless hook refuses, standing for a host hook given a
+     * request without its own credential.
+     */
+    protected function hostCsrfVerifier(): StatelessProbeVerifier
+    {
+        return new StatelessProbeVerifier(false);
+    }
 }
