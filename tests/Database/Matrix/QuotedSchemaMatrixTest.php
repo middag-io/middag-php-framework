@@ -197,6 +197,18 @@ final class QuotedSchemaMatrixTest extends TestCase
         self::assertFalse($adapter->tableExists($table));
     }
 
+    #[Test]
+    public function anIndexIsFoundOnTheColumnCaseTheEngineKeeps(): void
+    {
+        self::assertTrue($this->ddl->indexExistsOnColumns(self::TABLE, ['createdAt', 'order']));
+
+        $caseKept = MatrixConnection::driver() === 'pgsql';
+
+        // Same rule as columnExists(): exact on PostgreSQL, folded elsewhere.
+        self::assertSame(!$caseKept, $this->ddl->columnExists(self::TABLE, 'createdat'));
+        self::assertSame(!$caseKept, $this->ddl->indexExistsOnColumns(self::TABLE, ['createdat', 'order']));
+    }
+
     private function rows(): QueryBuilder
     {
         return QueryBuilder::on($this->connection, self::TABLE);
