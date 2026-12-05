@@ -21,6 +21,7 @@ use Middag\Framework\Translation\MessageWithDefault;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use LogicException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -105,6 +106,30 @@ final class ProblemJsonRendererTest extends TestCase
         $problem = $this->decode($this->handle($failure, ['HTTP_ACCEPT' => self::PROBLEM]));
 
         self::assertSame([['propertyPath' => 'title', 'title' => 'This value should not be blank.']], $problem['violations']);
+    }
+
+    #[Test]
+    public function aWrappedViolationListNeverLeaksThePostedValueIntoTheProblem(): void
+    {
+        $violations = new ConstraintViolationList([
+            new ConstraintViolation(
+                'The value "hunter2" is not valid.',
+                'The value {{ value }} is not valid.',
+                ['{{ value }}' => '"hunter2"'],
+                null,
+                'config',
+                'hunter2',
+            ),
+        ]);
+        // A chain the listener does not convert: the validation failure is not
+        // the direct previous of the HTTP exception.
+        $failure = new HttpException(422, 'Invalid input', new LogicException('wrap', 0, new ValidationFailedException(null, $violations)));
+
+        $response = $this->handle($failure, ['HTTP_ACCEPT' => self::PROBLEM]);
+
+        self::assertSame(422, $response->getStatusCode());
+        self::assertStringNotContainsString('hunter2', (string) $response->getContent());
+        self::assertCount(1, $this->decode($response)['violations']);
     }
 
     #[Test]
