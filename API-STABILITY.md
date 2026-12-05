@@ -286,9 +286,12 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\HttpKernelFactory`
 - `Middag\Framework\Http\Inertia\DeferProp`
 - `Middag\Framework\Http\Inertia\InertiaAdapter`
+- `Middag\Framework\Http\Inertia\InertiaConfiguration`
 - `Middag\Framework\Http\Inertia\InertiaFactory`
 - `Middag\Framework\Http\Inertia\InertiaManager`
+- `Middag\Framework\Http\Inertia\InertiaRequestListener`
 - `Middag\Framework\Http\Inertia\InertiaResponse`
+- `Middag\Framework\Http\Inertia\InertiaSharedPropsResetter`
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
@@ -369,6 +372,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\LoaderInterface`
 - `Middag\Framework\Kernel\Contract\MaintenanceGateInterface`
 - `Middag\Framework\Kernel\Contract\ModuleInterface`
+- `Middag\Framework\Kernel\EventListener\HttpResetServicesListener`
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
 - `Middag\Framework\Kernel\Facade\FacadeSwapPass`
 - `Middag\Framework\Kernel\Facade\HookFacade`

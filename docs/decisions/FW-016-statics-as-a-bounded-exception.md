@@ -184,7 +184,7 @@ Symfony is not static-free either: `Request` keeps the trusted proxies, hosts an
 | The Inertia shared props flush | `tests/Http/Inertia/InertiaManagerTest` (`flushClearsAllPreviouslySharedProps`) | coded |
 | The Inertia adapter, factory and version manager have a public `reset()` that restores their defaults | `tests/Http/Inertia/InertiaStaticConfigResetTest` | coded |
 | `terminate()` dispatches `kernel.terminate` once per request | `tests/Http/KernelTerminateTest` (FW-001) | planned |
-| Shared props do not leak into the next request: the resetter flushes them and the terminate listener runs it after the other terminate listeners | `tests/Http/Inertia/InertiaSharedPropsResetTest`, `tests/Kernel/EventListener/HttpResetServicesListenerTest` | planned |
+| Shared props do not leak into the next request: the resetter flushes them and the terminate listener runs it after the other terminate listeners | `tests/Http/Inertia/InertiaSharedPropsResetTest`, `tests/Kernel/EventListener/HttpResetServicesListenerTest` | coded |
 | Two product Model bases keep separate connection, cast container, cast cache, dispatcher, global scopes, listeners and mute counter (methods `scopesAndListenersStayPerSlot`, `counterIsPerSlot`, `resetSlotClearsEveryMember`); the default slot is untouched | `tests/Persistence/ModelSlotTest` | coded |
 | The Model event dispatcher seam: set, unset, `resetSlot()` clears all seven members, `setCastResolver()` clears the cast cache | `tests/Persistence/ModelEventDispatcherSlotTest` | coded |
 | A container-built cast is cached per class name and built once | `tests/Persistence/ModelCustomCastTest` (`containerBuiltCastIsCachedPerFqcnAndBuiltOnce`) | coded |

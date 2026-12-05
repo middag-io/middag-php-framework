@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel;
 
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
@@ -33,6 +34,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainer
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\LazyProxy\Instantiator\LazyServiceInstantiator;
 use Symfony\Component\DependencyInjection\LazyProxy\PhpDumper\LazyServiceDumper;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 
 /**
@@ -206,7 +208,14 @@ final class ContainerFactory
      */
     public function reset(): void
     {
-        InertiaFactory::bindRequestStack(null);
+        // Unbind the Inertia request stack only when it is this container's.
+        if ($this->container?->initialized(HttpKernelFactory::REQUEST_STACK_ID) === true) {
+            $stack = $this->container->get(HttpKernelFactory::REQUEST_STACK_ID);
+
+            if ($stack instanceof RequestStack && InertiaFactory::isBound($stack)) {
+                InertiaFactory::bindRequestStack(null);
+            }
+        }
 
         // Unset the slot only when it still holds this container's dispatcher.
         if ($this->container?->has(EventDispatcherRegistrar::SERVICE_ID) === true

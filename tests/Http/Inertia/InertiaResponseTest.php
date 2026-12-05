@@ -14,11 +14,14 @@ namespace Middag\Framework\Tests\Http\Inertia;
 
 use Closure;
 use JsonSerializable;
+use LogicException;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
+use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
+use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -27,6 +30,7 @@ use RuntimeException;
 use stdClass;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
  * Asset-version skew handling. A GET X-Inertia visit whose client
@@ -51,6 +55,9 @@ final class InertiaResponseTest extends TestCase
     protected function tearDown(): void
     {
         InertiaManager::flush();
+        InertiaFactory::reset();
+        InertiaAdapter::reset();
+        InertiaVersionManager::reset();
         // Clear any custom HTML bootstrap a test installed (no public unsetter).
         (new ReflectionProperty(InertiaFactory::class, 'htmlBootstrap'))->setValue(null, null);
     }
@@ -898,5 +905,72 @@ final class InertiaResponseTest extends TestCase
         $decoded = json_decode((string) $response->getContent(), true);
 
         return is_array($decoded) ? ($decoded['props'] ?? []) : [];
+    }
+
+    #[Test]
+    public function anInertiaResponseInASubRequestThrows(): void
+    {
+        $kernel = InertiaKernel::build(new InertiaConfiguration(), [
+            '/fragment' => static fn (Request $request): InertiaResponse => InertiaFactory::render('Fragment', [], $request),
+        ]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('"fragment"');
+        $kernel->handle(Request::create('/fragment'), HttpKernelInterface::SUB_REQUEST);
+    }
+
+    #[Test]
+    public function anInertiaResponseOfAGuestInsideAServedRequestThrows(): void
+    {
+        $guest = InertiaKernel::build(new InertiaConfiguration(appId: 'guest'), [
+            '/page' => static fn (Request $request): InertiaResponse => InertiaFactory::render('Guest', [], $request),
+        ]);
+        $identityReads = 0;
+        $serving = InertiaKernel::build(new InertiaConfiguration(sharedProps: ['identity' => static function () use (&$identityReads): string {
+            ++$identityReads;
+
+            return 'alice';
+        }]), [
+            '/page' => static fn (): Response => $guest->handle(Request::create('/page'), HttpKernelInterface::SUB_REQUEST),
+        ]);
+
+        try {
+            $serving->handle(Request::create('/page'));
+            self::fail('the guest rendered a page inside the served request');
+        } catch (LogicException $exception) {
+            self::assertStringContainsString('"page"', $exception->getMessage());
+        }
+
+        self::assertSame(0, $identityReads, 'the guest never read the serving product\'s shared props');
+        self::assertArrayHasKey('identity', InertiaManager::getShared());
+    }
+
+    #[Test]
+    public function anInertiaResponseInARequestOfNoProductThrows(): void
+    {
+        $kernel = InertiaKernel::build(null, [
+            '/page' => static fn (Request $request): InertiaResponse => InertiaFactory::render('Page', [], $request),
+        ]);
+
+        $this->expectException(LogicException::class);
+        $kernel->handle(Request::create('/page'));
+    }
+
+    #[Test]
+    public function aDuplicatedRequestIsNotTheRecordedOne(): void
+    {
+        $kernel = null;
+        $kernel = InertiaKernel::build(new InertiaConfiguration(), [
+            '/page' => static function (Request $request) use (&$kernel): Response {
+                \assert($kernel instanceof InertiaKernel);
+
+                return $kernel->handle($request->duplicate(null, null, [], null, null, ['REQUEST_URI' => '/copy']), HttpKernelInterface::SUB_REQUEST);
+            },
+            '/copy' => static fn (Request $copy): InertiaResponse => InertiaFactory::render('Copy', [], $copy),
+        ]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('"copy"');
+        $kernel->handle(Request::create('/page'));
     }
 }
