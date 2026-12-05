@@ -81,7 +81,7 @@ final readonly class ValidationErrorBag
         }
 
         $params = ViolationPrivacy::parameters($violation);
-        $masks = ViolationPrivacy::masks($params, ViolationPrivacy::limitSide($violation->getCode()));
+        $masks = ViolationPrivacy::masks($params, ViolationPrivacy::limitSide($violation->getCode()), $violation->getConstraint());
 
         // A private value (the input, a temp path, another field's input, a
         // limit read from another field) never reaches the text: the template

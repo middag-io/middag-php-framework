@@ -14,9 +14,13 @@ namespace Middag\Framework\Form\Validation;
 
 use Stringable;
 use Symfony\Component\Translation\IdentityTranslator;
+use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints\AtLeastOneOf;
 use Symfony\Component\Validator\Constraints\Bic;
+use Symfony\Component\Validator\Constraints\ExpressionSyntax;
+use Symfony\Component\Validator\Constraints\File;
 use Symfony\Component\Validator\Constraints\Range;
+use Symfony\Component\Validator\Constraints\Yaml;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -25,8 +29,9 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * by the form engine and the HTTP validation answer so the two cannot drift.
  *
  * A placeholder is private when its value is posted input or a server detail:
- * `value` (the input), `file` (a temp path), `name` and `extension` (the
- * client's file name), a comparison against another property (`compared_value`, set next to `compared_value_path`) and a Range
+ * `value` (the input), `file` (a temp path), `name` and `extension` of a File
+ * (the client's file name), `error` of a Yaml and `syntax_error` of an
+ * ExpressionSyntax (both quote the posted text), a comparison against another property (`compared_value`, set next to `compared_value_path`) and a Range
  * limit read from another property (`min`, `max`, `limit`, set next to
  * `min_limit_path` / `max_limit_path`) and a Bic's IBAN read from another
  * property (`iban`, set next to `iban_path`). An AtLeastOneOf message is the
@@ -43,16 +48,33 @@ final class ViolationPrivacy
     public const string NEUTRAL = '…';
 
     /**
+     * Placeholders that are private only for one constraint and its
+     * subclasses, because only that constraint puts posted input in them:
+     * the client's file name of a File, the parser error of a Yaml and the
+     * syntax error of an ExpressionSyntax, which both quote the posted text.
+     * Another constraint keeps its own placeholders of the same name.
+     */
+    private const array CONSTRAINT_MASKS = [
+        File::class => ['name', 'extension'],
+        Yaml::class => ['error'],
+        ExpressionSyntax::class => ['syntax_error'],
+    ];
+
+    /**
      * The text that replaces each private placeholder, by name (no delimiters).
      *
      * `$limitSide` is `min` or `max` when the violation code says which Range
      * bound `limit` carries (see {@see self::limitSide()}); null when unknown.
+     * `$constraint` is the violated constraint: the placeholders private to
+     * one constraint (see {@see self::CONSTRAINT_MASKS}) are masked only for
+     * it, and for every violation when the caller does not know the
+     * constraint.
      *
      * @param array<int|string, mixed> $params
      *
      * @return array<string, string>
      */
-    public static function masks(array $params, ?string $limitSide = null): array
+    public static function masks(array $params, ?string $limitSide = null, ?Constraint $constraint = null): array
     {
         $byName = [];
 
@@ -60,7 +82,15 @@ final class ViolationPrivacy
             $byName[self::name($key)] = $value;
         }
 
-        $masks = ['value' => self::NEUTRAL, 'file' => self::NEUTRAL, 'name' => self::NEUTRAL, 'extension' => self::NEUTRAL];
+        $masks = ['value' => self::NEUTRAL, 'file' => self::NEUTRAL];
+
+        foreach (self::CONSTRAINT_MASKS as $class => $names) {
+            if ($constraint === null || $constraint instanceof $class) {
+                foreach ($names as $name) {
+                    $masks[$name] = self::NEUTRAL;
+                }
+            }
+        }
 
         if (isset($byName['iban_path'])) {
             $masks['iban'] = self::text($byName['iban_path']) ?? self::NEUTRAL;
