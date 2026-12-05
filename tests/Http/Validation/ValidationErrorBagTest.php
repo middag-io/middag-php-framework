@@ -19,6 +19,7 @@ use Middag\Framework\Tests\Http\Fixture\SerializerParityController;
 use Middag\Framework\Tests\Http\Session\Fixture\AttachSessionListener;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FormErrors;
 use Nyholm\Psr7\ServerRequest;
 use Nyholm\Psr7\Stream;
@@ -61,7 +62,7 @@ final class ValidationErrorBagTest extends TestCase
             ['name' => '', 'bio' => str_repeat('x', 9)],
             new Assert\Collection(['name' => new Assert\NotBlank(), 'bio' => new Assert\Length(max: 5)]),
         );
-        $errors = (new ValidationErrorBag())->fromViolations($violations);
+        $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations($violations);
         $serializer = ValidationErrorSerializer::standalone();
 
         $body = $serializer->serialize($errors);
@@ -79,7 +80,7 @@ final class ValidationErrorBagTest extends TestCase
             new Assert\Collection(['bio' => new Assert\Length(max: 3)]),
         );
 
-        $message = (new ValidationErrorBag())->fromViolations($violations)['bio'];
+        $message = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations($violations)['bio'];
 
         self::assertInstanceOf(MessageWithDefault::class, $message);
         self::assertSame('3', (string) $message->params['limit']);

@@ -17,6 +17,8 @@ use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Block\Section;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\Contract\FormInterface;
@@ -132,7 +134,7 @@ final class AbstractFormTest extends TestCase
     #[Test]
     public function aPostedReadonlyValueIsDiscarded(): void
     {
-        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator())) extends AbstractForm {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()))) extends AbstractForm {
             public function schema(): array
             {
                 return [
@@ -153,7 +155,7 @@ final class AbstractFormTest extends TestCase
     #[Test]
     public function undeclaredFieldsNeverComeBackInValidated(): void
     {
-        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator())) extends AbstractForm {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()))) extends AbstractForm {
             public function schema(): array
             {
                 return [
@@ -172,7 +174,7 @@ final class AbstractFormTest extends TestCase
     #[Test]
     public function hydrateNormalizesTheInputAgainstTheSchema(): void
     {
-        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator())) extends AbstractForm {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()))) extends AbstractForm {
             public function schema(): array
             {
                 return [FieldFactory::text('title'), FieldFactory::integer('qty'), FieldFactory::checkbox('active'), FieldFactory::text('bio')];
@@ -188,7 +190,7 @@ final class AbstractFormTest extends TestCase
 
     private function form(): FormInterface
     {
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         return new class($validator) extends AbstractForm {
             public function schema(): array

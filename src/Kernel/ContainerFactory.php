@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaFactory;
@@ -22,6 +23,7 @@ use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
 use Middag\Framework\Shared\Util\Environment;
@@ -79,6 +81,9 @@ final class ContainerFactory
     /** True once {@see self::build()} has compiled the container (register phase closed). */
     private bool $built = false;
 
+    /** @var class-string<AbstractFacade> The facade base whose slot {@see self::build()} bound. */
+    private string $facadeBase = AbstractFacade::class;
+
     private readonly BootFailurePolicyInterface $failurePolicy;
 
     /**
@@ -119,8 +124,13 @@ final class ContainerFactory
      * @param null|string                $projectRoot          Base path for service discovery (the directory that holds the source directory)
      * @param null|string                $namespace            PSR-4 prefix of the source directory; read from its composer.json when null
      * @param string                     $sourceDirectory      the directory under $projectRoot that discovery reads (`classes` on a Moodle plugin)
+     * @param null|class-string          $facadeBase           the product's facade base, whose slot is bound here and cleared by
+     *                                                         reset(); null is the default slot, for the standalone runtime only
      *
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
+     *
+     * @throws LogicException when the facade base has no slot of its own, or, with a facade base, when a facade class
+     *                        reaching the compile (`HookFacade` without a subclass included) is on the default slot
      */
     public function build(
         BootstrapInterface $bootstrap,
@@ -128,7 +138,9 @@ final class ContainerFactory
         ?string $projectRoot = null,
         ?string $namespace = null,
         string $sourceDirectory = 'src',
+        ?string $facadeBase = null,
     ): SymfonyContainerInterface {
+        $this->facadeBase = $facadeBase === null ? AbstractFacade::class : $this->checkFacadeBase($facadeBase);
         $classBase = $this->cacheClassBase($bootstrap, $projectRoot, $namespace, $sourceDirectory);
         $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile($classBase), $this->debug) : null;
         $container = $cache?->isFresh() === true
@@ -139,7 +151,7 @@ final class ContainerFactory
             $container->set($id, $instance);
         }
 
-        AbstractFacade::setFacadeContainer($container);
+        $this->facadeBase::setFacadeContainer($container);
 
         // Model events are delivered by the container's own dispatcher, set
         // on the product's slot after the compile and before any module boots.
@@ -229,8 +241,9 @@ final class ContainerFactory
         $this->container = null;
         $this->synthetics = [];
         $this->built = false;
-        AbstractFacade::clearResolvedInstances();
-        AbstractFacade::setFacadeContainer(null);
+        $this->facadeBase::clearResolvedInstances();
+        $this->facadeBase::setFacadeContainer(null);
+        $this->facadeBase = AbstractFacade::class;
     }
 
     /**
@@ -239,6 +252,47 @@ final class ContainerFactory
      * `prod` container, or two bootstraps sharing a cache directory, never
      * share a file.
      */
+    /**
+     * @return class-string<AbstractFacade>
+     *
+     * @throws LogicException when the base is not a facade class with its own slot
+     */
+    private function checkFacadeBase(string $facadeBase): string
+    {
+        if (!is_a($facadeBase, AbstractFacade::class, true) || AbstractFacade::slotOf($facadeBase) === AbstractFacade::class) {
+            throw new LogicException(sprintf(
+                'The facade base [%s] must extend %s and declare its own facadeSlot().',
+                $facadeBase,
+                AbstractFacade::class,
+            ));
+        }
+
+        return $facadeBase;
+    }
+
+    /**
+     * Refuse, in a composition with its own facade base, every facade class
+     * that would use the default slot.
+     *
+     * @param list<class-string> $facades
+     *
+     * @throws LogicException naming the product's facade base and the class
+     */
+    private function refuseDefaultSlot(array $facades): void
+    {
+        foreach ($facades as $class) {
+            if (AbstractFacade::slotOf($class) === AbstractFacade::class) {
+                throw new LogicException(sprintf(
+                    "The product with the facade base [%s] has the facade [%s] on the default slot %s, which is for the standalone runtime only; declare it in the product's slot%s.",
+                    $this->facadeBase,
+                    $class,
+                    AbstractFacade::class,
+                    $class === HookFacade::class ? ' with a subclass of ' . HookFacade::class : '',
+                ));
+            }
+        }
+    }
+
     private function cacheFile(string $classBase): string
     {
         return sprintf('%s/%s.php', rtrim((string) $this->cacheDirectory, '/'), $classBase);
@@ -296,7 +350,11 @@ final class ContainerFactory
             $container->setParameter('kernel.debug', $this->debug);
         }
 
-        $facades = [...$facades, ...FrameworkDefaults::register($container)];
+        $facades = [...$facades, ...FrameworkDefaults::register($container, $facades)];
+
+        if ($this->facadeBase !== AbstractFacade::class) {
+            $this->refuseDefaultSlot($facades);
+        }
 
         KernelPasses::register($container, $facades);
 

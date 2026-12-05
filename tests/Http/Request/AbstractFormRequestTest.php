@@ -19,6 +19,7 @@ use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\TitleFormRequest;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -729,7 +730,7 @@ final class FixtureFormRequest extends AbstractFormRequest
     public function __construct(Request $request, private readonly array $ruleset)
     {
         $this->initialize($request);
-        $this->useValidator(RequestSerializerDefinitions::createValidator());
+        $this->useValidator(RequestSerializerDefinitions::createValidator(), new ViolationKeyMap());
     }
 
     public function rules(): array

@@ -14,9 +14,11 @@ namespace Middag\Framework\Http\ArgumentResolver;
 
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Contract\FormRequestInterface;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\TaggedLocatorPass;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\Contract\FormInterface;
 use Reflector;
 use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
@@ -100,6 +102,7 @@ final class ArgumentResolverDefinitions
     public static function register(ContainerBuilder $container): void
     {
         RequestSerializerDefinitions::register($container);
+        HttpKernelFactory::registerViolationKeyMap($container);
 
         $container->register(self::METADATA_FACTORY, ArgumentMetadataFactory::class);
 
@@ -113,7 +116,7 @@ final class ArgumentResolverDefinitions
         self::registerResolver($container, 'argument_resolver.session', SessionValueResolver::class, 120);
 
         self::registerResolver($container, 'argument_resolver.inertia', InertiaValueResolver::class, 110, [new Reference(self::INERTIA_LOCATOR)]);
-        self::registerResolver($container, 'argument_resolver.form_request', FormRequestValueResolver::class, 110, [new Reference(self::FORM_REQUEST_LOCATOR), new Reference('validator', ContainerBuilder::NULL_ON_INVALID_REFERENCE), new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+        self::registerResolver($container, 'argument_resolver.form_request', FormRequestValueResolver::class, 110, [new Reference(self::FORM_REQUEST_LOCATOR), new Reference(ViolationKeyMap::class), new Reference('validator', ContainerBuilder::NULL_ON_INVALID_REFERENCE), new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
         self::registerResolver($container, 'argument_resolver.form', FormValueResolver::class, 110, [new Reference(self::FORM_LOCATOR)]);
 
         self::registerResolver($container, 'argument_resolver.backed_enum_resolver', BackedEnumValueResolver::class, 100);

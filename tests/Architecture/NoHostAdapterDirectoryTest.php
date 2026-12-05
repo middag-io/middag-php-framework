@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Architecture;
 
-use Middag\Framework\Runtime\StandaloneRuntime;
+use Middag\Framework\Runtime\StandaloneApp;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -24,7 +24,7 @@ use SplFileInfo;
  * The framework has no `src/Adapter/` and must never grow one.
  *
  * It is host-agnostic by definition, and that is precisely what makes a
- * host-free {@see StandaloneRuntime} belong here while the Moodle and
+ * host-free {@see StandaloneApp} belong here while the Moodle and
  * WordPress adapters belong in the separate packages `middag-io/moodle` and
  * `middag-io/wordpress`. An `Adapter/` directory here would be the first step of
  * that boundary dissolving, and the criterion said so in prose — this is the

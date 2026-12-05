@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Facade;
 
+use InvalidArgumentException;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
@@ -107,7 +108,36 @@ final class FacadeSlotTest extends TestCase
         AbstractFacade::setFacadeContainer($second);
 
         self::assertSame($secondHooks, HookFacade::getFacadeRoot());
-        self::assertSame([['warning', ['slot' => AbstractFacade::class]]], $logger->records);
+        self::assertSame([['warning', ['slot' => AbstractFacade::class, 'container' => $second::class, 'previous' => $first::class]]], $logger->records);
+    }
+
+    #[Test]
+    public function theWarningReachesBothContainers(): void
+    {
+        [$first] = $this->kernel(new TestLogger());
+        [$second] = $this->kernel(new TestLogger());
+        $previousLogger = $first->get(LoggerInterface::class);
+        $newLogger = $second->get(LoggerInterface::class);
+        self::assertInstanceOf(TestLogger::class, $previousLogger);
+        self::assertInstanceOf(TestLogger::class, $newLogger);
+
+        ProductFacade::setFacadeContainer($first);
+        ProductFacade::setFacadeContainer($second);
+
+        $expected = [['warning', ['slot' => ProductFacade::class, 'container' => $second::class, 'previous' => $first::class]]];
+        self::assertSame($expected, $newLogger->records);
+        self::assertSame($expected, $previousLogger->records);
+    }
+
+    #[Test]
+    public function slotOfReadsTheDeclaredSlot(): void
+    {
+        self::assertSame(AbstractFacade::class, AbstractFacade::slotOf(HookFacade::class));
+        self::assertSame(ProductFacade::class, AbstractFacade::slotOf(ProductFacade::class));
+        self::assertSame(ProductFacade::class, AbstractFacade::slotOf(ProductHookFacade::class));
+
+        $this->expectException(InvalidArgumentException::class);
+        AbstractFacade::slotOf(self::class);
     }
 
     #[Test]

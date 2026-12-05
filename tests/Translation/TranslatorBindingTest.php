@@ -15,8 +15,10 @@ namespace Middag\Framework\Tests\Translation;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Field\TextField;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Translation\CatalogueTranslationProbe;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Form\FieldMessage;
@@ -83,7 +85,7 @@ final class TranslatorBindingTest extends TestCase
         self::assertInstanceOf(Translator::class, $translator);
         $translator->setLocale('pt_BR');
 
-        $errors = (new FormValidator(new ConditionEvaluator(), Validation::createValidatorBuilder()->setTranslator($translator)->setTranslationDomain('validators')->getValidator()))
+        $errors = (new FormValidator(new ConditionEvaluator(), Validation::createValidatorBuilder()->setTranslator($translator)->setTranslationDomain('validators')->getValidator(), new ViolationMessages(new ViolationKeyMap())))
             ->validate([(new TextField('name'))->required()], []);
 
         $message = $errors['name'];

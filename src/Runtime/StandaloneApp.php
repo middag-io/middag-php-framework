@@ -1,0 +1,466 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Runtime;
+
+use InvalidArgumentException;
+use LogicException;
+use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
+use Middag\Framework\Http\DependencyInjection\CsrfServices;
+use Middag\Framework\Http\HttpKernelFactory;
+use Middag\Framework\Http\Inertia\InertiaConfiguration;
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Kernel\ContainerFactory;
+use Middag\Framework\Kernel\Loader\DiscoveryConditions;
+use Middag\Framework\Kernel\Module\AbstractModule;
+use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
+use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
+use Middag\Framework\Runtime\Internal\StandaloneSecrets;
+use Middag\Framework\Shared\Util\Environment;
+use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
+use SensitiveParameter;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\CommandLoader\CommandLoaderInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\IpUtils;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
+use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\TerminableInterface;
+
+/**
+ * The standalone default composition (FW-025): one call assembles the
+ * container, the HTTP kernel, the console and the listeners of a product that
+ * runs without Moodle or WordPress, in a fixed order and with the framework's
+ * security defaults.
+ *
+ * Options are typed named parameters of {@see self::create()}. There is no
+ * options array, no builder and no setter, so an unknown option cannot exist,
+ * and `debug`, `authenticator` and `accessDefault` must be written out.
+ *
+ * Listener order, fixed by the composition (higher runs first):
+ *
+ * - `kernel.request`: trusted hosts and proxies (256), rate limit (252), CORS
+ *   preflight (250), session (128), flash (120), router (32);
+ * - `kernel.controller`: access gate with login, capability and CSRF (128),
+ *   token share (118), route middleware (64);
+ * - `kernel.response`: CORS headers, `XSRF-TOKEN` cookie (-100), security
+ *   headers (-200), session cache control (-1000) and save (-1001);
+ * - `kernel.terminate`: request-scoped services reset (-1024).
+ *
+ * Extension goes through `modules` and the project's `config/services.php`.
+ *
+ * @api
+ */
+final class StandaloneApp
+{
+    /** The default trusted header set, as Symfony's kernel. */
+    public const int DEFAULT_TRUSTED_HEADERS = Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO;
+
+    /** Proxy entries that trust whoever connects. */
+    private const array UNSAFE_PROXIES = ['*', '**', 'REMOTE_ADDR', '0.0.0.0/0', '::/0'];
+
+    private ?Application $console = null;
+
+    private function __construct(
+        private readonly ContainerInterface $container,
+        private readonly HttpKernelInterface $kernel,
+    ) {}
+
+    /**
+     * Build the application.
+     *
+     * @param string                                 $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
+     * @param bool                                   $debug            required, as for Symfony's kernel
+     * @param AuthenticatorInterface|NoAuthenticator $authenticator    the authenticator, or `NoAuthenticator::None` written out
+     * @param AccessDefault                          $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
+     * @param null|string                            $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise
+     * @param list<string>                           $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
+     * @param int                                    $trustedHeaders   a `Request::HEADER_*` bit set
+     * @param list<string>                           $trustedHosts     host regexes; required when debug is false
+     * @param list<class-string<AbstractModule>>     $modules          the closed module list
+     * @param array<string, string>                  $transports       transport name => Messenger DSN; empty handles every message in the request
+     * @param null|string                            $failureTransport a key of `transports`; required with a durable transport
+     * @param null|string                            $databaseUrl      the DBAL URL of the one connection
+     * @param null|Cors                              $cors             global CORS response headers; never a preflight answer
+     * @param null|RateLimitPolicy                   $rateLimit        on by default; null turns it off
+     * @param null|InertiaConfiguration              $inertia          the Inertia settings; null renders no Inertia page
+     *
+     * @throws InvalidArgumentException|LogicException with a message that names the option
+     */
+    public static function create(
+        string $projectDir,
+        bool $debug,
+        AuthenticatorInterface|NoAuthenticator $authenticator,
+        AccessDefault $accessDefault,
+        ?string $environment = null,
+        SessionCookieOptions $cookie = new SessionCookieOptions(),
+        FlashBagInterface $flashBag = new FlashBag(),
+        array $trustedProxies = [],
+        int $trustedHeaders = self::DEFAULT_TRUSTED_HEADERS,
+        array $trustedHosts = [],
+        ?ExceptionRendererInterface $renderer = null,
+        ?LoggerInterface $logger = null,
+        array $modules = [],
+        array $transports = [],
+        ?string $failureTransport = null,
+        #[SensitiveParameter]
+        ?string $databaseUrl = null,
+        #[SensitiveParameter]
+        string $mailerDsn = 'null://null',
+        ?Cors $cors = null,
+        ?RateLimitPolicy $rateLimit = new RateLimitPolicy(),
+        SecurityHeaders $securityHeaders = new SecurityHeaders(),
+        ?InertiaConfiguration $inertia = null,
+    ): self {
+        $projectDir = self::projectDir($projectDir);
+        $authenticated = $authenticator instanceof AuthenticatorInterface;
+        $resolved = self::environment($environment, $debug);
+
+        self::checkAccess($authenticated, $accessDefault);
+        self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
+        self::checkCookie($debug, $cookie);
+        self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
+
+        $moduleLoader = new ModuleLoader($modules);
+        $moduleLoader->load();
+
+        // Step 1: process-wide state, set once and identically on every boot.
+        self::applyTrustedNetwork($trustedProxies, $trustedHeaders, $trustedHosts);
+        self::applySessionIni($cookie);
+        Environment::reportHostHint($resolved);
+
+        $parameters = [
+            StandaloneBootstrap::PREFIX . 'cookie' => $cookie->toArray(),
+            StandaloneBootstrap::PREFIX . 'security_headers' => $securityHeaders->toArray(),
+            StandaloneBootstrap::PREFIX . 'rate_limit' => $rateLimit?->toArray(),
+            StandaloneBootstrap::CSRF_ENABLED_PARAMETER => self::csrfEnabled($authenticated),
+            CsrfServices::COOKIE_PATH_PARAMETER => $cookie->path,
+            CsrfServices::COOKIE_SAMESITE_PARAMETER => $cookie->sameSite,
+        ];
+
+        $bootstrap = new StandaloneBootstrap(
+            $projectDir,
+            $resolved,
+            $debug,
+            $authenticated,
+            $logger instanceof LoggerInterface,
+            $moduleLoader,
+            $parameters,
+            $transports,
+            $failureTransport,
+            null !== $databaseUrl,
+            $cors,
+            $inertia instanceof InertiaConfiguration,
+        );
+
+        // The key of the dump: every option except the four objects set as
+        // synthetic services. A DSN enters only through the hash.
+        $key = substr(hash('sha256', serialize([
+            $parameters, $modules, $transports, $failureTransport, $databaseUrl, $mailerDsn,
+            $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration,
+            $authenticated, $authenticator::class, $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
+            $trustedProxies, $trustedHeaders, $trustedHosts,
+        ])), 0, 16);
+
+        $factory = new ContainerFactory(cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
+
+        $synthetics = [
+            StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn),
+            StandaloneBootstrap::FLASH_BAG_ID => $flashBag,
+        ];
+
+        if ($authenticator instanceof AuthenticatorInterface) {
+            $synthetics[AuthenticatorInterface::class] = $authenticator;
+        }
+
+        if ($renderer instanceof ExceptionRendererInterface) {
+            $synthetics[ExceptionRendererInterface::class] = $renderer;
+        }
+
+        if ($logger instanceof LoggerInterface) {
+            $synthetics[StandaloneBootstrap::INNER_LOGGER_ID] = $logger;
+        }
+
+        if ($inertia instanceof InertiaConfiguration) {
+            $synthetics[InertiaConfiguration::class] = $inertia;
+        }
+
+        $definitions = [];
+
+        foreach ($synthetics as $id => $instance) {
+            $factory->addSynthetic($id, $instance);
+            $definitions[$id] = $instance::class;
+        }
+
+        $container = $factory->build($bootstrap, $definitions, $projectDir);
+
+        // Modules register and boot after the compile, in dependency order;
+        // a module that fails to boot stops the application.
+        $enabled = $bootstrap->composedModules() ?? $moduleLoader->applyTo(new ContainerBuilder());
+
+        foreach ($enabled as $module) {
+            $module->register($container);
+        }
+
+        $factory->bootModules($enabled);
+
+        $kernel = $container->get(HttpKernelFactory::KERNEL_ID);
+
+        if (!$kernel instanceof HttpKernelInterface) {
+            throw new LogicException('The standalone container has no HTTP kernel.');
+        }
+
+        return new self($container, $kernel);
+    }
+
+    /**
+     * Whether the CSRF step applies: always, because the composition owns a
+     * session (FW-020, FW-021).
+     */
+    public static function csrfEnabled(bool $authenticator): bool
+    {
+        return AccessGate::csrfApplies($authenticator, true);
+    }
+
+    /**
+     * Handle one request through the kernel, with exceptions turned into responses.
+     */
+    public function handle(Request $request): Response
+    {
+        return $this->kernel->handle($request, HttpKernelInterface::MAIN_REQUEST, true);
+    }
+
+    /**
+     * Run `kernel.terminate`, which resets the request-scoped services. A caller
+     * of {@see self::handle()} calls it once per request.
+     */
+    public function terminate(Request $request, Response $response): void
+    {
+        if ($this->kernel instanceof TerminableInterface) {
+            $this->kernel->terminate($request, $response);
+        }
+    }
+
+    /**
+     * Handle, send and terminate. The entry script builds the request from
+     * the PHP globals, so no class of the framework reads them.
+     */
+    public function run(Request $request): void
+    {
+        $response = $this->handle($request);
+        $response->send();
+        $this->terminate($request, $response);
+    }
+
+    /**
+     * The console application: the commands are services tagged
+     * `console.command`, read through Symfony's container command loader.
+     */
+    public function console(): Application
+    {
+        if ($this->console instanceof Application) {
+            return $this->console;
+        }
+
+        $console = new Application('middag');
+        $loader = $this->container->get(ConsoleEntryPass::COMMAND_LOADER);
+
+        if ($loader instanceof CommandLoaderInterface) {
+            $console->setCommandLoader($loader);
+        }
+
+        return $this->console = $console;
+    }
+
+    /**
+     * The compiled container: only host entries and facade accessors are public.
+     */
+    public function container(): ContainerInterface
+    {
+        return $this->container;
+    }
+
+    private static function projectDir(string $projectDir): string
+    {
+        $real = realpath($projectDir);
+
+        if ('' === $projectDir || !str_starts_with($projectDir, '/') && 1 !== preg_match('#^[A-Za-z]:[\\\/]#', $projectDir) || false === $real || !is_dir($real)) {
+            throw new InvalidArgumentException(sprintf('The "projectDir" option must be an absolute, existing directory: got "%s".', $projectDir));
+        }
+
+        return $real;
+    }
+
+    private static function environment(?string $environment, bool $debug): string
+    {
+        if (null === $environment) {
+            return $debug ? Environment::ENV_DEV : Environment::ENV_PROD;
+        }
+
+        return DiscoveryConditions::normalize($environment)
+            ?? throw new InvalidArgumentException(sprintf('The "environment" option "%s" is not dev, test, prod or one of their aliases.', $environment));
+    }
+
+    private static function checkAccess(bool $authenticated, AccessDefault $accessDefault): void
+    {
+        if (!$authenticated && AccessDefault::RequireLogin === $accessDefault) {
+            throw new InvalidArgumentException('The "accessDefault" option is RequireLogin but "authenticator" is NoAuthenticator::None: nothing could log in. Use AccessDefault::Public.');
+        }
+
+        if ($authenticated && AccessDefault::Public === $accessDefault) {
+            throw new InvalidArgumentException('The "accessDefault" option is Public but an "authenticator" is given: every route without #[Auth] would stay open. Use AccessDefault::RequireLogin and #[Auth(login: false)] on public routes.');
+        }
+    }
+
+    /**
+     * @param list<string> $trustedProxies
+     * @param list<string> $trustedHosts
+     */
+    private static function checkTrustedNetwork(bool $debug, array $trustedProxies, array $trustedHosts): void
+    {
+        foreach ($trustedProxies as $proxy) {
+            if (\in_array($proxy, self::UNSAFE_PROXIES, true)) {
+                throw new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s": it trusts whoever connects.', $proxy));
+            }
+        }
+
+        if (!$debug && [] === $trustedHosts) {
+            throw new InvalidArgumentException('The "trustedHosts" option is required when "debug" is false.');
+        }
+    }
+
+    private static function checkCookie(bool $debug, SessionCookieOptions $cookie): void
+    {
+        if (false === $cookie->secure && !$debug) {
+            throw new InvalidArgumentException('The "cookie" option with secure: false is refused unless "debug" is true; use null to follow the request.');
+        }
+    }
+
+    /**
+     * @param array<string, string> $transports
+     */
+    private static function checkTransports(string $environment, array $transports, ?string $failureTransport, ?string $databaseUrl): void
+    {
+        $durable = false;
+
+        foreach ($transports as $name => $dsn) {
+            if (str_starts_with($dsn, 'in-memory://') && Environment::ENV_PROD === $environment) {
+                throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory://, which loses every message in prod.', $name));
+            }
+
+            if (str_starts_with($dsn, DoctrineTransportFactory::SCHEME)) {
+                if (null === $databaseUrl) {
+                    throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine:// and needs the "databaseUrl" option.', $name));
+                }
+
+                $missing = DoctrineTransportFactory::isAvailable() ? null : DoctrineTransportFactory::PACKAGE . ' and ' . DoctrineTransportFactory::DBAL_PACKAGE;
+
+                if (null !== $missing) {
+                    throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine://, which needs %s.', $name, $missing));
+                }
+            }
+
+            if (!str_starts_with($dsn, 'sync://') && !str_starts_with($dsn, 'in-memory://')) {
+                $durable = true;
+            }
+        }
+
+        if (null !== $failureTransport && !\array_key_exists($failureTransport, $transports)) {
+            throw new InvalidArgumentException(sprintf('The "failureTransport" option "%s" is not a key of "transports".', $failureTransport));
+        }
+
+        if ($durable && null === $failureTransport) {
+            throw new InvalidArgumentException('The "failureTransport" option is required when a durable transport is configured.');
+        }
+    }
+
+    /**
+     * Apply the trusted proxies and hosts once per process. A second
+     * application with other values is refused; an empty current value counts
+     * as unset, because the getters cannot tell the two apart.
+     *
+     * @param list<string> $trustedProxies
+     * @param list<string> $trustedHosts
+     */
+    private static function applyTrustedNetwork(array $trustedProxies, int $trustedHeaders, array $trustedHosts): void
+    {
+        $currentProxies = Request::getTrustedProxies();
+        $expectedProxies = [] === $trustedProxies ? [] : self::expandProxies($trustedProxies);
+
+        if ([] !== $currentProxies && ($currentProxies !== $expectedProxies || Request::getTrustedHeaderSet() !== $trustedHeaders)) {
+            throw new LogicException('Trusted proxies were already set in this process to other values; one process runs one standalone configuration.');
+        }
+
+        $currentHosts = Request::getTrustedHosts();
+        $expectedHosts = array_map(static fn (string $host): string => sprintf('{%s}i', $host), $trustedHosts);
+
+        if ([] !== $currentHosts && $currentHosts !== $expectedHosts) {
+            throw new LogicException('Trusted hosts were already set in this process to other values; one process runs one standalone configuration.');
+        }
+
+        Request::setTrustedProxies($trustedProxies, [] === $trustedProxies ? -1 : $trustedHeaders);
+        Request::setTrustedHosts($trustedHosts);
+    }
+
+    /**
+     * @param list<string> $proxies
+     *
+     * @return list<string>
+     */
+    private static function expandProxies(array $proxies): array
+    {
+        $expanded = [];
+
+        foreach ($proxies as $proxy) {
+            if ('PRIVATE_SUBNETS' === $proxy) {
+                array_push($expanded, ...IpUtils::PRIVATE_SUBNETS);
+
+                continue;
+            }
+
+            $expanded[] = $proxy;
+        }
+
+        return $expanded;
+    }
+
+    /**
+     * Layer the cookie options over the session ini; the session options
+     * resolver never loosens a hardened value.
+     */
+    private static function applySessionIni(SessionCookieOptions $cookie): void
+    {
+        if (\PHP_SESSION_ACTIVE === session_status() || headers_sent()) {
+            return;
+        }
+
+        ini_set('session.name', $cookie->name);
+        ini_set('session.cookie_lifetime', (string) $cookie->lifetime);
+        ini_set('session.cookie_path', $cookie->path);
+        ini_set('session.cookie_domain', $cookie->domain ?? '');
+        ini_set('session.cookie_samesite', ucfirst($cookie->sameSite));
+        ini_set('session.cookie_httponly', '1');
+
+        if (true === $cookie->secure) {
+            ini_set('session.cookie_secure', '1');
+        }
+    }
+}

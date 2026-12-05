@@ -17,6 +17,8 @@ use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Validation\PatternCompiler;
+use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -44,7 +46,7 @@ final class FormPatternParityTest extends TestCase
         $evaluator = new ConditionEvaluator();
         $clientSide = $evaluator->evaluate($condition, ['f' => $subject]);
 
-        $errors = (new FormValidator($evaluator, Validation::createValidator()))
+        $errors = (new FormValidator($evaluator, Validation::createValidator(), new ViolationMessages(new ViolationKeyMap())))
             ->validate([FieldFactory::text('f')->required()->pattern($pattern)], ['f' => $subject]);
 
         self::assertSame($clientSide, $errors === [], sprintf('pattern %s on %s', $pattern, json_encode($subject)));
@@ -80,7 +82,7 @@ final class FormPatternParityTest extends TestCase
         // searches it as `RegExp.test()` does. Anchored patterns agree (above).
         $evaluator = new ConditionEvaluator();
         $condition = new Condition('f', ConditionOperator::Matches, 'abc', Condition::KIND_VISIBLE_WHEN);
-        $validator = new FormValidator($evaluator, Validation::createValidator());
+        $validator = new FormValidator($evaluator, Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
         $field = FieldFactory::text('f')->pattern('abc');
 
         self::assertTrue($evaluator->evaluate($condition, ['f' => 'xabcx']));
@@ -95,7 +97,7 @@ final class FormPatternParityTest extends TestCase
     {
         // Password values are never trimmed, so the newline reaches the pattern.
         $field = FieldFactory::password('pin')->pattern('^[a-z]+$');
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         self::assertSame([], $validator->validate([$field], ['pin' => 'abc']));
         self::assertArrayHasKey('pin', $validator->validate([$field], ['pin' => "abc\n"]));
@@ -112,7 +114,7 @@ final class FormPatternParityTest extends TestCase
     #[Test]
     public function shorthandClassesAreAsciiLikeRegExp(): void
     {
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
         $ok = static fn (string $pattern, string $value): bool => $validator->validate([FieldFactory::text('f')->pattern($pattern)], ['f' => $value]) === [];
 
         self::assertTrue($ok('\d+', '123'));
@@ -128,7 +130,7 @@ final class FormPatternParityTest extends TestCase
     {
         // '/^[a-z]+$/' is a pattern that wants slashes in the value, never a delimited one.
         $field = FieldFactory::text('f')->pattern('/^[a-z]+$/');
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         self::assertArrayHasKey('f', $validator->validate([$field], ['f' => 'abc']));
     }
@@ -150,7 +152,7 @@ final class FormPatternParityTest extends TestCase
     public function aFieldPatternIsTestedAsEcmaScript(string $pattern, string $subject, bool $expected): void
     {
         // A password is never trimmed, so a whitespace-only subject reaches the pattern.
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
         $errors = $validator->validate([FieldFactory::password('f')->pattern($pattern)], ['f' => $subject]);
 
         self::assertSame($expected, $errors === [], sprintf('pattern %s on %s', $pattern, json_encode($subject)));
@@ -210,7 +212,7 @@ final class FormPatternParityTest extends TestCase
     public function aValueThatIsNotUtf8DoesNotMatch(): void
     {
         $field = FieldFactory::text('f')->pattern('.*');
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         self::assertArrayHasKey('f', $validator->validate([$field], ['f' => "bad\xff"]));
     }

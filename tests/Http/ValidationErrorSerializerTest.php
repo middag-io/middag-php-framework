@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Translation\MessageWithDefault;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FormErrors;
@@ -60,7 +61,7 @@ final class ValidationErrorSerializerTest extends TestCase
     public function thePostedValueIsNeverOnTheWire(): void
     {
         $violation = new ConstraintViolation('This value is too long.', 'This value is too long.', ['{{ value }}' => '"hunter2-posted"', '{{ limit }}' => '3'], null, 'secret', 'hunter2-posted', null, null, new Length(max: 3));
-        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations(new ConstraintViolationList([$violation]));
         $serializer = ValidationErrorSerializer::standalone();
 
         $out = $serializer->serialize($errors);
@@ -86,7 +87,7 @@ final class ValidationErrorSerializerTest extends TestCase
             null,
             new GreaterThan(18),
         );
-        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation])));
+        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag(new ViolationKeyMap()))->fromViolations(new ConstraintViolationList([$violation])));
 
         self::assertSame('18', $out['age']['params']['compared_value']);
         self::assertArrayNotHasKey('value', $out['age']['params']);
@@ -107,7 +108,7 @@ final class ValidationErrorSerializerTest extends TestCase
             null,
             $constraint,
         );
-        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations(new ConstraintViolationList([$violation]));
         $serializer = ValidationErrorSerializer::standalone();
 
         $out = $serializer->serialize($errors);
@@ -139,7 +140,7 @@ final class ValidationErrorSerializerTest extends TestCase
             };
             $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($form);
             self::assertCount(1, $violations);
-            $errors = (new ValidationErrorBag())->fromViolations($violations);
+            $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations($violations);
             $serializer = ValidationErrorSerializer::standalone();
             $out = $serializer->serialize($errors);
 
@@ -160,7 +161,7 @@ final class ValidationErrorSerializerTest extends TestCase
     public function aConstantRangeKeepsItsNumbersOnTheWire(): void
     {
         $violations = Validation::createValidator()->validate(9, new Range(min: 1, max: 5));
-        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag())->fromViolations($violations));
+        $out = ValidationErrorSerializer::standalone()->serialize((new ValidationErrorBag(new ViolationKeyMap()))->fromViolations($violations));
 
         self::assertSame('This value should be between 1 and 5.', $out['_']['message']);
         self::assertSame('1', $out['_']['params']['min']);
@@ -172,7 +173,7 @@ final class ValidationErrorSerializerTest extends TestCase
     {
         $file = new ConstraintViolation('Bad /tmp/phpAbC123', 'Bad {{ file }}', ['{{ file }}' => '/tmp/phpAbC123'], null, 'doc', null);
         $value = new ConstraintViolation('Bad hunter2-posted', 'Bad {{ value }}', ['{{ value }}' => 'hunter2-posted'], null, 'name', 'hunter2-posted');
-        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$file, $value]));
+        $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations(new ConstraintViolationList([$file, $value]));
         $serializer = ValidationErrorSerializer::standalone();
 
         foreach ([(string) json_encode($serializer->serialize($errors)), (string) json_encode($serializer->formErrors($errors))] as $json) {
@@ -185,7 +186,7 @@ final class ValidationErrorSerializerTest extends TestCase
     public function theUploadTempPathIsNeverOnTheWire(): void
     {
         $violation = new ConstraintViolation('The file is too large.', 'The file is too large.', ['{{ file }}' => '"/tmp/phpAb12Cd"', '{{ name }}' => '"a.pdf"', '{{ limit }}' => '1'], null, 'avatar', null, null, null, new Length(max: 1));
-        $errors = (new ValidationErrorBag())->fromViolations(new ConstraintViolationList([$violation]));
+        $errors = (new ValidationErrorBag(new ViolationKeyMap()))->fromViolations(new ConstraintViolationList([$violation]));
         $serializer = ValidationErrorSerializer::standalone();
 
         $out = $serializer->serialize($errors);

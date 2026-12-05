@@ -26,8 +26,8 @@ use Psr\Container\ContainerInterface;
  * framework dispatcher).
  *
  * The framework ships no implementation of this interface: the Moodle and
- * WordPress adapters provide the concrete kernels. The standalone runtime
- * (`Runtime\StandaloneRuntime`) does not implement it.
+ * WordPress adapters provide the concrete kernels. The standalone composition
+ * (`Runtime\StandaloneApp`) does not implement it.
  * The contract pins the lifecycle a host kernel must satisfy.
  *
  * Public and documented, but its shape waits on a second implementation: it may

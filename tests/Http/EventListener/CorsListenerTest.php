@@ -233,7 +233,22 @@ final class CorsListenerTest extends TestCase
         }
     }
 
-    private function builder(): KernelBuilder
+    #[Test]
+    public function theGlobalPolicyAddsHeadersToARouteWithoutOneAndNeverAnswersAPreflight(): void
+    {
+        $global = new Cors(origins: ['https://global.example.test']);
+
+        $actual = $this->actual($this->builder($global), '/api/plain', 'https://global.example.test');
+        self::assertSame('https://global.example.test', $actual->headers->get('Access-Control-Allow-Origin'));
+
+        $routePolicyWins = $this->actual($this->builder($global), '/api/ok', 'https://global.example.test');
+        self::assertFalse($routePolicyWins->headers->has('Access-Control-Allow-Origin'), 'the route policy wins over the global one');
+
+        $preflight = $this->preflight($this->builder($global), '/api/plain', 'https://global.example.test', 'GET');
+        self::assertSame(405, $preflight->getStatusCode(), 'the global policy only adds headers');
+    }
+
+    private function builder(?Cors $global = null): KernelBuilder
     {
         $calls = &$this->actionCalls;
 
@@ -308,7 +323,7 @@ final class CorsListenerTest extends TestCase
             $builder->routes->get($method)?->setDefault('_controller', [$controller, $method]);
         }
 
-        $builder->dispatcher->addListener(KernelEvents::REQUEST, [$cors = new CorsListener($builder->routes, $builder->context), 'onRequest'], 250);
+        $builder->dispatcher->addListener(KernelEvents::REQUEST, [$cors = new CorsListener($builder->routes, $builder->context, global: $global), 'onRequest'], 250);
         $builder->dispatcher->addListener(KernelEvents::RESPONSE, [$cors, 'onResponse'], 0);
 
         return $builder;

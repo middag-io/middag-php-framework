@@ -35,7 +35,7 @@ Recurring commands use `#[RecurringCommand]`; `scheduler_<name>` is the receiver
 
 ## From PHP: `WorkerFactory`
 
-The container exposes `middag.worker_factory` (and `StandaloneRuntime::worker()` does the same without a container). `run()` builds a new `Worker` per call on the shared dispatcher, adds the per-run listeners, and removes them again, also when the run throws.
+The container exposes `middag.worker_factory`; a `StandaloneApp` runs the worker as `messenger:consume` from its console. `run()` builds a new `Worker` per call on the shared dispatcher, adds the per-run listeners, and removes them again, also when the run throws.
 
 ```php
 use Middag\Framework\Bus\Worker\WorkerRunOptions;

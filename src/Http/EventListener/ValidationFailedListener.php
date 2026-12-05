@@ -61,7 +61,7 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
     private MetadataAwareNameConverter $nameConverter;
 
     public function __construct(
-        private ValidationErrorBag $errorBag = new ValidationErrorBag(),
+        private ValidationErrorBag $errorBag,
         private ?ValidatorInterface $validator = null,
     ) {
         $this->nameConverter = SerializerFactory::nameConverter(new CamelCaseToSnakeCaseNameConverter());

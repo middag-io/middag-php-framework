@@ -66,6 +66,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -420,6 +421,20 @@ final readonly class HttpKernelFactory
     }
 
     /**
+     * The one {@see ViolationKeyMap} of the container: private, registered only
+     * when the host has not bound the id (a definition or an alias) already. A
+     * host that binds its own after this call replaces it the same way.
+     *
+     * @internal shared by the HTTP and form defaults
+     */
+    public static function registerViolationKeyMap(ContainerBuilder $container): void
+    {
+        if (!$container->has(ViolationKeyMap::class)) {
+            $container->register(ViolationKeyMap::class, ViolationKeyMap::class);
+        }
+    }
+
+    /**
      * The services the kernel reads that a host may have bound already.
      */
     private static function registerCollaborators(ContainerBuilder $container): void
@@ -564,6 +579,7 @@ final readonly class HttpKernelFactory
             new Reference(RequestContext::class),
             new Reference(ControllerLocatorPass::LOCATOR_ID),
             '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
+            new Reference(CorsListener::GLOBAL_POLICY_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
         if (!$container->hasParameter('middag.auth_challenge')) {
             $container->setParameter('middag.auth_challenge', 'Session');
@@ -615,7 +631,10 @@ final readonly class HttpKernelFactory
 
         // The bag renders a masked message through the bound translator, as the
         // form engine does, so the 422 and the flash keep the locale.
+        // The key map is a private service a host swaps by id or alias.
+        self::registerViolationKeyMap($container);
         $container->register(ValidationErrorBag::class, ValidationErrorBag::class)
+            ->setArgument('$keyMap', new Reference(ViolationKeyMap::class))
             ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
 
         // A subscriber: it declares its own event and priority.
