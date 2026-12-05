@@ -63,7 +63,7 @@ final class NoProprietaryNamesTest extends TestCase
 
                 foreach ($lines as $index => $line) {
                     foreach ($names as $name) {
-                        if (str_contains(self::folded($line), $name)) {
+                        if (str_contains($this->folded($line), $name)) {
                             $hits[] = sprintf('%s:%d', $relative, $index + 1);
                         }
                     }
@@ -79,7 +79,7 @@ final class NoProprietaryNamesTest extends TestCase
      * The line in lower case with the accents of Latin vowels and the cedilla
      * taken off, so an accented or upper-case spelling of a name still matches.
      */
-    private static function folded(string $line): string
+    private function folded(string $line): string
     {
         return strtr(mb_strtolower($line, 'UTF-8'), [
             'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
