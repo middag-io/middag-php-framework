@@ -21,6 +21,7 @@ use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
+use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -40,6 +41,12 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 #[CoversClass(HttpKernelFactory::class)]
 final class ValidationLocaleWiringTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
+    }
+
     private const string TEMPLATE = 'This value should be greater than {{ compared_value }}.';
 
     private const string PORTUGUESE = 'Este valor deve ser maior que other.';

@@ -32,6 +32,7 @@ use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ProbeHooks;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ProbeModule;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ProductFacade;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\StampMiddleware;
+use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -82,6 +83,8 @@ final class PrivateByDefaultTest extends TestCase
 
     protected function tearDown(): void
     {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
         $this->factory->reset();
         AbstractFacade::clearResolvedInstances();
         (new Filesystem())->remove($this->cacheDirectory);

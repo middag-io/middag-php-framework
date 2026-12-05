@@ -21,6 +21,7 @@ use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -39,6 +40,12 @@ use Throwable;
 #[CoversClass(ContainerFactory::class)]
 final class ContainerFactoryLifecycleTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
+    }
+
     #[Test]
     public function addSyntheticBeforeBuildIsAllowed(): void
     {
