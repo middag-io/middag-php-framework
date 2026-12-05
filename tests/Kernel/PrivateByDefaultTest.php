@@ -75,13 +75,13 @@ final class PrivateByDefaultTest extends TestCase
      * @var list<string>
      */
     private const array PUBLIC_IDS = [
-        'Middag\\Framework\\Bus\\Schedule\\RecurringCommandCatalog',
-        'Middag\\Framework\\Http\\Contract\\ResponseEmitterInterface',
+        'Middag\Framework\Bus\Schedule\RecurringCommandCatalog',
+        'Middag\Framework\Http\Contract\ResponseEmitterInterface',
         HookManagerInterface::class,
-        'Middag\\Framework\\Logging\\LoggerFactory',
+        'Middag\Framework\Logging\LoggerFactory',
         GreetingInterface::class,
         ProbeController::class,
-        'Symfony\\Component\\HttpFoundation\\RequestStack',
+        'Symfony\Component\HttpFoundation\RequestStack',
         HttpKernelInterface::class,
         'event_dispatcher',
         'http_kernel',

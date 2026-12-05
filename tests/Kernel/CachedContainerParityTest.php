@@ -35,6 +35,7 @@ use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use stdClass;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -282,7 +283,7 @@ final class CachedContainerParityTest extends TestCase
         foreach ([true, false] as $debug) {
             $directory = $this->cacheDirectory();
             $bootstrap = new CountingBootstrap();
-            $file = (string) (new \ReflectionClass($bootstrap))->getFileName();
+            $file = (string) (new ReflectionClass($bootstrap))->getFileName();
             $mtime = (int) filemtime($file);
 
             try {
