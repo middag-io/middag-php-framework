@@ -656,7 +656,7 @@ final class QueryBuilder implements QueryBuilderInterface
     {
         $row = $this->clone()->select($column)->first();
 
-        return $row[$column] ?? null;
+        return $row[$this->resultKey($column)] ?? null;
     }
 
     /**
@@ -667,17 +667,20 @@ final class QueryBuilder implements QueryBuilderInterface
         $columns = $key === null ? [$column] : [$column, $key];
         $rows = $this->clone()->select(...$columns)->get();
 
+        $valueKey = $this->resultKey($column);
+        $indexKey = $key === null ? null : $this->resultKey($key);
+
         $result = [];
         foreach ($rows as $row) {
-            if ($key === null) {
-                $result[] = $row[$column] ?? null;
+            if ($indexKey === null) {
+                $result[] = $row[$valueKey] ?? null;
 
                 continue;
             }
 
             /** @var array-key $pluckKey */
-            $pluckKey = $row[$key];
-            $result[$pluckKey] = $row[$column] ?? null;
+            $pluckKey = $row[$indexKey];
+            $result[$pluckKey] = $row[$valueKey] ?? null;
         }
 
         return $result;
@@ -1092,6 +1095,20 @@ final class QueryBuilder implements QueryBuilderInterface
     }
 
     /**
+     * The key a selected column has in a result row: its alias (`col AS alias`
+     * or `col alias`), else the column name without its table qualifier.
+     */
+    private function resultKey(string $item): string
+    {
+        $parts = preg_split('/\s+/', trim($item)) ?: [$item];
+        $name = end($parts);
+
+        $dot = strrpos($name, '.');
+
+        return $dot === false ? $name : substr($name, $dot + 1);
+    }
+
+    /**
      * @return Generator<int, array<string, mixed>>
      */
     private function lazyPages(int $chunkSize): Generator
@@ -1431,8 +1448,21 @@ final class QueryBuilder implements QueryBuilderInterface
             return '';
         }
 
+        // The order of a union applies to the union result, whose columns are
+        // named without a table qualifier: PostgreSQL and SQLite refuse
+        // `ORDER BY table.column` there.
+        $union = $this->unions !== [];
         $parts = array_map(
-            fn (array $order): string => $this->wrapRef($dialect, $order['column']) . ' ' . $order['direction'],
+            function (array $order) use ($dialect, $union): string {
+                $column = $order['column'];
+
+                if ($union && is_string($column)) {
+                    $dot = strrpos($column, '.');
+                    $column = $dot === false ? $column : substr($column, $dot + 1);
+                }
+
+                return $this->wrapRef($dialect, $column) . ' ' . $order['direction'];
+            },
             $this->orders,
         );
 

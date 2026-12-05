@@ -170,4 +170,61 @@ final class QueryBuilderQualifiedTableTest extends TestCase
 
         self::assertSame(['Ada', 'Ada', 'Linus'], $names);
     }
+
+    #[Test]
+    public function anAliasedJoinIsNotAKnownTableOfTheQuery(): void
+    {
+        $sql = QueryBuilder::on($this->connection, 'writers')
+            ->join('books b', 'b.writer_id', '=', 'writers.id')
+            ->where('b.title', 'Notes')
+            ->where('books.title', 'Notes')
+            ->toSql();
+
+        // The alias is written as it is; the logical name of an aliased join is
+        // not reachable, so it is not mapped through the dialect either.
+        self::assertStringContainsString('"b"."title" = ?', $sql);
+        self::assertStringContainsString('"books"."title" = ?', $sql);
+        self::assertStringNotContainsString('"mdl_b"', $sql);
+        self::assertStringNotContainsString('"mdl_books"."title"', $sql);
+    }
+
+    #[Test]
+    public function valueAndPluckReadAQualifiedColumnUnderItsBareName(): void
+    {
+        $query = QueryBuilder::on($this->connection, 'writers')->orderBy('writers.id');
+
+        self::assertSame('Ada', $query->value('writers.name'));
+        self::assertSame(['Ada', 'Linus'], $query->pluck('writers.name'));
+        self::assertSame([1 => 'Ada', 2 => 'Linus'], $query->pluck('writers.name', 'writers.id'));
+    }
+
+    #[Test]
+    public function valueAndPluckReadAnAliasedColumnUnderItsAlias(): void
+    {
+        $query = QueryBuilder::on($this->connection, 'writers')->orderBy('id');
+
+        self::assertSame('Ada', $query->value('writers.name AS author'));
+        self::assertSame(['Ada', 'Linus'], $query->pluck('name author'));
+        self::assertSame(['Ada' => 1, 'Linus' => 2], $query->pluck('id', 'writers.name AS n'));
+    }
+
+    #[Test]
+    public function theOrderOfAUnionUsesTheUnqualifiedColumn(): void
+    {
+        $query = QueryBuilder::on($this->connection, 'writers')
+            ->select('writers.name')
+            ->union(QueryBuilder::for('mdl_books')->select('title'))
+            ->orderBy('writers.name', 'desc');
+
+        self::assertStringEndsWith('ORDER BY "name" desc', $query->toSql());
+        self::assertSame(['Notes', 'Linus', 'Kernel', 'Analytical', 'Ada'], array_column($query->get(), 'name'));
+    }
+
+    #[Test]
+    public function theOrderWithoutAUnionKeepsItsQualifier(): void
+    {
+        $sql = QueryBuilder::on($this->connection, 'writers')->orderBy('writers.name')->toSql();
+
+        self::assertStringEndsWith('ORDER BY "mdl_writers"."name" asc', $sql);
+    }
 }
