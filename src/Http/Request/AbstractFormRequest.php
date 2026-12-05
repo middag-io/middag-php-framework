@@ -95,6 +95,9 @@ abstract class AbstractFormRequest implements FormRequestInterface
     /** @var array<string, mixed> */
     private array $validatedData = [];
 
+    /** The branches that ran in the validation being narrowed; set only inside {@see self::validate()}. */
+    private ?BranchTracker $branches = null;
+
     public function initialize(Request $request): void
     {
         $this->request = $request;
@@ -118,17 +121,25 @@ abstract class AbstractFormRequest implements FormRequestInterface
         $rules = $this->rules();
         $data = $this->input();
 
-        $violations = $this->validator()->validate($data, new Assert\Collection(
+        $tracker = new BranchTracker();
+
+        $violations = $this->validator()->validate($data, $tracker->instrument(new Assert\Collection(
             fields: $rules,
             allowExtraFields: true,
             allowMissingFields: false,
-        ));
+        )));
 
         if (count($violations) > 0) {
             throw new MiddagValidationException('Validation failed', (new ValidationErrorBag(translator: $this->translator))->fromViolations($violations));
         }
 
-        $this->validatedData = $this->declared($data, $rules);
+        $this->branches = $tracker;
+
+        try {
+            $this->validatedData = $this->declared($data, $rules, '');
+        } finally {
+            $this->branches = null;
+        }
     }
 
     /**
@@ -186,12 +197,12 @@ abstract class AbstractFormRequest implements FormRequestInterface
      *
      * @return array<string, mixed>
      */
-    private function declared(array $data, array $rules): array
+    private function declared(array $data, array $rules, string $path): array
     {
         $declared = array_intersect_key($data, $rules);
 
         foreach ($declared as $field => $value) {
-            $declared[$field] = $this->declaredValue($value, $rules[$field]);
+            $declared[$field] = $this->declaredValue($value, $rules[$field], $path . '[' . $field . ']');
         }
 
         return $declared;
@@ -201,18 +212,19 @@ abstract class AbstractFormRequest implements FormRequestInterface
      * A field's value with every undeclared key removed from the collections
      * its constraints declare. Every Symfony composite is followed: `Optional`
      * and `Required`, each element of `All`, `Sequentially`, compound
-     * constraints, and the branches of `When` and `AtLeastOneOf`, of which only
-     * those that declare a collection contribute keys.
+     * constraints, the branch of a `When` that ran and the `AtLeastOneOf`
+     * alternative that passed. `$path` is the property path the validator gave
+     * the value (`[field][0][key]`), under which the branches were recorded.
      *
      * @param array<Constraint>|Constraint $constraints
      */
-    private function declaredValue(mixed $value, array|Constraint $constraints): mixed
+    private function declaredValue(mixed $value, array|Constraint $constraints, string $path): mixed
     {
         if (!is_array($value)) {
             return $value;
         }
 
-        return $this->narrowedBy($value, is_array($constraints) ? $constraints : [$constraints]) ?? $value;
+        return $this->narrowedBy($value, is_array($constraints) ? $constraints : [$constraints], $path) ?? $value;
     }
 
     /**
@@ -224,12 +236,12 @@ abstract class AbstractFormRequest implements FormRequestInterface
      *
      * @return null|array<array-key, mixed>
      */
-    private function narrowedBy(array $value, array $constraints): ?array
+    private function narrowedBy(array $value, array $constraints, string $path): ?array
     {
         $narrowed = false;
 
         foreach ($constraints as $constraint) {
-            $result = $this->narrowedByConstraint($value, $constraint);
+            $result = $this->narrowedByConstraint($value, $constraint, $path);
 
             if (null !== $result) {
                 $value = $result;
@@ -245,10 +257,10 @@ abstract class AbstractFormRequest implements FormRequestInterface
      *
      * @return null|array<array-key, mixed>
      */
-    private function narrowedByConstraint(array $value, Constraint $constraint): ?array
+    private function narrowedByConstraint(array $value, Constraint $constraint, string $path): ?array
     {
         if ($constraint instanceof Assert\Collection) {
-            return $this->declared($value, $constraint->fields);
+            return $this->declared($value, $constraint->fields, $path);
         }
 
         if (!$constraint instanceof Assert\Composite) {
@@ -256,78 +268,79 @@ abstract class AbstractFormRequest implements FormRequestInterface
         }
 
         if ($constraint instanceof Assert\All) {
-            return array_map(fn (mixed $element): mixed => $this->declaredValue($element, $constraint->constraints), $value);
+            $narrowed = [];
+
+            foreach ($value as $key => $element) {
+                $narrowed[$key] = $this->declaredValue($element, $constraint->constraints, $path . '[' . $key . ']');
+            }
+
+            return $narrowed;
         }
 
         if ($constraint instanceof Assert\AtLeastOneOf) {
-            return $this->unionOfBranches($value, array_map(static fn (Constraint $alternative): array => [$alternative], $this->nested($constraint, 'constraints')));
+            $alternatives = [];
+
+            foreach ($this->nested($constraint, 'constraints', preserveKeys: true) as $key => $alternative) {
+                $alternatives[$key] = [$alternative];
+            }
+
+            return $this->takenBranch($value, $constraint, $alternatives, $path);
         }
 
         if ($constraint instanceof Assert\When) {
-            return $this->unionOfBranches($value, [$this->nested($constraint, 'constraints'), $this->nested($constraint, 'otherwise')]);
+            return $this->takenBranch($value, $constraint, [$this->nested($constraint, 'constraints'), $this->nested($constraint, 'otherwise')], $path);
         }
 
-        return $this->narrowedBy($value, $this->nestedConstraints($constraint));
+        return $this->narrowedBy($value, $this->nestedConstraints($constraint), $path);
     }
 
     /**
-     * Only one branch applies at run time, so the keys of every branch that
-     * declares a collection stay, merged deeply: a key declared by several
-     * branches carries the union of their nested declarations, and a key one
-     * branch declares without a nested collection comes back as is. A branch
-     * that declares no collection adds nothing.
+     * Only the branch that ran contributes keys: the `When` branch its
+     * condition chose, the `AtLeastOneOf` alternative that passed. A branch
+     * that did not run validated nothing, so a key only it declares never
+     * comes back. When the branch that ran declares no collection but another
+     * branch does, the value keeps no key: the declared shape did not run on
+     * it. When no branch declares a collection, the constraint does not narrow.
      *
-     * @param array<array-key, mixed>  $value
-     * @param array<array<Constraint>> $branches
+     * @param array<array-key, mixed>             $value
+     * @param array<array-key, array<Constraint>> $branches
      *
      * @return null|array<array-key, mixed>
      */
-    private function unionOfBranches(array $value, array $branches): ?array
+    private function takenBranch(array $value, Assert\AtLeastOneOf|Assert\When $owner, array $branches, string $path): ?array
     {
-        $union = null;
+        $tracker = $this->branches ?? throw new LogicException('The branches are read only while validate() narrows the input.');
+        $declares = false;
 
-        foreach ($branches as $branch) {
-            $result = $this->narrowedBy($value, $branch);
+        foreach ($branches as $key => $branch) {
+            $result = $this->narrowedBy($value, $branch, $path);
 
-            if (null !== $result) {
-                $union = null === $union ? $result : $this->deepUnion($union, $result);
+            if (null === $result) {
+                continue;
             }
+
+            if ($tracker->took($owner, $path, $key)) {
+                return $result;
+            }
+
+            $declares = true;
         }
 
-        return $union;
-    }
-
-    /**
-     * Deep union of two narrowings of the same value. Both are subsets of that
-     * value, so a key present on both sides is either the same scalar or arrays
-     * whose union is taken recursively.
-     *
-     * @param array<array-key, mixed> $left
-     * @param array<array-key, mixed> $right
-     *
-     * @return array<array-key, mixed>
-     */
-    private function deepUnion(array $left, array $right): array
-    {
-        foreach ($right as $key => $value) {
-            if (!array_key_exists($key, $left)) {
-                $left[$key] = $value;
-            } elseif (is_array($left[$key]) && is_array($value)) {
-                $left[$key] = $this->deepUnion($left[$key], $value);
-            }
-        }
-
-        return $left;
+        return $declares ? [] : null;
     }
 
     /**
      * @return array<Constraint>
      */
-    private function nested(Assert\Composite $composite, string $property): array
+    private function nested(Assert\Composite $composite, string $property, bool $preserveKeys = false): array
     {
         $nested = $composite->{$property};
 
-        return is_array($nested) ? array_values($nested) : [$nested];
+        if (!is_array($nested)) {
+            return [$nested];
+        }
+
+        return $preserveKeys ? $nested : array_values($nested);
     }
 
     /**
