@@ -20,6 +20,7 @@ use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Logging\Fixture\ChanneledService;
 use Monolog\Logger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -28,7 +29,6 @@ use ReflectionClass;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * #[LogChannel] binds a service's injected logger to its declared

@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Kernel;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -37,7 +38,6 @@ use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The FW-023 bindings of {@see FrameworkDefaults}: Symfony contracts for the

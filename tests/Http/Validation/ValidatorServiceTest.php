@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Validation;
 
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Http\Validation\Fixture\MappedDto;
 use Middag\Framework\Tests\Http\Validation\Fixture\NeedsGreetingValidator;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -21,7 +22,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal

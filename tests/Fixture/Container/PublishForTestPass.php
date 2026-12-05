@@ -26,13 +26,13 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-final class PublishForTestPass implements CompilerPassInterface
+final readonly class PublishForTestPass implements CompilerPassInterface
 {
     /**
      * @param list<string> $ids
      */
     private function __construct(
-        private readonly array $ids,
+        private array $ids,
     ) {}
 
     /** Register the pass on `$container` for the given ids, before it compiles. */

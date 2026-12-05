@@ -9,6 +9,7 @@ declare(strict_types=1);
  * @copyright   2026 MIDDAG (https://middag.io)
  * @license     Apache-2.0
  */
+
 namespace Middag\Framework\Tests\Fixture\PrivateDefaults\src;
 
 use Middag\Framework\Http\Attribute\Auth;

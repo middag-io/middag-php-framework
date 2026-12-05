@@ -24,6 +24,7 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 
 /**
  * Services are private by default: `setPublic(true)` appears in `src/` only
@@ -98,7 +99,7 @@ final class SetPublicOnlyInHostVisibilityPassTest extends TestCase
 
         $synthetics = array_keys(array_filter(
             $container->getDefinitions(),
-            static fn ($definition): bool => $definition->isSynthetic(),
+            static fn (Definition $definition): bool => $definition->isSynthetic(),
         ));
         sort($synthetics);
         $expected = [...self::FRAMEWORK_SYNTHETICS, 'host.global', 'service_container'];
@@ -114,7 +115,7 @@ final class SetPublicOnlyInHostVisibilityPassTest extends TestCase
     {
         $tokens = array_values(array_filter(
             token_get_all($code),
-            static fn ($token): bool => !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true),
+            static fn (array|string $token): bool => !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true),
         ));
         $calls = [];
         $function = '';

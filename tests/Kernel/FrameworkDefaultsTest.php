@@ -23,6 +23,7 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Logging\Fixture\ChanneledService;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -35,7 +36,6 @@ use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\MessageBusInterface;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The framework's default bindings: present and public until the container

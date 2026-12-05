@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Container;
 
+use ArrayObject;
+use Closure;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
@@ -23,9 +26,6 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use ArrayObject;
-use Closure;
-use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use ReflectionProperty;
 use stdClass;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -87,6 +87,7 @@ final class KernelPassesTest extends TestCase
     {
         $container = new ContainerBuilder();
         $container->register(HookManagerInterface::class, HookManager::class);
+
         $seen = new ArrayObject();
 
         // A module pass in the 11-99 window redefines the accessor and tags a

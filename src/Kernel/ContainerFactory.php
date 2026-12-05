@@ -23,16 +23,16 @@ use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
+use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
-use Middag\Framework\Shared\Util\Environment;
 use Symfony\Component\Config\ConfigCache;
 use Symfony\Component\Config\ConfigCacheInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
-use Symfony\Component\DependencyInjection\LazyProxy\PhpDumper\LazyServiceDumper;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\LazyProxy\Instantiator\LazyServiceInstantiator;
+use Symfony\Component\DependencyInjection\LazyProxy\PhpDumper\LazyServiceDumper;
 use Throwable;
 
 /**
@@ -156,123 +156,6 @@ final class ContainerFactory
     }
 
     /**
-     * The path of the dumped container: one file per environment and debug
-     * flag, so a `dev` and a `prod` container never share a file.
-     */
-    private function cacheFile(): string
-    {
-        return sprintf('%s/%s.php', rtrim($this->cacheDirectory, '/'), $this->cacheClassBase());
-    }
-
-    /**
-     * Compile the container, and dump it when there is a cache.
-     *
-     * @param array<string, null|string> $syntheticDefinitions
-     */
-    private function compile(
-        ?ConfigCacheInterface $cache,
-        BootstrapInterface $bootstrap,
-        array $syntheticDefinitions,
-        ?string $projectRoot,
-        ?string $namespace,
-    ): SymfonyContainerInterface {
-        $container = new ContainerBuilder();
-
-        // Resources are only useful to a cache that refreshes in debug: skip
-        // collecting them otherwise.
-        $container->setResourceTracking($cache !== null && $this->debug);
-
-        // Enable lazy services: definitions marked lazy (via #[Lazy] or setLazy)
-        // are handed out as ghost proxies and built only on first use. No-op for
-        // non-lazy definitions, so this is free unless a service opts in.
-        $container->setProxyInstantiator(new LazyServiceInstantiator());
-
-        $this->registerSyntheticDefinitions($container, $syntheticDefinitions);
-
-        $facades = [];
-
-        if ($projectRoot !== null) {
-            $facades = ServiceDiscovery::register(
-                $container,
-                $projectRoot,
-                $namespace ?? ServiceDiscovery::namespaceFromComposer($projectRoot),
-            );
-        }
-
-        $bootstrap->configure($container);
-        $facades = [...$facades, ...FrameworkDefaults::register($container)];
-
-        KernelPasses::register($container, $facades);
-
-        $container->compile();
-
-        if (!$cache instanceof ConfigCacheInterface) {
-            return $container;
-        }
-
-        // The dumped class carries a unique suffix, so a refreshed dump never
-        // redeclares a class an earlier boot of this process loaded; the cache
-        // file itself only names it.
-        $class = $this->cacheClassBase() . '_' . bin2hex(random_bytes(8));
-        $dumper = new PhpDumper($container);
-        $dumper->setProxyDumper(new LazyServiceDumper());
-        $code = $dumper->dump(['class' => $class, 'debug' => $this->debug]);
-        $directory = dirname($cache->getPath());
-
-        $this->writeAtomically($directory . '/' . $class . '.php', is_string($code) ? $code : '');
-        $cache->write(sprintf("<?php\n\nreturn %s;\n", var_export($class, true)), $container->getResources());
-
-        return $this->loadDumped($cache->getPath());
-    }
-
-    /**
-     * Load the dumped container a cache file names; no compile.
-     */
-    private function loadDumped(string $cacheFile): SymfonyContainerInterface
-    {
-        $class = require $cacheFile;
-
-        if (!is_string($class) || preg_match('/^\w+$/', $class) !== 1) {
-            throw new MiddagLifecycleViolationException(sprintf('The container cache file "%s" does not name a container class; clear the cache directory.', $cacheFile));
-        }
-
-        if (!class_exists($class, false)) {
-            require dirname($cacheFile) . '/' . $class . '.php';
-        }
-
-        $container = new $class();
-
-        if (!$container instanceof SymfonyContainerInterface) {
-            throw new MiddagLifecycleViolationException(sprintf('The dumped class "%s" is not a container; clear the cache directory.', $class));
-        }
-
-        return $container;
-    }
-
-    private function writeAtomically(string $file, string $content): void
-    {
-        $directory = dirname($file);
-
-        if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
-            throw new MiddagLifecycleViolationException(sprintf('Cannot create the container cache directory "%s".', $directory));
-        }
-
-        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
-
-        if (file_put_contents($temporary, $content) === false || !rename($temporary, $file)) {
-            throw new MiddagLifecycleViolationException(sprintf('Cannot write the dumped container "%s".', $file));
-        }
-    }
-
-    /** The class name base of the dumped container: the environment and the debug flag. */
-    private function cacheClassBase(): string
-    {
-        $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
-
-        return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '');
-    }
-
-    /**
      * Boot all modules after container is compiled and synthetics injected.
      *
      * @param ModuleInterface[] $modules Modules in dependency order
@@ -336,6 +219,124 @@ final class ContainerFactory
         $this->built = false;
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
+    }
+
+    /**
+     * The path of the dumped container: one file per environment and debug
+     * flag, so a `dev` and a `prod` container never share a file.
+     */
+    private function cacheFile(): string
+    {
+        return sprintf('%s/%s.php', rtrim($this->cacheDirectory, '/'), $this->cacheClassBase());
+    }
+
+    /**
+     * Compile the container, and dump it when there is a cache.
+     *
+     * @param array<string, null|string> $syntheticDefinitions
+     */
+    private function compile(
+        ?ConfigCacheInterface $cache,
+        BootstrapInterface $bootstrap,
+        array $syntheticDefinitions,
+        ?string $projectRoot,
+        ?string $namespace,
+    ): SymfonyContainerInterface {
+        $container = new ContainerBuilder();
+
+        // Resources are only useful to a cache that refreshes in debug: skip
+        // collecting them otherwise.
+        $container->setResourceTracking($cache instanceof ConfigCacheInterface && $this->debug);
+
+        // Enable lazy services: definitions marked lazy (via #[Lazy] or setLazy)
+        // are handed out as ghost proxies and built only on first use. No-op for
+        // non-lazy definitions, so this is free unless a service opts in.
+        $container->setProxyInstantiator(new LazyServiceInstantiator());
+
+        $this->registerSyntheticDefinitions($container, $syntheticDefinitions);
+
+        $facades = [];
+
+        if ($projectRoot !== null) {
+            $facades = ServiceDiscovery::register(
+                $container,
+                $projectRoot,
+                $namespace ?? ServiceDiscovery::namespaceFromComposer($projectRoot),
+            );
+        }
+
+        $bootstrap->configure($container);
+        $facades = [...$facades, ...FrameworkDefaults::register($container)];
+
+        KernelPasses::register($container, $facades);
+
+        $container->compile();
+
+        if (!$cache instanceof ConfigCacheInterface) {
+            return $container;
+        }
+
+        // The dumped class carries a unique suffix, so a refreshed dump never
+        // redeclares a class an earlier boot of this process loaded; the cache
+        // file itself only names it.
+        $class = $this->cacheClassBase() . '_' . bin2hex(random_bytes(8));
+        $dumper = new PhpDumper($container);
+        $dumper->setProxyDumper(new LazyServiceDumper());
+
+        $code = $dumper->dump(['class' => $class, 'debug' => $this->debug]);
+        $directory = dirname($cache->getPath());
+
+        $this->writeAtomically($directory . '/' . $class . '.php', is_string($code) ? $code : '');
+        $cache->write(sprintf("<?php\n\nreturn %s;\n", var_export($class, true)), $container->getResources());
+
+        return $this->loadDumped($cache->getPath());
+    }
+
+    /**
+     * Load the dumped container a cache file names; no compile.
+     */
+    private function loadDumped(string $cacheFile): SymfonyContainerInterface
+    {
+        $class = require $cacheFile;
+
+        if (!is_string($class) || preg_match('/^\w+$/', $class) !== 1) {
+            throw new MiddagLifecycleViolationException(sprintf('The container cache file "%s" does not name a container class; clear the cache directory.', $cacheFile));
+        }
+
+        if (!class_exists($class, false)) {
+            require dirname($cacheFile) . '/' . $class . '.php';
+        }
+
+        $container = new $class();
+
+        if (!$container instanceof SymfonyContainerInterface) {
+            throw new MiddagLifecycleViolationException(sprintf('The dumped class "%s" is not a container; clear the cache directory.', $class));
+        }
+
+        return $container;
+    }
+
+    private function writeAtomically(string $file, string $content): void
+    {
+        $directory = dirname($file);
+
+        if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
+            throw new MiddagLifecycleViolationException(sprintf('Cannot create the container cache directory "%s".', $directory));
+        }
+
+        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+
+        if (file_put_contents($temporary, $content) === false || !rename($temporary, $file)) {
+            throw new MiddagLifecycleViolationException(sprintf('Cannot write the dumped container "%s".', $file));
+        }
+    }
+
+    /** The class name base of the dumped container: the environment and the debug flag. */
+    private function cacheClassBase(): string
+    {
+        $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
+
+        return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '');
     }
 
     /**

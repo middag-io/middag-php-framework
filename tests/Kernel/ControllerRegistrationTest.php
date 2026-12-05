@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Fixture\ControllerDiscovery\src\AttributeController;
 use Middag\Framework\Tests\Fixture\ControllerDiscovery\src\InterfaceController;
 use Middag\Framework\Tests\Fixture\ControllerDiscovery\src\MethodRouteController;
@@ -25,7 +26,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Routing\RouteCollection;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * Every controller is a service tagged `controller.service_arguments` (FW-019):

@@ -13,13 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Validation;
 
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal

@@ -19,6 +19,7 @@ use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -28,7 +29,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Translation\Loader\ArrayLoader;
 use Symfony\Component\Translation\Translator;
 use Symfony\Contracts\Translation\TranslatorInterface;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The real container hands the bound translator to every engine that renders a

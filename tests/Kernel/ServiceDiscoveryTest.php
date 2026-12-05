@@ -20,6 +20,7 @@ use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Fixture\Discovery\src\AbstractBaseService;
 use Middag\Framework\Tests\Fixture\Discovery\src\Billing\Entity\Invoice;
 use Middag\Framework\Tests\Fixture\Discovery\src\Contract\IgnoredService;
@@ -56,7 +57,6 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * Service discovery over Symfony's `FileLoader::registerClasses()`: the

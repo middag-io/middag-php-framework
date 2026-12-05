@@ -17,6 +17,7 @@ use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\DefaultEntityType;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Persistence\Fixture\AbstractEntityType;
 use Middag\Framework\Tests\Persistence\Fixture\AttributeEntityType;
 use Middag\Framework\Tests\Persistence\Fixture\InterfaceEntityType;
@@ -24,7 +25,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * The standalone entity-type registrar populates the registry from both

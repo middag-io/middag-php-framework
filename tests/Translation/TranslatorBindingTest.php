@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Translation;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Field\TextField;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Translation\CatalogueTranslationProbe;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -26,7 +27,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Translation\Translator;
 use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal

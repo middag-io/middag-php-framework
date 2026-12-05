@@ -32,7 +32,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @api
  */
-final class HostVisibilityPass implements CompilerPassInterface
+final readonly class HostVisibilityPass implements CompilerPassInterface
 {
     /** The tag that marks a service a host reads by id. */
     public const string HOST_ENTRY_TAG = 'middag.host_entry';
@@ -44,7 +44,7 @@ final class HostVisibilityPass implements CompilerPassInterface
      * @param list<string> $hostEntryIds ids (aliases or definitions) a host reads by id
      */
     public function __construct(
-        private readonly array $hostEntryIds = [],
+        private array $hostEntryIds = [],
     ) {}
 
     public function process(ContainerBuilder $container): void

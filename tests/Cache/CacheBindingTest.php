@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Cache;
 
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Tests\Cache\Support\PlainPool;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +31,6 @@ use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 use function file_exists;
 use function sys_get_temp_dir;
 use function uniqid;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * @internal

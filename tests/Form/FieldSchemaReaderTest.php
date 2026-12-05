@@ -18,6 +18,7 @@ use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Form\Fixture\ProfileDto;
 use Middag\Framework\Tests\Form\Fixture\StatusDto;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -35,7 +36,6 @@ use Symfony\Component\Serializer\NameConverter\CamelCaseToSnakeCaseNameConverter
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Validation;
-use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 
 /**
  * #[Field] turns DTO properties into a form field schema: name in snake_case,
