@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Security;
 
+use Middag\Framework\Http\Session\HostSessionStorage;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 
@@ -31,6 +32,15 @@ use Throwable;
  * {@see self::isTokenValid()} over its own check. A host verifier that holds
  * one value per session ignores the token id.
  *
+ * A host request that carries no cookie session (a web service token, an
+ * application password) is checked by {@see self::statelessRequestIsValid()}.
+ * The hook is consulted only after the safe-method and origin checks, and only
+ * when the container gave the verifier a {@see HostSessionStorage} through
+ * {@see self::useHostSession()} and that storage says the host has no session
+ * open. Without the storage, or with the host session open, the hook is never
+ * consulted and the token decides. The decision of when to consult it is
+ * private, so a host cannot widen it.
+ *
  * @api
  */
 abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
@@ -40,6 +50,17 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
     public const string XSRF_HEADER = 'X-XSRF-TOKEN';
 
     public const string FIELD = '_token';
+
+    private ?HostSessionStorage $hostSession = null;
+
+    /**
+     * The host's session storage, set by the container wiring. Without it the
+     * stateless hook is never consulted.
+     */
+    final public function useHostSession(?HostSessionStorage $storage): void
+    {
+        $this->hostSession = $storage;
+    }
 
     final public function isRequestValid(Request $request, string $tokenId): bool
     {
@@ -51,6 +72,14 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
             return false;
         }
 
+        if (!$this->cookieSessionAuthenticated()) {
+            $stateless = $this->statelessRequestIsValid($request, $tokenId);
+
+            if (null !== $stateless) {
+                return $stateless;
+            }
+        }
+
         foreach ($this->candidates($request) as $candidate) {
             if ($this->isTokenValid($request, $tokenId, $candidate)) {
                 return true;
@@ -58,6 +87,17 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
         }
 
         return false;
+    }
+
+    /**
+     * The host's own check of a request that carries no cookie session: `true`
+     * accepts it, `false` refuses it, `null` says it is not a stateless request
+     * of this host and the token path decides. Consulted only when the host
+     * session storage says no session is open.
+     */
+    protected function statelessRequestIsValid(Request $request, string $tokenId): ?bool
+    {
+        return null;
     }
 
     /**
@@ -85,6 +125,19 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
      * Whether `$value`, one of the candidates, is a valid token for `$tokenId`.
      */
     abstract protected function isTokenValid(Request $request, string $tokenId, string $value): bool;
+
+    /**
+     * Whether the request rides a cookie session, so the stateless hook stays
+     * closed: always, unless a host storage is set and says no session is open.
+     */
+    private function cookieSessionAuthenticated(): bool
+    {
+        if (!$this->hostSession instanceof HostSessionStorage) {
+            return true;
+        }
+
+        return $this->hostSession->hostSessionActive();
+    }
 
     /**
      * `_token` from the form or JSON body. A body that cannot be read has no field.

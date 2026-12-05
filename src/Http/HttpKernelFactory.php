@@ -371,8 +371,19 @@ final readonly class HttpKernelFactory
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         $container->setAlias(SessionInterface::class, self::SESSION_ID);
 
-        self::listener($container, 'middag.listener.request_session', RequestSessionListener::class, [new Reference(self::SESSION_ID)]);
-        self::listener($container, 'middag.listener.flash_share', FlashShareListener::class, ['%' . self::ERRORS_KEY_PARAMETER . '%']);
+        // The host's storage, when one is bound, tells the session listeners
+        // and the CSRF verifier whether the host has a session open.
+        $hostStorage = \is_string($hostStorageId) ? $hostStorageId : HostSessionStorage::class;
+        $container->setParameter(AccessConfigurationPass::HOST_STORAGE_PARAMETER, $hostStorage);
+
+        self::listener($container, 'middag.listener.request_session', RequestSessionListener::class, [
+            new Reference(self::SESSION_ID),
+            new Reference($hostStorage, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+        ]);
+        self::listener($container, 'middag.listener.flash_share', FlashShareListener::class, [
+            '%' . self::ERRORS_KEY_PARAMETER . '%',
+            new Reference($hostStorage, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+        ]);
         self::listener($container, 'middag.listener.session_cache_control', SessionCacheControlListener::class);
 
         if (SessionTarget::Standalone === $target) {
