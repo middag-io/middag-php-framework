@@ -1,0 +1,8 @@
+{
+    "name": "example/classes-plugin",
+    "autoload": {
+        "psr-4": {
+            "Middag\\Framework\\Tests\\Fixture\\DiscoveryClasses\\classes\\": "classes/"
+        }
+    }
+}

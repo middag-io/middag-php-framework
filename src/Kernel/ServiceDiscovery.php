@@ -17,6 +17,7 @@ use Middag\Framework\Logging\Attribute\LogChannel;
 use Middag\Framework\Shared\Util\Environment;
 use ReflectionClass;
 use Symfony\Component\Config\FileLocator;
+use InvalidArgumentException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
@@ -69,26 +70,33 @@ final class ServiceDiscovery
     public const string LOG_CHANNEL_TAG = 'middag.log_channel';
 
     /**
-     * Discover the classes under `{$projectRoot}/src`, then load
+     * Discover the classes under `{$projectRoot}/{$sourceDirectory}`, then load
      * `{$projectRoot}/config/services.php` when it exists.
      *
-     * @param string       $projectRoot the directory that holds `src/`
-     * @param string       $namespace   the PSR-4 prefix of `src/`, with or without the trailing `\`
-     * @param list<string> $exclude     globs relative to `src/`
+     * @param string       $projectRoot     the directory that holds the source directory
+     * @param string       $namespace       the PSR-4 prefix of the source directory, with or without the trailing `\`
+     * @param list<string> $exclude         globs relative to the source directory
+     * @param string       $sourceDirectory the directory under the project root that holds the classes (`classes` on a
+     *                                      Moodle plugin); a relative name, never absolute and never with `..`
      *
      * @return list<class-string<FacadeInterface>> the facade classes found, for `KernelPasses::register()`
+     *
+     * @throws InvalidArgumentException when the source directory is absolute or climbs out with `..`
+     * @throws LogicException           when the source directory does not exist
      */
     public static function register(
         ContainerBuilder $container,
         string $projectRoot,
         string $namespace,
         array $exclude = self::DEFAULT_EXCLUDE,
+        string $sourceDirectory = 'src',
     ): array {
         $projectRoot = rtrim($projectRoot, '/');
-        $resource = $projectRoot . '/src';
+        $sourceDirectory = self::sourceDirectory($sourceDirectory);
+        $resource = $projectRoot . '/' . $sourceDirectory;
 
         if (!is_dir($resource)) {
-            throw new LogicException(sprintf('Service discovery needs a "src/" directory under the project root "%s".', $projectRoot));
+            throw new LogicException(sprintf('Service discovery needs a "%s/" directory under the project root "%s".', $sourceDirectory, $projectRoot));
         }
 
         $namespace = rtrim($namespace, '\\') . '\\';
@@ -123,29 +131,55 @@ final class ServiceDiscovery
     }
 
     /**
-     * Read the PSR-4 prefix that `{$projectRoot}/composer.json` maps to `src/`.
+     * Read the PSR-4 prefix that `{$projectRoot}/composer.json` maps to the
+     * source directory (`src/` by default).
      *
-     * @throws LogicException when the file has no such mapping
+     * @throws InvalidArgumentException when the source directory is absolute or climbs out with `..`
+     * @throws LogicException           when the file has no such mapping
      */
-    public static function namespaceFromComposer(string $projectRoot): string
+    public static function namespaceFromComposer(string $projectRoot, string $sourceDirectory = 'src'): string
     {
+        $sourceDirectory = self::sourceDirectory($sourceDirectory);
         $file = rtrim($projectRoot, '/') . '/composer.json';
         $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
         $psr4 = is_array($data) ? ($data['autoload']['psr-4'] ?? []) : [];
 
         foreach (is_array($psr4) ? $psr4 : [] as $prefix => $paths) {
             foreach ((array) $paths as $path) {
-                if (is_string($path) && rtrim($path, '/') === 'src') {
+                if (is_string($path) && trim($path, '/') === $sourceDirectory) {
                     return (string) $prefix;
                 }
             }
         }
 
         throw new LogicException(sprintf(
-            'Cannot find the namespace of "%s/src": "%s" has no autoload.psr-4 entry for "src/". Pass the namespace to ContainerFactory::build() ($namespace) or to ServiceDiscovery::register().',
+            'Cannot find the namespace of "%1$s/%2$s": "%3$s" has no autoload.psr-4 entry for "%2$s/". Pass the namespace to ContainerFactory::build() ($namespace) or to ServiceDiscovery::register().',
             rtrim($projectRoot, '/'),
+            $sourceDirectory,
             $file,
         ));
+    }
+
+    /**
+     * The source directory, without surrounding slashes, checked to be a
+     * relative name under the project root.
+     *
+     * @throws InvalidArgumentException when it is empty, absolute or contains `..`
+     */
+    private static function sourceDirectory(string $sourceDirectory): string
+    {
+        $trimmed = rtrim($sourceDirectory, '/');
+
+        if ('' === $trimmed
+            || str_starts_with($trimmed, '/')
+            || str_starts_with($trimmed, '\\')
+            || 1 === preg_match('#^[A-Za-z]:#', $trimmed)
+            || str_contains($trimmed, '://')
+            || in_array('..', preg_split('#[/\\\\]#', $trimmed) ?: [], true)) {
+            throw new InvalidArgumentException(sprintf('The source directory must be a relative directory under the project root, without "..": got "%s".', $sourceDirectory));
+        }
+
+        return $trimmed;
     }
 
     /**

@@ -33,6 +33,8 @@ use Middag\Framework\Tests\Fixture\Discovery\src\PlainThing;
 use Middag\Framework\Tests\Fixture\Discovery\src\WidgetFacade;
 use Middag\Framework\Tests\Fixture\Discovery\src\WidgetInterface;
 use Middag\Framework\Tests\Fixture\Discovery\src\WidgetService;
+use Middag\Framework\Tests\Fixture\DiscoveryClasses\classes\GadgetService;
+use Middag\Framework\Tests\Fixture\DiscoveryClasses\classes\Hidden\HiddenService;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ConfiguredService;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\DevOnlyService;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\EnglishGreeterService;
@@ -55,6 +57,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use InvalidArgumentException;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException;
 
@@ -78,6 +81,10 @@ final class ServiceDiscoveryTest extends TestCase
     private const string UNWIRABLE = __DIR__ . '/../Fixture/DiscoveryUnwirable';
 
     private const string DISCOVERY_NS = 'Middag\Framework\Tests\Fixture\Discovery\src';
+
+    private const string CLASSES = __DIR__ . '/../Fixture/DiscoveryClasses';
+
+    private const string CLASSES_NS = 'Middag\Framework\Tests\Fixture\DiscoveryClasses\classes';
 
     private const string RULES_NS = 'Middag\Framework\Tests\Fixture\DiscoveryRules\src';
 
@@ -257,6 +264,70 @@ final class ServiceDiscoveryTest extends TestCase
         $this->expectExceptionMessage('Pass the namespace to ContainerFactory::build() ($namespace)');
 
         (new ContainerFactory())->build($this->bootstrap(), [], self::RULES);
+    }
+
+    #[Test]
+    public function sourceDirectoryClassesIsDiscovered(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::CLASSES, self::CLASSES_NS, [], 'classes');
+
+        self::assertTrue($container->hasDefinition(GadgetService::class));
+        self::assertTrue($container->hasDefinition(HiddenService::class));
+        self::assertFalse(is_dir(self::CLASSES . '/config'), 'no services file: discovery does not need one');
+    }
+
+    #[Test]
+    public function buildPassesTheSourceDirectory(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap(), [], self::CLASSES, sourceDirectory: 'classes');
+
+        self::assertInstanceOf(GadgetService::class, $container->get(GadgetService::class));
+        self::assertSame(self::CLASSES_NS . '\\', ServiceDiscovery::namespaceFromComposer(self::CLASSES, 'classes'));
+    }
+
+    #[Test]
+    public function theExcludeIsRelativeToTheSourceDirectory(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::CLASSES, self::CLASSES_NS, ['Hidden'], 'classes/');
+
+        self::assertTrue($container->hasDefinition(GadgetService::class));
+        self::assertFalse($this->isService($container, HiddenService::class));
+    }
+
+    #[Test]
+    public function aMissingSourceDirectoryFails(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('"classes/"');
+
+        ServiceDiscovery::register(new ContainerBuilder(), self::DISCOVERY, self::DISCOVERY_NS, [], 'classes');
+    }
+
+    #[Test]
+    public function anAbsoluteOrParentSourceDirectoryIsRefused(): void
+    {
+        foreach (['/etc', '../Discovery/src', 'classes/../../x', '', 'C:\\src', 'phar://x'] as $directory) {
+            try {
+                ServiceDiscovery::register(new ContainerBuilder(), self::CLASSES, self::CLASSES_NS, [], $directory);
+                self::fail('accepted "' . $directory . '"');
+            } catch (InvalidArgumentException $exception) {
+                self::assertStringContainsString('relative directory', $exception->getMessage());
+            }
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        ServiceDiscovery::namespaceFromComposer(self::CLASSES, '../classes');
+    }
+
+    #[Test]
+    public function aSourceDirectoryWithoutPsr4NeedsTheNamespace(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('no autoload.psr-4 entry for "config/"');
+
+        (new ContainerFactory())->build($this->bootstrap(), [], self::DISCOVERY, sourceDirectory: 'config');
     }
 
     #[Test]

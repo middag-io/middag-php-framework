@@ -116,8 +116,9 @@ final class ContainerFactory
      *
      * @param BootstrapInterface         $bootstrap            Platform-specific bootstrap configuration
      * @param array<string, null|string> $syntheticDefinitions Service IDs to declare as synthetic (injected post-compile)
-     * @param null|string                $projectRoot          Base path for service discovery (the directory that holds src/)
-     * @param null|string                $namespace            PSR-4 prefix of {$projectRoot}/src; read from its composer.json when null
+     * @param null|string                $projectRoot          Base path for service discovery (the directory that holds the source directory)
+     * @param null|string                $namespace            PSR-4 prefix of the source directory; read from its composer.json when null
+     * @param string                     $sourceDirectory      the directory under $projectRoot that discovery reads (`classes` on a Moodle plugin)
      *
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
      */
@@ -126,11 +127,12 @@ final class ContainerFactory
         array $syntheticDefinitions = [],
         ?string $projectRoot = null,
         ?string $namespace = null,
+        string $sourceDirectory = 'src',
     ): SymfonyContainerInterface {
         $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile(), $this->debug) : null;
         $container = $cache?->isFresh() === true
             ? $this->loadDumped($cache->getPath())
-            : $this->compile($cache, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace);
+            : $this->compile($cache, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace, $sourceDirectory);
 
         foreach ($this->synthetics as $id => $instance) {
             $container->set($id, $instance);
@@ -250,6 +252,7 @@ final class ContainerFactory
         array $syntheticDefinitions,
         ?string $projectRoot,
         ?string $namespace,
+        string $sourceDirectory,
     ): SymfonyContainerInterface {
         $container = new ContainerBuilder();
 
@@ -270,7 +273,8 @@ final class ContainerFactory
             $facades = ServiceDiscovery::register(
                 $container,
                 $projectRoot,
-                $namespace ?? ServiceDiscovery::namespaceFromComposer($projectRoot),
+                $namespace ?? ServiceDiscovery::namespaceFromComposer($projectRoot, $sourceDirectory),
+                sourceDirectory: $sourceDirectory,
             );
         }
 
