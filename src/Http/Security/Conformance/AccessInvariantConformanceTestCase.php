@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Security\Conformance;
 use ArrayObject;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\Framework\Http\Security\AccessDefault;
@@ -30,6 +31,7 @@ use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ControllerResolver;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -42,12 +44,14 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * {@see AccessConformanceFixture::createGate()} builds for a bound
  * authenticator.
  *
- * It drives a real Symfony `HttpKernel` with the framework's own
- * {@see RouteAccessListener} on
- * `kernel.controller` at priority 128, which calls {@see AccessGate::decide()},
- * the same function every target calls. A stand-in for the route middleware
- * sits at priority 64, and an instrumented value resolver and the action log
- * when they run: a refused request leaves the log empty.
+ * It drives the kernel {@see self::createKernel()} returns. The default is a
+ * real Symfony `HttpKernel` with the framework's own {@see RouteAccessListener}
+ * on `kernel.controller` at priority 128, which calls
+ * {@see AccessGate::decide()}, the same function every target calls. A host
+ * adapter overrides the hook to run the kit against the kernel it composes
+ * itself. A stand-in for the route middleware sits at priority 64, and an
+ * instrumented value resolver and the action log when they run: a refused
+ * request leaves the log empty.
  *
  * A host whose verifier extends {@see AbstractCsrfTokenVerifier} and checks
  * stateless requests returns it from {@see self::hostCsrfVerifier()}; the kit
@@ -196,6 +200,38 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
         return null;
     }
 
+    /**
+     * The kernel the order clauses drive. The default composes a Symfony
+     * `HttpKernel` with {@see RouteAccessListener} over `$gate` at priority 128
+     * on `kernel.controller`.
+     *
+     * A host adapter overrides it to return the kernel it composes itself.
+     * That kernel must decide access with the ports this fixture returns, so
+     * {@see self::actAsAnonymous()} and {@see self::actAsUser()} reach it; it
+     * must register `$middleware` on `kernel.controller` at priority 64, where
+     * route middleware runs, and offer `$resolver` among its argument value
+     * resolvers. The request arrives with `_controller` already set to the
+     * kit's action and asks for JSON; the kernel is handled with
+     * `$catch = false`, so a refusal reaches the kit as the thrown exception.
+     *
+     * @param AccessGate                      $gate          the gate built from this fixture's ports
+     * @param AuthenticatorInterface          $authenticator the authenticator of `$gate`
+     * @param callable(ControllerEvent): void $middleware    the stand-in for the route middleware
+     * @param ValueResolverInterface          $resolver      the instrumented resolver of the action's argument
+     */
+    protected function createKernel(
+        AccessGate $gate,
+        AuthenticatorInterface $authenticator,
+        callable $middleware,
+        ValueResolverInterface $resolver,
+    ): HttpKernelInterface {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::CONTROLLER, new RouteAccessListener($gate, new AccessRequirementReader(), $authenticator), 128);
+        $dispatcher->addListener(KernelEvents::CONTROLLER, $middleware, 64);
+
+        return new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver(null, [$resolver]));
+    }
+
     private function statelessVerifierOrSkip(): AbstractCsrfTokenVerifier
     {
         $verifier = $this->hostCsrfVerifier();
@@ -221,8 +257,7 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
     }
 
     /**
-     * Drives the real kernel listener, {@see RouteAccessListener} at priority
-     * 128, over an action that declares `#[Auth(capabilities: ['known.capability'])]`.
+     * Drives the kernel of {@see self::createKernel()} over an action that declares `#[Auth(capabilities: ['known.capability'])]`.
      * The caller asks for JSON, so a refusal is the thrown 401 or 403. The
      * third element is the envelope code the refusal declares, if any.
      *
@@ -233,12 +268,9 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
         $log = new ArrayObject();
         $authenticator = $this->authenticator();
         $gate = $this->createGate($authenticator, $this->capabilityChecker());
-        $dispatcher = new EventDispatcher();
-
-        $dispatcher->addListener(KernelEvents::CONTROLLER, new RouteAccessListener($gate, new AccessRequirementReader(), $authenticator), 128);
-        $dispatcher->addListener(KernelEvents::CONTROLLER, static function () use ($log): void {
+        $middleware = static function () use ($log): void {
             $log->append('middleware');
-        }, 64);
+        };
 
         $resolver = new readonly class($log) implements ValueResolverInterface {
             /** @param ArrayObject<int, string> $log */
@@ -264,7 +296,7 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
             return new Response($probe);
         });
 
-        $kernel = new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver(null, [$resolver]));
+        $kernel = $this->createKernel($gate, $authenticator, $middleware, $resolver);
 
         $code = null;
 
