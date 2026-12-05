@@ -19,10 +19,12 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase;
 use Middag\Framework\Tests\Conformance\StandaloneAccessPorts;
 use Middag\Framework\Tests\Http\Support\CsrfHarness;
+use Middag\Framework\Tests\Http\Support\StatelessProbeVerifier;
 use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
- * A host gate wired with a CSRF verifier that accepts every request.
+ * A host gate wired with a CSRF verifier that accepts every request, and a
+ * stateless hook that accepts every request without a credential.
  *
  * @internal
  */
@@ -33,7 +35,15 @@ final class AccessInvariantViolation extends AccessInvariantConformanceTestCase 
 
     public static function brokenClauses(): array
     {
-        return ['aPostWithoutATokenIsRefusedByTheSameFunctionBeforeAnythingRuns'];
+        return [
+            'aPostWithoutATokenIsRefusedByTheSameFunctionBeforeAnythingRuns',
+            'aPostWithoutATokenIsRefusedWhenTheHostSessionIsClosedAndTheHookDoesNotAccept',
+        ];
+    }
+
+    protected function hostCsrfVerifier(): StatelessProbeVerifier
+    {
+        return new StatelessProbeVerifier(true);
     }
 
     protected function createGate(
