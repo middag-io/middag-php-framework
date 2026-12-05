@@ -63,7 +63,7 @@ final class NoProprietaryNamesTest extends TestCase
 
                 foreach ($lines as $index => $line) {
                     foreach ($names as $name) {
-                        if (false !== stripos($line, $name)) {
+                        if (str_contains(self::folded($line), $name)) {
                             $hits[] = sprintf('%s:%d', $relative, $index + 1);
                         }
                     }
@@ -73,5 +73,21 @@ final class NoProprietaryNamesTest extends TestCase
 
         self::assertGreaterThan(0, $scanned, 'no file was scanned: the walk is broken');
         self::assertSame([], $hits, "proprietary product name found at:\n" . implode("\n", $hits));
+    }
+
+    /**
+     * The line in lower case with the accents of Latin vowels and the cedilla
+     * taken off, so an accented or upper-case spelling of a name still matches.
+     */
+    private static function folded(string $line): string
+    {
+        return strtr(mb_strtolower($line, 'UTF-8'), [
+            'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
+            'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i',
+            'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+            'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+            'ç' => 'c',
+        ]);
     }
 }
