@@ -398,8 +398,8 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         self::assertStringContainsString('"id" INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
         // NOT NULL honoured; numeric default emitted unquoted.
         self::assertStringContainsString('"qty" INTEGER NOT NULL DEFAULT 0', $sql);
-        // Nullable column with a quoted + escaped string default.
-        self::assertStringContainsString("\"label\" TEXT NULL DEFAULT 'O\\'Brien'", $sql);
+        // Nullable column with a quoted string default (the quote doubled).
+        self::assertStringContainsString("\"label\" TEXT NULL DEFAULT 'O''Brien'", $sql);
         // No 'default' key → the DEFAULT clause is absent and trimmed away.
         self::assertStringContainsString('"note" TEXT NULL', $sql);
         self::assertStringNotContainsString('note TEXT NULL DEFAULT', $sql);
@@ -533,6 +533,24 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         $adapter = new SqliteSchemaBuilderAdapter($this->throwingConnection());
 
         self::assertFalse($adapter->columnExists('demo', 'slug'));
+    }
+
+    public function testAStringDefaultIsWrittenAsASqlLiteral(): void
+    {
+        $pdo = $this->pdo();
+        $adapter = new SqliteSchemaBuilderAdapter(new PdoConnectionAdapter($pdo));
+        $default = "it's a \\ back\\slash";
+        $adapter->createTable([
+            'name' => 'literal_default',
+            'columns' => [
+                ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
+                ['name' => 'note', 'type' => 'varchar', 'length' => 80, 'default' => $default],
+            ],
+        ]);
+
+        $pdo->exec('INSERT INTO "literal_default" DEFAULT VALUES');
+
+        self::assertSame($default, $pdo->query('SELECT "note" FROM "literal_default"')->fetchColumn());
     }
 
     private function adapter(): SqliteSchemaBuilderAdapter
