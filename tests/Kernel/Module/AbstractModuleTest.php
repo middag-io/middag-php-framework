@@ -148,7 +148,7 @@ final class AbstractModuleTest extends TestCase
     private function containerWithHook(): ContainerInterface
     {
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturn(true);
+        $container->method('has')->willReturnCallback(static fn (string $id): bool => $id === RecordingHooks::class);
         $container->method('get')->willReturn(new RecordingHooks());
 
         return $container;

@@ -21,6 +21,7 @@ use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
+use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Psr\Log\LoggerInterface;
@@ -50,6 +51,12 @@ use Symfony\Component\Scheduler\DependencyInjection\AddScheduleMessengerPass;
  */
 final class KernelPasses
 {
+    /** The tag autoconfigured on every `HookRegisterInterface` service. */
+    public const string HOOK_REGISTER_TAG = 'middag.hook_register';
+
+    /** The locator of the module hooks, keyed by class; a host entry, read by module boot. */
+    public const string HOOK_REGISTER_LOCATOR = 'middag.hook_register_locator';
+
     /**
      * Ids that host code reads by id and that may be Symfony aliases, which
      * carry no `middag.host_entry` tag: the HTTP kernel entry, the request
@@ -63,6 +70,7 @@ final class KernelPasses
         RequestStack::class,
         RequestSerializerDefinitions::VALIDATOR_ID,
         LoggerInterface::class,
+        self::HOOK_REGISTER_LOCATOR,
     ];
 
     /**
@@ -86,6 +94,7 @@ final class KernelPasses
         // the host's bindings and FrameworkDefaults (the logging redactor), so
         // every guarded service the host bound first wins.
         HttpKernelFactory::register($container);
+        self::registerHookLocator($container);
         self::registerHttpPasses($container);
         self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);
@@ -95,6 +104,17 @@ final class KernelPasses
         if ($container->has('messenger.default_bus')) {
             WorkerServices::register($container);
         }
+    }
+
+    /**
+     * Module hooks are private services like the rest: module boot reaches
+     * them through one locator of the services tagged `middag.hook_register`,
+     * which autoconfiguration adds to every `HookRegisterInterface` service.
+     */
+    private static function registerHookLocator(ContainerBuilder $container): void
+    {
+        $container->registerForAutoconfiguration(HookRegisterInterface::class)->addTag(self::HOOK_REGISTER_TAG);
+        $container->addCompilerPass(new TaggedLocatorPass(self::HOOK_REGISTER_TAG, self::HOOK_REGISTER_LOCATOR), PassConfig::TYPE_BEFORE_OPTIMIZATION);
     }
 
     /**
