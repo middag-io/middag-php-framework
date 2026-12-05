@@ -13,8 +13,12 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\EventListener;
 
 use Exception;
+use FilesystemIterator;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
+use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Logging\NullActorResolver;
+use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\SerializedNameDto;
@@ -24,6 +28,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
@@ -74,7 +80,7 @@ final class ValidationFailedListenerTest extends TestCase
 
         $converted = $event->getThrowable();
         self::assertInstanceOf(MiddagValidationException::class, $converted);
-        self::assertSame($original, $converted->getPrevious());
+        self::assertNull($converted->getPrevious(), 'the raw Symfony chain is not carried');
         self::assertSame(422, $converted->getStatusCode());
         self::assertSame(['price', 'full_name'], array_keys($converted->errors()));
         self::assertInstanceOf(MessageWithDefault::class, $converted->errors()['price']);
@@ -158,6 +164,75 @@ final class ValidationFailedListenerTest extends TestCase
         self::assertStringNotContainsString('maximumValue', (string) $above->defaultMessage);
     }
 
+    /**
+     * The exception the listener hands on carries no Symfony exception whose
+     * message Symfony built from the raw params: the default file logger
+     * prints the previous chain, and the posted password would land on disk.
+     */
+    #[Test]
+    #[DataProvider('validationStatuses')]
+    public function thePostedValueNeverReachesTheLogFile(int $status): void
+    {
+        $dto = new class {
+            public string $password = 'Tr0ub4dor-SECRET';
+
+            #[Assert\EqualTo(propertyPath: 'password')]
+            public string $passwordConfirmation = 'other';
+        };
+        $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($dto);
+        $failed = new ValidationFailedException($dto, $violations);
+        // Symfony's resolver builds the HTTP message from the raw violation messages.
+        $original = HttpException::fromStatusCode($status, $failed->getMessage(), $failed);
+        self::assertStringContainsString('Tr0ub4dor-SECRET', (string) $original->getPrevious()?->getMessage(), 'the probe needs a raw Symfony message');
+
+        $converted = $this->dispatch($original)->getThrowable();
+        self::assertNull($converted->getPrevious());
+        self::assertStringNotContainsString('Tr0ub4dor-SECRET', $converted->getMessage());
+
+        $dir = sys_get_temp_dir() . '/middag-log-' . bin2hex(random_bytes(4));
+        (new LoggerFactory($dir, new NullActorResolver(), new NullOriginResolver()))
+            ->forChannel()
+            ->error('request failed', ['exception' => $converted]);
+
+        $written = '';
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $written .= (string) file_get_contents((string) $file);
+        }
+
+        self::assertStringContainsString('request failed', $written, 'the log line was written');
+        self::assertStringNotContainsString('Tr0ub4dor-SECRET', $written);
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function validationStatuses(): iterable
+    {
+        yield '422' => [422];
+
+        yield '400 (validationFailedStatusCode)' => [400];
+
+        yield '404 from MapQueryString' => [404];
+    }
+
+    #[Test]
+    public function aValidationFailureWithAnotherStatusKeepsTheStatusAndHeadersWithoutThePreviousChain(): void
+    {
+        $failed = new ValidationFailedException(new PayloadDto(1, 'a'), new ConstraintViolationList([$this->violation('The value "hunter2" is not valid.', 'title')]));
+        $original = HttpException::fromStatusCode(400, 'The value "hunter2" is not valid.', $failed, ['X-Probe' => '1'], 7);
+
+        $converted = $this->dispatch($original)->getThrowable();
+
+        self::assertInstanceOf(HttpException::class, $converted);
+        self::assertNotInstanceOf(MiddagValidationException::class, $converted);
+        self::assertSame(400, $converted->getStatusCode());
+        self::assertSame(['X-Probe' => '1'], $converted->getHeaders());
+        self::assertSame(7, $converted->getCode());
+        self::assertNull($converted->getPrevious());
+        self::assertSame('Bad Request', $converted->getMessage());
+    }
+
     #[Test]
     public function aValueThatIsNotAnObjectKeepsTheViolationPath(): void
     {
@@ -184,12 +259,6 @@ final class ValidationFailedListenerTest extends TestCase
      */
     public static function untouched(): iterable
     {
-        $failed = new ValidationFailedException(new PayloadDto(1, 'a'), new ConstraintViolationList([]));
-
-        yield '404 from MapQueryString' => [HttpException::fromStatusCode(404, 'x', $failed)];
-
-        yield '400 with a validation failure' => [HttpException::fromStatusCode(400, 'x', $failed)];
-
         yield 'malformed json 400' => [new BadRequestHttpException('Request body is not valid JSON.')];
 
         yield '415' => [new UnsupportedMediaTypeHttpException('Unsupported Media Type')];
@@ -227,7 +296,7 @@ final class ValidationFailedListenerTest extends TestCase
         self::assertSame(422, $response->getStatusCode());
         self::assertInstanceOf(MiddagValidationException::class, $seen);
         self::assertSame(['price'], array_keys($seen->errors()));
-        self::assertInstanceOf(HttpException::class, $seen->getPrevious());
+        self::assertNull($seen->getPrevious());
     }
 
     private function dispatch(Throwable $throwable): ExceptionEvent

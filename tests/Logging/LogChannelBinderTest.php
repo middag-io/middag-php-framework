@@ -20,6 +20,7 @@ use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Logging\Fixture\ChanneledService;
 use Monolog\Logger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -47,6 +48,7 @@ final class LogChannelBinderTest extends TestCase
         $definition = $container->autowire(ChanneledService::class, ChanneledService::class)->setPublic(true);
 
         LogChannelBinder::apply($container, $definition, new ReflectionClass(ChanneledService::class));
+        PublishForTestPass::publish($container, ChanneledService::class);
         $container->compile();
 
         $service = $container->get(ChanneledService::class);
@@ -79,6 +81,7 @@ final class LogChannelBinderTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, LoggerFactory::class, ActorResolverInterface::class, OriginResolverInterface::class);
         $container->compile();
 
         self::assertInstanceOf(LoggerFactory::class, $container->get(LoggerFactory::class));

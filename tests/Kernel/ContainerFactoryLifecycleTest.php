@@ -20,6 +20,8 @@ use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -38,6 +40,12 @@ use Throwable;
 #[CoversClass(ContainerFactory::class)]
 final class ContainerFactoryLifecycleTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
+    }
+
     #[Test]
     public function addSyntheticBeforeBuildIsAllowed(): void
     {
@@ -116,7 +124,10 @@ final class ContainerFactoryLifecycleTest extends TestCase
 
         $container = $factory->build($this->bootstrap());
 
-        self::assertTrue($container->has(ClockInterface::class));
+        // The defaults are bound and private: the logger factory is a host
+        // entry, the clock is reached by injection only.
+        self::assertTrue($container->has(LoggerFactory::class));
+        self::assertFalse($container->has(ClockInterface::class));
     }
 
     #[Test]

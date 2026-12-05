@@ -18,6 +18,7 @@ use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Form\Fixture\ProfileDto;
 use Middag\Framework\Tests\Form\Fixture\StatusDto;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -85,6 +86,7 @@ final class FieldSchemaReaderTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, FieldSchemaReader::class);
         $container->compile();
 
         self::assertInstanceOf(FieldSchemaReader::class, $container->get(FieldSchemaReader::class));

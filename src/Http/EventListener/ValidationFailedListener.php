@@ -19,7 +19,9 @@ use Middag\Framework\Translation\MessageWithDefault;
 use ReflectionClass;
 use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Serializer\NameConverter\CamelCaseToSnakeCaseNameConverter;
@@ -37,9 +39,12 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * It listens on `kernel.exception` above the error and rendering listeners
  * and right after the one that unwraps a wrapped exception. Only an
  * `HttpExceptionInterface` with status 422 whose previous exception is a
- * `ValidationFailedException` is converted; any other status (a 404 from
- * `#[MapQueryString]`, a 400, a 415) and any other throwable pass through
- * untouched.
+ * `ValidationFailedException` is converted. The same failure with another
+ * status (a 404 from `#[MapQueryString]`, a 400 from
+ * `validationFailedStatusCode`) keeps its status, headers and code, but is
+ * replaced by an `HttpException` with the status text as message and no
+ * previous, so the posted value never reaches a logger. Any other throwable
+ * passes through untouched.
  *
  * Field names follow the wire: for an object value they come from the
  * request serializer's name converter (a `#[SerializedName]` wins, then
@@ -74,17 +79,34 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
     {
         $throwable = $event->getThrowable();
 
-        if (!$throwable instanceof HttpExceptionInterface || $throwable->getStatusCode() !== 422) {
+        if (!$throwable instanceof HttpExceptionInterface || !$throwable->getPrevious() instanceof ValidationFailedException) {
             return;
         }
 
         $failed = $throwable->getPrevious();
+        $status = $throwable->getStatusCode();
 
-        if (!$failed instanceof ValidationFailedException) {
+        if ($status !== 422) {
+            // Another status (`validationFailedStatusCode: 400`, the 404 of
+            // `#[MapQueryString]`) keeps its answer, but Symfony built its
+            // message and the previous one from the raw params: both go, so
+            // the posted value never reaches a logger.
+            $event->setThrowable(new HttpException(
+                $status,
+                Response::$statusTexts[$status] ?? 'Validation failed',
+                null,
+                $throwable->getHeaders(),
+                $throwable->getCode(),
+            ));
+
             return;
         }
 
-        $event->setThrowable(new MiddagValidationException('Validation failed', $this->errors($failed), $throwable));
+        // No previous: Symfony built the messages of the HTTP exception and of
+        // ValidationFailedException from the raw params, so the posted value
+        // would reach any logger that prints the previous chain (the default
+        // file logger does). The errors above are the masked ones.
+        $event->setThrowable(new MiddagValidationException('Validation failed', $this->errors($failed)));
     }
 
     /**

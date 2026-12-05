@@ -19,7 +19,8 @@ use Middag\Framework\Kernel\Loader\DiscoveryConditions;
  *
  * Static helper exposing `isDevelopment()` / `isProduction()` / `isTesting()`.
  * The class is not an extension point: the adapters call it directly, so a
- * subclass changes nothing. Its protected hooks are internal.
+ * subclass changes nothing. The host reports its hint through
+ * {@see self::reportHostHint()}; its protected helper is internal.
  *
  * @api
  */
@@ -33,6 +34,30 @@ class Environment
 
     /** @var string Test environment name (Symfony's `test`) */
     public const ENV_TEST = 'test';
+
+    /** The raw environment hint the host adapter reported at boot, or null. */
+    private static ?string $hostHint = null;
+
+    /**
+     * Records the host platform's raw environment hint (for example the
+     * host's own debug or site mode name). {@see self::getEnvironment()} reads
+     * it after the `PHPUNIT_TEST` constant and the `MIDDAG_ENV` / `APP_ENV`
+     * variables, and maps it through the framework's names. Null clears it.
+     *
+     * A boot slot: the composition root writes it once, during boot.
+     */
+    public static function reportHostHint(?string $hint): void
+    {
+        self::$hostHint = $hint;
+    }
+
+    /**
+     * Clears the reported host hint.
+     */
+    public static function reset(): void
+    {
+        self::$hostHint = null;
+    }
 
     public static function isDevelopment(): bool
     {
@@ -55,7 +80,7 @@ class Environment
      * Resolution order:
      *   1. `PHPUNIT_TEST` constant defined → test.
      *   2. `MIDDAG_ENV` / `APP_ENV` environment variable → normalized.
-     *   3. `static::detectHostEnvironment()` adapter hook → normalized.
+     *   3. the hint reported through `reportHostHint()` → normalized.
      *   4. default: prod (unknown values count as prod).
      */
     public static function getEnvironment(): string
@@ -71,22 +96,11 @@ class Environment
             }
         }
 
-        $host = static::detectHostEnvironment();
-        if ($host !== null && $host !== '') {
-            return self::normalizeEnv($host);
+        if (self::$hostHint !== null && self::$hostHint !== '') {
+            return self::normalizeEnv(self::$hostHint);
         }
 
         return self::ENV_PROD;
-    }
-
-    /**
-     * The host platform's environment hint, or null: none by default.
-     *
-     * @internal
-     */
-    protected static function detectHostEnvironment(): ?string
-    {
-        return null;
     }
 
     /**

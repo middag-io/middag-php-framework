@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Module;
 
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Psr\Container\ContainerInterface;
@@ -101,14 +102,25 @@ abstract class AbstractModule implements ModuleInterface
 
     /**
      * Auto-discover and register hook classes.
+     *
+     * Hook services are private: on a container built with `KernelPasses`
+     * they are read from its hook locator (`middag.hook_register_locator`),
+     * never from the container by id. A container without that locator (a
+     * host's own PSR-11 container) is read directly.
      */
     public function registerHooks(): void
     {
         $hooks = $this->discoverClassesBySuffix('Hooks');
+        $source = $this->container;
+
+        if ($source?->has(KernelPasses::HOOK_REGISTER_LOCATOR) === true) {
+            $locator = $source->get(KernelPasses::HOOK_REGISTER_LOCATOR);
+            $source = $locator instanceof ContainerInterface ? $locator : null;
+        }
 
         foreach ($hooks as $hookClass) {
-            if ($this->container?->has($hookClass)) {
-                $hook = $this->container->get($hookClass);
+            if ($source?->has($hookClass) === true) {
+                $hook = $source->get($hookClass);
 
                 if ($hook instanceof HookRegisterInterface) {
                     $hook->register();

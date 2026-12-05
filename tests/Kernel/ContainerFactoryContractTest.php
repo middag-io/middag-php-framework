@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +33,12 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 #[CoversClass(ContainerFactory::class)]
 final class ContainerFactoryContractTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
+    }
+
     #[Test]
     public function buildAndGetContainerDeclareSymfonysContainerInterface(): void
     {

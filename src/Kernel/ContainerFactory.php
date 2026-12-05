@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel;
 
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
+use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Kernel\Bootstrap\BootRethrowFailurePolicy;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
@@ -23,11 +24,17 @@ use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
+use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Config\ConfigCache;
+use Symfony\Component\Config\ConfigCacheInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\LazyProxy\Instantiator\LazyServiceInstantiator;
+use Symfony\Component\DependencyInjection\LazyProxy\PhpDumper\LazyServiceDumper;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 
 /**
@@ -51,11 +58,14 @@ use Throwable;
  * and {@see self::bootModules()}. This is the supported boot entry point.
  *
  * {@see self::build()} and {@see self::getContainer()} promise Symfony's
- * `ContainerInterface`, not the `ContainerBuilder` they return today: services
- * stay public and the container is compiled on every boot, but a caller must
- * not rely on builder-only methods (definitions, tags, compiler passes), so a
- * later release can hand out a dumped, cached container. Configure the graph
- * in {@see BootstrapInterface::configure()}, which still receives the builder.
+ * `ContainerInterface`. Services are private by default; only host entries,
+ * facade accessors, controllers and synthetic services are public. With a
+ * cache directory the compiled container is dumped with `PhpDumper` into a
+ * `ConfigCache` keyed by the environment and the debug flag, and later boots
+ * load the dumped class without compiling; without one, the compiled
+ * `ContainerBuilder` is returned. A caller must not rely on builder-only
+ * methods (definitions, tags, compiler passes). Configure the graph in
+ * {@see BootstrapInterface::configure()}, which receives the builder.
  *
  * @api
  */
@@ -72,15 +82,22 @@ final class ContainerFactory
     private readonly BootFailurePolicyInterface $failurePolicy;
 
     /**
-     * @param null|BootFailurePolicyInterface $failurePolicy the policy for a module that fails to boot
-     * @param class-string<Model>             $modelSlot     the Model slot of the product: its `ProductModel` (a class that
-     *                                                       uses {@see OwnsModelSlot}), whose event dispatcher
-     *                                                       {@see self::build()} sets; the default is the standalone
-     *                                                       slot of `Model` itself
+     * @param null|BootFailurePolicyInterface $failurePolicy  the policy for a module that fails to boot
+     * @param class-string<Model>             $modelSlot      the Model slot of the product: its `ProductModel` (a class that
+     *                                                        uses {@see OwnsModelSlot}), whose event dispatcher
+     *                                                        {@see self::build()} sets; the default is the standalone
+     *                                                        slot of `Model` itself
+     * @param null|string                     $cacheDirectory a writable directory for the dumped container; null compiles on
+     *                                                        every boot and dumps nothing
+     * @param bool                            $debug          with a cache directory: track resources, so the dump refreshes
+     *                                                        when a source file changes; without debug the dump is trusted
+     *                                                        until it is cleared
      */
     public function __construct(
         ?BootFailurePolicyInterface $failurePolicy = null,
         private readonly string $modelSlot = Model::class,
+        private readonly ?string $cacheDirectory = null,
+        private readonly bool $debug = false,
     ) {
         $this->failurePolicy = $failurePolicy ?? new BootRethrowFailurePolicy();
     }
@@ -99,8 +116,9 @@ final class ContainerFactory
      *
      * @param BootstrapInterface         $bootstrap            Platform-specific bootstrap configuration
      * @param array<string, null|string> $syntheticDefinitions Service IDs to declare as synthetic (injected post-compile)
-     * @param null|string                $projectRoot          Base path for service discovery (the directory that holds src/)
-     * @param null|string                $namespace            PSR-4 prefix of {$projectRoot}/src; read from its composer.json when null
+     * @param null|string                $projectRoot          Base path for service discovery (the directory that holds the source directory)
+     * @param null|string                $namespace            PSR-4 prefix of the source directory; read from its composer.json when null
+     * @param string                     $sourceDirectory      the directory under $projectRoot that discovery reads (`classes` on a Moodle plugin)
      *
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
      */
@@ -109,36 +127,13 @@ final class ContainerFactory
         array $syntheticDefinitions = [],
         ?string $projectRoot = null,
         ?string $namespace = null,
+        string $sourceDirectory = 'src',
     ): SymfonyContainerInterface {
-        $container = new ContainerBuilder();
-
-        // The container is not dumped to a cache file, so the file resources
-        // that discovery would track are never read: skip collecting them.
-        $container->setResourceTracking(false);
-
-        // Enable lazy services: definitions marked lazy (via #[Lazy] or setLazy)
-        // are handed out as ghost proxies and built only on first use. No-op for
-        // non-lazy definitions, so this is free unless a service opts in.
-        $container->setProxyInstantiator(new LazyServiceInstantiator());
-
-        $this->registerSyntheticDefinitions($container, $syntheticDefinitions);
-
-        $facades = [];
-
-        if ($projectRoot !== null) {
-            $facades = ServiceDiscovery::register(
-                $container,
-                $projectRoot,
-                $namespace ?? ServiceDiscovery::namespaceFromComposer($projectRoot),
-            );
-        }
-
-        $bootstrap->configure($container);
-        $facades = [...$facades, ...FrameworkDefaults::register($container)];
-
-        KernelPasses::register($container, $facades);
-
-        $container->compile();
+        $classBase = $this->cacheClassBase($bootstrap, $projectRoot, $namespace, $sourceDirectory);
+        $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile($classBase), $this->debug) : null;
+        $container = $cache?->isFresh() === true
+            ? $this->loadDumped($cache->getPath())
+            : $this->compile($cache, $classBase, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace, $sourceDirectory);
 
         foreach ($this->synthetics as $id => $instance) {
             $container->set($id, $instance);
@@ -216,7 +211,14 @@ final class ContainerFactory
      */
     public function reset(): void
     {
-        InertiaFactory::bindRequestStack(null);
+        // Unbind the Inertia request stack only when it is this container's.
+        if ($this->container?->initialized(HttpKernelFactory::REQUEST_STACK_ID) === true) {
+            $stack = $this->container->get(HttpKernelFactory::REQUEST_STACK_ID);
+
+            if ($stack instanceof RequestStack && InertiaFactory::isBound($stack)) {
+                InertiaFactory::bindRequestStack(null);
+            }
+        }
 
         // Unset the slot only when it still holds this container's dispatcher.
         if ($this->container?->has(EventDispatcherRegistrar::SERVICE_ID) === true
@@ -229,6 +231,148 @@ final class ContainerFactory
         $this->built = false;
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
+    }
+
+    /**
+     * The path of the dumped container: one file per environment, debug flag,
+     * bootstrap (class and platform) and discovery scope, so a `dev` and a
+     * `prod` container, or two bootstraps sharing a cache directory, never
+     * share a file.
+     */
+    private function cacheFile(string $classBase): string
+    {
+        return sprintf('%s/%s.php', rtrim((string) $this->cacheDirectory, '/'), $classBase);
+    }
+
+    /**
+     * Compile the container, and dump it when there is a cache.
+     *
+     * @param array<string, null|string> $syntheticDefinitions
+     */
+    private function compile(
+        ?ConfigCacheInterface $cache,
+        string $classBase,
+        BootstrapInterface $bootstrap,
+        array $syntheticDefinitions,
+        ?string $projectRoot,
+        ?string $namespace,
+        string $sourceDirectory,
+    ): SymfonyContainerInterface {
+        $container = new ContainerBuilder();
+
+        // Resources are only useful to a cache that refreshes in debug: skip
+        // collecting them otherwise.
+        $container->setResourceTracking($cache instanceof ConfigCacheInterface && $this->debug);
+
+        // Enable lazy services: definitions marked lazy (via #[Lazy] or setLazy)
+        // are handed out as ghost proxies and built only on first use. No-op for
+        // non-lazy definitions, so this is free unless a service opts in.
+        $container->setProxyInstantiator(new LazyServiceInstantiator());
+
+        // In debug, an edit of the bootstrap (the main source of definitions)
+        // refreshes the cache, as Symfony's kernel tracks itself.
+        if ($container->isTrackingResources()) {
+            $container->addObjectResource($bootstrap);
+        }
+
+        $this->registerSyntheticDefinitions($container, $syntheticDefinitions);
+
+        $facades = [];
+
+        if ($projectRoot !== null) {
+            $facades = ServiceDiscovery::register(
+                $container,
+                $projectRoot,
+                $namespace ?? ServiceDiscovery::namespaceFromComposer($projectRoot, $sourceDirectory),
+                sourceDirectory: $sourceDirectory,
+            );
+        }
+
+        $bootstrap->configure($container);
+
+        // The dump key carries the debug flag: a bootstrap that leaves
+        // kernel.debug unset gets the factory's flag, so the two agree.
+        if (!$container->hasParameter('kernel.debug')) {
+            $container->setParameter('kernel.debug', $this->debug);
+        }
+
+        $facades = [...$facades, ...FrameworkDefaults::register($container)];
+
+        KernelPasses::register($container, $facades);
+
+        $container->compile();
+
+        if (!$cache instanceof ConfigCacheInterface) {
+            return $container;
+        }
+
+        // The dumped class carries a unique suffix, so a refreshed dump never
+        // redeclares a class an earlier boot of this process loaded; the cache
+        // file itself only names it.
+        $class = $classBase . '_' . bin2hex(random_bytes(8));
+        $dumper = new PhpDumper($container);
+        $dumper->setProxyDumper(new LazyServiceDumper());
+
+        $code = $dumper->dump(['class' => $class, 'debug' => $this->debug]);
+        $directory = dirname($cache->getPath());
+
+        $this->writeAtomically($directory . '/' . $class . '.php', is_string($code) ? $code : '');
+        $cache->write(sprintf("<?php\n\nreturn %s;\n", var_export($class, true)), $container->getResources());
+
+        return $this->loadDumped($cache->getPath());
+    }
+
+    /**
+     * Load the dumped container a cache file names; no compile.
+     */
+    private function loadDumped(string $cacheFile): SymfonyContainerInterface
+    {
+        $class = require $cacheFile;
+
+        if (!is_string($class) || preg_match('/^\w+$/', $class) !== 1) {
+            throw new MiddagLifecycleViolationException(sprintf('The container cache file "%s" does not name a container class; clear the cache directory.', $cacheFile));
+        }
+
+        if (!class_exists($class, false)) {
+            require dirname($cacheFile) . '/' . $class . '.php';
+        }
+
+        $container = new $class();
+
+        if (!$container instanceof SymfonyContainerInterface) {
+            throw new MiddagLifecycleViolationException(sprintf('The dumped class "%s" is not a container; clear the cache directory.', $class));
+        }
+
+        return $container;
+    }
+
+    private function writeAtomically(string $file, string $content): void
+    {
+        $directory = dirname($file);
+
+        if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
+            throw new MiddagLifecycleViolationException(sprintf('Cannot create the container cache directory "%s".', $directory));
+        }
+
+        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+
+        if (file_put_contents($temporary, $content) === false || !rename($temporary, $file)) {
+            throw new MiddagLifecycleViolationException(sprintf('Cannot write the dumped container "%s".', $file));
+        }
+    }
+
+    /**
+     * The class name base of the dumped container: the environment, the debug
+     * flag and a hash of the bootstrap (class and platform) and the discovery
+     * scope (project root, namespace and source directory).
+     */
+    private function cacheClassBase(BootstrapInterface $bootstrap, ?string $projectRoot, ?string $namespace, string $sourceDirectory): string
+    {
+        $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
+        $root = $projectRoot === null ? '' : (realpath($projectRoot) ?: $projectRoot);
+        $scope = substr(hash('sha256', implode("\0", [$bootstrap::class, $bootstrap->platform(), $root, $namespace ?? '', trim($sourceDirectory, '/')])), 0, 16);
+
+        return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '') . '_' . $scope;
     }
 
     /**

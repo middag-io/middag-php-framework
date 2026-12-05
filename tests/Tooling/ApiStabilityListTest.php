@@ -12,86 +12,70 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Tooling;
 
+use Middag\Framework\Tests\Tooling\Fixture\Stability\MarkedApi;
+use Middag\Framework\Tests\Tooling\Fixture\Stability\MarkedExperimental;
+use Middag\Framework\Tests\Tooling\Fixture\Stability\MarkedInternal;
+use Middag\Framework\Tests\Tooling\Fixture\Stability\WithoutAMark;
+use Middag\Framework\Tests\Tooling\Fixture\Stability\WithTwoMarks;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
 
 /**
  * The public surface listed in API-STABILITY.md is exactly the set of types
  * tagged `@api` in src/: a promotion, a demotion or a new `@api` type that the
- * file does not list fails here.
+ * file does not list fails here. Every type carries exactly one of `@api`,
+ * `@internal` and `@experimental`; a type with no mark, or with two, fails too.
  *
  * @internal
  */
 #[CoversNothing]
 final class ApiStabilityListTest extends TestCase
 {
-    private const string DECLARATION = '~/\*\*((?:(?!\*/).)*?)\*/\s*(?:#\[[^\]]*\]\s*)*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)~s';
-
     #[Test]
     public function theListedPublicSurfaceIsExactlyTheApiTypesInSrc(): void
     {
-        $tagged = $this->apiTypesInSrc();
-        $listed = $this->listedTypes();
+        $tagged = StabilityScanner::scan(dirname(__DIR__, 2) . '/src')['api'];
+        $listed = StabilityScanner::listed($this->document(), 'The public surface');
 
         self::assertNotEmpty($tagged, 'no @api type found: the scan is broken');
-        self::assertSame([], array_values(array_diff($tagged, $listed)), '@api in src/ but missing from API-STABILITY.md');
-        self::assertSame([], array_values(array_diff($listed, $tagged)), 'listed in API-STABILITY.md but not @api in src/');
-        self::assertSame(count($listed), count(array_unique($listed)), 'a type is listed twice');
+        self::assertSame([], StabilityScanner::drift($tagged, $listed));
     }
 
-    /**
-     * @return list<string>
-     */
-    private function apiTypesInSrc(): array
+    #[Test]
+    public function everyTypeInSrcCarriesExactlyOneStabilityMark(): void
     {
-        $types = [];
-        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 2) . '/src'));
+        $scan = StabilityScanner::scan(dirname(__DIR__, 2) . '/src');
 
-        /** @var SplFileInfo $file */
-        foreach ($files as $file) {
-            if ('php' !== $file->getExtension()) {
-                continue;
-            }
-
-            $code = (string) file_get_contents($file->getPathname());
-            if (1 !== preg_match('/^namespace ([^;]+);/m', $code, $namespace)) {
-                continue;
-            }
-
-            preg_match_all(self::DECLARATION, $code, $matches, PREG_SET_ORDER);
-            foreach ($matches as $match) {
-                if (1 === preg_match('/@api\b/', $match[1])) {
-                    $types[] = $namespace[1] . '\\' . $match[2];
-                }
-            }
-        }
-
-        sort($types);
-
-        return array_values(array_unique($types));
+        self::assertSame([], $scan['unmarked'], 'types with no @api, @internal or @experimental mark');
+        self::assertSame([], $scan['multiple'], 'types with more than one stability mark');
     }
 
-    /**
-     * @return list<string>
-     */
-    private function listedTypes(): array
+    #[Test]
+    public function aTypeWithNoMarkAndATypeWithTwoMarksAreReported(): void
     {
-        $document = (string) file_get_contents(dirname(__DIR__, 2) . '/API-STABILITY.md');
-        $start = strpos($document, "\n## The public surface\n");
-        self::assertNotFalse($start, 'API-STABILITY.md has no "## The public surface" section');
+        $scan = StabilityScanner::scan(__DIR__ . '/Fixture/Stability');
 
-        $end = strpos($document, "\n## ", $start + 1);
-        $section = substr($document, $start, false === $end ? null : $end - $start);
+        self::assertSame([WithoutAMark::class], $scan['unmarked']);
+        self::assertSame([WithTwoMarks::class], $scan['multiple']);
+        self::assertSame([MarkedApi::class], $scan['api']);
+        self::assertSame([MarkedExperimental::class], $scan['experimental']);
+        self::assertSame([MarkedInternal::class], $scan['internal']);
+    }
 
-        preg_match_all('/^- `(Middag\\\Framework\\\[^`]+)`$/m', $section, $matches);
+    #[Test]
+    public function aListThatDiffersFromTheTagsIsReported(): void
+    {
+        $tagged = ['Middag\Framework\A', 'Middag\Framework\B'];
 
-        $types = $matches[1];
-        sort($types);
+        self::assertSame([], StabilityScanner::drift($tagged, $tagged));
+        self::assertCount(1, StabilityScanner::drift($tagged, ['Middag\Framework\A']));
+        self::assertCount(1, StabilityScanner::drift(['Middag\Framework\A'], $tagged));
+        self::assertNotSame([], StabilityScanner::drift($tagged, [...$tagged, 'Middag\Framework\A']));
+    }
 
-        return $types;
+    private function document(): string
+    {
+        return (string) file_get_contents(dirname(__DIR__, 2) . '/API-STABILITY.md');
     }
 }

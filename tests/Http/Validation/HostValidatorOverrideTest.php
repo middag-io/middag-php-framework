@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Validation;
 
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -41,6 +42,7 @@ final class HostValidatorOverrideTest extends TestCase
             ->setFactory([self::class, 'hostValidator'])
             ->setPublic(true);
         RequestSerializerDefinitions::register($container);
+        PublishForTestPass::publish($container, 'validator', ValidatorInterface::class);
         $container->compile();
 
         $viaId = $container->get('validator');
@@ -57,6 +59,7 @@ final class HostValidatorOverrideTest extends TestCase
             ->setFactory([self::class, 'hostValidator'])
             ->setPublic(true);
         RequestSerializerDefinitions::register($container);
+        PublishForTestPass::publish($container, 'validator', ValidatorInterface::class);
         $container->compile();
 
         $viaId = $container->get('validator');

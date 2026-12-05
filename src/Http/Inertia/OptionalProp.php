@@ -25,6 +25,8 @@ use Middag\Framework\Http\Contract\IgnoreFirstLoadInterface;
  * {@see InertiaAdapter::optional()} and pass it as a prop value:
  *
  * ```php
+ * // The controller returns the InertiaResponse unconverted; the kernel's
+ * // InertiaRequestListener converts it on kernel.view.
  * return InertiaAdapter::render('Dashboard', [
  *     'stats' => InertiaAdapter::optional(fn () => $this->expensiveStats()),
  * ]);

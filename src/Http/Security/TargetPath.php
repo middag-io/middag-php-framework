@@ -43,15 +43,27 @@ final class TargetPath
      */
     public static function save(SessionInterface $session, Request $request): void
     {
+        $target = self::targetOf($request);
+
+        if (null !== $target) {
+            $session->set(self::KEY, $target);
+        }
+    }
+
+    /**
+     * The page {@see self::save()} would remember for `$request`: its local
+     * path and query, for a safe method that is not an XML HTTP request (an
+     * Inertia visit counts); null when nothing would be saved. Never a host.
+     */
+    public static function targetOf(Request $request): ?string
+    {
         if (!$request->isMethodSafe() || $request->isXmlHttpRequest() && !$request->headers->has('X-Inertia')) {
-            return;
+            return null;
         }
 
         $target = $request->getRequestUri();
 
-        if (self::isLocalPath($target)) {
-            $session->set(self::KEY, $target);
-        }
+        return self::isLocalPath($target) ? $target : null;
     }
 
     /**

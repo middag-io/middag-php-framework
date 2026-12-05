@@ -302,7 +302,7 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 | Mass `update()` and `delete()` fire no event | `tests/Persistence/ModelEventsTest` (`massUpdateAndMassDeleteFireNothing`) | coded |
 | A throwing listener aborts the save; inside `transaction()` the write rolls back; there is no after-commit dispatch | `tests/Persistence/ModelEventsTransactionTest` | coded |
 | `OwnsModelSlot` holds the dispatcher, scopes, listeners and counter; two product models do not share them; `resetSlot()` clears the new members | `tests/Persistence/ModelSlotTest` (FW-016; methods `scopesAndListenersStayPerSlot`, `counterIsPerSlot`, `resetSlotClearsEveryMember`, `anOccupiedSlotIsReplacedWithAWarning`) | coded |
-| The new static members are on the closed static list | `tests/Architecture/StaticSurfaceListTest` | planned |
+| The new static members are on the closed static list | `tests/Architecture/StaticSurfaceListTest` | coded |
 | Scopes apply to `get`, `first`, `find`, `count`, `exists`, `paginate`, `chunk`, `update`, `delete`; only `withoutGlobalScope(s)` removes them | `tests/Persistence/GlobalScopeTest` | coded |
 | A local scope runs on the receiver, its conditions are grouped, a local `orWhere()` cannot escape, `newQuery()` never applies one | `tests/Persistence/LocalScopeTest` | coded |
 | A caller's `orWhere()` cannot escape a scope | `tests/Persistence/GlobalScopeTest` (`scopeConditionsAreGrouped`) | coded |

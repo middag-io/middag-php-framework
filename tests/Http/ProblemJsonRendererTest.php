@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
 use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Exception\MiddagValidationException;
@@ -105,6 +106,49 @@ final class ProblemJsonRendererTest extends TestCase
         $problem = $this->decode($this->handle($failure, ['HTTP_ACCEPT' => self::PROBLEM]));
 
         self::assertSame([['propertyPath' => 'title', 'title' => 'This value should not be blank.']], $problem['violations']);
+    }
+
+    #[Test]
+    public function theFallbackKeepsSymfonysRawPropertyPath(): void
+    {
+        $violations = new ConstraintViolationList([
+            new ConstraintViolation('This value should not be blank.', null, [], null, 'streetName', ''),
+            new ConstraintViolation('This value should be positive.', null, [], null, 'items[0].unitPrice', -1),
+            new ConstraintViolation('The form is not valid.', null, [], null, '', null),
+        ]);
+        $failure = new HttpException(422, 'Unprocessable', new ValidationFailedException(null, $violations));
+
+        $problem = $this->decode($this->handle($failure, ['HTTP_ACCEPT' => self::PROBLEM]));
+
+        self::assertSame(
+            ['streetName', 'items[0].unitPrice', ''],
+            array_column($problem['violations'], 'propertyPath'),
+            'FW-010: the shape of ConstraintViolationListNormalizer, the raw path',
+        );
+    }
+
+    #[Test]
+    public function aWrappedViolationListNeverLeaksThePostedValueIntoTheProblem(): void
+    {
+        $violations = new ConstraintViolationList([
+            new ConstraintViolation(
+                'The value "hunter2" is not valid.',
+                'The value {{ value }} is not valid.',
+                ['{{ value }}' => '"hunter2"'],
+                null,
+                'config',
+                'hunter2',
+            ),
+        ]);
+        // A chain the listener does not convert: the validation failure is not
+        // the direct previous of the HTTP exception.
+        $failure = new HttpException(422, 'Invalid input', new LogicException('wrap', 0, new ValidationFailedException(null, $violations)));
+
+        $response = $this->handle($failure, ['HTTP_ACCEPT' => self::PROBLEM]);
+
+        self::assertSame(422, $response->getStatusCode());
+        self::assertStringNotContainsString('hunter2', (string) $response->getContent());
+        self::assertCount(1, $this->decode($response)['violations']);
     }
 
     #[Test]

@@ -25,6 +25,8 @@ use Middag\Framework\Http\Contract\DeferrableInterface;
  * {@see InertiaAdapter::defer()}:
  *
  * ```php
+ * // The controller returns the InertiaResponse unconverted; the kernel's
+ * // InertiaRequestListener converts it on kernel.view.
  * return InertiaAdapter::render('Dashboard', [
  *     'teams' => InertiaAdapter::defer(fn () => $this->teams(), 'attributes'),
  * ]);

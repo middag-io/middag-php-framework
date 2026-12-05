@@ -1,0 +1,36 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Conformance\Violation;
+
+use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
+use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
+
+/**
+ * A resolver that drops the entity scope and answers every entity with the global value.
+ *
+ * @internal
+ */
+final readonly class IgnoresEntityScopeResolver implements ConfigResolverInterface
+{
+    public function __construct(private EnvConfigResolver $inner = new EnvConfigResolver()) {}
+
+    public function get(string $key, ?string $entitySlug = null, string $default = ''): string
+    {
+        return $this->inner->get($key, null, $default);
+    }
+
+    public function has(string $key, ?string $entitySlug = null): bool
+    {
+        return $this->inner->has($key);
+    }
+}

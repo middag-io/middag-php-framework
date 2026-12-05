@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use InvalidArgumentException;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
 use Middag\Framework\Http\Console\RoutesAccessCommand;
@@ -34,13 +35,17 @@ use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
+use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaFactory;
+use Middag\Framework\Http\Inertia\InertiaRequestListener;
+use Middag\Framework\Http\Inertia\InertiaSharedPropsResetter;
 use Middag\Framework\Http\Routing\ActionAttributeReader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RequestContextHolder;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Http\Session\FlashedErrors;
@@ -56,6 +61,7 @@ use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Container\RouteMiddlewareLocatorPass;
+use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
@@ -64,6 +70,7 @@ use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -135,6 +142,12 @@ final readonly class HttpKernelFactory
 
     /** The id of the request stack service. */
     public const string REQUEST_STACK_ID = 'request_stack';
+
+    /** The service id of the Inertia request listener (the single Inertia writer). */
+    public const string INERTIA_REQUEST_LISTENER_ID = 'middag.listener.inertia_request';
+
+    /** The service id of the Inertia shared props resetter (`kernel.reset`). */
+    public const string INERTIA_RESETTER_ID = 'middag.inertia.shared_props_resetter';
 
     /** The id of the controller resolver service. */
     public const string CONTROLLER_RESOLVER_ID = 'controller_resolver';
@@ -357,10 +370,21 @@ final readonly class HttpKernelFactory
             ->setFactory([new Reference(self::SESSION_STORAGE_FACTORY_ID), 'createSession'])
             ->setArguments([new Reference(self::REQUEST_STACK_ID), new Reference(self::SESSION_FLASH_BAG_ID), new Reference(self::SESSION_ATTRIBUTE_BAG_ID)])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $container->setAlias(SessionInterface::class, self::SESSION_ID)->setPublic(true);
+        $container->setAlias(SessionInterface::class, self::SESSION_ID);
 
-        self::listener($container, 'middag.listener.request_session', RequestSessionListener::class, [new Reference(self::SESSION_ID)]);
-        self::listener($container, 'middag.listener.flash_share', FlashShareListener::class, ['%' . self::ERRORS_KEY_PARAMETER . '%']);
+        // The host's storage, when one is bound, tells the session listeners
+        // and the CSRF verifier whether the host has a session open.
+        $hostStorage = \is_string($hostStorageId) ? $hostStorageId : HostSessionStorage::class;
+        $container->setParameter(AccessConfigurationPass::HOST_STORAGE_PARAMETER, $hostStorage);
+
+        self::listener($container, 'middag.listener.request_session', RequestSessionListener::class, [
+            new Reference(self::SESSION_ID),
+            new Reference($hostStorage, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+        ]);
+        self::listener($container, 'middag.listener.flash_share', FlashShareListener::class, [
+            '%' . self::ERRORS_KEY_PARAMETER . '%',
+            new Reference($hostStorage, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+        ]);
         self::listener($container, 'middag.listener.session_cache_control', SessionCacheControlListener::class);
 
         if (SessionTarget::Standalone === $target) {
@@ -438,10 +462,11 @@ final readonly class HttpKernelFactory
 
     private static function registerKernel(ContainerBuilder $container): void
     {
+        // No configurator binds the stack to the Inertia entry points: the
+        // Inertia request listener binds it on the main request it serves.
         $container->register(self::REQUEST_STACK_ID, RequestStack::class)
-            ->setConfigurator([InertiaFactory::class, 'bindRequestStack'])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $container->setAlias(RequestStack::class, self::REQUEST_STACK_ID)->setPublic(true);
+        $container->setAlias(RequestStack::class, self::REQUEST_STACK_ID);
 
         $container->register(self::CONTROLLER_RESOLVER_ID, LocatorControllerResolver::class)
             ->setArguments([new Reference(ControllerLocatorPass::LOCATOR_ID), null]);
@@ -461,7 +486,7 @@ final readonly class HttpKernelFactory
             ])
             ->addTag('container.hot_path')
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
-        $container->setAlias(HttpKernelInterface::class, self::KERNEL_ID)->setPublic(true);
+        $container->setAlias(HttpKernelInterface::class, self::KERNEL_ID);
     }
 
     /**
@@ -552,6 +577,7 @@ final readonly class HttpKernelFactory
             new Reference(AuthenticatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             '%middag.auth_challenge%',
             new Reference(self::ERROR_LOGGER_ID),
+            new Reference(HostLoginPolicyInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
         self::listener($container, 'middag.listener.route_middleware', RouteMiddlewareListener::class, [
             new Reference(RouteMiddlewareLocatorPass::LOCATOR_ID),
@@ -560,6 +586,17 @@ final readonly class HttpKernelFactory
         self::listener($container, 'middag.listener.controller_lifecycle', ControllerLifecycleListener::class);
         self::listener($container, 'middag.listener.controller_result', ControllerResultListener::class);
         self::listener($container, 'middag.listener.inertia_response', InertiaResponseListener::class);
+        self::listener($container, self::INERTIA_REQUEST_LISTENER_ID, InertiaRequestListener::class, [
+            new Reference(self::REQUEST_STACK_ID),
+            new Reference(InertiaConfiguration::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            new ServiceClosureArgument(new Reference(self::INERTIA_RESETTER_ID)),
+        ]);
+        $container->register(self::INERTIA_RESETTER_ID, InertiaSharedPropsResetter::class)
+            ->setArguments([new Reference(self::INERTIA_REQUEST_LISTENER_ID)])
+            ->addTag('kernel.reset', ['method' => 'reset']);
+        self::listener($container, 'middag.listener.http_reset_services', HttpResetServicesListener::class, [
+            new Reference(MessengerDefinitions::SERVICES_RESETTER, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+        ]);
         self::listener($container, 'middag.listener.wrapped_exception_unwrap', WrappedExceptionUnwrapListener::class);
         self::listener($container, 'middag.listener.exception_render', ExceptionRenderListener::class, [
             new Reference(ExceptionRendererInterface::class),
@@ -574,14 +611,12 @@ final readonly class HttpKernelFactory
             ->setArguments([
                 new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 new Reference(TranslationProbeInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            ])
-            ->setPublic(true);
+            ]);
 
         // The bag renders a masked message through the bound translator, as the
         // form engine does, so the 422 and the flash keep the locale.
         $container->register(ValidationErrorBag::class, ValidationErrorBag::class)
-            ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
-            ->setPublic(true);
+            ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
 
         // A subscriber: it declares its own event and priority.
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)

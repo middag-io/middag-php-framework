@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Translation;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Field\TextField;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Translation\CatalogueTranslationProbe;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -38,6 +39,7 @@ final class TranslatorBindingTest extends TestCase
     {
         $container = new ContainerBuilder();
         StandaloneTranslator::register($container);
+        PublishForTestPass::publish($container, TranslatorInterface::class, TranslationProbeInterface::class);
         $container->compile();
 
         $translator = $container->get(TranslatorInterface::class);
@@ -75,6 +77,7 @@ final class TranslatorBindingTest extends TestCase
     {
         $container = new ContainerBuilder();
         StandaloneTranslator::register($container);
+        PublishForTestPass::publish($container, TranslatorInterface::class);
         $container->compile();
         $translator = $container->get(TranslatorInterface::class);
         self::assertInstanceOf(Translator::class, $translator);

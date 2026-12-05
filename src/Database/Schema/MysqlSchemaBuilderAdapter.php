@@ -202,18 +202,63 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
 
     /**
      * The index name: the descriptor's, fitted to the engine limit, or
-     * `idx_<table>_<fields>` when it has none (as the SQLite adapter names it).
+     * the name DBAL generates ({@see IndexName::generated()}) when it has none.
      *
      * @param array<string, mixed> $index
      */
     private function indexName(string $tableName, array $index): string
     {
         $explicit = (string) ($index['name'] ?? '');
-        $name = $explicit !== ''
-            ? $explicit
-            : sprintf('idx_%s_%s', $tableName, implode('_', $this->indexFields($index)));
+        if ($explicit === '') {
+            // The name DBAL generates, so one descriptor gets one name on
+            // every adapter.
+            return IndexName::generated(
+                $tableName,
+                $this->indexFields($index),
+                !empty($index['unique']),
+                IndexName::POSTGRESQL_MAX_BYTES,
+            );
+        }
 
-        return IndexName::fit($name, IndexName::MYSQL_MAX_BYTES);
+        return IndexName::fit($explicit, IndexName::MYSQL_MAX_BYTES);
+    }
+
+    /**
+     * A string DEFAULT as a hex literal: it holds the exact bytes whatever the
+     * session's sql_mode is. Backslash escaping (addslashes) changes the value
+     * under NO_BACKSLASH_ESCAPES, and a quote function would need the live
+     * connection, which this adapter's contract does not have.
+     *
+     * Only a string column (VARCHAR, TEXT) takes the hex form, introduced as
+     * utf8mb4 so the engine converts it to the column's charset instead of
+     * storing the raw bytes; a hex literal on a date, decimal or other column
+     * would be read as bytes or a number, so those keep the quoted literal.
+     * The kind of default follows the column type, never the value's look: a
+     * '007' in a VARCHAR is text.
+     */
+    private function quoteLiteral(string $value, string $mappedType): string
+    {
+        if (!$this->isStringType($mappedType)) {
+            return "'" . addslashes($value) . "'";
+        }
+
+        return $value === '' ? "''" : '_utf8mb4 0x' . bin2hex($value);
+    }
+
+    private function isStringType(string $mappedType): bool
+    {
+        return str_starts_with($mappedType, 'VARCHAR') || $mappedType === 'TEXT';
+    }
+
+    private function isNumericType(string $mappedType): bool
+    {
+        foreach (['INT', 'BIGINT', 'SMALLINT', 'TINYINT', 'DOUBLE', 'DECIMAL'] as $prefix) {
+            if (str_starts_with($mappedType, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed> $col */
@@ -228,9 +273,9 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         $default = '';
 
         if (isset($col['default']) && empty($col['sequence'])) {
-            $default = 'DEFAULT ' . (is_numeric($col['default'])
+            $default = 'DEFAULT ' . ($this->isNumericType($type) && is_numeric($col['default'])
                 ? $col['default']
-                : "'" . addslashes((string) $col['default']) . "'");
+                : $this->quoteLiteral((string) $col['default'], $type));
         }
 
         return trim(sprintf('%s %s %s %s %s', $name, $type, $null, $auto, $default));

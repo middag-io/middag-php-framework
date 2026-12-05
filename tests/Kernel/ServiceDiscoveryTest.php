@@ -13,13 +13,16 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Kernel;
 
 use Closure;
+use InvalidArgumentException;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Fixture\Discovery\src\AbstractBaseService;
 use Middag\Framework\Tests\Fixture\Discovery\src\Billing\Entity\Invoice;
 use Middag\Framework\Tests\Fixture\Discovery\src\Contract\IgnoredService;
@@ -32,6 +35,8 @@ use Middag\Framework\Tests\Fixture\Discovery\src\PlainThing;
 use Middag\Framework\Tests\Fixture\Discovery\src\WidgetFacade;
 use Middag\Framework\Tests\Fixture\Discovery\src\WidgetInterface;
 use Middag\Framework\Tests\Fixture\Discovery\src\WidgetService;
+use Middag\Framework\Tests\Fixture\DiscoveryClasses\classes\GadgetService;
+use Middag\Framework\Tests\Fixture\DiscoveryClasses\classes\Hidden\HiddenService;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\ConfiguredService;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\DevOnlyService;
 use Middag\Framework\Tests\Fixture\DiscoveryRules\src\EnglishGreeterService;
@@ -78,6 +83,10 @@ final class ServiceDiscoveryTest extends TestCase
 
     private const string DISCOVERY_NS = 'Middag\Framework\Tests\Fixture\Discovery\src';
 
+    private const string CLASSES = __DIR__ . '/../Fixture/DiscoveryClasses';
+
+    private const string CLASSES_NS = 'Middag\Framework\Tests\Fixture\DiscoveryClasses\classes';
+
     private const string RULES_NS = 'Middag\Framework\Tests\Fixture\DiscoveryRules\src';
 
     private false|string $middagEnv = false;
@@ -94,6 +103,8 @@ final class ServiceDiscoveryTest extends TestCase
 
     protected function tearDown(): void
     {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
         putenv($this->middagEnv === false ? 'MIDDAG_ENV' : 'MIDDAG_ENV=' . $this->middagEnv);
         putenv($this->appEnv === false ? 'APP_ENV' : 'APP_ENV=' . $this->appEnv);
         AbstractFacade::clearResolvedInstances();
@@ -108,7 +119,7 @@ final class ServiceDiscoveryTest extends TestCase
         foreach ([WidgetService::class, PlainThing::class, IgnoredService::class, LazyReportService::class] as $class) {
             self::assertTrue($container->hasDefinition($class), $class);
             self::assertTrue($container->getDefinition($class)->isAutowired(), $class);
-            self::assertTrue($container->getDefinition($class)->isPublic(), $class . ' stays public until the container turns private');
+            self::assertFalse($container->getDefinition($class)->isPublic(), $class . ' is private by default');
         }
 
         self::assertFalse($this->isService($container, AbstractBaseService::class), 'an abstract class is not a service');
@@ -193,6 +204,7 @@ final class ServiceDiscoveryTest extends TestCase
     {
         $container = $this->discover();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, LazyReportService::class, WidgetService::class);
         $container->compile();
 
         self::assertTrue($container->getDefinition(LazyReportService::class)->isLazy(), "Symfony's #[Lazy] is read by autoconfiguration");
@@ -258,14 +270,84 @@ final class ServiceDiscoveryTest extends TestCase
     }
 
     #[Test]
+    public function sourceDirectoryClassesIsDiscovered(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::CLASSES, self::CLASSES_NS, [], 'classes');
+
+        self::assertTrue($container->hasDefinition(GadgetService::class));
+        self::assertTrue($container->hasDefinition(HiddenService::class));
+        self::assertFalse(is_dir(self::CLASSES . '/config'), 'no services file: discovery does not need one');
+    }
+
+    #[Test]
+    public function buildPassesTheSourceDirectory(): void
+    {
+        $bootstrap = $this->bootstrap(static function (ContainerBuilder $builder): void {
+            PublishForTestPass::publish($builder, GadgetService::class);
+        });
+        $container = (new ContainerFactory())->build($bootstrap, [], self::CLASSES, sourceDirectory: 'classes');
+
+        self::assertInstanceOf(GadgetService::class, $container->get(GadgetService::class));
+        self::assertSame(self::CLASSES_NS . '\\', ServiceDiscovery::namespaceFromComposer(self::CLASSES, 'classes'));
+    }
+
+    #[Test]
+    public function theExcludeIsRelativeToTheSourceDirectory(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDiscovery::register($container, self::CLASSES, self::CLASSES_NS, ['Hidden'], 'classes/');
+
+        self::assertTrue($container->hasDefinition(GadgetService::class));
+        self::assertFalse($this->isService($container, HiddenService::class));
+    }
+
+    #[Test]
+    public function aMissingSourceDirectoryFails(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('"classes/"');
+
+        ServiceDiscovery::register(new ContainerBuilder(), self::DISCOVERY, self::DISCOVERY_NS, [], 'classes');
+    }
+
+    #[Test]
+    public function anAbsoluteOrParentSourceDirectoryIsRefused(): void
+    {
+        foreach (['/etc', '../Discovery/src', 'classes/../../x', '', 'C:\src', 'phar://x', '.', './', 'classes/./x'] as $directory) {
+            try {
+                ServiceDiscovery::register(new ContainerBuilder(), self::CLASSES, self::CLASSES_NS, [], $directory);
+                self::fail('accepted "' . $directory . '"');
+            } catch (InvalidArgumentException $exception) {
+                self::assertStringContainsString('relative directory', $exception->getMessage());
+            }
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        ServiceDiscovery::namespaceFromComposer(self::CLASSES, '../classes');
+    }
+
+    #[Test]
+    public function aSourceDirectoryWithoutPsr4NeedsTheNamespace(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('no autoload.psr-4 entry for "config/"');
+
+        (new ContainerFactory())->build($this->bootstrap(), [], self::DISCOVERY, sourceDirectory: 'config');
+    }
+
+    #[Test]
     public function aClassThatCannotBeAutowiredFailsTheCompileUntilItIsExcluded(): void
     {
         $container = new ContainerBuilder();
         ServiceDiscovery::register($container, self::UNWIRABLE, 'Middag\Framework\Tests\Fixture\DiscoveryUnwirable\src');
+        // A private class that nothing uses is removed before its autowiring
+        // error is reported, as in Symfony; one that is used fails the compile.
+        PublishForTestPass::publish($container, MailerService::class);
 
         try {
             $container->compile();
-            self::fail('a public discovered class that cannot be autowired must fail the compile');
+            self::fail('a used discovered class that cannot be autowired must fail the compile');
         } catch (RuntimeException $runtimeException) {
             self::assertStringContainsString(MailerService::class, $runtimeException->getMessage());
             self::assertStringContainsString('$dsn', $runtimeException->getMessage());

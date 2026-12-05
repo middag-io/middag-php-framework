@@ -560,51 +560,7 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function compile(): array
     {
-        $dialect = $this->dialect();
-
-        $columns = ($this->distinct ? 'DISTINCT ' : '') . $this->compileColumns($dialect);
-        $sql = 'SELECT ' . $columns . ' FROM ' . $this->compileFrom($dialect);
-
-        [$whereSql, $bindings] = $this->compileWheresBody($dialect);
-        if ($whereSql !== '') {
-            $sql .= ' WHERE ' . $whereSql;
-        }
-
-        $sql .= $this->compileGroups($dialect);
-
-        [$havingSql, $havingBindings] = $this->compileHavingsBody($dialect);
-        if ($havingSql !== '') {
-            $sql .= ' HAVING ' . $havingSql;
-            array_push($bindings, ...$havingBindings);
-        }
-
-        // With a union, the order and bounds of this builder apply to the
-        // combined result, so they follow the last part (an ORDER BY or LIMIT
-        // before a UNION is invalid SQL).
-        foreach ($this->unions as $index => $union) {
-            [$unionSql, $unionBindings] = $union['query']->compile();
-
-            // A part with its own order or bounds must be a derived table:
-            // parentheses around a compound member are not valid on SQLite.
-            if ($union['query']->hasOrderOrBounds()) {
-                $unionSql = sprintf(
-                    'SELECT * FROM (%s) AS %s',
-                    $unionSql,
-                    $dialect->quoteIdentifier('union_part_' . ($index + 1)),
-                );
-            }
-
-            $sql .= ($union['all'] ? ' UNION ALL ' : ' UNION ') . $unionSql;
-            if ($unionBindings !== []) {
-                array_push($bindings, ...$unionBindings);
-            }
-        }
-
-        $sql .= $this->compileOrders($dialect);
-        $sql .= $this->compileLimitOffset($dialect);
-        $sql .= $this->compileLock($dialect);
-
-        return [$sql, $bindings];
+        return $this->compileWith($this->dialect());
     }
 
     public function toSql(): string
@@ -1092,6 +1048,59 @@ final class QueryBuilder implements QueryBuilderInterface
             $group->wheres = $slice;
             $this->wheres[] = ['type' => 'nested', 'boolean' => 'and', 'query' => $group];
         }
+    }
+
+    /**
+     * Compile with $dialect: a union member is written in the dialect of the
+     * query that owns the union, not in its own (an OFF-mode member has none).
+     *
+     * @return array{0: string, 1: array<int, mixed>}
+     */
+    private function compileWith(SqlDialectInterface $dialect): array
+    {
+        $columns = ($this->distinct ? 'DISTINCT ' : '') . $this->compileColumns($dialect);
+        $sql = 'SELECT ' . $columns . ' FROM ' . $this->compileFrom($dialect);
+
+        [$whereSql, $bindings] = $this->compileWheresBody($dialect);
+        if ($whereSql !== '') {
+            $sql .= ' WHERE ' . $whereSql;
+        }
+
+        $sql .= $this->compileGroups($dialect);
+
+        [$havingSql, $havingBindings] = $this->compileHavingsBody($dialect);
+        if ($havingSql !== '') {
+            $sql .= ' HAVING ' . $havingSql;
+            array_push($bindings, ...$havingBindings);
+        }
+
+        // With a union, the order and bounds of this builder apply to the
+        // combined result, so they follow the last part (an ORDER BY or LIMIT
+        // before a UNION is invalid SQL).
+        foreach ($this->unions as $index => $union) {
+            [$unionSql, $unionBindings] = $union['query']->compileWith($dialect);
+
+            // A part with its own order or bounds must be a derived table:
+            // parentheses around a compound member are not valid on SQLite.
+            if ($union['query']->hasOrderOrBounds()) {
+                $unionSql = sprintf(
+                    'SELECT * FROM (%s) AS %s',
+                    $unionSql,
+                    $dialect->quoteIdentifier('union_part_' . ($index + 1)),
+                );
+            }
+
+            $sql .= ($union['all'] ? ' UNION ALL ' : ' UNION ') . $unionSql;
+            if ($unionBindings !== []) {
+                array_push($bindings, ...$unionBindings);
+            }
+        }
+
+        $sql .= $this->compileOrders($dialect);
+        $sql .= $this->compileLimitOffset($dialect);
+        $sql .= $this->compileLock($dialect);
+
+        return [$sql, $bindings];
     }
 
     /**

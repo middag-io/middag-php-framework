@@ -80,20 +80,19 @@ final class RequestSerializerDefinitions
         // validator, by the `validator` id or by the interface, keeps it.
         if (!$container->has(self::VALIDATOR_ID)) {
             if ($container->has(ValidatorInterface::class)) {
-                $container->setAlias(self::VALIDATOR_ID, ValidatorInterface::class)->setPublic(true);
+                $container->setAlias(self::VALIDATOR_ID, ValidatorInterface::class);
             } else {
                 $container->register(self::VALIDATOR_ID, ValidatorInterface::class)
                     ->setFactory([self::class, 'createValidator'])
                     ->setArguments([
                         new ServiceLocatorArgument(new TaggedIteratorArgument(self::VALIDATOR_TAG, 'key', needsIndexes: true)),
                         new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-                    ])
-                    ->setPublic(true);
+                    ]);
             }
         }
 
         if (!$container->has(ValidatorInterface::class)) {
-            $container->setAlias(ValidatorInterface::class, self::VALIDATOR_ID)->setPublic(true);
+            $container->setAlias(ValidatorInterface::class, self::VALIDATOR_ID);
         }
 
         $container->registerForAutoconfiguration(ConstraintValidatorInterface::class)

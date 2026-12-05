@@ -51,7 +51,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function blockedLiterals(): iterable
+    final public static function blockedLiterals(): iterable
     {
         foreach ([
             'loopback' => '127.0.0.1',
@@ -74,7 +74,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function blockedAnswers(): iterable
+    final public static function blockedAnswers(): iterable
     {
         foreach (['loopback' => '127.0.0.1', 'private' => '10.1.2.3', 'metadata' => '169.254.169.254', 'ipv6 loopback' => '::1', 'ipv6 unique local' => 'fd00::1'] as $label => $ip) {
             yield $label => [$ip];

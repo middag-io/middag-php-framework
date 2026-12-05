@@ -21,6 +21,7 @@ use Middag\Framework\Http\Request\ExpectsJson;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface;
 use Middag\Framework\Http\Security\TargetPath;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -55,6 +56,13 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * value with a scheme and host is used as given. The gate applies to
  * sub-requests too.
  *
+ * A bound {@see HostLoginPolicyInterface} is read on every request: when the
+ * gate grants and the policy says the host requires a login, the answer is the
+ * `LoginRequired` one; and the policy, not {@see TargetPath}, remembers the page
+ * to go back to. The policy is called only when {@see TargetPath::save()} would
+ * save, with the same validated local target ({@see TargetPath::targetOf()}).
+ * Without a policy nothing changes.
+ *
  * Extension point for a host adapter: the gate has no overridable step. A
  * platform check (a CSRF opt-out, a sesskey, a nonce) is a `kernel.controller`
  * listener registered below priority 64, which runs after the gate has
@@ -70,6 +78,7 @@ final readonly class RouteAccessListener
         private ?AuthenticatorInterface $authenticator,
         private string $challenge = 'Session',
         private ?LoggerInterface $logger = null,
+        private ?HostLoginPolicyInterface $loginPolicy = null,
     ) {}
 
     #[AsEventListener(event: KernelEvents::CONTROLLER, priority: 128)]
@@ -88,6 +97,10 @@ final readonly class RouteAccessListener
 
         switch ($this->gate->decide($requirements, $request)) {
             case AccessOutcome::Granted:
+                if ($this->loginPolicy instanceof HostLoginPolicyInterface && $this->loginPolicy->loginRequired($request)) {
+                    $this->refuseLogin($event, $request);
+                }
+
                 return;
 
             case AccessOutcome::CapabilityDenied:
@@ -121,7 +134,13 @@ final readonly class RouteAccessListener
             return;
         }
 
-        if ($request->hasSession()) {
+        if ($this->loginPolicy instanceof HostLoginPolicyInterface) {
+            $target = TargetPath::targetOf($request);
+
+            if (null !== $target) {
+                $this->loginPolicy->rememberTarget($request, $target);
+            }
+        } elseif ($request->hasSession()) {
             TargetPath::save($request->getSession(), $request);
         }
 

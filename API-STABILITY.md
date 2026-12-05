@@ -19,8 +19,9 @@ Every type carries a class-level annotation that states its stability:
 |---|---|
 | `@api` | **Public, supported surface.** You may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend an `@api` class that is not `final`. Changes follow the versioning rules below; [Extending](#extending) says what each use is promised. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the framework. |
+| `@experimental` | **Public and documented, but its shape waits on a second implementation.** May change in an incompatible way in a MINOR release, never in a PATCH. Not covered by the [deprecation](#deprecation) cycle, and the parameter names of its methods are not part of the contract. The types are a closed list: [Experimental types](#experimental-types). |
 
-If a type has neither annotation, treat it as `@internal`.
+A type carries exactly one of the three annotations. If a type has none, treat it as `@internal`; `tests/Tooling/ApiStabilityListTest.php` fails when a type in `src/` has no mark or has two. Entering or leaving the experimental list is announced in the `CHANGELOG` under the release that does it. A type may enter only if it has never been `@api` in a stable release; leaving is a promotion to `@api` and ships in a MINOR.
 
 ## What the support covers
 
@@ -44,7 +45,11 @@ additive change that ships in a MINOR.
 
 ## Process-wide state
 
-The framework keeps process-wide static state: the facade container, the Inertia configuration, the Model resolvers and the host identity (`HostContext`). Two consumers that share one PHP process therefore share these slots. Isolation between them requires each to ship its own namespaced (scoped) copy of the framework.
+The framework keeps process-wide static state only at the points of a closed list (FW-016): the facade container, the Inertia configuration and shared props, the Model resolvers, the host identity (`HostContext`) and a few others, each with a seam to set and reset it. Several products can share one PHP process on a host (Moodle, WordPress), and they share the framework classes:
+
+- **Each product boots its own kernel.** It declares its own facade slot, Model slot (`OwnsModelSlot`) and component context, writes the Inertia state only through `InertiaRequestListener` on the request it serves, and never reads `HostContext`. The unscoped slots serve the standalone runtime, which runs one application per process.
+- **One library version per site.** Every product on a site must run the same versions of the `middag-io/*` libraries and the same minor of the `symfony/*` packages. Namespace-prefixed (scoped) copies are not supported.
+- **A mismatch is reported, not prevented.** `LibraryVersionGuard` compares the Composer metadata of every registered vendor directory and reports a difference through the host adapter's notice channel, which only the site administrator sees. The product keeps running on the loaded classes.
 
 ## Lifecycle
 
@@ -123,6 +128,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Conformance\ConformanceCommandHandler`
 - `Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase`
+- `Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase`
 - `Middag\Framework\Bus\Context\UserContextStamp`
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
@@ -160,12 +166,12 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Database\Attribute\Key`
 - `Middag\Framework\Database\Attribute\Table`
 - `Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase`
+- `Middag\Framework\Database\Conformance\VersionTrackerConformanceTestCase`
 - `Middag\Framework\Database\Contract\ConnectionAdapterInterface`
 - `Middag\Framework\Database\Contract\ConnectionInterface`
 - `Middag\Framework\Database\Contract\RecordConnectionInterface`
 - `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface`
 - `Middag\Framework\Database\Contract\SqlDialectInterface`
-- `Middag\Framework\Database\Contract\TransactionManagerInterface`
 - `Middag\Framework\Database\Contract\VersionTrackerInterface`
 - `Middag\Framework\Database\Enum\Capability`
 - `Middag\Framework\Database\MysqlSqlDialect`
@@ -198,6 +204,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Filesystem
 
+- `Middag\Framework\Filesystem\Conformance\FilesystemConformanceTestCase`
 - `Middag\Framework\Filesystem\Contract\FilesystemInterface`
 - `Middag\Framework\Filesystem\LocalFilesystem`
 
@@ -248,6 +255,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Client\DestinationGuardInterface`
 - `Middag\Framework\Http\Client\GuardedHttpClient`
 - `Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface`
+- `Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`
@@ -282,9 +290,12 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\HttpKernelFactory`
 - `Middag\Framework\Http\Inertia\DeferProp`
 - `Middag\Framework\Http\Inertia\InertiaAdapter`
+- `Middag\Framework\Http\Inertia\InertiaConfiguration`
 - `Middag\Framework\Http\Inertia\InertiaFactory`
 - `Middag\Framework\Http\Inertia\InertiaManager`
+- `Middag\Framework\Http\Inertia\InertiaRequestListener`
 - `Middag\Framework\Http\Inertia\InertiaResponse`
+- `Middag\Framework\Http\Inertia\InertiaSharedPropsResetter`
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
@@ -295,6 +306,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Request\ExpectsJson`
 - `Middag\Framework\Http\Routing\ActionAttributeReader`
+- `Middag\Framework\Http\Routing\ActionPath`
+- `Middag\Framework\Http\Routing\Conformance\RouterSignatureConformanceTestCase`
 - `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
@@ -311,6 +324,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase`
 - `Middag\Framework\Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase`
 - `Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase`
+- `Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface`
 - `Middag\Framework\Http\Security\CsrfTokenShareListener`
 - `Middag\Framework\Http\Security\CsrfTokenVerifierFactory`
 - `Middag\Framework\Http\Security\CsrfTokenVerifierInterface`
@@ -341,29 +355,30 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy`
 - `Middag\Framework\Kernel\Bootstrap\EnvConfigResolver`
 - `Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate`
+- `Middag\Framework\Kernel\Conformance\BootstrapConformanceTestCase`
+- `Middag\Framework\Kernel\Conformance\ConfigResolverConformanceTestCase`
+- `Middag\Framework\Kernel\Conformance\HookfileLoaderConformanceTestCase`
+- `Middag\Framework\Kernel\Conformance\HostComponentContextConformanceTestCase`
+- `Middag\Framework\Kernel\Conformance\MaintenanceGateConformanceTestCase`
 - `Middag\Framework\Kernel\ContainerFactory`
 - `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
 - `Middag\Framework\Kernel\Container\HostVisibilityPass`
 - `Middag\Framework\Kernel\Container\KernelPasses`
 - `Middag\Framework\Kernel\Contract\BootFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\BootstrapInterface`
-- `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
 - `Middag\Framework\Kernel\Contract\FacadeInterface`
-- `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
 - `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface`
 - `Middag\Framework\Kernel\Contract\HookManagerInterface`
 - `Middag\Framework\Kernel\Contract\HookRegisterInterface`
 - `Middag\Framework\Kernel\Contract\HookfileLoaderInterface`
 - `Middag\Framework\Kernel\Contract\HostComponentContextInterface`
 - `Middag\Framework\Kernel\Contract\HostEventBridgeInterface`
-- `Middag\Framework\Kernel\Contract\HostKernelInterface`
 - `Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\LoaderInterface`
 - `Middag\Framework\Kernel\Contract\MaintenanceGateInterface`
 - `Middag\Framework\Kernel\Contract\ModuleInterface`
-- `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
-- `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
+- `Middag\Framework\Kernel\EventListener\HttpResetServicesListener`
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
 - `Middag\Framework\Kernel\Facade\FacadeSwapPass`
 - `Middag\Framework\Kernel\Facade\HookFacade`
@@ -374,6 +389,10 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Module\AbstractModule`
 - `Middag\Framework\Kernel\ServiceDiscovery`
 - `Middag\Framework\Kernel\ShutdownCleanup`
+- `Middag\Framework\Kernel\Version\LibraryVersionGuard`
+- `Middag\Framework\Kernel\Version\LibraryVersionMismatch`
+- `Middag\Framework\Kernel\Version\LibraryVersionNoticeInterface`
+- `Middag\Framework\Kernel\Version\NullLibraryVersionNotice`
 
 ### Logging
 
@@ -498,14 +517,14 @@ to the default message of a `MessageWithDefault` otherwise.
 
 ## Host-neutral bridge contracts
 
-These `@api` contracts are the host-neutral seams that downstream code binds
+These contracts are the host-neutral seams that downstream code binds
 to. They follow the same versioning rules as the rest of the `@api` surface.
 
 | Contract | Role |
 |---|---|
 | `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
-| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. `@experimental` (see [Experimental types](#experimental-types)). |
 
 ### Ports without an open-source implementation
 
@@ -524,6 +543,110 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
 | `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
+
+## Experimental types
+
+The `@experimental` types are a closed list. Each is public and documented, and each may change in an incompatible way in a MINOR release, never in a PATCH. The list is the class E ports and the class B ports with one implementation (see [Ports](#ports)).
+
+- `Middag\Framework\Database\Contract\TransactionManagerInterface`
+- `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
+- `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
+- `Middag\Framework\Kernel\Contract\HostKernelInterface`
+- `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
+- `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
+
+A one-ended class B port is promoted to `@api` in a MINOR, in the release that carries a second independent implementation and a conformance test for it. `tests/Tooling/ExperimentalListTest.php` fails when this list and the tags in `src/` differ. The conformance kit classes are `@api`, never `@experimental`.
+
+## Ports
+
+A port is a contract the framework calls, or whose result a host hands to the framework, and a host implements. This is the one place that says which class a contract is in, and `tests/Tooling/PortMatrixTest.php` keeps it complete: every interface under a `Contract` namespace and every Symfony contract a conformance kit covers is in the table.
+
+| Class | Rule | Promise |
+|---|---|---|
+| A | Common ports. The standalone default and both adapters implement the same contract. | `@api`, full promise. A conformance test is required. |
+| B | Host-side ports with no standalone default by nature, implemented by at least two independent parties. | `@api`, full promise, label "host port". |
+| B1 | The same ports with fewer than two implementations. | `@experimental`. |
+| C | Services the standalone provides. The host already solves the matter and may override. | `@api`, full promise. |
+| D | Concepts both adapters have and the framework has no port for. | `@api` of the adapter that owns it, label "host-specific". No portability promise. |
+| E | Asymmetric between hosts, or one implementation and no second compatible user. | `@experimental`. |
+| - | Not a host port: a contract the framework's own types implement or consume. | `@api` or `@internal` by its own tag. |
+
+| Contract | Class | Promise | Standalone default |
+|---|---|---|---|
+| `Middag\Framework\Bus\Contract\UserContextResolverInterface` | A | `@api`, full promise | `Bus\NullUserContextResolver`, `Http\Auth\SessionUserContextResolver` |
+| `Middag\Framework\Database\Contract\ConnectionAdapterInterface` | A | `@api`, full promise | `Database\PdoConnectionAdapter` |
+| `Middag\Framework\Database\Contract\SqlDialectInterface` | A | `@api`, full promise | chosen by the PDO driver of `PdoConnectionAdapter` |
+| `Middag\Framework\Database\Contract\VersionTrackerInterface` | A | `@api`, full promise | `Database\Schema\MysqlVersionTracker` |
+| `Middag\Framework\Filesystem\Contract\FilesystemInterface` | A | `@api`, full promise | `Filesystem\LocalFilesystem` |
+| `Middag\Framework\Http\Contract\AuthenticatorInterface` | A | `@api`, full promise | `Http\Auth\SessionAuthenticator`, passed in by the composition |
+| `Middag\Framework\Http\Contract\CapabilityCheckerInterface` | A | `@api`, full promise | `Http\Auth\SessionCapabilityChecker`, passed in by the composition |
+| `Middag\Framework\Http\Contract\ResponseEmitterInterface` | A | `@api`, full promise | `Http\SapiResponseEmitter` |
+| `Middag\Framework\Http\Security\CsrfTokenVerifierInterface` | A | `@api`, full promise | `Http\Security\SymfonyCsrfTokenVerifier`, passed in by the composition |
+| `Middag\Framework\Kernel\Contract\BootstrapInterface` | A | `@api`, full promise | none: the consumer ships one (`BootstrapConformanceTestCase`) |
+| `Middag\Framework\Kernel\Contract\ConfigResolverInterface` | A | `@api`, full promise | `Kernel\Bootstrap\EnvConfigResolver` |
+| `Middag\Framework\Kernel\Contract\HookfileLoaderInterface` | A | `@api`, full promise | `Kernel\Loader\HookfileLoader` (abstract: the host supplies discovery) |
+| `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | A | `@api`, full promise | none: the composition root injects one (`HostComponentContextConformanceTestCase`) |
+| `Middag\Framework\Kernel\Contract\MaintenanceGateInterface` | A | `@api`, full promise | `Kernel\Bootstrap\NullMaintenanceGate` |
+| `Middag\Framework\Translation\TranslationProbeInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator::probe()` |
+| `Symfony\Component\Cache\Adapter\AdapterInterface` | A | `@api`, full promise | filesystem adapter built by `Cache\CacheBindings` |
+| `Symfony\Component\Mailer\Transport\TransportInterface` | A | `@api`, full promise | `null://null` through `Mail\MailerFactory` |
+| `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator) |
+| `Symfony\Contracts\Translation\TranslatorInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator` |
+| `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface` | B | `@api`, host port | none: without a bound policy the access gate keeps its own login and target path (host port) |
+| `Middag\Framework\Http\Session\HostSessionStorage` | B | `@api`, host port | none: the standalone uses Symfony native storage (host port) |
+| `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Persistence\Contract\ConditionCompilerInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B1 | `@experimental` | none |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | B1 | `@experimental` | none |
+| `Middag\Framework\Kernel\Contract\FacadeLoaderInterface` | B1 | `@experimental` | none |
+| `Middag\Framework\Bus\Schedule\RecurringCommandCatalog` | C | `@api`, full promise | the catalog built by the recurring-command pass |
+| `Middag\Framework\Logging\Contract\ActorResolverInterface` | C | `@api`, full promise | `Logging\NullActorResolver` |
+| `Middag\Framework\Logging\Contract\OriginResolverInterface` | C | `@api`, full promise | `Logging\NullOriginResolver` |
+| `Middag\Framework\Logging\Contract\SecretRedactorInterface` | C | `@api`, full promise | `Logging\Redactor\DefaultSecretRedactor` |
+| `Middag\Framework\Observability\Contract\ErrorReporterInterface` | C | `@api`, full promise | `Observability\NullErrorReporter` |
+| `Middag\Framework\Observability\Contract\ProfileCollectorInterface` | C | `@api`, full promise | `Observability\ProfileCollector` |
+| `Middag\Framework\Security\Contract\SignatureVerifierInterface` | C | `@api`, full promise | `Security\HmacSignatureVerifier` |
+| `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
+| `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
+| `Middag\Framework\Kernel\Contract\HostKernelInterface` | E | `@experimental` | none |
+| `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@experimental` | none in the framework |
+| `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@experimental` | none |
+| `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Database\Contract\ConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Form\Contract\EntitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Form\Contract\FormValidatorInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\ContainerAwareInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\ControllerInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\DeferrableInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\ExceptionRendererInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\FormRequestInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\IgnoreFirstLoadInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\MergeableInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\RequestHandlingInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\RouteLoaderInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Http\Contract\RouteMiddlewareInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\BootFailurePolicyInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\FacadeInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\HookManagerInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\HookRegisterInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\LoaderInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Kernel\Contract\ModuleInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\CastsAttributes` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\ConnectionResolverInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\EntityInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\EntityTypeInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\MapperInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\QueryBuilderInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\RepositoryInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Persistence\Contract\ResultInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Shared\Contract\DtoInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+
+The router is class D: each adapter keeps its own `RouterInterface`, and `Http\Routing\Conformance\RouterSignatureConformanceTestCase` fixes the part they share. A host adapter proves each port it implements by extending the conformance kit class of that port: see [Writing a host adapter](docs/host-adapter.md).
 
 ## Validation errors on the wire
 
@@ -984,6 +1107,17 @@ verification port. The framework does not use Symfony's security firewall.
   own. `SymfonyCsrfTokenVerifier` is the standalone one.
   `Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase` is the kit
   an adapter extends.
+- **Stateless host requests.** A request that carries no cookie session (a
+  web service token) is checked by the protected hook
+  `AbstractCsrfTokenVerifier::statelessRequestIsValid(Request, string): ?bool`
+  (`null` by default). `isRequestValid()` stays final: after the safe-method
+  and origin checks, it consults the hook only when the container gave the
+  verifier a `HostSessionStorage` (`useHostSession()`, final, called by the
+  wiring) and `hostSessionActive()` is false. `true` and `false` decide; `null`
+  falls back to the token. Without the storage, or with the host session open,
+  the hook is never consulted. With the host session closed,
+  `RequestSessionListener` attaches no session and `FlashShareListener` neither
+  reads nor consumes the flash.
 - **Dependency.** `symfony/security-csrf` and `symfony/security-core` are in
   `require`, with the same constraint, because the default composition carries
   the guarantee.
@@ -1006,6 +1140,18 @@ the decision: an anonymous caller gets "login required", never a capability
 error, and then CSRF is the third check of the same function (see
 [CSRF](#csrf)). `AccessRequirementReader` is the only code that reads `#[Auth]`
 and `#[Csrf]`.
+
+A host binds `Http\Security\Contract\HostLoginPolicyInterface` when its own
+settings can require a login on a route the gate grants (a site that forces
+login everywhere) or keep the page to return to in its own store:
+`RouteAccessListener` asks `loginRequired()` on every granted request and calls
+`rememberTarget(Request $request, string $localTarget)` instead of
+`TargetPath::save()`, only when `TargetPath::save()` would save (a safe method,
+not an XML HTTP request unless Inertia, a local path), with the validated local
+path and query from `TargetPath::targetOf()`. The host stores `$localTarget`,
+never a URL built from the request. Without it nothing changes.
+`Http\Routing\ActionPath`, the effective path the attribute readers walk, is
+public for a host that reads its own attributes.
 
 **#1. With an authenticator bound, a route without `#[Auth]` requires login.**
 `#[Auth(login: false)]` in the body of the concrete controller declares a route
@@ -1470,7 +1616,9 @@ which writes the body. Status, log and body are three separate steps:
   `KernelPasses::register()`, `false` when unset. The environment
   (`$_ENV['APP_DEBUG']`, the `MIDDAG_DEBUG` constant) is never read. With debug,
   a 5xx JSON body adds a `debug` object (message, class, file, trace) and a
-  browser gets the developer page. A 4xx response never carries debug detail,
+  browser gets the developer page. A fatal error, which has no exception, adds
+  a `debug` object of only `{message, file}` (`file` is `file:line`) next to
+  the `reference` correlation code. A 4xx response never carries debug detail,
   and problem+json never does.
 - `handle()` with `$catch` false catches nothing, as Symfony's `HttpKernel`
   does.
@@ -1547,6 +1695,17 @@ section of the specification in its docblock:
   `Vary: X-Inertia` to every response. A `409` with `X-Inertia-Location` answers
   a `GET` whose `X-Inertia-Version` is stale. The access gate answers an
   unauthenticated Inertia visit with that 409 to the login path.
+- A page is built only on `kernel.view` by `InertiaRequestListener::onView`
+  of the product's own kernel, for the main request it recorded.
+  `InertiaAdapter::render()` and `InertiaAdapter::page()` return the
+  `InertiaResponse` unconverted, as `InertiaFactory::render()` and
+  `InertiaFactory::page()` do; the controller returns it. Any other request (a
+  sub-request, a guest product inside another product's request) gets a
+  `LogicException` before the shared props are read.
+  `InertiaResponse::toResponse()` is `@internal`: only the listener calls it.
+  Up to `2.0.0-rc.9`, `render()` and `page()` returned the converted
+  `Response`; a controller typed `: Response` that returns them now declares
+  `: InertiaResponse` (or a union with `Response`).
 - The protocol runs on the request the kernel dispatched. `InertiaResponse`
   takes it from the request stack (`InertiaFactory` holds the stack) or from its
   constructor, and throws a `LogicException` when there is none: it never builds
@@ -1591,11 +1750,33 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
 `Kernel\ContainerFactory::build()` and `getContainer()` are typed with
 Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
 
-- The container is compiled on every boot and is not dumped to a cache file;
-  services registered public stay public.
-- The object returned today is a compiled `ContainerBuilder`, but that is not
-  part of the promise: do not call builder-only methods (definitions, tags,
-  compiler passes) on it. A later release may return a dumped container.
+- Services are private by default: discovered services and framework
+  defaults are reached by injection or through a Symfony service locator,
+  never by id from outside. What is public: the ids tagged
+  `middag.host_entry`, the ids the `HostVisibilityPass` constructor lists
+  (`KernelPasses::register()` lists `HttpKernelInterface`, `RequestStack`,
+  `validator`, `LoggerInterface` and `middag.hook_register_locator`), the facade
+  accessors, the controllers (Symfony's controller argument pass) and the
+  synthetic services, which Symfony requires public. A host that reads one of
+  its own services by id tags it `middag.host_entry`.
+- `setPublic(true)` appears in `src/` only in `HostVisibilityPass` and in the
+  synthetic definitions of `ContainerFactory`
+  (`tests/Architecture/SetPublicOnlyInHostVisibilityPassTest`).
+- Module hooks (`HookRegisterInterface` services) are tagged
+  `middag.hook_register` by autoconfiguration and reached by module boot
+  through the `middag.hook_register_locator` locator
+  (`KernelPasses::HOOK_REGISTER_TAG`, `KernelPasses::HOOK_REGISTER_LOCATOR`).
+- `new ContainerFactory(cacheDirectory: $dir, debug: $debug)`: with a cache
+  directory, the compiled container is dumped with `PhpDumper` into a
+  `ConfigCache` whose file name carries the environment and the debug flag
+  (`MiddagContainer<Env>[Debug].php`), and a later boot loads the dumped class
+  without compiling or calling `configure()`. With debug on, resources are
+  tracked and a changed source refreshes the dump; with debug off, the dump is
+  trusted until the directory is cleared. Without a cache directory the
+  container is compiled on every boot, with no resource tracking, and the
+  object returned is a compiled `ContainerBuilder`.
+- Do not call builder-only methods (definitions, tags, compiler passes) on the
+  returned container: with a cache directory it is the dumped class.
 - The graph is configured in `BootstrapInterface::configure()`, which receives
   the `ContainerBuilder` before compilation.
 - `build()` runs, in this order: the synthetic placeholders;
@@ -1605,18 +1786,26 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   `configure()` replaces a discovered one with the same id, as later
   definitions do in Symfony. The defaults are guarded, so a binding the host or
   the product already made wins.
-- `build($bootstrap, $synthetics, $projectRoot, $namespace)`: the namespace is
-  the PSR-4 prefix of `{$projectRoot}/src`. When it is null, `build()` reads it
-  from the `autoload.psr-4` entry of `{$projectRoot}/composer.json` that maps
-  `src/`, and fails with a `LogicException` that says how to pass it.
+- `build($bootstrap, $synthetics, $projectRoot, $namespace, string $sourceDirectory = 'src')`:
+  the namespace is the PSR-4 prefix of `{$projectRoot}/{$sourceDirectory}`.
+  When it is null, `build()` reads it from the `autoload.psr-4` entry of
+  `{$projectRoot}/composer.json` that maps that directory, and fails with a
+  `LogicException` that says how to pass it. `build()` passes
+  `$sourceDirectory` to discovery (see below).
 
 ### Service discovery
 
-`Kernel\ServiceDiscovery::register($builder, $projectRoot, $namespace, $exclude)`
-registers every class under `{$projectRoot}/src` through Symfony's
-`FileLoader::registerClasses()`, autowired and autoconfigured:
+`Kernel\ServiceDiscovery::register($builder, $projectRoot, $namespace, $exclude, string $sourceDirectory = 'src')`
+registers every class under `{$projectRoot}/{$sourceDirectory}` through
+Symfony's `FileLoader::registerClasses()`, autowired and autoconfigured, as
+private services:
 
-- The `exclude` globs are relative to `src/`. The default,
+- `$sourceDirectory` (also on `ServiceDiscovery::namespaceFromComposer()`) is
+  a directory relative to the project root, `classes` on a Moodle plugin. An
+  empty value, an absolute path, a stream URL, or one with a `.` or `..`
+  segment throws `InvalidArgumentException`. A missing directory fails with a
+  `LogicException`.
+- The `exclude` globs are relative to the source directory. The default,
   `ServiceDiscovery::DEFAULT_EXCLUDE`, skips `Entity`, `Dto` and
   `Domain/Model` directories at any depth. Passing a list replaces it.
 - Symfony's `#[Exclude]`, `#[When]` and `#[WhenNot]` decide per class, with
@@ -1624,14 +1813,17 @@ registers every class under `{$projectRoot}/src` through Symfony's
   `#[Autowire]`, `#[Target]` and the other Symfony DI attributes work as in
   Symfony. A project interface with exactly one discovered implementation is
   aliased to it.
-- There is no suffix rule. A class under `src/` that cannot be autowired (a
+- There is no suffix rule. A class under the source directory that cannot be autowired (a
   scalar constructor argument without a default, a private constructor) fails
   the compile with Symfony's message. Exclude it with `#[Exclude]` or a glob.
 - `config/services.php`, when present, is loaded after discovery, so its
   definitions win.
 - Facade classes are never services: `register()` returns them, for
   `KernelPasses::register()`.
-- Discovered services and the default bindings are public in this release.
+- Discovered services and the default bindings are private, as described in
+  the Container section: the framework reads them through injection, locators
+  and the host visibility pass, and a host reads only the ids published
+  there.
 - A host that builds its own `ContainerBuilder` calls `ServiceDiscovery::register()`,
   then its own definitions, then `FrameworkDefaults::register()`, then
   `KernelPasses::register()` with the facades both returned.

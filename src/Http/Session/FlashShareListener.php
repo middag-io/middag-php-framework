@@ -34,7 +34,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * It reads the session only when the request carries a session cookie
  * (`hasPreviousSession()`); an anonymous request never starts a session to look
- * for messages and gets empty props.
+ * for messages and gets empty props. When the host's storage is given and says
+ * no host session is open, the flash is neither read nor consumed, and the
+ * props are empty as well.
  *
  * @api
  */
@@ -42,6 +44,7 @@ final readonly class FlashShareListener
 {
     public function __construct(
         private string $errorsKey = FlashedErrors::DEFAULT_KEY,
+        private ?HostSessionStorage $hostSession = null,
     ) {}
 
     #[AsEventListener(event: KernelEvents::REQUEST, priority: 120)]
@@ -53,7 +56,9 @@ final readonly class FlashShareListener
 
         $request = $event->getRequest();
 
-        if (!$request->hasPreviousSession()) {
+        $hostClosed = $this->hostSession instanceof HostSessionStorage && !$this->hostSession->hostSessionActive();
+
+        if ($hostClosed || !$request->hasPreviousSession()) {
             InertiaManager::share('flash', FlashMessages::fromArray([]));
             InertiaManager::share('errors', new FormErrors());
 

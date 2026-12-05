@@ -16,9 +16,12 @@ use ArrayObject;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
+use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
+use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
 use Middag\Framework\Http\Security\AccessRequirementReader;
+use Middag\Framework\Http\Session\HostSessionStorage;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
@@ -45,6 +48,12 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * the same function every target calls. A stand-in for the route middleware
  * sits at priority 64, and an instrumented value resolver and the action log
  * when they run: a refused request leaves the log empty.
+ *
+ * A host whose verifier extends {@see AbstractCsrfTokenVerifier} and checks
+ * stateless requests returns it from {@see self::hostCsrfVerifier()}; the kit
+ * then proves that a POST without a token is refused both with the host session
+ * open and with it closed, whatever the stateless hook does with a request that
+ * carries no credential of its own.
  *
  * @api
  */
@@ -146,6 +155,69 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
         );
 
         $this->assertSame(AccessOutcome::Granted, $outcome);
+    }
+
+    #[Test]
+    final public function aPostWithoutATokenIsRefusedWhileTheHostSessionIsOpenEvenWithAStatelessHook(): void
+    {
+        $verifier = $this->statelessVerifierOrSkip();
+        $verifier->useHostSession($this->hostSessionStorage(true));
+        $this->actAsUser(1, ['known.capability']);
+
+        $request = $this->request('POST');
+        $this->assertFalse($request->hasSession(), 'the request carries no framework session of its own');
+
+        $this->assertSame(AccessOutcome::CsrfRejected, $this->statelessGate($verifier)->decide(
+            $this->declared($this->requirement('known.capability')),
+            $request,
+        ));
+    }
+
+    #[Test]
+    final public function aPostWithoutATokenIsRefusedWhenTheHostSessionIsClosedAndTheHookDoesNotAccept(): void
+    {
+        $verifier = $this->statelessVerifierOrSkip();
+        $verifier->useHostSession($this->hostSessionStorage(false));
+        $this->actAsUser(1, ['known.capability']);
+
+        $this->assertSame(AccessOutcome::CsrfRejected, $this->statelessGate($verifier)->decide(
+            $this->declared($this->requirement('known.capability')),
+            $this->request('POST'),
+        ));
+    }
+
+    /**
+     * The host's CSRF verifier when it extends {@see AbstractCsrfTokenVerifier}
+     * and implements the stateless hook; `null` skips the stateless cases.
+     * Return a new instance on each call.
+     */
+    protected function hostCsrfVerifier(): ?AbstractCsrfTokenVerifier
+    {
+        return null;
+    }
+
+    private function statelessVerifierOrSkip(): AbstractCsrfTokenVerifier
+    {
+        $verifier = $this->hostCsrfVerifier();
+
+        if (!$verifier instanceof AbstractCsrfTokenVerifier) {
+            $this->markTestSkipped('The host verifier does not implement the stateless hook.');
+        }
+
+        return $verifier;
+    }
+
+    private function statelessGate(AbstractCsrfTokenVerifier $verifier): AccessGate
+    {
+        return new AccessGate($this->authenticator(), $this->capabilityChecker(), AccessDefault::RequireLogin, null, $verifier, true);
+    }
+
+    private function hostSessionStorage(bool $active): HostSessionStorage
+    {
+        $storage = self::createStub(HostSessionStorage::class);
+        $storage->method('hostSessionActive')->willReturn($active);
+
+        return $storage;
     }
 
     /**

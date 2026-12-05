@@ -47,6 +47,14 @@ final class InertiaAdapter
     private static ?Closure $urlGenerator = null;
 
     /**
+     * Restore the default: no URL generator.
+     */
+    public static function reset(): void
+    {
+        self::$urlGenerator = null;
+    }
+
+    /**
      * Register the host-supplied URL generator.
      *
      * Signature: `fn(string $route, array $params): string` returning an
@@ -76,27 +84,37 @@ final class InertiaAdapter
     }
 
     /**
-     * Render an Inertia page returning the appropriate HTTP response.
+     * Build an Inertia page for the controller to return.
+     *
+     * Returns the {@see InertiaResponse} unconverted: the controller returns it
+     * and {@see InertiaRequestListener::onView} of the product's own kernel turns
+     * it into the HTTP response, only for the main request that listener
+     * recorded. Any other request (a sub-request, a guest product) gets a
+     * `LogicException` before the shared props are read, so a guest's page never
+     * carries the serving product's props, identity, version or mount id. There
+     * is no path that converts the page outside the listener.
      *
      * @param array<string, mixed> $props
      */
-    public static function render(string $component, array $props = []): Response
+    public static function render(string $component, array $props = []): InertiaResponse
     {
-        return InertiaFactory::render($component, $props)->toResponse();
+        return InertiaFactory::render($component, $props);
     }
 
     /**
-     * Render a middag-io/ui contract envelope as an Inertia response.
+     * Build an Inertia page from a middag-io/ui contract envelope.
      *
      * The contract-driven counterpart to {@see self::render()}: hand it a
      * PageContract / Fragment instead of a component+props pair. See
-     * {@see InertiaFactory::page()} for the bridge semantics.
+     * {@see InertiaFactory::page()} for the bridge semantics. Like
+     * {@see self::render()}, it returns the {@see InertiaResponse} unconverted
+     * for {@see InertiaRequestListener::onView} to convert.
      *
      * @param array<string, mixed> $extraProps merged alongside the contract
      */
-    public static function page(ContractEnvelopeInterface $contract, array $extraProps = []): Response
+    public static function page(ContractEnvelopeInterface $contract, array $extraProps = []): InertiaResponse
     {
-        return InertiaFactory::page($contract, $extraProps)->toResponse();
+        return InertiaFactory::page($contract, $extraProps);
     }
 
     /**

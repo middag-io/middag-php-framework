@@ -27,7 +27,11 @@ use Throwable;
  * Host adapters (e.g. Moodle's delegated transactions, WordPress) implement
  * this against their own transaction API.
  *
- * @api
+ * Public and documented, but its shape waits on a second implementation: it may
+ * change in an incompatible way in a MINOR release (see API-STABILITY.md,
+ * "Experimental types").
+ *
+ * @experimental
  */
 interface TransactionManagerInterface
 {

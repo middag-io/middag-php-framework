@@ -211,12 +211,12 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | Clause | Test | State |
 |---|---|---|
 | The `@api` list is exactly the `@api` types in `src/` | `tests/Tooling/ApiStabilityListTest` | coded |
-| No type has two stability annotations; the `@experimental` list is exactly the closed list | `tests/Tooling/ExperimentalListTest` | planned |
-| Every `Contract` interface and every kit-covered Symfony contract is in the port matrix with a class; class E and one-ended class B are the `@experimental` types, and nothing else is | `tests/Tooling/PortMatrixTest` | planned |
-| Kit classes sit in a `Conformance` namespace under `src/`, are abstract, extend `TestCase`, have `final` test methods, and are not under `autoload-dev` | `tests/Architecture/ConformanceKitLayoutTest` | planned |
+| No type has two stability annotations; the `@experimental` list is exactly the closed list | `tests/Tooling/ExperimentalListTest` | coded |
+| Every `Contract` interface and every kit-covered Symfony contract is in the port matrix with a class; class E and one-ended class B are the `@experimental` types, and nothing else is | `tests/Tooling/PortMatrixTest` | coded |
+| Kit classes sit in a `Conformance` namespace under `src/`, are abstract, extend `TestCase`, have `final` test methods, and are not under `autoload-dev` | `tests/Architecture/ConformanceKitLayoutTest` | coded |
 | No framework class depends on the `Conformance` layer | deptrac layer rule in `composer check:portability` | implemented |
-| Every kit class has one subclass in `tests/Conformance/` that passes on the OSS default or a fixture | `tests/Conformance/KitCoverageTest` | planned |
-| Every kit class fails against a deliberately wrong fixture | `tests/Conformance/KitDetectsViolationsTest` | planned |
+| Every kit class has one subclass in `tests/Conformance/` that passes on the OSS default or a fixture | `tests/Conformance/KitCoverageTest` | coded |
+| Every kit class fails against a deliberately wrong fixture | `tests/Conformance/KitDetectsViolationsTest` | coded |
 | Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | implemented |
 | CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | implemented |
 | Access kit | `tests/Conformance/AccessDefaultsTest` | implemented |
@@ -224,19 +224,19 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | HTTP decorator kit (SSRF, `resolve` on every hop) | `tests/Conformance/HttpClientDecoratorDefaultsTest` | implemented |
 | Cache adapter kit | `tests/Conformance/CacheAdapterDefaultsTest` | implemented |
 | Translator kit (`trans()` and `has()`) | `tests/Conformance/TranslatorDefaultsTest` | implemented |
-| Emitter kit | `tests/Conformance/ResponseEmitterDefaultsTest` | planned |
+| Emitter kit | `tests/Conformance/ResponseEmitterDefaultsTest` | coded |
 | Connection and dialect kit | `tests/Conformance/ConnectionDialectDefaultsTest` | coded |
-| Config kit | `tests/Conformance/ConfigResolverDefaultsTest` | planned |
-| Filesystem kit | `tests/Conformance/FilesystemDefaultsTest` | planned |
-| Version tracker kit | `tests/Conformance/VersionTrackerDefaultsTest` | planned |
-| User context kit | `tests/Conformance/UserContextResolverDefaultsTest` | planned |
-| Maintenance gate kit | `tests/Conformance/MaintenanceGateDefaultsTest` | planned |
-| Hookfile loader kit | `tests/Conformance/HookfileLoaderDefaultsTest` | planned |
-| Host component context kit | `tests/Conformance/HostComponentContextDefaultsTest` | planned |
-| Bootstrap kit | `tests/Conformance/BootstrapDefaultsTest` | planned |
+| Config kit | `tests/Conformance/ConfigResolverDefaultsTest` | coded |
+| Filesystem kit | `tests/Conformance/FilesystemDefaultsTest` | coded |
+| Version tracker kit | `tests/Conformance/VersionTrackerDefaultsTest` | coded |
+| User context kit | `tests/Conformance/UserContextResolverDefaultsTest` | coded |
+| Maintenance gate kit | `tests/Conformance/MaintenanceGateDefaultsTest` | coded |
+| Hookfile loader kit | `tests/Conformance/HookfileLoaderDefaultsTest` | coded |
+| Host component context kit | `tests/Conformance/HostComponentContextDefaultsTest` | coded |
+| Bootstrap kit | `tests/Conformance/BootstrapDefaultsTest` | coded |
 | Host receiver kit | `tests/Conformance/HostReceiverDefaultsTest` | implemented |
 | Host task failure kit | `tests/Conformance/HostTaskFailureSemanticsDefaultsTest` | implemented |
-| Router surface: signatures, empty `methods` means any method, the three exceptions, never `''`, `UrlGeneratorInterface` and `RequestContextAwareInterface`; extends `Http\Routing\Conformance\RouterSignatureConformanceTestCase` on a fixture router in `tests/Conformance/Fixture/` | `tests/Conformance/RouterSignatureDefaultsTest` | planned |
+| Router surface: signatures, empty `methods` means any method, the three exceptions, never `''`, `UrlGeneratorInterface` and `RequestContextAwareInterface`; extends `Http\Routing\Conformance\RouterSignatureConformanceTestCase` on a fixture router in `tests/Conformance/Fixture/` | `tests/Conformance/RouterSignatureDefaultsTest` | coded |
 
 ## Consumer impact
 

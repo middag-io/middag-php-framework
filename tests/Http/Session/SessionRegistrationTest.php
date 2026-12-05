@@ -22,6 +22,7 @@ use Middag\Framework\Http\Session\RequestSessionListener;
 use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionCacheControlListener;
 use Middag\Framework\Http\Session\SessionTarget;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -237,6 +238,7 @@ final class SessionRegistrationTest extends TestCase
                 }
 
                 HttpKernelFactory::registerSession($container, $target, $options);
+                PublishForTestPass::publish($container, SessionInterface::class);
             },
         );
     }

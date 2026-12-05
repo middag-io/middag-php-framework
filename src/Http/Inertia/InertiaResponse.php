@@ -97,6 +97,13 @@ final class InertiaResponse
 
     /**
      * Build the Inertia response (JSON for SPA, HTML bootstrap otherwise).
+     *
+     * Called only by {@see InertiaRequestListener::onView}, after it checked that
+     * the request is the main request its kernel recorded. A controller returns
+     * the InertiaResponse unconverted and never calls this method: converting it
+     * elsewhere reads the process-wide shared props outside that check.
+     *
+     * @internal
      */
     public function toResponse(): Response
     {

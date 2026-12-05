@@ -26,6 +26,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
@@ -287,6 +288,23 @@ final class AbstractControllerTest extends TestCase
 
         $this->expectException(LogicException::class);
         $noStack->exposeFlash('success', 'Saved.');
+    }
+
+    #[Test]
+    public function flashWithASessionThatHasNoFlashBagThrowsALogicException(): void
+    {
+        $request = new Request();
+        $request->setSession(self::createStub(SessionInterface::class));
+
+        $stack = new RequestStack();
+        $stack->push($request);
+
+        $noFlashBag = new AbstractControllerTestController();
+        $noFlashBag->setContainer($this->container([RequestStack::class => $stack]));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('has no flash bag');
+        $noFlashBag->exposeFlash('success', 'Saved.');
     }
 
     private function stackWithSession(Session $session): RequestStack

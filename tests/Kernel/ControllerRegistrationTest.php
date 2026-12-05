@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Fixture\ControllerDiscovery\src\AttributeController;
 use Middag\Framework\Tests\Fixture\ControllerDiscovery\src\InterfaceController;
 use Middag\Framework\Tests\Fixture\ControllerDiscovery\src\MethodRouteController;
@@ -89,6 +90,7 @@ final class ControllerRegistrationTest extends TestCase
         $container->register(RouteCollection::class, RouteCollection::class);
         ServiceDiscovery::register($container, self::ROOT, self::FIXTURE_NAMESPACE);
         KernelPasses::register($container);
+        PublishForTestPass::publish($container, PlainService::class);
         $container->compile();
 
         return $container;

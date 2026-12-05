@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Kernel\Fixture\LazyProbe;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +32,12 @@ final class ContainerFactoryLazyTest extends TestCase
     protected function setUp(): void
     {
         LazyProbe::$built = 0;
+    }
+
+    protected function tearDown(): void
+    {
+        // build() binds the default Model slot; leave it empty for the next test.
+        Model::unsetEventDispatcher();
     }
 
     public function testLazyServiceDefersConstructionUntilFirstUse(): void

@@ -54,7 +54,10 @@ final class HttpKernelWiringTest extends TestCase
         self::assertTrue($definition->hasTag(HostVisibilityPass::HOST_ENTRY_TAG));
         self::assertTrue($definition->getArgument(4), 'handleAllThrowables');
         self::assertSame('http_kernel', (string) $container->getAlias(HttpKernelInterface::class));
-        self::assertTrue($container->getAlias(HttpKernelInterface::class)->isPublic());
+        self::assertFalse($container->getAlias(HttpKernelInterface::class)->isPublic(), 'private until the visibility pass publishes it');
+
+        $container->compile();
+        self::assertTrue($container->getAlias(HttpKernelInterface::class)->isPublic(), 'the visibility pass publishes the interface id');
     }
 
     #[Test]

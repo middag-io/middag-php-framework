@@ -16,6 +16,7 @@ use Middag\Framework\Http\Inertia\DeferProp;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaManager;
+use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Http\Inertia\MergeProp;
 use Middag\Framework\Http\Inertia\OptionalProp;
@@ -142,13 +143,16 @@ final class InertiaAdapterTest extends TestCase
     }
 
     #[Test]
-    public function renderProxiesToTheInertiaFactoryAndReturnsAResponse(): void
+    public function renderReturnsTheInertiaResponseUnconverted(): void
     {
         $this->dispatchingAnInertiaVisit();
 
-        $response = InertiaAdapter::render('ReportsDashboard', ['count' => 3]);
+        $result = InertiaAdapter::render('ReportsDashboard', ['count' => 3]);
 
-        $this->assertInstanceOf(Response::class, $response);
+        $this->assertInstanceOf(InertiaResponse::class, $result);
+
+        // Only InertiaRequestListener::onView converts it in a dispatch.
+        $response = $result->toResponse();
         $this->assertSame(200, $response->getStatusCode());
 
         $page = json_decode((string) $response->getContent(), true);
@@ -170,8 +174,9 @@ final class InertiaAdapterTest extends TestCase
             }
         };
 
-        $response = InertiaAdapter::page($contract, ['extra' => 9]);
-        $page = json_decode((string) $response->getContent(), true);
+        $result = InertiaAdapter::page($contract, ['extra' => 9]);
+        $this->assertInstanceOf(InertiaResponse::class, $result);
+        $page = json_decode((string) $result->toResponse()->getContent(), true);
 
         $this->assertSame('Fragment', $page['component']);
         $this->assertSame('table', $page['props']['contract']['kind']);
@@ -185,7 +190,7 @@ final class InertiaAdapterTest extends TestCase
 
         InertiaAdapter::share('flash', 'saved-ok');
 
-        $page = json_decode((string) InertiaAdapter::render('Dashboard')->getContent(), true);
+        $page = json_decode((string) InertiaAdapter::render('Dashboard')->toResponse()->getContent(), true);
 
         $this->assertSame('saved-ok', $page['props']['flash']);
     }

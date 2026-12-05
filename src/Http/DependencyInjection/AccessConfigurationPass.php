@@ -18,6 +18,7 @@ use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Routing\AttributeRouteControllerLoader;
+use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessRequirementReader;
@@ -72,6 +73,9 @@ final class AccessConfigurationPass implements CompilerPassInterface
     /** Marks the gate whose default the factory derived, so the pass derives it again. */
     public const string DERIVED_DEFAULT_TAG = 'middag.access_default.derived';
 
+    /** The service id of the host session storage, set by the session registration. */
+    public const string HOST_STORAGE_PARAMETER = 'middag.session.host_storage';
+
     private const string CONTROLLER_TAG = 'controller.service_arguments';
 
     public function process(ContainerBuilder $container): void
@@ -84,6 +88,7 @@ final class AccessConfigurationPass implements CompilerPassInterface
         $this->checkDefault($container, $authenticator);
         $this->checkCsrfVerifier($container, $authenticator, $sessionBound);
         $this->bindDerivedValues($container, $authenticator, $sessionBound);
+        $this->bindHostSession($container);
 
         $reader = new AccessRequirementReader();
 
@@ -219,6 +224,29 @@ final class AccessConfigurationPass implements CompilerPassInterface
                 ->setArgument('$authenticatorBound', $authenticator)
                 ->setArgument('$sessionBound', $sessionBound);
         }
+    }
+
+    /**
+     * Gives a verifier built on {@see AbstractCsrfTokenVerifier} the host
+     * session storage, so its stateless hook can be consulted when the host has
+     * no session open. Without a bound storage it gets `null`, and the hook
+     * stays closed.
+     */
+    private function bindHostSession(ContainerBuilder $container): void
+    {
+        if (!$container->has(CsrfTokenVerifierInterface::class) || !$container->hasParameter(self::HOST_STORAGE_PARAMETER)) {
+            return;
+        }
+
+        $storage = $container->getParameter(self::HOST_STORAGE_PARAMETER);
+        $definition = $container->findDefinition(CsrfTokenVerifierInterface::class);
+        $class = $container->getParameterBag()->resolveValue($definition->getClass() ?? CsrfTokenVerifierInterface::class);
+
+        if (!is_string($storage) || !is_string($class) || !is_subclass_of($class, AbstractCsrfTokenVerifier::class) || $definition->hasMethodCall('useHostSession')) {
+            return;
+        }
+
+        $definition->addMethodCall('useHostSession', [new Reference($storage, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
     }
 
     private function isNotAnAction(ReflectionMethod $method): bool

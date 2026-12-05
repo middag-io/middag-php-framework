@@ -64,15 +64,13 @@ final class StandaloneTranslator
     {
         if (!$container->has(TranslatorInterface::class)) {
             $container->register(Translator::class, Translator::class)
-                ->setFactory([self::class, 'create'])
-                ->setPublic(true);
-            $container->setAlias(TranslatorInterface::class, Translator::class)->setPublic(true);
+                ->setFactory([self::class, 'create']);
+            $container->setAlias(TranslatorInterface::class, Translator::class);
 
             if (!$container->has(TranslationProbeInterface::class)) {
                 $container->register(CatalogueTranslationProbe::class, CatalogueTranslationProbe::class)
-                    ->setArguments([new Reference(Translator::class)])
-                    ->setPublic(true);
-                $container->setAlias(TranslationProbeInterface::class, CatalogueTranslationProbe::class)->setPublic(true);
+                    ->setArguments([new Reference(Translator::class)]);
+                $container->setAlias(TranslationProbeInterface::class, CatalogueTranslationProbe::class);
             }
         }
     }

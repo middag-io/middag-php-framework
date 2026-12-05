@@ -18,6 +18,10 @@ namespace Middag\Framework\Kernel\Contract;
  * Implementations locate service classes and register them with the container
  * including autowiring metadata.
  *
- * @api
+ * Public and documented, but its shape waits on a second implementation: it may
+ * change in an incompatible way in a MINOR release (see API-STABILITY.md,
+ * "Experimental types").
+ *
+ * @experimental
  */
 interface ServiceLoaderInterface extends LoaderInterface {}

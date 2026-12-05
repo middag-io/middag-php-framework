@@ -29,12 +29,17 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * own session on the request wins. The `Session` opens its storage on first
  * use, so this listener never starts a session.
  *
+ * When the host's storage is given and says no host session is open (a web
+ * service call, a CLI), the session is not attached: nothing can start or save
+ * it in that request.
+ *
  * @api
  */
 final readonly class RequestSessionListener
 {
     public function __construct(
         private SessionInterface $session,
+        private ?HostSessionStorage $hostSession = null,
     ) {}
 
     #[AsEventListener(event: KernelEvents::REQUEST, priority: 128)]
@@ -43,6 +48,10 @@ final readonly class RequestSessionListener
         $request = $event->getRequest();
 
         if ($request->hasSession()) {
+            return;
+        }
+
+        if ($this->hostSession instanceof HostSessionStorage && !$this->hostSession->hostSessionActive()) {
             return;
         }
 

@@ -66,21 +66,20 @@ final class CacheBindings
     public static function register(ContainerBuilder $container, ?string $cacheDirectory = null, string $environment = 'prod'): void
     {
         if (!$container->has(self::SERVICE_ID)) {
-            $container->setDefinition(self::SERVICE_ID, self::defaultPool($cacheDirectory, $environment)->setPublic(true));
+            $container->setDefinition(self::SERVICE_ID, self::defaultPool($cacheDirectory, $environment));
         }
 
         if (!$container->has(AdapterInterface::class)) {
-            $container->setAlias(AdapterInterface::class, self::SERVICE_ID)->setPublic(true);
+            $container->setAlias(AdapterInterface::class, self::SERVICE_ID);
         }
 
         if (!$container->has(CacheContract::class)) {
-            $container->setAlias(CacheContract::class, self::contractsServiceId($container))->setPublic(true);
+            $container->setAlias(CacheContract::class, self::contractsServiceId($container));
         }
 
         if (!$container->has(Psr16CacheInterface::class)) {
             $container->register(Psr16CacheInterface::class, Psr16Cache::class)
-                ->setArguments([new Reference(self::SERVICE_ID)])
-                ->setPublic(true);
+                ->setArguments([new Reference(self::SERVICE_ID)]);
         }
     }
 
@@ -142,8 +141,7 @@ final class CacheBindings
 
         if (!$container->has(self::PROXY_SERVICE_ID)) {
             $container->register(self::PROXY_SERVICE_ID, ProxyAdapter::class)
-                ->setArguments([new Reference(self::SERVICE_ID)])
-                ->setPublic(true);
+                ->setArguments([new Reference(self::SERVICE_ID)]);
         }
 
         return self::PROXY_SERVICE_ID;

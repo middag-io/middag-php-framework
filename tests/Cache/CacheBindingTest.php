@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Cache;
 
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Tests\Cache\Support\PlainPool;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -69,6 +70,7 @@ final class CacheBindingTest extends TestCase
         $container = new ContainerBuilder();
         $container->register('cache.app', PlainPool::class)->setPublic(true);
         CacheBindings::register($container, $this->directory);
+        PublishForTestPass::publish($container, CacheContract::class, Psr16::class);
         $container->compile();
 
         $contracts = $container->get(CacheContract::class);
@@ -117,6 +119,7 @@ final class CacheBindingTest extends TestCase
         $container = new ContainerBuilder();
         $container->setDefinition('cache.app', (new Definition(ArrayAdapter::class))->setPublic(true));
         CacheBindings::register($container, $this->directory, 'prod');
+        PublishForTestPass::publish($container, 'cache.app', CacheContract::class);
         $container->compile();
 
         $this->assertInstanceOf(ArrayAdapter::class, $container->get('cache.app'));
@@ -127,6 +130,7 @@ final class CacheBindingTest extends TestCase
     {
         $container = new ContainerBuilder();
         CacheBindings::register($container, $this->directory, $environment);
+        PublishForTestPass::publish($container, 'cache.app', AdapterInterface::class, CacheContract::class, Psr16::class);
         $container->compile();
 
         return $container;

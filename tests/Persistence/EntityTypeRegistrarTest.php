@@ -17,6 +17,7 @@ use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\DefaultEntityType;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
+use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Persistence\Fixture\AbstractEntityType;
 use Middag\Framework\Tests\Persistence\Fixture\AttributeEntityType;
 use Middag\Framework\Tests\Persistence\Fixture\InterfaceEntityType;
@@ -78,6 +79,7 @@ final class EntityTypeRegistrarTest extends TestCase
     {
         $container = new ContainerBuilder();
         FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, EntityTypeRegistrar::class, EntityTypeRegistryInterface::class);
         $container->compile();
 
         self::assertInstanceOf(EntityTypeRegistrar::class, $container->get(EntityTypeRegistrar::class));

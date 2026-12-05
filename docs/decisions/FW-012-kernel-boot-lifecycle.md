@@ -65,7 +65,7 @@ The module contract is minimal: governed module vocabulary, such as dependency c
 | Module boot failures routed to the policy | `tests/Kernel/ContainerFactoryLifecycleTest` (`bootModulesBootsEachAndRoutesFailuresToThePolicy`), `tests/Kernel/Bootstrap/BootRethrowFailurePolicyTest`, `tests/Kernel/Bootstrap/BootIsolateFailurePolicyTest` | coded |
 | Cycles rejected at compile | Symfony container compilation | coded |
 | Discovery, defaults and module extensions before the compile, in that order | `tests/Kernel/ServiceDiscoveryTest`, `tests/Kernel/Module/ModuleCompositionTest` | planned |
-| Dumped container used on later boots, same services as in memory | `tests/Kernel/CachedContainerParityTest` | planned |
+| Dumped container used on later boots, same services as in memory | `tests/Kernel/CachedContainerParityTest` | coded |
 
 ## Consumer impact
 

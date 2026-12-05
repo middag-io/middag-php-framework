@@ -460,6 +460,10 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
                 ['name' => 'id', 'type' => 'bigint', 'sequence' => true, 'default' => 99],
                 ['name' => 'status', 'type' => 'int', 'notnull' => true, 'default' => 0],
                 ['name' => 'label', 'type' => 'varchar', 'default' => "O'Brien"],
+                ['name' => 'code', 'type' => 'varchar', 'length' => 10, 'default' => '007'],
+                ['name' => 'blank', 'type' => 'varchar', 'length' => 10, 'default' => ''],
+                ['name' => 'since', 'type' => 'date', 'default' => '2026-01-01'],
+                ['name' => 'price', 'type' => 'decimal', 'default' => 'abc'],
             ],
         ]);
 
@@ -470,8 +474,16 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         // Numeric default is emitted unquoted; NOT NULL honoured.
         self::assertStringContainsString('`status` INT NOT NULL', $sql);
         self::assertStringContainsString('DEFAULT 0', $sql);
-        // String default is quoted and escaped.
-        self::assertStringContainsString("DEFAULT 'O\\'Brien'", $sql);
+        // A string default is a hex literal: no quote or backslash to escape,
+        // so the value is the same under every sql_mode.
+        self::assertStringContainsString('DEFAULT _utf8mb4 0x' . bin2hex("O'Brien"), $sql);
+        // Decided by the column type: a numeric-looking string stays text.
+        self::assertStringContainsString('`code` VARCHAR(10) NULL  DEFAULT _utf8mb4 0x' . bin2hex('007'), $sql);
+        self::assertStringContainsString("`blank` VARCHAR(10) NULL  DEFAULT ''", $sql);
+        // A hex literal only on a string column: other types keep the quoted literal.
+        self::assertStringContainsString("`since` DATE NULL  DEFAULT '2026-01-01'", $sql);
+        self::assertStringContainsString("`price` DECIMAL(10,2) NULL  DEFAULT 'abc'", $sql);
+        self::assertStringNotContainsString("O'Brien", $sql);
     }
 
     #[Test]
@@ -575,9 +587,9 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             'indexes' => [['fields' => ['body']]],
         ]);
 
-        self::assertSame('CREATE INDEX `idx_demo_tasks_title_done` ON `demo_tasks` (`title`, `done`)', $connection->queries[0]);
-        self::assertSame('CREATE UNIQUE INDEX `idx_demo_tasks_done` ON `demo_tasks` (`done`)', $connection->queries[1]);
-        self::assertStringContainsString('INDEX `idx_demo_notes_body` (`body`)', $connection->queries[2]);
+        self::assertSame('CREATE INDEX `IDX_70C0A9592B36786B102DE0AB` ON `demo_tasks` (`title`, `done`)', $connection->queries[0]);
+        self::assertSame('CREATE UNIQUE INDEX `UNIQ_70C0A959102DE0AB` ON `demo_tasks` (`done`)', $connection->queries[1]);
+        self::assertStringContainsString('INDEX `IDX_21836A42DBA80BB2` (`body`)', $connection->queries[2]);
     }
 
     #[Test]

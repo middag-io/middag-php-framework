@@ -16,6 +16,7 @@ use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\Response\ErrorEnvelope;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -211,8 +212,18 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
 
         for ($current = $throwable; $current instanceof Throwable; $current = $current->getPrevious()) {
             if ($current instanceof ValidationFailedException) {
+                // Never the raw message: Symfony renders it from the posted
+                // value. The bag renders the masked template, as the listener
+                // does for the violations it converts. The path stays Symfony's
+                // raw one (FW-010, the ConstraintViolationListNormalizer shape).
+                $bag = new ValidationErrorBag();
+
                 foreach ($current->getViolations() as $violation) {
-                    $violations[] = ['propertyPath' => $violation->getPropertyPath(), 'title' => (string) $violation->getMessage()];
+                    foreach ($this->serializer->serialize(['_' => $bag->messageFor($violation)]) as $entry) {
+                        foreach ($this->titles($entry) as $title) {
+                            $violations[] = ['propertyPath' => $violation->getPropertyPath(), 'title' => $title];
+                        }
+                    }
                 }
 
                 break;
