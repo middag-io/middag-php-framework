@@ -104,6 +104,14 @@ final class StaticSurfaceListTest extends TestCase
     }
 
     #[Test]
+    public function everyNameOfAPropertyListIsFoundPastAnArrayOrCallDefault(): void
+    {
+        self::assertSame(['$a', '$b'], StaticSurfaceScanner::scanSource('<?php class A { private static array $a = [], $b = null; }'));
+        self::assertSame(['$a', '$b', '$c'], StaticSurfaceScanner::scanSource('<?php class A { private static array $a = [1, 2], $b = [[3]], $c; }'));
+        self::assertSame(['run()::$a', 'run()::$b'], StaticSurfaceScanner::scanSource('<?php function run() { static $a = f(1, 2), $b; }'));
+    }
+
+    #[Test]
     public function everyListedPointStillExists(): void
     {
         $found = StaticSurfaceScanner::scan($this->root() . '/src');

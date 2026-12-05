@@ -146,14 +146,18 @@ final class StaticSurfaceScanner
                 if (\is_array($next) && T_VARIABLE === $next[0]) {
                     $members[] = null !== $function ? $function . '()::' . $next[1] : $next[1];
 
-                    // A property list (`static $a, $b;`) declares more points.
-                    for ($k = $j + 1; $k < $count && ';' !== $tokens[$k]; ++$k) {
-                        if (',' === $tokens[$k] && \is_array($tokens[$k + 1] ?? null) && T_VARIABLE === $tokens[$k + 1][0]) {
-                            $members[] = null !== $function ? $function . '()::' . $tokens[$k + 1][1] : $tokens[$k + 1][1];
-                        }
+                    // A property list (`static $a = [], $b;`) declares more
+                    // points: a ',' outside the brackets of a default starts
+                    // the next name.
+                    $nesting = 0;
 
-                        if (\in_array($tokens[$k], ['(', '['], true)) {
-                            break;
+                    for ($k = $j + 1; $k < $count && !(0 === $nesting && ';' === $tokens[$k]); ++$k) {
+                        if (\in_array($tokens[$k], ['(', '[', '{'], true)) {
+                            ++$nesting;
+                        } elseif (\in_array($tokens[$k], [')', ']', '}'], true)) {
+                            --$nesting;
+                        } elseif (0 === $nesting && ',' === $tokens[$k] && \is_array($tokens[$k + 1] ?? null) && T_VARIABLE === $tokens[$k + 1][0]) {
+                            $members[] = null !== $function ? $function . '()::' . $tokens[$k + 1][1] : $tokens[$k + 1][1];
                         }
                     }
                 }
