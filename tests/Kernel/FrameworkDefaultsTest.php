@@ -32,6 +32,7 @@ use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Psr\SimpleCache\CacheInterface;
+use stdClass;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -152,10 +153,10 @@ final class FrameworkDefaultsTest extends TestCase
     public function aHostHookManagerWinsOverTheDefault(): void
     {
         $container = new ContainerBuilder();
-        $container->register(HookManagerInterface::class, \stdClass::class);
+        $container->register(HookManagerInterface::class, stdClass::class);
 
         self::assertSame([HookFacade::class], FrameworkDefaults::register($container));
-        self::assertSame(\stdClass::class, $container->findDefinition(HookManagerInterface::class)->getClass());
+        self::assertSame(stdClass::class, $container->findDefinition(HookManagerInterface::class)->getClass());
     }
 
     #[Test]
