@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Runtime;
 
+use Doctrine\DBAL\Connection;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
@@ -47,13 +48,13 @@ final class StandaloneWithoutDbalTest extends TestCase
         foreach (spl_autoload_functions() as $loader) {
             spl_autoload_unregister($loader);
             spl_autoload_register(static function (string $class) use ($loader): void {
-                if (!str_starts_with($class, 'Doctrine\\DBAL\\')) {
+                if (!str_starts_with($class, 'Doctrine\DBAL\\')) {
                     $loader($class);
                 }
             });
         }
 
-        self::assertFalse(class_exists('Doctrine\\DBAL\\Connection'), 'the simulation hides doctrine/dbal');
+        self::assertFalse(class_exists(Connection::class), 'the simulation hides doctrine/dbal');
 
         (new Filesystem())->remove(self::APP . '/var');
 
