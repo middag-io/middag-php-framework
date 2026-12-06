@@ -33,6 +33,7 @@ use Middag\Framework\Runtime\Internal\StandaloneSecrets;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use ReflectionClass;
 use SensitiveParameter;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\CommandLoader\CommandLoaderInterface;
@@ -92,28 +93,28 @@ final class StandaloneApp
     /**
      * Build the application.
      *
-     * @param string                                 $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
-     * @param bool                                   $debug            required, as for Symfony's kernel
-     * @param AuthenticatorInterface|NoAuthenticator $authenticator    the authenticator, or `NoAuthenticator::None` written out
-     * @param AccessDefault                          $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
-     * @param null|string                            $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise
-     * @param list<string>                           $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
-     * @param int                                    $trustedHeaders   a `Request::HEADER_*` bit set
-     * @param list<string>                           $trustedHosts     host regexes; required when debug is false
-     * @param list<class-string<AbstractModule>>     $modules          the closed module list
-     * @param array<string, string>                  $transports       transport name => Messenger DSN; empty handles every message in the request
-     * @param null|string                            $failureTransport a key of `transports`; required with a durable transport
-     * @param null|string                            $databaseUrl      the DBAL URL of the one connection
-     * @param null|Cors                              $cors             global CORS response headers; never a preflight answer
-     * @param null|RateLimitPolicy                   $rateLimit        on by default; null turns it off
-     * @param null|InertiaConfiguration              $inertia          the Inertia settings; null renders no Inertia page
+     * @param string                                                                      $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
+     * @param bool                                                                        $debug            required, as for Symfony's kernel
+     * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator    an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
+     * @param AccessDefault                                                               $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
+     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise
+     * @param list<string>                                                                $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
+     * @param int                                                                         $trustedHeaders   a `Request::HEADER_*` bit set
+     * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
+     * @param list<class-string<AbstractModule>>                                          $modules          the closed module list
+     * @param array<string, string>                                                       $transports       transport name => Messenger DSN; empty handles every message in the request
+     * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport
+     * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
+     * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
+     * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
+     * @param null|InertiaConfiguration                                                   $inertia          the Inertia settings; null renders no Inertia page
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
     public static function create(
         string $projectDir,
         bool $debug,
-        AuthenticatorInterface|NoAuthenticator $authenticator,
+        AuthenticatorInterface|NoAuthenticator|string $authenticator,
         AccessDefault $accessDefault,
         ?string $environment = null,
         SessionCookieOptions $cookie = new SessionCookieOptions(),
@@ -136,7 +137,8 @@ final class StandaloneApp
         ?InertiaConfiguration $inertia = null,
     ): self {
         $projectDir = self::projectDir($projectDir);
-        $authenticated = $authenticator instanceof AuthenticatorInterface;
+        $authenticatorClass = self::authenticatorClass($authenticator);
+        $authenticated = null !== $authenticatorClass;
         $resolved = self::environment($environment, $debug);
 
         self::checkAccess($authenticated, $accessDefault);
@@ -176,6 +178,7 @@ final class StandaloneApp
             null !== $databaseUrl,
             $cors,
             $inertia instanceof InertiaConfiguration,
+            \is_string($authenticator) ? $authenticatorClass : null,
         );
 
         // The key of the dump: every option except the four objects set as
@@ -183,7 +186,7 @@ final class StandaloneApp
         $key = substr(hash('sha256', serialize([
             $parameters, $modules, $transports, $failureTransport, $databaseUrl, $mailerDsn,
             $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration,
-            $authenticated, $authenticator::class, $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
+            $authenticated, $authenticatorClass, \is_string($authenticator), $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
             $trustedProxies, $trustedHeaders, $trustedHosts,
         ])), 0, 16);
 
@@ -326,6 +329,30 @@ final class StandaloneApp
 
         return DiscoveryConditions::normalize($environment)
             ?? throw new InvalidArgumentException(sprintf('The "environment" option "%s" is not dev, test, prod or one of their aliases.', $environment));
+    }
+
+    /**
+     * The class of the authenticator option, null for `NoAuthenticator::None`.
+     * A class-string must name a concrete class that implements
+     * {@see AuthenticatorInterface}.
+     *
+     * @return null|class-string<AuthenticatorInterface>
+     */
+    private static function authenticatorClass(AuthenticatorInterface|NoAuthenticator|string $authenticator): ?string
+    {
+        if ($authenticator instanceof NoAuthenticator) {
+            return null;
+        }
+
+        if ($authenticator instanceof AuthenticatorInterface) {
+            return $authenticator::class;
+        }
+
+        if (!class_exists($authenticator) || !is_subclass_of($authenticator, AuthenticatorInterface::class) || (new ReflectionClass($authenticator))->isAbstract()) {
+            throw new InvalidArgumentException(sprintf('The "authenticator" option "%s" is not a concrete class that implements %s.', $authenticator, AuthenticatorInterface::class));
+        }
+
+        return $authenticator;
     }
 
     private static function checkAccess(bool $authenticated, AccessDefault $accessDefault): void

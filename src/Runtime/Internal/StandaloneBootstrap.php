@@ -114,8 +114,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     public const string VAR_DIRECTORY = 'var';
 
     /**
-     * @param array<string, mixed>  $parameters the scalar parameters of the composition, written as they are
-     * @param array<string, string> $transports transport name => DSN
+     * @param array<string, mixed>                      $parameters         the scalar parameters of the composition, written as they are
+     * @param array<string, string>                     $transports         transport name => DSN
+     * @param null|class-string<AuthenticatorInterface> $authenticatorClass the authenticator given as a class, registered here as an autowired service
      */
     public function __construct(
         private string $projectDir,
@@ -130,6 +131,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         private bool $database,
         private ?Cors $cors,
         private bool $inertia,
+        private ?string $authenticatorClass = null,
     ) {}
 
     public function configure(ContainerBuilder $builder): void
@@ -144,6 +146,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $builder->setParameter('kernel.cache_dir', $this->cacheDir());
         $builder->setParameter(AccessConfigurationPass::DEFAULT_PARAMETER, ($this->authenticated ? AccessDefault::RequireLogin : AccessDefault::Public)->name);
 
+        $this->registerAuthenticator($builder);
         $this->registerCache($builder);
         $this->registerLogger($builder);
         $this->registerSession($builder);
@@ -280,6 +283,27 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
         // The flash bag given as an option, a synthetic service, is the session's bag.
         $builder->setAlias(HttpKernelFactory::SESSION_FLASH_BAG_ID, self::FLASH_BAG_ID);
+    }
+
+    /**
+     * An authenticator given as a class is one private, autowired service,
+     * reached as `AuthenticatorInterface` and as its class: its session and
+     * CSRF token storage are the composition's own (`SessionInterface`,
+     * `ClearableTokenStorageInterface`). Registered first, so every later step
+     * sees an authenticator bound; when the discovery of `src/` registers the
+     * same class, its definition replaces this one under the same id, so there
+     * is still one instance.
+     */
+    private function registerAuthenticator(ContainerBuilder $builder): void
+    {
+        if (null === $this->authenticatorClass) {
+            return;
+        }
+
+        $builder->register($this->authenticatorClass, $this->authenticatorClass)
+            ->setAutowired(true);
+
+        $builder->setAlias(AuthenticatorInterface::class, $this->authenticatorClass);
     }
 
     private function registerAccess(ContainerBuilder $builder): void

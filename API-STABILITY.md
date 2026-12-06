@@ -954,7 +954,7 @@ lists the events in order and where each piece of the framework runs.
 StandaloneApp::create(
     projectDir: dirname(__DIR__),            // absolute; holds src/, composer.json, optional config/services.php, var/
     debug: false,                            // required, no default
-    authenticator: $authenticator,           // or NoAuthenticator::None, written out
+    authenticator: SessionAuthenticator::class, // an instance, a class, or NoAuthenticator::None written out
     accessDefault: AccessDefault::RequireLogin, // Public with NoAuthenticator::None
     trustedHosts: ['^app\.example\.com$'], // required when debug is false
 )->run(Request::createFromGlobals());
@@ -966,7 +966,7 @@ StandaloneApp::create(
 |---|---|---|
 | `projectDir` | required | Absolute, existing directory with `src/` and a `composer.json` that maps it (PSR-4). |
 | `debug` | required | A call without it is an `ArgumentCountError`. |
-| `authenticator` | required | An `AuthenticatorInterface`, or `NoAuthenticator::None`. |
+| `authenticator` | required | An `AuthenticatorInterface` instance; the class-string of a concrete one (`SessionAuthenticator::class`), registered as a private, autowired service with the composition's session and CSRF token storage; or `NoAuthenticator::None`. Any other string fails. |
 | `accessDefault` | required | `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`; any other pair fails. |
 | `environment` | `dev` with debug, else `prod` | `dev`, `test`, `prod` or an alias; an unknown value fails. |
 | `cookie` | `new SessionCookieOptions()` | Session cookie name, lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
@@ -1047,6 +1047,14 @@ form.
   `getContainerExtension()` or `build()`.
 
 **Changed `@api` signatures**
+
+- `StandaloneApp::create()`: `$authenticator` is
+  `AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator`
+  (native `AuthenticatorInterface|string|NoAuthenticator`). A class is
+  registered as a private, autowired service aliased as
+  `AuthenticatorInterface`, so `SessionAuthenticator::class` gets the
+  composition's session and token storage. A string that is not a concrete
+  authenticator class fails `create()`. Existing calls keep working.
 
 - `ValidationFailedListener::__construct(ValidationErrorBag $errorBag, ?ValidatorInterface $validator = null)`:
   `$errorBag` has no default any more. Its type is `@internal`, so the

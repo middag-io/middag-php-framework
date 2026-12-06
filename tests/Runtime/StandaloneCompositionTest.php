@@ -183,7 +183,7 @@ final class StandaloneCompositionTest extends TestCase
     {
         $authenticator = (new ReflectionMethod(StandaloneApp::class, 'create'))->getParameters()[2]->getType();
 
-        self::assertSame('Middag\Framework\Http\Contract\AuthenticatorInterface|Middag\Framework\Runtime\NoAuthenticator', (string) $authenticator);
+        self::assertSame('Middag\Framework\Http\Contract\AuthenticatorInterface|Middag\Framework\Runtime\NoAuthenticator|string', (string) $authenticator, 'an instance, a class-string or None; never an array');
         self::assertFalse($authenticator?->allowsNull());
         self::assertSame(['None'], array_map(static fn (NoAuthenticator $case): string => $case->name, NoAuthenticator::cases()));
     }

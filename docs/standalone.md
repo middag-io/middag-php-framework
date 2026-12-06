@@ -117,7 +117,33 @@ public function login(): Response { /* ... */ }
 public function reports(): Response { /* ... */ }
 ```
 
-The authenticator implements `Middag\Framework\Http\Contract\AuthenticatorInterface`. With one, the composition also binds the session capability checker, which reads the capabilities the authenticator stores for the user. Without one (`NoAuthenticator::None`), a route that declares `#[Auth]` or a capability makes the boot fail, naming the class and the action.
+The authenticator implements `Middag\Framework\Http\Contract\AuthenticatorInterface`. Pass an instance, or pass a class and let the composition build it as a service. The framework's session authenticator needs the composition's own session and CSRF token storage, so it is always passed as a class:
+
+```php
+use Middag\Framework\Http\Auth\SessionAuthenticator;
+
+StandaloneApp::create(
+    projectDir: dirname(__DIR__),
+    debug: true,
+    authenticator: SessionAuthenticator::class,
+    accessDefault: AccessDefault::RequireLogin,
+);
+```
+
+```php
+#[Route('/login', name: 'login_check', methods: ['POST'])]
+#[Auth(login: false)]
+public function check(Request $request, AuthenticatorInterface $authenticator, Users $users): Response
+{
+    $user = $users->verify($request->request->getString('email'), $request->request->getString('password'))
+        ?? throw new AccessDeniedHttpException();
+    $authenticator->login($user->id);   // migrates the session and rotates the CSRF token
+
+    return new RedirectResponse('/');
+}
+```
+
+The application checks the credentials; `login()` only records the id. After it, a token read before the login no longer validates: the response carries a fresh `XSRF-TOKEN` cookie. With one, the composition also binds the session capability checker, which reads the capabilities the authenticator stores for the user. Without one (`NoAuthenticator::None`), a route that declares `#[Auth]` or a capability makes the boot fail, naming the class and the action.
 
 ## 6. Modules
 
