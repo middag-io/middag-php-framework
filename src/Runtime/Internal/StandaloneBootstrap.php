@@ -63,6 +63,9 @@ use Symfony\Component\Messenger\Command\SetupTransportsCommand;
 use Symfony\Component\Messenger\Command\StatsCommand;
 use Symfony\Component\Messenger\Command\StopWorkersCommand;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\Routing\Generator\UrlGenerator;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -345,6 +348,16 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                 new Reference(ControllerLocatorPass::LOCATOR_ID),
                 '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
                 $this->environment,
+            ]);
+
+        // Symfony's generator over the compiled routes and the request context
+        // RouterListener fills from the current request, as FrameworkBundle's
+        // router: AbstractController::generateUrl() and redirectToRoute() read it.
+        $builder->register(UrlGeneratorInterface::class, UrlGenerator::class)
+            ->setArguments([
+                new Reference(RouteCollection::class),
+                new Reference(RequestContext::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             ]);
     }
 
