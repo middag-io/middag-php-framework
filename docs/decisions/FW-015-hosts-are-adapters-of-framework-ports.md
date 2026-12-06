@@ -2,7 +2,7 @@
 title: 'Hosts are ADAPTERS of framework ports'
 status: accepted
 date: 2026-11-04
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 lang: en
 domains: [framework, adapters, portability]
 deciders: [leadership]
@@ -37,7 +37,7 @@ The decision below avoids all four.
 - Every port has a working OSS default, so the same code runs standalone with no adapter, or it is on a closed list of ports that the composition or the host binds. The list is the one in FW-024: the authenticator with its capability checker, which the composition passes in (FW-020); the CSRF token verifier (FW-021); the host session storage (FW-021); the class B ports and `ServiceLoaderInterface`, which need a host by nature (a transaction manager over the host database); and the bootstrap and the component context, which the consumer's composition root supplies. A port on the list has no default, and the framework works without the ones that are optional. Two defaults follow an option instead of the bare composition: the database ports follow `databaseUrl`, and the profile collector is bound only when profiling is on, because its binding is what turns profiling on.
 - Adapters supply implementations, not product wiring. An adapter never imports proprietary code.
 - When a Symfony contract is the port, the adapter promise falls on the part a host writes: the mail **transport**, the **translator**, the cache **adapter**, the HTTP client **decorator** and the session **storage**. The framework builds the rest (the `Mailer`, the PSR-16 view of the cache, the PSR-18 client) from them.
-- The five port classes (A to E), what each promises and which types are `@experimental` are in FW-024. The kit that proves an adapter implements a port is in FW-024 too.
+- The five port classes (A to E) and what each promises are in FW-024. Since the amendment of 2026-12-06 no type is `@experimental`. The kit that proves an adapter implements a port is in FW-024 too.
 
 ### Composition root and identity
 
@@ -75,6 +75,10 @@ The floor is zero violations on both, with no allowlist.
 - Adapters trail the framework and may pin different minors of it.
 - Some host entry points cannot receive injected services, which forces the bounded static exception in FW-016.
 - Neutral defaults mean every consumer configures its own identity.
+
+## Amendment of 2026-12-06
+
+FW-024 retired the experimental tier: every framework port is `@api`. A host port whose second independent implementation is still owed (the WordPress `TransactionManagerInterface` and `ComponentNameResolverInterface`) must get it before 2.0.0, with a named test in the implementing package. The rule of this record does not change: a host enters only through adapters that implement framework ports.
 
 ## Symfony/Laravel reference
 

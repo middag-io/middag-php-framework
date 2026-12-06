@@ -19,9 +19,12 @@ Every type carries a class-level annotation that states its stability:
 |---|---|
 | `@api` | **Public, supported surface.** You may call, instantiate, type-hint and catch these, implement an `@api` interface, and extend an `@api` class that is not `final`. Changes follow the versioning rules below; [Extending](#extending) says what each use is promised. |
 | `@internal` | **Implementation detail.** May change or be removed in any release, including patches. Do not depend on these from outside the framework. |
-| `@experimental` | **Public and documented, but its shape waits on a second implementation.** May change in an incompatible way in a MINOR release, never in a PATCH. Not covered by the [deprecation](#deprecation) cycle, and the parameter names of its methods are not part of the contract. The types are a closed list: [Experimental types](#experimental-types). |
 
-A type carries exactly one of the three annotations. If a type has none, treat it as `@internal`; `tests/Tooling/ApiStabilityListTest.php` fails when a type in `src/` has no mark or has two. Entering or leaving the experimental list is announced in the `CHANGELOG` under the release that does it. A type may enter only if it has never been `@api` in a stable release; leaving is a promotion to `@api` and ships in a MINOR.
+A type carries exactly one of the two annotations. If a type has none, treat it as `@internal`; `tests/Tooling/ApiStabilityListTest.php` fails when a type in `src/` has no mark or has two.
+
+There is no experimental tier. Up to 2.0.0-rc.13 a closed list of types carried `@experimental`; 2.0.0-rc.14 moved every one of them to `@api` (FW-024, amendment of 2026-12-06), and `tests/Tooling/ExperimentalListTest.php` fails when an `@experimental` tag appears in `src/`.
+
+The `Conformance` namespaces (`src/<Concern>/Conformance/`) are test kits for host adapters: they ship in `src/` on purpose so that an adapter's own test suite can extend them, they need `phpunit/phpunit` (a `suggest` entry), and production code never loads them.
 
 ## What the support covers
 
@@ -379,6 +382,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\LoaderInterface`
 - `Middag\Framework\Kernel\Contract\MaintenanceGateInterface`
 - `Middag\Framework\Kernel\Contract\ModuleInterface`
+- `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
+- `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
 - `Middag\Framework\Kernel\EventListener\HttpResetServicesListener`
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
 - `Middag\Framework\Kernel\Facade\FacadeSwapPass`
@@ -539,7 +544,7 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 |---|---|
 | `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
-| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. Host port: the Moodle and WordPress adapters implement it. |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. Host port: the Moodle adapter implements it; the WordPress implementation is owed before 2.0.0. |
 
 ### Ports without an open-source implementation
 
@@ -553,19 +558,16 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
-| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle and WordPress adapters |
+| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter; the WordPress implementation is owed before 2.0.0 |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
-| `Database\Contract\TransactionManagerInterface` | The Moodle and WordPress adapters |
+| `Database\Contract\TransactionManagerInterface` | The Moodle adapter; the WordPress implementation is owed before 2.0.0 |
 | `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
 
 ## Experimental types
 
-The `@experimental` types are a closed list. Each is public and documented, and each may change in an incompatible way in a MINOR release, never in a PATCH. The list is the class E ports and the class B ports with one implementation (see [Ports](#ports)).
+None. The tier was retired in 2.0.0-rc.14 (FW-024, amendment of 2026-12-06): every decided type is `@api` or `@internal`, and the conformance kit classes are `@api`.
 
-- `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
-- `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
-
-A one-ended class B port is promoted to `@api` in a MINOR, in the release that carries a second independent implementation and a conformance test for it; for a port with no kit piece, that test is a named test of each implementing package (FW-024, amendment of 2026-12-06). `HostKernelInterface`, `FacadeLoaderInterface`, `ComponentNameResolverInterface` and `TransactionManagerInterface` were promoted that way in 2.0.0-rc.14. `tests/Tooling/ExperimentalListTest.php` fails when this list and the tags in `src/` differ. The conformance kit classes are `@api`, never `@experimental`.
+A host port reaches `@api` before its second independent implementation exists only when that implementation is owed before 2.0.0, together with a named test in the implementing package (FW-024). Owed today: the WordPress adapter's implementations of `TransactionManagerInterface` and `ComponentNameResolverInterface`. `ModuleLoaderInterface` and `ServiceLoaderInterface` are `@api` with the proprietary core as their host implementation; the framework ships `ModuleLoader`.
 
 ## Ports
 
@@ -575,10 +577,10 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 |---|---|---|
 | A | Common ports. The standalone default and both adapters implement the same contract. | `@api`, full promise. A conformance test is required. |
 | B | Host-side ports with no standalone default by nature, implemented by at least two independent parties. | `@api`, full promise, label "host port". |
-| B1 | The same ports with fewer than two implementations. | `@experimental`. |
+| B1 | The same ports while the second independent implementation is owed before 2.0.0. | `@api`, full promise, label "host port". |
 | C | Services the standalone provides. The host already solves the matter and may override. | `@api`, full promise. |
 | D | Concepts both adapters have and the framework has no port for. | `@api` of the adapter that owns it, label "host-specific". No portability promise. |
-| E | Asymmetric between hosts, or one implementation and no second compatible user. | `@experimental`. |
+| E | Asymmetric between hosts, or one implementation and no second compatible user. | `@api`, full promise; the contract states only what every host shares. |
 | - | Not a host port: a contract the framework's own types implement or consume. | `@api` or `@internal` by its own tag. |
 
 | Contract | Class | Promise | Standalone default |
@@ -603,14 +605,14 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator) |
 | `Symfony\Contracts\Translation\TranslatorInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator` |
 | `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface` | B | `@api`, host port | none (host port) |
-| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface` | B | `@api`, host port | none: without a bound policy the access gate keeps its own login and target path (host port) |
 | `Middag\Framework\Http\Session\HostSessionStorage` | B | `@api`, host port | none: the standalone uses Symfony native storage (host port) |
-| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Kernel\Contract\FacadeLoaderInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Kernel\Contract\HostKernelInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Persistence\Contract\ConditionCompilerInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B1 | `@api`, host port; WordPress implementation owed before 2.0.0 | none (host port) |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | B1 | `@api`, host port; WordPress implementation owed before 2.0.0 | none (host port) |
 | `Middag\Framework\Bus\Schedule\RecurringCommandCatalog` | C | `@api`, full promise | the catalog built by the recurring-command pass |
 | `Middag\Framework\Logging\Contract\ActorResolverInterface` | C | `@api`, full promise | `Logging\NullActorResolver` |
 | `Middag\Framework\Logging\Contract\OriginResolverInterface` | C | `@api`, full promise | `Logging\NullOriginResolver` |
@@ -620,8 +622,8 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Security\Contract\SignatureVerifierInterface` | C | `@api`, full promise | `Security\HmacSignatureVerifier` |
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
-| `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@experimental` | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
-| `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@experimental` | none |
+| `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@api`, full promise; the five row keys are the required minimum and the row shape is open | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
+| `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@api`, full promise | none |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\ConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -797,8 +799,12 @@ fallback for the old form.
   `InvalidArgumentException` for a column that is not a bare
   `[A-Za-z_][A-Za-z0-9_]*` name, and an implementer should do the same.
 - **`Database\Contract\TransactionManagerInterface`** stays `@api`, as a
-  host port: the Moodle and WordPress adapters implement it. The signatures
-  are unchanged. (Pre-releases up to 2.0.0-rc.13 marked it `@experimental`.)
+  host port (pre-releases up to 2.0.0-rc.13 marked it `@experimental`). The
+  signatures are unchanged. The nesting rule is now written down: inside an
+  open boundary both methods roll back their own work and rethrow, and only
+  the outermost `executeGraceful()` returns the Throwable, after the
+  rollback. An operation must not return a Throwable. The Moodle adapter
+  implements it; the WordPress implementation is owed before 2.0.0.
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
   Through `RecordConnectionInterface` it now states that the table and every
   record or condition key are untrusted: an adapter that writes them into
@@ -1147,9 +1153,22 @@ form.
   `getDefinitions(): array` (`array<string, class-string<FacadeInterface>>`,
   the facade classes the host found, by short name). An implementation
   without the method is a fatal error; a host passes the values to
-  `KernelPasses::register()`. Two facade classes with the same short name
-  are refused with a `LogicException` that names both; an implementation
-  never keeps one of them in silence.
+  `KernelPasses::register()`. The key is the class's unqualified name as
+  declared (`ReflectionClass::getShortName()`), compared byte for byte. Two
+  different facade classes with the same key are refused with a
+  `LogicException` that names both, when `getDefinitions()` runs; an
+  implementation never keeps one of them in silence. The same class found
+  twice is not a collision.
+- `Kernel\Contract\HostKernelInterface` (`@api`, host port) states its
+  lifecycle: `init()` is idempotent and the adapter base keeps one instance
+  per `static::class`. Whether `init()` throws on a boot failure, what
+  `container()` does before `init()` and when `handle()` may be called are
+  host-defined, and each adapter documents them.
+- `Kernel\Contract\ModuleLoaderInterface` and
+  `Kernel\Contract\ServiceLoaderInterface` are `@api`. A module row carries
+  at least `class` (`class-string<ModuleInterface>`), `slug`, `group`,
+  `priority` and `hidden`; the shape is open, and the framework neither reads
+  nor passes on an extra key.
 - The persistence contracts a host adapter implements:
   `SqlDialectInterface::quoteIdentifier(string $segment): string` is a new
   required method, and `TransactionManagerInterface` keeps its signatures.
