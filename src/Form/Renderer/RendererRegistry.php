@@ -31,6 +31,9 @@ use RuntimeException;
  */
 final readonly class RendererRegistry
 {
+    /** The tag a renderer service carries to join the default registry. */
+    public const string TAG = 'middag.form_renderer';
+
     /** @var array<string, FormRendererInterface> */
     private array $byTarget;
 

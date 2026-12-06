@@ -53,7 +53,7 @@ final class ErrorLogFallbackLoggerTest extends TestCase
     {
         (new ErrorLogFallbackLogger())->error('boom');
 
-        self::assertStringContainsString('[middag.error] boom', (string) file_get_contents($this->logFile));
+        self::assertStringContainsString('[app.error] boom', (string) file_get_contents($this->logFile));
     }
 
     #[Test]

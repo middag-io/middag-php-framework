@@ -32,6 +32,8 @@ use Symfony\Component\DependencyInjection\Definition;
  * container factory, which Symfony requires public ("A synthetic service
  * must be public"). The synthetics are the `Psr\Container\ContainerInterface`
  * placeholder and the ids the host passes to `ContainerFactory::build()`.
+ * The one other call is the `test.service_container` locator of
+ * `TestServiceContainerPass`, which exists in the test environment only.
  *
  * The scan reads PHP tokens, so a mention in a comment does not count.
  *
@@ -46,6 +48,8 @@ final class SetPublicOnlyInHostVisibilityPassTest extends TestCase
      */
     private const array ALLOWED = [
         'Kernel/Container/HostVisibilityPass.php' => ['publish' => 2],
+        // The test-services locator, registered in the test environment only.
+        'Kernel/Container/TestServiceContainerPass.php' => ['process' => 1],
         'Kernel/ContainerFactory.php' => ['registerSyntheticDefinitions' => 2],
         // Carries the visibility the swapped definition already had.
         'Kernel/Facade/FacadeSwapPass.php' => ['process' => 1],

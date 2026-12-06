@@ -341,6 +341,22 @@ final class PdoConnectionAdapterTest extends TestCase
     }
 
     #[Test]
+    public function aValueIsBoundAndNeverInterpolatedIntoTheSql(): void
+    {
+        $adapter = $this->seeded();
+        $payload = "x'); DROP TABLE t; --";
+
+        $id = $adapter->insert('t', ['name' => $payload]);
+        $adapter->update('t', ['id' => 1, 'name' => "' OR '1'='1"]);
+        $adapter->delete('t', ['name' => "' OR '1'='1"]);
+
+        self::assertSame(['id' => $id, 'name' => $payload], $adapter->find('t', ['name' => $payload]));
+        self::assertSame(['id' => 2, 'name' => 'b'], $adapter->find('t', ['id' => 2]), 'a quoted condition matched no other row');
+        self::assertNull($adapter->find('t', ['id' => 1]), 'the updated row was deleted by its literal value only');
+        self::assertSame(['n' => 2], $adapter->fetch('SELECT COUNT(*) AS n FROM t WHERE name <> ?', ["' OR 1=1 --"]));
+    }
+
+    #[Test]
     #[DataProvider('identifierInjections')]
     public function recordHelpersRejectAnIdentifierOutsideTheGrammar(Closure $call): void
     {

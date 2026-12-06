@@ -18,11 +18,15 @@ use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
+use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Tests\Fixture\Discovery\src\WidgetFacade;
+use Middag\Framework\Tests\Fixture\Discovery\src\WidgetInterface;
+use Middag\Framework\Tests\Fixture\Discovery\src\WidgetService;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -134,6 +138,27 @@ final class KernelPassesTest extends TestCase
         $fake = new HookManager();
         HookFacade::swap($fake);
         self::assertSame($fake, $container->get(HookManagerInterface::class), 'the redefined accessor still gets the decorator');
+    }
+
+    #[Test]
+    public function hostLoader(): void
+    {
+        $loader = new class implements FacadeLoaderInterface {
+            public function load(): void {}
+
+            public function getDefinitions(): array
+            {
+                return ['Widget' => WidgetFacade::class];
+            }
+        };
+        $container = new ContainerBuilder();
+        $container->register(WidgetInterface::class, WidgetService::class);
+        KernelPasses::register($container, $loader->getDefinitions());
+
+        $container->compile();
+
+        self::assertTrue($container->has(WidgetInterface::class), 'the accessor of a facade the host loader found is public');
+        self::assertInstanceOf(WidgetService::class, $container->get(WidgetInterface::class));
     }
 
     #[Test]

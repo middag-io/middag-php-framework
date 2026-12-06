@@ -35,9 +35,8 @@ A type carries exactly one of the three annotations. If a type has none, treat i
 - **Not shipped:** MIDDAG domain base classes and utility bags.
   `Persistence\Contract\EntityInterface` is the generic contract here;
   `AbstractEntity`, `AbstractValueObject`, MIDDAG formatting helpers and
-  validators belong to `middag-io/core`. Legacy/speculative
-  `abstract_service`, faker helpers and generic validator packages are not
-  supported framework API.
+  validators belong to the proprietary layer. Faker helpers and generic
+  validator packages are not framework API.
 
 If you need behaviour exposed only by an `@internal` symbol, open an issue to
 have it promoted rather than reaching in. Promoting a symbol to `@api` is an
@@ -54,12 +53,8 @@ The framework keeps process-wide static state only at the points of a closed lis
 ## Lifecycle
 
 - **`2.0.0` is the first supported release.** Support starts there.
-- **The `1.x` line is pre-stable and unsupported.** It carries no
-  compatibility promise, no deprecation cycle, no backports and no security
-  fixes. A breaking change may ship in a `1.x` minor.
-- **The cut to `2.0.0` is clean.** There is no supported upgrade path from
-  `1.x` or from the release candidates. [`UPGRADING.md`](UPGRADING.md) starts
-  at `2.0.0`. The `CHANGELOG` continues across the cut.
+- **[`UPGRADING.md`](UPGRADING.md) starts at `2.0.0`.** The `CHANGELOG`
+  continues across the cut.
 
 ## Versioning from `2.0.0`
 
@@ -365,6 +360,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
 - `Middag\Framework\Kernel\Container\HostVisibilityPass`
 - `Middag\Framework\Kernel\Container\KernelPasses`
+- `Middag\Framework\Kernel\Container\TestServiceContainerPass`
 - `Middag\Framework\Kernel\Contract\BootFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\BootstrapInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
@@ -523,7 +519,7 @@ id, or an alias of it, to change the keys.
 `FormRequestValueResolver::__construct()` takes the key map as its second
 argument, and `AbstractFormRequest::useValidator()` takes it after the
 validator. The full list of changes is in
-[Consumer breaks from `2.0.0-rc.10`](#consumer-breaks-from-200-rc10).
+[Consumer breaks in `2.0.0`](#consumer-breaks-in-200).
 
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
 `TranslationProbeInterface::has()` answers whether the catalogue holds the id;
@@ -552,7 +548,7 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
-| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry since `2.0.0-rc.5`, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
+| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
@@ -722,7 +718,7 @@ The decisions and their tests are in
   form requests and DTOs; a host replaces it by binding its own.
 - **Forms** enforce on the server: a posted value of a read-only field is
   discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
-  `min`, `max` and `step` (server only: `middag-io/ui` rc.7 carries no date
+  `min`, `max` and `step` (server only: `middag-io/ui` carries no date
   hint); text length; and `pattern`, sent without delimiters and anchored by
   the server as `/(*UTF)^(?:…)$/D`: UTF-8 comes from the `(*UTF)` verb, not the
   `/u` modifier (which would make `\d`, `\w`, `\s` and `\b` Unicode-aware, where
@@ -781,6 +777,43 @@ The decisions and their tests are in
   (`OwnsModelSlot`); setting a slot that is already occupied replaces it and
   logs a warning. The container sets the slot's dispatcher before modules boot.
 - **Engines** proven in CI: SQLite, MySQL 8.4, MariaDB 11.8 and PostgreSQL 17.
+
+### Persistence contract changes for host adapters in 2.0.0
+
+What changed in 2.0.0, against the pre-release line that host adapters
+first targeted, in the five persistence
+contracts that a host adapter implements. The framework keeps no alias and no
+fallback for the old form.
+
+- **`Database\Contract\SqlDialectInterface`** gains a required method,
+  `quoteIdentifier(string $segment): string`. Every implementer must add it.
+  It quotes one identifier segment, never a dotted path: double quotes with a
+  `"` doubled for ANSI, SQLite and PostgreSQL, backticks with a backtick
+  doubled for MySQL and MariaDB. An adapter whose host API owns the quoting
+  (Moodle DML, `$wpdb`) may return the segment unchanged. The query layer
+  validates every name against a closed grammar first, then quotes each
+  segment through this method. `upsertClause()` now writes each column
+  through `quoteIdentifier()`; the bundled dialects throw
+  `InvalidArgumentException` for a column that is not a bare
+  `[A-Za-z_][A-Za-z0-9_]*` name, and an implementer should do the same.
+- **`Database\Contract\TransactionManagerInterface`** moves from `@api` to
+  `@experimental`: its shape may change in an incompatible way in a MINOR
+  release (see "Experimental types"). The signatures are unchanged.
+- **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
+  Through `RecordConnectionInterface` it now states that the table and every
+  record or condition key are untrusted: an adapter that writes them into
+  SQL text checks that each key is a bare column name first, as
+  `PdoConnectionAdapter` does, and never quotes its way around a bad one.
+  `Database\Enum\Capability` stays open: `supports()` answers `false` for a
+  case the adapter does not know.
+- **`Persistence\Contract\ConditionCompilerInterface`**: unchanged.
+- **`Persistence\Contract\EntityInterface`**: unchanged.
+
+The mutable `QueryBuilder` (a fluent call changes the builder; branch with
+`clone()`) and `Persistence\Collection` (returned by `all()`, `get()` and
+to-many relations) change no signature of these five contracts: none of them
+takes or returns a query builder or a collection. They change code that calls
+the query builder, not the adapter that implements the contracts.
 
 ## SQL identifiers
 
@@ -1023,9 +1056,10 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - `run()` takes the request: the entry script builds it from the PHP globals, so no class of the framework reads them.
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
-- Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, the `middag:rate-limiter:prune` command, and keeping the Messenger transport DSNs out of the dump.
+- Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, and keeping the Messenger transport DSNs out of the dump.
+- The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; a product schedules it, because a filesystem pool deletes an expired entry only when it reads it.
 
-### Consumer breaks from `2.0.0-rc.10`
+### Consumer breaks in `2.0.0`
 
 Every `@api` member that this release removes or changes, and every behaviour a
 consumer can observe. The framework keeps no alias and no fallback for the old
@@ -1102,6 +1136,17 @@ form.
   passes the tagged iterator of `middag.inertia.shared_props`; a composition
   that builds the listener itself passes its providers there.
 
+- `Kernel\Contract\FacadeLoaderInterface` (`@experimental`) declares
+  `getDefinitions(): array` (`array<string, class-string<FacadeInterface>>`,
+  the facade classes the host found, by short name). An implementation
+  without the method is a fatal error; a host passes the values to
+  `KernelPasses::register()`.
+- The persistence contracts a host adapter implements:
+  `SqlDialectInterface::quoteIdentifier(string $segment): string` is a new
+  required method, and `TransactionManagerInterface` moves from `@api` to
+  `@experimental`. The full list is in
+  [Persistence contract changes for host adapters in 2.0.0](#persistence-contract-changes-for-host-adapters-in-200).
+
 **Changed behaviour**
 
 - `AbstractModule::boot()` no longer discovers controllers. `registerHooks()`
@@ -1118,6 +1163,27 @@ form.
 - With `ContainerFactory::build(..., ?string $facadeBase)` given, a facade on
   the default slot that reaches the compile (`HookFacade` without a subclass
   included) is a `LogicException`.
+
+- `FrameworkDefaults::register()` binds `Observability\NullErrorReporter` to
+  `ErrorReporterInterface` and `Bus\NullUserContextResolver` to
+  `UserContextResolverInterface` when the container has no binding, so a
+  service that autowires either port resolves without a host binding, and
+  `has()` on either id answers `true`. A host binding replaces the default.
+- The default `RendererRegistry` is fed by the tag `middag.form_renderer`
+  (`RendererRegistry::TAG`). `InertiaRenderer` carries it at priority 100; a
+  renderer service a host tags joins the registry, and a host that binds its
+  own `RendererRegistry` keeps it.
+- `ErrorLogFallbackLogger`'s default channel is `app` (it was a framework
+  name). A log reader that matched the old channel must match `app`.
+- A standalone composition without the `inertia` option registers no
+  Inertia listener and no Inertia resetter. An `InertiaResponse` that reaches
+  `ControllerResultListener` throws a `LogicException` and is never encoded
+  as JSON.
+- In the `test` environment, every container `KernelPasses::register()`
+  builds has one more public id, `test.service_container`
+  (`TestServiceContainerPass::ID`). In `dev` and `prod` it does not exist,
+  and a module cannot register the pass (see [Test-services locator](#test-services-locator)).
+- The standalone console has the command `middag:rate-limiter:prune`.
 
 **Additions a subclass can collide with**
 
@@ -1136,6 +1202,14 @@ form.
 - `AbstractFacade::slotOf()`, `ContainerFactory::build(..., ?string $facadeBase = null)`
   and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true)`.
 - New requirements: `symfony/rate-limiter` and `symfony/finder`.
+- `Kernel\Container\TestServiceContainerPass` (`@api`, new) with `ID`,
+  `PRIORITY` and `register(ContainerBuilder $container, string $environment): void`.
+- `RendererRegistry::TAG` (`'middag.form_renderer'`).
+- Raised floors: `nyholm/psr7` `^1.8.2`, `psr/http-factory` `^1.1` and
+  `symfony/translation-contracts` `^3.6`. A project locked below one of them
+  must update it.
+- Lowered floor: `symfony/deprecation-contracts` `^2.5 || ^3.0` (it was
+  `^3.5`); no project needs a change.
 
 **Internal constructors (no promise)**
 
@@ -1495,6 +1569,38 @@ declaration applies to every HTTP method of the action) and
 `validationFailedStatusCode`. Its attribute is a capability key or definition
 that the host's checker resolves, not a voter attribute.
 
+**Guarantee index.** Each guarantee has one named test that runs in the suite;
+`tests/Security/SecurityDefaultsTest` fails when one of them is renamed or
+removed, or when this table stops pointing to it.
+
+| Guarantee | Test |
+| --- | --- |
+| A route without `#[Auth]` requires login when an authenticator is bound | `tests/Http/Security/AccessDefaultMatrixTest::everyRowOfTheMatrixAnswersItsStatus` |
+| A declaration whose port is missing fails the boot | `tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest::theBootThrowsAndNamesTheRouteAndTheClass` |
+| Access is decided before the middleware, the resolver and the action | `tests/Http/KernelListenerOrderTest::gateThenMiddlewareThenArguments` |
+| An unsafe request with a session needs a valid CSRF token | `tests/Integration/CsrfWithoutAuthenticatorTest::aPostWithoutATokenGets403CsrfTokenMismatch` |
+| The session cookie is HttpOnly, SameSite=Lax and Secure over HTTPS | `tests/Http/Session/SymfonySessionIntegrationTest::theCookieIsHttpOnlyAndLaxAndNotSecureOverHttp` |
+| The XSRF-TOKEN cookie is Secure on a secure request | `tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme` |
+| Login regenerates the session id and the CSRF tokens | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens` |
+| Logout invalidates the session | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens` |
+| A response that used the session is Cache-Control private | `tests/Http/Session/SessionCacheControlListenerTest::aUsedSessionIsPrivateMustRevalidateMaxAgeZero` |
+| A server error shows no detail outside debug | `tests/Integration/StandaloneSecurityDefaultsTest::aServerErrorShowsNoDetailOutsideDebug` |
+| The Inertia page object is escaped in the HTML document | `tests/Http/Inertia/InertiaResponseTest::htmlBootstrapHexEscapesPropMetacharacters` |
+| The error page escapes the message | `tests/Http/DefaultExceptionRendererTest::htmlPageEscapesTheMessageAndDeclaresHtml` |
+| Undeclared input fields never reach the validated data | `tests/Http/Request/AbstractFormRequestTest::undeclaredFieldsNeverComeBackInValidated` |
+| SQL values are bound, never interpolated | `tests/Database/PdoConnectionAdapterTest::aValueIsBoundAndNeverInterpolatedIntoTheSql` |
+| SQL identifiers outside the grammar are refused | `tests/Database/PdoConnectionAdapterTest::recordHelpersRejectAnIdentifierOutsideTheGrammar` |
+| The queue never unserializes a payload | `tests/Bus/CommandSerializerSecurityTest::aPhpSerializedBodyOrStampIsNeverUnserialized` |
+| Logged errors are redacted and carry no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest::aServerErrorReachesTheHostLoggerRedactedAndWithoutArgumentValues` |
+| The redacting logger redacts the context | `tests/Logging/RedactingLoggerTest::theContextIsRedacted` |
+| A path outside the filesystem root is refused | `tests/Filesystem/LocalFilesystemTest::testTraversalOutsideRootIsBlockedOnRead` |
+| The HTTP client refuses private destinations | `tests/Http/Client/HttpClientSsrfTest::aRefusedDestinationNeverReachesTheServer` |
+| A replayed HMAC signature under a fresh timestamp fails | `tests/Security/HmacVerifyFreshTest::replayingAnOldSignatureUnderAFreshHeaderTimestampFails` |
+
+**Not included.** The framework does not ship these; the application or the host provides them:
+- validation of uploaded files (type, size, content) beyond the constraints a `#[MapUploadedFile]` argument declares;
+- a password policy (length, complexity, breach lists); the hasher only limits the length to 4096 bytes.
+
 ## Route attributes
 
 `RouteLoader` reads `#[Route]` with Symfony's `AttributeClassLoader`, so a
@@ -1580,41 +1686,6 @@ it back with the type it was written with (a numeric string stays a string);
 the decode fail with `MiddagInfrastructureException` as its cause. The standalone
 `SessionCapabilityChecker` grants only the system scope, from the capability
 keys that `login()` stored under `attributes['capabilities']`.
-
-### Route changes from `2.0.0-rc.9`
-
-Up to `2.0.0-rc.9`, `RouteLoader` read `#[Route]` itself and applied only
-`path`, `name`, `requirements`, `defaults` and `methods` of the method, and the
-path and name prefixes of the class. Reading through Symfony changes the
-route set of existing controllers in these ways:
-
-- **Empty path under a class prefix.** `#[Route('/api')]` on the class with
-  `#[Route('')]` on a method is `/api`; it was `/api/`. `/api/` now answers a
-  301 to `/api` for `GET` and `HEAD`, and 404 for other methods. Generate
-  URLs by route name rather than writing them.
-- **Invokable classes.** A class with `__invoke()` and a `#[Route]` only on
-  the class now registers that route for `[class, '__invoke']`; it registered
-  none.
-- **Class-level arguments.** The class `#[Route]`'s `methods`, `host`,
-  `schemes`, `requirements`, `defaults` and `condition` now apply to every
-  route of the class, so a route that answered any method, host or scheme can
-  now answer 405, 404 or a 301 to `https`.
-- **Method arguments that were ignored.** `host`, `schemes`, `condition`,
-  `options`, `utf8`, `priority`, `alias` and `env` now apply. A localized path
-  registers one route per locale (`about.en`, `about.fr`) instead of the first
-  path under the bare name. A route or class with `env` is skipped unless
-  `RouteLoader` gets that environment (see [Route env](#route-env)); it was
-  loaded everywhere.
-- **Optional placeholders.** A method parameter with a default value makes its
-  placeholder optional: `#[Route('/pages/{page}')]` on
-  `pages(int $page = 1)` also matches `/pages`, which answered 404.
-- **Repeated unnamed routes.** Several `#[Route]` without `name` on one method
-  each register, as `<generated>`, `<generated>_1`, `<generated>_2`; the later
-  ones replaced the earlier under one name, so only the last path was served.
-- **Generated names.** A route without `name` still gets the lowercased class
-  and method, and a method with a single route also gets the alias
-  `Class::method`. `name: ''` is now the empty name, as in Symfony; it got
-  the generated name. Omit `name` to get a generated one.
 
 ### Route env
 
@@ -1924,9 +1995,6 @@ section of the specification in its docblock:
   sub-request, a guest product inside another product's request) gets a
   `LogicException` before the shared props are read.
   `InertiaResponse::toResponse()` is `@internal`: only the listener calls it.
-  Up to `2.0.0-rc.9`, `render()` and `page()` returned the converted
-  `Response`; a controller typed `: Response` that returns them now declares
-  `: InertiaResponse` (or a union with `Response`).
 - The protocol runs on the request the kernel dispatched. `InertiaResponse`
   takes it from the request stack (`InertiaFactory` holds the stack) or from its
   constructor, and throws a `LogicException` when there is none: it never builds
@@ -2004,8 +2072,9 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   accessors, the controllers (Symfony's controller argument pass) and the
   synthetic services, which Symfony requires public. A host that reads one of
   its own services by id tags it `middag.host_entry`.
-- `setPublic(true)` appears in `src/` only in `HostVisibilityPass` and in the
-  synthetic definitions of `ContainerFactory`
+- `setPublic(true)` appears in `src/` only in `HostVisibilityPass`, in the
+  synthetic definitions of `ContainerFactory` and in the test-only locator
+  of `TestServiceContainerPass`
   (`tests/Architecture/SetPublicOnlyInHostVisibilityPassTest`).
 - Module hooks (`HookRegisterInterface` services) are tagged
   `middag.hook_register` by autoconfiguration and reached by module boot
@@ -2041,6 +2110,31 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   `{$projectRoot}/composer.json` that maps that directory, and fails with a
   `LogicException` that says how to pass it. `build()` passes
   `$sourceDirectory` to discovery (see below).
+
+### Test-services locator
+
+`Kernel\Container\TestServiceContainerPass` (`@api`) gives a test the
+private services, as Symfony's `test.service_container` does. Decision and
+tests: `docs/decisions/FW-022-container-discovery-and-facades.md`,
+"Test-services locator".
+
+- In the `test` environment only, `KernelPasses::register()` adds it, and
+  the container has one more public id, `test.service_container`
+  (`TestServiceContainerPass::ID`): a PSR-11 service locator of the private
+  definitions and aliases that survive removal.
+  `$container->get(TestServiceContainerPass::ID)->get($id)` returns the same
+  instance the container injects.
+- In `dev` and `prod` the id does not exist. Never read it from product
+  code.
+- The locator keeps no service alive: a service that nothing injects is
+  removed by the compile and is not in it.
+- `TestServiceContainerPass::register(ContainerBuilder $container, string $environment): void`
+  adds the two phases (`TYPE_BEFORE_REMOVING` at
+  `TestServiceContainerPass::PRIORITY` = -32, then `TYPE_AFTER_REMOVING`)
+  when `$environment` is `test`, and nothing otherwise. A host that builds
+  its own `ContainerBuilder` gets it through `KernelPasses::register()`.
+- A module cannot register it: the module pass window (11 to 99 in
+  `TYPE_BEFORE_OPTIMIZATION`) refuses both phases, in every environment.
 
 ### Service discovery
 

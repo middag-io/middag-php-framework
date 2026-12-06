@@ -35,7 +35,7 @@ use Stringable;
 final class ErrorLogFallbackLogger extends AbstractLogger
 {
     public function __construct(
-        private readonly string $channel = 'middag',
+        private readonly string $channel = 'app',
     ) {}
 
     /**

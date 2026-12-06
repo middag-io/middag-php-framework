@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\EventListener;
 
 use JsonSerializable;
+use LogicException;
+use Middag\Framework\Http\Inertia\InertiaResponse;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Event\ViewEvent;
@@ -25,7 +27,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * `JsonResponse` (an object without `jsonSerialize()` is encoded through its
  * public properties). `null`, a scalar or a string is not handled: the kernel
  * then throws `ControllerDoesNotReturnResponseException`, so a forgotten
- * `return` is a loud error and never a 200 with an empty body.
+ * `return` is a loud error and never a 200 with an empty body. An
+ * `InertiaResponse` that reaches it, because the kernel has no Inertia
+ * configuration, throws a `LogicException` and is never encoded as JSON.
  *
  * @api
  */
@@ -35,6 +39,10 @@ final class ControllerResultListener
     public function __invoke(ViewEvent $event): void
     {
         $result = $event->getControllerResult();
+
+        if ($result instanceof InertiaResponse) {
+            throw new LogicException('An Inertia response reached the JSON conversion: the kernel has no Inertia configuration, so no Inertia listener renders it.');
+        }
 
         if (is_array($result) || $result instanceof JsonSerializable || is_object($result)) {
             $event->setResponse(new JsonResponse($result));

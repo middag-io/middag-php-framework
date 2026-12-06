@@ -23,7 +23,7 @@ to us": the win is your domain free of the host's prison.
 validator), **PSR**, **Monolog** and **Inertia** under one coherent API. Less of our own code to
 carry bugs.
 
-It depends on **`middag-io/ui`** (contract builders) and has **zero** dependency on `middag-io/core`.
+It depends on **`middag-io/ui`** (contract builders) and has **zero** dependency on the proprietary layer.
 
 ## Rule #1 — the OSS × proprietary boundary (the invariant everything respects)
 
@@ -115,9 +115,8 @@ vocabulary live downstream:
 
 - `Persistence\Contract\EntityInterface` stays here as the generic persistence contract.
 - `AbstractEntity`, `AbstractValueObject`, `Shared\Util\Format` and `Shared\Util\Validator` live in
-  `middag-io/core`.
-- Legacy/speculative `abstract_service`, faker helpers and generic validator packages are not part of
-  the framework surface.
+  the proprietary layer.
+- Faker helpers and generic validator packages are not part of the framework surface.
 
 ## How to work here
 
@@ -139,8 +138,7 @@ vocabulary live downstream:
 
 ## State
 
-The framework is **public on the `1.x` line** (Apache-2.0).
-The 1.x line is pre-stable and unsupported: it gets no backports or security fixes, and the move to 2.0.0 is a clean cut. It crosses
+The framework is **public** (Apache-2.0). It crosses
 `2.0.0` with the whole `middag-php-*` version family (shared MAJOR only), on a cut
 the product owner decides — the public surface is in [`API-STABILITY.md`](API-STABILITY.md), the support rules on
 [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility). Technical documentation lives on

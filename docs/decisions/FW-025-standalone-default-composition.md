@@ -99,7 +99,7 @@ Option table:
 | `modules` | `list<class-string<AbstractModule>>` | Closed list. See "Modules". |
 | `transports` | `array<string, string>` | Transport name to Messenger DSN. Empty means every message is handled in the request (`sync://`). |
 | `failureTransport` | `?string` | Must name a key of `transports`. Required when a durable transport is configured. |
-| `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. |
+| `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. Needs `doctrine/dbal` (a suggest); without the option the composition loads no Doctrine DBAL class, so the package may be absent. |
 | `mailerDsn` | `string` | Default `null://null`. |
 | `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only and never answers a preflight (see "CORS"). Null means no global policy. |
 | `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
@@ -412,36 +412,36 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | coded |
 | An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | implemented |
 | `authenticator: SessionAuthenticator::class` logs in through the composition's session, a route without `#[Auth]` is 401 before the login, the login rotates the CSRF token; a class-string that is not a concrete authenticator fails | `tests/Integration/StandaloneSessionAuthenticatorTest` | implemented |
-| `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | planned |
+| `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | coded |
 | `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | coded |
 | Listener table: events, priorities and the order session, flash, access gate (CSRF inside it), token share | `tests/Runtime/StandaloneCompositionTest` (`listenerOrder`) | coded |
 | A module that removes, re-prioritises or replaces the class of a guaranteed listener fails the compile; the CSRF entries follow `middag.standalone.csrf_enabled` | `tests/Runtime/GuaranteesPassTest` | coded |
-| With the `inertia` option the listener writes the configured Inertia settings on the main request; without it no listener is registered and an `InertiaResponse` throws | `tests/Runtime/StandaloneInertiaTest` (`theStandaloneListenerWritesTheConfiguredInertiaSettings`, `withoutTheOptionAnInertiaResponseThrows`) | planned |
+| With the `inertia` option the listener writes the configured Inertia settings on the main request; without it no listener is registered and an `InertiaResponse` throws | `tests/Runtime/StandaloneInertiaTest` (`theStandaloneListenerWritesTheConfiguredInertiaSettings`, `withoutTheOptionAnInertiaResponseThrows`) | coded |
 | A decorator chain that drops the guarded client of FW-023, or a logger chain that drops `RedactingLogger`, fails the compile; a decorator over either is accepted | `tests/Runtime/GuaranteesPassTest` (`httpClientAndLoggerChains`) | coded |
-| A listener outside `Middag\Framework\` at priority 64 or above on `kernel.controller` fails the compile | `tests/Http/DependencyInjection/ReservedListenerPriorityPassTest` | planned |
+| A listener outside `Middag\Framework\` at priority 64 or above on `kernel.controller` fails the compile | `tests/Http/DependencyInjection/ReservedListenerPriorityPassTest` | coded |
 | Cookie object: always `HttpOnly`, `secure` null follows the request, `none` needs `secure: true`, `XSRF-TOKEN` shares the options | `tests/Runtime/SessionCookieOptionsTest` | coded |
 | Trusted proxies and hosts: wildcard refused, hosts required without debug, conflicting second app refused through the `Request` getters, an empty current value counts as unset | `tests/Runtime/TrustedNetworkOptionsTest` | coded |
 | Behind a trusted proxy `isSecure()` is true; behind an untrusted one `X-Forwarded-Proto` is ignored; untrusted `Host` is a 400 | `tests/Integration/StandaloneAppHttpTest` (`proxy`) | coded |
 | With an authenticator: POST without CSRF is 403 with the code; cookie flags; 500 without detail; route without `#[Auth]` asks for login. With `None`: public routes only, and a POST without a token is 403 as well | `tests/Integration/StandaloneAppHttpTest` (`defaults`) | coded |
 | `X-Content-Type-Options: nosniff`, `frame-ancestors`, `X-Frame-Options`, HSTS only on a secure non-debug request, no overwrite | `tests/Http/EventListener/SecurityHeadersListenerTest` | coded |
-| 429 with `Retry-After` after the limit; key follows the trusted client IP; two addresses in one IPv6 /64 share a key; `null` turns it off | `tests/Http/EventListener/RateLimitListenerTest` | planned |
-| `middag:rate-limiter:prune` deletes the expired entries of the pool | `tests/Runtime/RateLimiterPruneCommandTest` | planned |
-| One CORS implementation; policy order route then global; preflight 204 only on a route with `#[Cors]`; the global option adds headers and never answers a preflight; headers on 401, 422, 429 and 500 | `tests/Http/EventListener/CorsListenerTest` | planned |
+| 429 with `Retry-After` after the limit; key follows the trusted client IP; two addresses in one IPv6 /64 share a key; `null` turns it off | `tests/Http/EventListener/RateLimitListenerTest`, `tests/Runtime/StandaloneCompositionTest` (`aNullRateLimitTurnsTheListenerOff`) | coded |
+| `middag:rate-limiter:prune` deletes the expired entries of the pool | `tests/Runtime/RateLimiterPruneCommandTest` | coded |
+| One CORS implementation; policy order route then global; preflight 204 only on a route with `#[Cors]`; the global option adds headers and never answers a preflight; headers on 401, 422, 429 and 500 | `tests/Http/EventListener/CorsListenerTest`, `tests/Runtime/StandaloneCompositionTest` (`theGlobalCorsOptionAddsHeadersEndToEndAndNeverAnswersAPreflight`) | coded |
 | CORS header rules of `CorsListener` (origin echo, `Vary`, wildcard with credentials refused) | `tests/Http/CorsHeaderApplierTest` | coded |
-| No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | planned |
-| Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest` | planned |
+| No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | coded |
+| Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest`, `tests/Runtime/StandaloneModuleOwnershipTest` (`eachHookRunsOnceFromTheModuleThatOwnsIt`) | coded |
 | Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | coded |
-| Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` | planned |
-| The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Runtime/StandaloneHttpClientTest` | planned |
+| Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` (`aRefusedQueueOptionFailsEarly`) | coded |
+| The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Kernel/InfrastructureBindingsTest` (`theStandaloneHttpClientIsTheGuardedStack`), `tests/Http/Client/HttpClientSsrfTest`, `tests/Http/Client/DefaultDestinationGuardTest` | coded |
 | Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
-| A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/ErrorListenerRedactionTest` | planned |
-| Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | planned |
+| A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest`, `tests/Runtime/ComposedLoggerRedactionTest` (`theKernelErrorPathReachesTheInjectedLoggerRedacted`), `tests/Logging/RedactingLoggerTest` (`theTraceOfTheExceptionAndOfEachPreviousLosesItsArguments`) | coded |
+| Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | coded |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
 | `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, duplicate name, disabled module, module whose dependency is disabled, enabled list in `middag.modules` | `tests/Runtime/ModuleLoaderTest` | coded |
 | A disabled module has no route, command or service; an unlisted module below a listed one does not load; each hook register runs once, from the module that lists it, and a parent and a nested module never run each other's; two modules in one namespace are refused; a boot from the dump calls no `build()` | `tests/Runtime/StandaloneModuleOwnershipTest`, `tests/Kernel/Module/AbstractModuleTest` | coded |
 | The cache and rate limiter pools are seeded by the project directory and the environment | `tests/Runtime/StandaloneCacheSeedTest` (`theCacheAndTheRateLimiterPoolAreSeededByTheProject`) | coded |
 | A module's extension and compiler pass are both applied in the compiled container; its route answers | `tests/Runtime/StandaloneModuleCompositionTest` | coded |
-| Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`syntheticOptionsAndCacheKey`, FW-012) | planned |
+| Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`aSyntheticServiceIsSetOnTheDumpedContainer`, `theDumpedContainerHasTheSamePublicIdsAndServicesAsTheCompiledOne`, FW-012), `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | coded |
 | The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | coded |
 | A module pass at priority 11 that tags a controller is seen by `AccessConfigurationPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassTagsAreSeenByFrameworkPasses`) | coded |
 | A module pass at 11 or 99 is seen by `ControllerLocatorPass` and `RecurringCommandPass` whether it is registered before or after them; registered after them, a pass at 10 is not seen by `RecurringCommandPass` and a pass at 0 by neither | `tests/Kernel/Module/ModuleCompositionTest` (`modulePassPriorityWindow`) | coded |
@@ -451,8 +451,9 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | The entity type registry is filled from the discovered `#[EntityType]` models and `EntityTypeInterface` services | `tests/Runtime/StandaloneEntityTypesTest` | coded |
 | With the mock session in `test`, a replayed session cookie carries the flash and the errors of a redirect to the next request | `tests/Runtime/StandaloneTestSessionTest` | coded |
 | The ports with a promised default resolve to it (`ConfigResolverInterface`, `MaintenanceGateInterface`, `FilesystemInterface`, `SignatureVerifierInterface`, and `HookManagerInterface` from `FrameworkDefaults`); an unbound port without one (`HostComponentContextInterface`, `EntitySourceRegistry`) fails the compile naming the port only when a service needs it | `tests/Runtime/StandalonePortsTest` | coded |
-| `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | planned |
-| `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`) | planned |
+| `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | coded |
+| `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`), `tests/Architecture/SetPublicOnlyInHostVisibilityPassTest` | coded |
+| Without `databaseUrl` and without `doctrine/dbal` the composition compiles, serves a request and runs its console, and no Doctrine DBAL class is loaded | `tests/Runtime/StandaloneWithoutDbalTest` (`aCompositionWithoutADatabaseUrlNeverLoadsDoctrineDbal`) | coded |
 | README hello world runs in CI against `tests/Fixtures/App`: `GET /` answers 200 | `tests/Integration/ReadmeHelloWorldTest` | coded |
 
 ## Consumer impact

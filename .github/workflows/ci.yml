@@ -137,17 +137,23 @@ jobs:
           audit-blocking-severities: critical, high
 
   # Third run of the same composite: removes the platform pin and resolves
-  # the lowest dependency versions on PHP 8.3, then runs the tests.
+  # the lowest dependency versions on PHP 8.3 and 8.4, then runs the tests.
   # expect-majors fails the job unless the Symfony components resolved to
   # 7.x, so a green run proves the 7.x floor of the ^7.4 || ^8.1 range and
-  # the declared PHP and extension floors. The static checks already run in
-  # the locked job.
+  # the declared PHP and extension floors. The 8.4 run proves the floors of
+  # the PSR packages and contracts also hold on a newer PHP (implicit
+  # nullable parameters are deprecated there). The static checks already run
+  # in the locked job.
   php-library-check-lowest:
-    name: check (PHP 8.3, lowest)
+    name: check (PHP ${{ matrix.php }}, lowest)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,13 +163,119 @@ jobs:
       - name: Check the library at the lowest dependency versions
         uses: middag-io/actions/php-library-check@php-library-check-v1
         with:
-          php-version: "8.3"
+          php-version: ${{ matrix.php }}
           php-extensions: curl, intl, mbstring, pdo, pdo_sqlite, sqlite3
           static-checks: "false"
           dependency-versions: lowest
           unset-platform-php: "true"
           expect-majors: symfony/dependency-injection:7, symfony/http-kernel:7
           audit-blocking-severities: critical, high
+
+  # Backward-compatibility check of the @api symbols against the latest
+  # published tag, in report mode: breaks are listed in the job summary and
+  # never fail the job. The checkout needs the git tags.
+  php-library-bc-check:
+    name: bc check (report)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository with its tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Compare the @api symbols with the latest tag
+        uses: middag-io/actions/php-library-check@php-library-check-v1
+        with:
+          php-version: "8.3"
+          php-extensions: curl, intl, mbstring, pdo, pdo_sqlite, sqlite3
+          static-checks: "false"
+          test-script: ""
+          bc-check: "true"
+          bc-mode: report
+          audit-blocking-severities: critical, high
+
+  # Open-source purity: composer.json, composer.lock and the imports of src/
+  # stay inside the allowlist. The namespaces below are not Composer runtime
+  # dependencies and are allowed on purpose:
+  # - PHPUnit\Framework: the conformance kit (a require-dev and a suggest;
+  #   the kit loads only when a host test extends it).
+  # - Doctrine\DBAL: the optional schema adapters and the standalone secrets
+  #   store (require-dev and suggest).
+  # - League\Flysystem: the optional Flysystem filesystem adapter.
+  # - Sentry: the optional Sentry error reporter.
+  # - Symfony\Component\ExpressionLanguage: route conditions and #[Cache]
+  #   expressions, used only after a class_exists() guard.
+  # - Composer\Autoload: the Composer runtime that the version guard reads.
+  # - Middag\Ui and Cron: the namespaces of middag-io/ui and
+  #   dragonmantank/cron-expression, runtime requires already in
+  #   allowed-packages; the check runs without vendor/, so it cannot map a
+  #   namespace to its package and needs them by name.
+  php-oss-purity-check:
+    name: purity check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the open-source purity
+        uses: middag-io/actions/php-oss-purity-check@php-oss-purity-check-v1
+        with:
+          allowed-packages: |
+            dragonmantank/cron-expression
+            doctrine/deprecations
+            doctrine/lexer
+            egulias/email-validator
+            middag-io/ui
+            monolog/*
+            nyholm/psr7
+            phpdocumentor/*
+            phpstan/phpdoc-parser
+            psr/*
+            symfony/*
+            webmozart/assert
+          allowed-namespaces: |
+            Composer\Autoload
+            Cron
+            Doctrine\DBAL
+            League\Flysystem
+            Middag\Ui
+            PHPUnit\Framework
+            Sentry
+            Symfony\Component\ExpressionLanguage
+          source-directories: src
+
+  # Dependency audit of the resolved set, on its own so an advisory fails a
+  # named check (the composite also audits each resolution above). The
+  # repository keeps no composer.lock, so the job resolves one first with
+  # --no-install: nothing is installed, and no script or plugin runs. Every
+  # severity fails; abandoned packages are reported, not failed.
+  composer-audit:
+    name: composer audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve the lock without installing
+        run: composer update --no-install --no-scripts --no-plugins --no-interaction --no-progress
+
+      - name: Audit the resolved dependencies
+        run: composer audit --locked --no-interaction --abandoned=report
 
   # Opt-in gate of the database matrix below. The matrix needs a service
   # container per engine, so it does not run on every pull request: it runs
@@ -336,7 +448,7 @@ jobs:
   ci-required:
     name: CI required
     if: always()
-    needs: [php-library-check, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, readme-hello-world]
+    needs: [composer-audit, php-library-check, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, php-library-bc-check, php-oss-purity-check, readme-hello-world]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

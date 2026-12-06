@@ -27,6 +27,7 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\AnonymousAuthenticator;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\Greeting;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\GreetingInterface;
@@ -106,6 +107,10 @@ final class PrivateByDefaultTest extends TestCase
 
     protected function setUp(): void
     {
+        // The public ids depend on the environment (the test-services locator
+        // exists only in test): pin the default one, whatever an earlier test
+        // reported as the host hint.
+        Environment::reset();
         PingHandler::$handled = [];
         ProbeHooks::$calls = 0;
         $this->cacheDirectory = sys_get_temp_dir() . '/middag-private-defaults-' . bin2hex(random_bytes(4));
@@ -121,6 +126,7 @@ final class PrivateByDefaultTest extends TestCase
         $this->factory->reset();
         AbstractFacade::clearResolvedInstances();
         (new Filesystem())->remove($this->cacheDirectory);
+        Environment::reset();
     }
 
     #[Test]

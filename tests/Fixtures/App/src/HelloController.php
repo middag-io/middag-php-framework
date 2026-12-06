@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Fixtures\App\src;
 
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Inertia\InertiaFactory;
+use Middag\Framework\Http\Inertia\InertiaResponse;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -72,6 +74,13 @@ final class HelloController
         $logger->warning('login failed for token=abc123', ['password' => 'hunter2', 'token' => 'abc123', 'user' => 'ana']);
 
         return new Response('logged');
+    }
+
+    #[Route('/page', name: 'page', methods: ['GET'])]
+    #[Auth(login: false)]
+    public function page(Request $request): InertiaResponse
+    {
+        return InertiaFactory::render('Page', [], $request);
     }
 
     #[Route('/boom', name: 'boom', methods: ['GET'])]
