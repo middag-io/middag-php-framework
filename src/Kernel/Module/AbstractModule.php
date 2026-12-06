@@ -35,9 +35,9 @@ use Symfony\Contracts\Service\ServiceProviderInterface;
  * A module does not scan its directory. Its classes become services through
  * the one discovery of the composition ({@see self::getPath()} names the
  * directory), its routes come from the controllers that discovery tags, and
- * its hooks are the services tagged `middag.hook_register` that it owns, the
- * deepest enabled module namespace that contains them, which
- * {@see self::registerHooks()} runs at boot.
+ * its hooks are the hook registers it lists in {@see self::HOOKS}, services
+ * tagged `middag.hook_register`, which {@see self::registerHooks()} runs at
+ * boot.
  *
  * Defaults: getName() and getLabel() both return MODULE_IDNUMBER; getVersion()
  * returns VERSION ('1.0.0'); getDependencies() returns REQUIRES; isAvailable()

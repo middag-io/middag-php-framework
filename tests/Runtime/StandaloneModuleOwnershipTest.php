@@ -37,9 +37,10 @@ use Symfony\Component\HttpFoundation\Request;
 
 /**
  * What a module of the `modules` option owns (FW-025, Modules): the classes
- * under its namespace, minus those of a deeper module. A module that is not
- * enabled, or not listed, brings no route, command, service or hook, and each
- * hook runs once per boot, from the module that owns it.
+ * under its namespace, minus those of a deeper module, and the hook registers
+ * its `HOOKS` list names. A module that is not enabled, or not listed, brings
+ * no route, command, service or hook, and each hook runs once per boot, from
+ * the module that lists it.
  *
  * @internal
  */
