@@ -2,7 +2,7 @@
 title: 'Standalone default composition: one final class, closed options, fixed listener order'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-05
 lang: en
 domains: [framework, runtime, security]
 deciders: [leadership]
@@ -67,7 +67,7 @@ final class StandaloneApp
 
     public function handle(Request $request): Response;       // kernel handle, catch on
     public function terminate(Request $request, Response $response): void; // kernel terminate, resets request-scoped services
-    public function run(?Request $request = null): void;      // handle, send(), terminate()
+    public function run(Request $request): void;              // handle, send(), terminate(); the entry script builds the request
     public function console(): Symfony\Component\Console\Application;
     public function container(): Psr\Container\ContainerInterface; // public ids only
 }
@@ -87,7 +87,7 @@ Option table:
 | `debug` | `bool`, no default | Required. A call without it is a PHP `ArgumentCountError`. It follows Symfony's kernel, where debug is a mandatory constructor argument. |
 | `authenticator` | `AuthenticatorInterface\|NoAuthenticator` | Required. `NoAuthenticator::None` is the only way to run without one, and it is a case of a single-case enum. |
 | `accessDefault` | `AccessDefault` (enum: `RequireLogin`, `Public`) | Required. It is the explicit access default of FW-020 for a route without `#[Auth]`. With an authenticator it must be `RequireLogin`; with `NoAuthenticator::None` it must be `Public`. |
-| `environment` | `?string` | The raw value is passed to `DiscoveryConditions::normalize()` (FW-022), so its aliases are accepted and an unknown value fails `create()`. Null means `dev` when `debug` is true and `prod` otherwise. The option replaces the `MIDDAG_ENV` and `APP_ENV` lookup of FW-022's table, not its `PHPUNIT_TEST` rule, which still gives `test`. What `#[When]` sees in discovery is this resolved value. |
+| `environment` | `?string` | The raw value is passed to `DiscoveryConditions::normalize()` (FW-022), so its aliases are accepted and an unknown value fails `create()`. Null means `dev` when `debug` is true and `prod` otherwise. The resolved value sets `kernel.environment`, the cache directory, the session storage, the route `env` and the transport checks. It is also reported to `Environment::reportHostHint()`, which `Environment::getEnvironment()` reads last: the `PHPUNIT_TEST` constant and the `MIDDAG_ENV` / `APP_ENV` variables rank above it. So `#[When]` in discovery and the dump class name follow those variables when they are set, and the option otherwise. |
 | `cookie` | `SessionCookieOptions` | Final readonly value object, see "Cookies". |
 | `flashBag` | `Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface` | Default `FlashBag` (a message lives until it is read). `new AutoExpireFlashBag()` is the Symfony choice for exactly one request (FW-021). |
 | `trustedProxies` | `list<string>` | IPs, CIDR ranges or `PRIVATE_SUBNETS`. See "Trusted proxies and hosts". |
@@ -153,7 +153,7 @@ The composition registers its listeners through the official tags (`kernel.event
 | `kernel.controller` | 118 | `CsrfTokenShareListener` (the gate priority minus 10): shares the token after the gate accepted | FW-021 |
 | `kernel.controller` | 64 | route middleware, refusal phase | FW-001, FW-020 |
 | `kernel.view` | 8 | `Http\Inertia\InertiaRequestListener::onView` (only with the `inertia` option): builds the page for the recorded request | FW-016, FW-001 |
-| `kernel.response` | 0 | `Http\EventListener\CorsListener::onResponse` (CORS headers of the route policy or the `cors` option, every response, errors and 429 included) | this ADR |
+| `kernel.response` | -15 | `Http\EventListener\CorsListener::onResponse` (CORS headers of the route policy or the `cors` option, every response, errors and 429 included) | this ADR |
 | `kernel.response` | -100 | `XsrfCookieListener` (authenticator only) | FW-021 |
 | `kernel.response` | -200 | `Http\EventListener\SecurityHeadersListener` | this ADR |
 | `kernel.response` | -1000 | `SessionCacheControlListener` | FW-021, the priority of `AbstractSessionListener` |
@@ -178,7 +178,7 @@ Security headers run at -200: after Symfony's `ErrorListener::removeCspHeader` (
 - `authenticator` is injected, so using it keeps it alive in a container where services are private (FW-022).
 - With an authenticator, `accessDefault` must be `AccessDefault::RequireLogin`, so a route without `#[Auth]` requires login. The pair `Public` with an authenticator fails `create()`, so an authenticated composition never opens a route by omission. A route opts out only with `#[Auth(login: false)]` (FW-020).
 - With `NoAuthenticator::None`, `accessDefault` must be `Public`. A route that carries `#[Auth]` or a capability requirement makes the compile fail with the route and the class named (FW-020). Nothing is opened silently.
-- With an authenticator the composition binds the capability checker of FW-020. In every case it binds `SymfonyCsrfTokenVerifier` of FW-021, as decided by `StandaloneApp::csrfEnabled()` (the CSRF port has no default, so a composition without one fails the compile). The authenticator can be the framework's `SessionAuthenticator` or the product's own class.
+- With an authenticator the composition binds the capability checker of FW-020. In every case it binds `SymfonyCsrfTokenVerifier` of FW-021, as decided by `StandaloneApp::csrfEnabled()` (the CSRF port has no default, so a composition without one fails the compile). The authenticator is the product's own class. The framework's `SessionAuthenticator` cannot be the option in this release: it needs the container's session and CSRF token storage, which exist only after `create()` has built the container, and the option takes an instance. How a composition gets a session authenticator (a class name, or one the composition builds) is an open decision.
 
 ### Cookies
 
@@ -227,7 +227,7 @@ final readonly class SessionCookieOptions
 
 ### CORS
 
-CORS has one implementation: `CorsHeaderApplier`, called by one listener, `Middag\Framework\Http\EventListener\CorsListener` (`onRequest` at `kernel.request` 250, `onResponse` at `kernel.response` 0, as in the FW-001 event map). The listener is part of the kernel factory of FW-001, so every host gets it; the composition only supplies the global policy.
+CORS has one implementation, the listener `Middag\Framework\Http\EventListener\CorsListener` (`onRequest` at `kernel.request` 250, `onResponse` at `kernel.response` -15, below the cache attribute listener at -10, as in the FW-001 event map); the header rules are its private `apply()`. The listener is part of the kernel factory of FW-001, so every host gets it; the composition only supplies the global policy.
 
 - The optional PSR-15 edge of FW-001 gets CORS through the same kernel.
 - Policy resolution for response headers: the `#[Cors]` of the action (method, then class) wins; otherwise the `cors` option; otherwise there is no policy.
@@ -422,7 +422,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | 429 with `Retry-After` after the limit; key follows the trusted client IP; two addresses in one IPv6 /64 share a key; `null` turns it off | `tests/Http/EventListener/RateLimitListenerTest` | planned |
 | `middag:rate-limiter:prune` deletes the expired entries of the pool | `tests/Runtime/RateLimiterPruneCommandTest` | planned |
 | One CORS implementation; policy order route then global; preflight 204 only on a route with `#[Cors]`; the global option adds headers and never answers a preflight; headers on 401, 422, 429 and 500 | `tests/Http/EventListener/CorsListenerTest` | planned |
-| CORS header rules (origin echo, `Vary`, wildcard with credentials refused) | `tests/Http/CorsHeaderApplierTest` | coded |
+| CORS header rules of `CorsListener` (origin echo, `Vary`, wildcard with credentials refused) | `tests/Http/CorsHeaderApplierTest` | coded |
 | No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | planned |
 | Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest` | planned |
 | Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | coded |
@@ -439,7 +439,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`syntheticOptionsAndCacheKey`, FW-012) | planned |
 | The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | coded |
 | A module pass at priority 11 that tags a controller is seen by `AccessConfigurationPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassTagsAreSeenByFrameworkPasses`) | coded |
-| A module pass at priority 0 or 10 is not seen by `MessengerPass` or `MessageRoutingPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassBelowTheWindowIsNotSeen`) | planned |
+| A module pass at 11 or 99 is seen by `ControllerLocatorPass` and `RecurringCommandPass` whether it is registered before or after them; registered after them, a pass at 10 is not seen by `RecurringCommandPass` and a pass at 0 by neither | `tests/Kernel/Module/ModuleCompositionTest` (`modulePassPriorityWindow`) | coded |
 | `CsrfTokenShareListener` shares the token on an anonymous GET of a public route | `tests/Http/Security/CsrfTokenShareListenerTest` (`anAnonymousGetOfAPublicRouteOpensASessionAndSharesTheToken`) | implemented |
 | `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | planned |
 | `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`) | planned |
