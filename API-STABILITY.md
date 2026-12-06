@@ -1203,6 +1203,9 @@ form.
   compile; before, the last one silently replaced the first. Rename one key.
   A model class marked `#[Exclude]` that carries `#[EntityType]` is now in the
   entity type registry (before, it was missing).
+- Fixed in this release candidate: on PHP 8.3, a second dumped container in
+  one process with a `#[Lazy]` service no longer fails with "Cannot declare
+  class ...Ghost...". No consumer change.
 
 **Additions a subclass can collide with**
 
@@ -2112,6 +2115,10 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   trusted until the directory is cleared. Without a cache directory the
   container is compiled on every boot, with no resource tracking, and the
   object returned is a compiled `ContainerBuilder`.
+- Several dumped containers load in one process (a refreshed dump, or two
+  products), each with the same `#[Lazy]` service. On PHP 8.3 each dump
+  declares its own lazy ghost class, named after the dumped container class;
+  on 8.4 and later native lazy objects are used and no ghost class exists.
 - Do not call builder-only methods (definitions, tags, compiler passes) on the
   returned container: with a cache directory it is the dumped class.
 - The graph is configured in `BootstrapInterface::configure()`, which receives
