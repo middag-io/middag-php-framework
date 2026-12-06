@@ -25,6 +25,7 @@ use Middag\Framework\Tests\Runtime\Fixture\Modules\CycleAModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\CycleBModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\DisabledModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\GuardedControllerModule;
+use Middag\Framework\Tests\Runtime\Fixture\Modules\NeedsDisabledModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\OrphanModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\ReportsModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\UnnamedReportModule;
@@ -107,6 +108,19 @@ final class ModuleLoaderTest extends TestCase
         self::assertSame([BaseModule::class], array_map(static fn (object $module): string => $module::class, $enabled));
         self::assertTrue($container->hasParameter('built.base'));
         self::assertFalse($container->hasParameter('built.disabled'), 'no build() for a disabled module');
+    }
+
+    #[Test]
+    public function aModuleWhoseDependencyIsDisabledIsSkipped(): void
+    {
+        $container = new ContainerBuilder();
+        $loader = new ModuleLoader([NeedsDisabledModule::class, BaseModule::class, DisabledModule::class]);
+
+        $enabled = $loader->applyTo($container);
+
+        self::assertSame([BaseModule::class], array_map(static fn (object $module): string => $module::class, $enabled));
+        self::assertSame([BaseModule::class], array_map(static fn (object $module): string => $module::class, $loader->enabled()));
+        self::assertFalse($container->hasParameter('built.needs_disabled'), 'no build() for a module whose dependency is off');
     }
 
     #[Test]

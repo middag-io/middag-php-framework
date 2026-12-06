@@ -24,10 +24,11 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * {@see self::load()} validates the list, builds each module with no
  * constructor argument and orders them by a stable topological sort over
- * `getDependencies()` (ties keep the order of the list). {@see self::applyTo()}
- * composes the enabled modules on the product's builder, following FW-022,
- * Product composition: the extension is registered and loaded with no
- * configuration, then `build()` runs. `register()` and `boot()` run after the
+ * `getDependencies()` (ties keep the order of the list). A module whose
+ * isEnabled() is false, or that depends on such a module, is not enabled.
+ * {@see self::applyTo()} composes the enabled modules on the product's
+ * builder, following FW-022, Product composition: the extension is
+ * registered and loaded with no configuration, then `build()` runs. `register()` and `boot()` run after the
  * compile, in the order {@see self::applyTo()} returns.
  *
  * No directory is scanned.
@@ -120,21 +121,42 @@ final class ModuleLoader implements ModuleLoaderInterface
     }
 
     /**
-     * Compose the enabled modules on the builder: register the extension, load
-     * it with no configuration when none was given, then call `build()`.
+     * The enabled modules in dependency order, without composing them: a
+     * module whose isEnabled() is false is skipped, and so is a module that
+     * depends on a skipped one, as a missing dependency would be.
+     *
+     * @return list<AbstractModule>
+     */
+    public function enabled(): array
+    {
+        $this->load();
+        $enabled = [];
+        $names = [];
+
+        foreach ($this->ordered ?? [] as $module) {
+            if (!$module->isEnabled() || array_diff($module->getDependencies(), array_keys($names)) !== []) {
+                continue;
+            }
+
+            $names[$this->slugOf($module)] = true;
+            $enabled[] = $module;
+        }
+
+        return $enabled;
+    }
+
+    /**
+     * Compose the enabled modules ({@see self::enabled()}) on the builder:
+     * register the extension, load it with no configuration when none was
+     * given, then call `build()`.
      *
      * @return list<AbstractModule> the enabled modules in dependency order
      */
     public function applyTo(ContainerBuilder $container): array
     {
-        $this->load();
-        $enabled = [];
+        $enabled = $this->enabled();
 
-        foreach ($this->ordered ?? [] as $module) {
-            if (!$module->isEnabled()) {
-                continue;
-            }
-
+        foreach ($enabled as $module) {
             $extension = $module->getContainerExtension();
 
             if (null !== $extension) {
@@ -146,7 +168,6 @@ final class ModuleLoader implements ModuleLoaderInterface
             }
 
             $module->build($container);
-            $enabled[] = $module;
         }
 
         return $enabled;
