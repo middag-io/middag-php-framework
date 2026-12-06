@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.0.0-rc.13](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.12...v2.0.0-rc.13) (2026-12-06)
+
+
+### Bug Fixes
+
+* a second dumped container in one process keeps its lazy ghosts apart ([03e1e73](https://github.com/middag-io/middag-php-framework/commit/03e1e73abcf14e11b450cef7eafa54847d86f4e7))
+* excluded models follow #[When] and skip abstract classes ([bfbb2bc](https://github.com/middag-io/middag-php-framework/commit/bfbb2bc5f9d346432b0929101826c1e06926bcf7))
+* SQLite execute() returns 0 for DDL after a DML ([0190df4](https://github.com/middag-io/middag-php-framework/commit/0190df4b72f99b6239d432947b66b22b78085e1f))
+* the standalone entity type registry reads #[Exclude]d model classes ([8f48536](https://github.com/middag-io/middag-php-framework/commit/8f485362c17aea7f395f090fbb54c150730e52df))
+* updateOrInsert decides by exists(), not by the update count ([528935e](https://github.com/middag-io/middag-php-framework/commit/528935ee6b885363295ea94ee6a65d892ae12c09))
+
+
+### Refactoring
+
+* the affected-row count of execute() is a contract ([b4506a6](https://github.com/middag-io/middag-php-framework/commit/b4506a6bd1a830c76a933220a917efc6d348d03a))
+
+
+### Documentation
+
+* name the excluded-model rules in the API stability page ([4057c31](https://github.com/middag-io/middag-php-framework/commit/4057c31bacb1f0d6e0702956c7acaf7a29cbdeb2))
+
 ## [2.0.0-rc.12](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.11...v2.0.0-rc.12) (2026-12-06)
 
 
