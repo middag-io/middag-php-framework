@@ -778,9 +778,10 @@ The decisions and their tests are in
   logs a warning. The container sets the slot's dispatcher before modules boot.
 - **Engines** proven in CI: SQLite, MySQL 8.4, MariaDB 11.8 and PostgreSQL 17.
 
-### Persistence contract changes from `2.0.0-rc.6`
+### Persistence contract changes for host adapters in 2.0.0
 
-What changed between `2.0.0-rc.6` and this release in the five persistence
+What changed in 2.0.0, against the pre-release line that host adapters
+first targeted, in the five persistence
 contracts that a host adapter implements. The framework keeps no alias and no
 fallback for the old form.
 
