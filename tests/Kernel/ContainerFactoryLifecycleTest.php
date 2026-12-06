@@ -177,6 +177,41 @@ final class ContainerFactoryLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function aSecondBuildWithoutResetThrowsLifecycleViolation(): void
+    {
+        $factory = new ContainerFactory();
+        $factory->build($this->bootstrap());
+
+        $this->expectException(MiddagLifecycleViolationException::class);
+        $this->expectExceptionMessage('reset()');
+
+        $factory->build($this->bootstrap());
+    }
+
+    #[Test]
+    public function aRefusedBuildLeavesTheSlotOfAnotherFactoryBound(): void
+    {
+        $owner = $this->buildSlotted(new ContainerFactory());
+        $refused = new ContainerFactory();
+
+        try {
+            $refused->build(
+                $this->hookBootstrap(),
+                projectRoot: __DIR__,
+                namespace: 'Middag\\Framework\\Tests\\Kernel\\Fixture\\StraySlot',
+                sourceDirectory: 'Fixture/StraySlot',
+                facadeBase: SlottedFacade::class,
+            );
+            self::fail('the stray facade is refused');
+        } catch (LogicException) {
+        }
+
+        $refused->reset();
+
+        self::assertSame($owner->get(HookManagerInterface::class), SlottedHookFacade::getFacadeRoot(), 'reset() clears only a slot its build bound');
+    }
+
+    #[Test]
     public function resetReopensTheRegisterPhase(): void
     {
         $factory = new ContainerFactory();

@@ -129,9 +129,11 @@ final class ContainerFactory
      *
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
      *
-     * @throws LogicException when the slot of the facade base is not the base itself, or, with a facade base, when a
-     *                        facade class reaching the compile (`HookFacade` without a subclass included) is on
-     *                        another slot: the default one or another product's
+     * @throws MiddagLifecycleViolationException when the container is already built and reset() was not called
+     * @throws LogicException                     when the slot of the facade base is not the base itself, or, with a
+     *                                            facade base, when a facade class reaching the compile (`HookFacade`
+     *                                            without a subclass included) is on another slot: the default one or
+     *                                            another product's
      */
     public function build(
         BootstrapInterface $bootstrap,
@@ -141,12 +143,20 @@ final class ContainerFactory
         string $sourceDirectory = 'src',
         ?string $facadeBase = null,
     ): SymfonyContainerInterface {
-        $this->facadeBase = $facadeBase === null ? AbstractFacade::class : $this->checkFacadeBase($facadeBase);
+        if ($this->built) {
+            throw new MiddagLifecycleViolationException('The container is already built; call reset() before a second build().');
+        }
+
+        $base = $facadeBase === null ? AbstractFacade::class : $this->checkFacadeBase($facadeBase);
         $classBase = $this->cacheClassBase($bootstrap, $projectRoot, $namespace, $sourceDirectory);
         $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile($classBase), $this->debug) : null;
         $container = $cache?->isFresh() === true
             ? $this->loadDumped($cache->getPath())
-            : $this->compile($cache, $classBase, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace, $sourceDirectory);
+            : $this->compile($cache, $classBase, $base, $bootstrap, $syntheticDefinitions, $projectRoot, $namespace, $sourceDirectory);
+
+        // The base is recorded only once its compile succeeded: reset() then
+        // clears only a slot this build bound.
+        $this->facadeBase = $base;
 
         foreach ($this->synthetics as $id => $instance) {
             $container->set($id, $instance);
@@ -310,11 +320,13 @@ final class ContainerFactory
     /**
      * Compile the container, and dump it when there is a cache.
      *
-     * @param array<string, null|string> $syntheticDefinitions
+     * @param class-string<AbstractFacade> $facadeBase
+     * @param array<string, null|string>  $syntheticDefinitions
      */
     private function compile(
         ?ConfigCacheInterface $cache,
         string $classBase,
+        string $facadeBase,
         BootstrapInterface $bootstrap,
         array $syntheticDefinitions,
         ?string $projectRoot,
@@ -361,8 +373,8 @@ final class ContainerFactory
 
         $facades = [...$facades, ...FrameworkDefaults::register($container, $facades)];
 
-        if ($this->facadeBase !== AbstractFacade::class) {
-            $this->refuseForeignSlots($this->facadeBase, $facades);
+        if ($facadeBase !== AbstractFacade::class) {
+            $this->refuseForeignSlots($facadeBase, $facades);
         }
 
         KernelPasses::register($container, $facades);
