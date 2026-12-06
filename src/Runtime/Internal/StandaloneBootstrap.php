@@ -40,6 +40,7 @@ use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Runtime\Container\GuaranteesPass;
 use Middag\Framework\Runtime\StandaloneApp;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Level;
@@ -137,6 +138,10 @@ final class StandaloneBootstrap implements BootstrapInterface
         $this->discoverModules($builder);
 
         $this->modules = $this->moduleLoader->applyTo($builder);
+
+        // After RegisterListenersPass (priority 0 of the same type): a module
+        // or config/services.php cannot drop a guarantee of the composition.
+        $builder->addCompilerPass(new GuaranteesPass($this->inertia), PassConfig::TYPE_BEFORE_REMOVING, GuaranteesPass::PRIORITY);
 
         if (!$this->inertia && $builder->hasDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID)) {
             $builder->removeDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
@@ -286,7 +291,7 @@ final class StandaloneBootstrap implements BootstrapInterface
 
     private function registerInfrastructure(ContainerBuilder $builder): void
     {
-        // The guarded client of FW-023: NoPrivateNetworkHttpClient over HttpClient::create().
+        // The guarded client of FW-023: GuardedHttpClient over HttpClient::create().
         $builder->register(HttpClientInterface::class, HttpClientInterface::class)
             ->setFactory([HttpClientFactory::class, 'create']);
 

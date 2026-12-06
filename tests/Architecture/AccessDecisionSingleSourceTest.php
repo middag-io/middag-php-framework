@@ -80,7 +80,8 @@ final class AccessDecisionSingleSourceTest extends TestCase
     /**
      * Files allowed to name the CSRF verifier port: the gate that asks it, the
      * listener that hands its token out, the composition that binds it, and the
-     * pass that gives it to the gate. The verifier implementations and the
+     * pass that gives it to the gate, and the standalone guarantees pass that
+     * checks it is still bound. The verifier implementations and the
      * conformance kits (`src/**\/Conformance/`) are on top of that.
      */
     private const array MAY_NAME_THE_CSRF_VERIFIER = [
@@ -92,6 +93,7 @@ final class AccessDecisionSingleSourceTest extends TestCase
         'Http/Security/CsrfTokenShareListener.php',
         'Http/Security/CsrfTokenVerifierInterface.php',
         'Http/Security/SymfonyCsrfTokenVerifier.php',
+        'Runtime/Container/GuaranteesPass.php',
     ];
 
     private const string CSRF_PORT_TOKEN = '/(?<![\w])CsrfTokenVerifierInterface(?![\w])/';
