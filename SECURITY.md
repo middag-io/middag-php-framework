@@ -6,6 +6,14 @@ The `1.x` line is pre-stable and unsupported: it gets no backports or security f
 
 From `2.0.0`, `middag-io/framework` is part of the `middag-php-*` version family ([Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility)). Security fixes go to the latest MINOR of the current MAJOR. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes for 6 months, or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first.
 
+## Dependency policy
+
+- Each runtime dependency in `composer.json` is a deliberate addition; optional integrations stay in `suggest`.
+- Every constraint is a version range the CI proves at its lowest and its highest resolution; `composer.lock` is for the library's own CI only and is not shipped to consumers.
+- `composer audit` runs on every pull request, on every push to `main` and on the weekly scheduled run: the `composer audit` job fails on any advisory against the locked set, and each check job fails on a critical or high advisory against the versions it resolved. A failing audit blocks a release until the constraint excludes the affected versions.
+- A security fix in a dependency is adopted by raising the floor of its constraint in the next MINOR of the supported line, following the dependency floor rule of [`API-STABILITY.md`](API-STABILITY.md).
+- Abandoned packages are reported by the audit and replaced before the next MINOR.
+
 ## Reporting a vulnerability
 
 Do not open public issues, pull requests or discussions for security problems.
