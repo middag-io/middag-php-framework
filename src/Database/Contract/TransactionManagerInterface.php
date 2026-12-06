@@ -40,10 +40,12 @@ interface TransactionManagerInterface
      * The transaction rolls back and the exception propagates on any failure.
      *
      * Nesting: inside an open boundary (depth > 0) the call opens an inner
-     * boundary. On a failure it rolls back its own work (a savepoint where the
-     * platform has one) and rethrows the same Throwable, so the enclosing
-     * boundary decides. On success its work commits with the outermost
-     * boundary, never before it.
+     * boundary. On a failure it rethrows the same Throwable. Whether the inner
+     * work is undone on its own (a savepoint) or the enclosing transaction is
+     * doomed and can no longer commit is host-defined, and each adapter
+     * documents it. A portable caller treats an inner failure as fatal to the
+     * enclosing transaction and does not catch it to continue. On success the
+     * inner work commits with the outermost boundary, never before it.
      *
      * @template T
      *
@@ -61,8 +63,9 @@ interface TransactionManagerInterface
      * Only the outermost boundary (depth 0) catches: on a failure it rolls the
      * transaction back, and only after the rollback returns the Throwable
      * instead of propagating it. Inside an open boundary (depth > 0) the call
-     * behaves as {@see executeAtomic()}: it rolls back its own work and
-     * rethrows the same Throwable, and the enclosing boundary decides.
+     * behaves as {@see executeAtomic()}: it rethrows the same Throwable, and
+     * whether the inner work is undone on its own or the enclosing transaction
+     * is doomed is host-defined.
      *
      * The operation must not return a Throwable. The boundary cannot tell a
      * returned Throwable from a caught one: it commits the transaction and

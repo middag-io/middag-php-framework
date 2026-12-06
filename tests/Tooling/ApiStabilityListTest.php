@@ -24,8 +24,9 @@ use PHPUnit\Framework\TestCase;
 /**
  * The public surface listed in API-STABILITY.md is exactly the set of types
  * tagged `@api` in src/: a promotion, a demotion or a new `@api` type that the
- * file does not list fails here. Every type carries exactly one of `@api`,
- * `@internal` and `@experimental`; a type with no mark, or with two, fails too.
+ * file does not list fails here. Every type carries exactly one of `@api` and
+ * `@internal`; a type with no mark, or with two, fails too (an `@experimental`
+ * tag, a retired tier, fails ExperimentalListTest).
  *
  * @internal
  */
@@ -47,7 +48,7 @@ final class ApiStabilityListTest extends TestCase
     {
         $scan = StabilityScanner::scan(dirname(__DIR__, 2) . '/src');
 
-        self::assertSame([], $scan['unmarked'], 'types with no @api, @internal or @experimental mark');
+        self::assertSame([], $scan['unmarked'], 'types with no @api or @internal mark');
         self::assertSame([], $scan['multiple'], 'types with more than one stability mark');
     }
 

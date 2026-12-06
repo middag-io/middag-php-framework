@@ -801,9 +801,11 @@ fallback for the old form.
 - **`Database\Contract\TransactionManagerInterface`** stays `@api`, as a
   host port (pre-releases up to 2.0.0-rc.13 marked it `@experimental`). The
   signatures are unchanged. The nesting rule is now written down: inside an
-  open boundary both methods roll back their own work and rethrow, and only
-  the outermost `executeGraceful()` returns the Throwable, after the
-  rollback. An operation must not return a Throwable. The Moodle adapter
+  open boundary a failure rethrows the same Throwable; whether the inner work
+  is undone on its own (a savepoint) or the enclosing transaction is doomed
+  is host-defined, so a portable caller treats an inner failure as fatal to
+  the enclosing transaction. Only the outermost `executeGraceful()` returns
+  the Throwable, after the rollback. An operation must not return a Throwable. The Moodle adapter
   implements it; the WordPress implementation is owed before 2.0.0.
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
   Through `RecordConnectionInterface` it now states that the table and every

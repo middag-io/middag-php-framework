@@ -228,7 +228,7 @@ Until they ship, these two ports stay in class B1 ("second implementation owed")
   - Two different classes with the same key are refused with a `LogicException` that names both. The same class found twice is not a collision.
   - The check runs when `getDefinitions()` runs, before `KernelPasses::register()`.
 - **`TransactionManagerInterface`.**
-  - Inside an open boundary (depth > 0), both methods roll back their own work (a savepoint where the platform has one) and rethrow the same Throwable.
+  - Inside an open boundary (depth > 0), a failure in either method rethrows the same Throwable. Whether the inner work is undone on its own (a savepoint) or the enclosing transaction is doomed and can no longer commit is host-defined, and each adapter documents it. A portable caller treats an inner failure as fatal to the enclosing transaction and does not catch it to continue. On success the inner work commits with the outermost boundary.
   - Only the outermost `executeGraceful()` returns the Throwable, after the rollback.
   - An operation must not return a Throwable: the boundary would commit and return it, and the caller could not tell it from a failure.
 - **`ModuleLoaderInterface::getDefinitions()`.**
@@ -239,8 +239,8 @@ Until they ship, these two ports stay in class B1 ("second implementation owed")
 
 **Consumer impact.**
 
-- The Moodle adapter's `FacadeLoader` refuses a short-name collision instead of keeping the first class.
-- The Moodle adapter's `TransactionManager` aligns its nested rollback with the rule above in a follow-up.
+- Both adapters align their facade loaders with the collision contract in follow-ups: the key is `ReflectionClass::getShortName()` and the same resolved class is not a collision. Today the Moodle adapter keys by file basename and keeps the first class, and the WordPress adapter compares class-strings as passed, so a leading backslash or a different case reads as a collision.
+- The Moodle adapter's `TransactionManager` documents its host-defined nested behaviour (doomed transaction, no savepoint) in a follow-up.
 - The WordPress adapter ships `WpTransactionManager` and `WpComponentNameResolver` with their named tests before 2.0.0.
 - Both adapters drop `@experimental` from their own lists and document the host-defined kernel behaviours.
 - The demo and the boilerplates have no `@experimental` type left to avoid.
