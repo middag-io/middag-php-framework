@@ -141,6 +141,26 @@ final class StandaloneAppHttpTest extends TestCase
         self::assertMatchesRegularExpression('/;\s*secure/i', $xsrf);
     }
 
+    #[Test]
+    public function theXsrfCookieTakesDomainAndForcedSecureFromTheCookieOption(): void
+    {
+        $response = $this->request('strict-cookie', 'GET', '/session');
+
+        $session = $this->cookie($response, 'MIDDAGSESSID');
+        self::assertNotNull($session, 'the session cookie is sent');
+        self::assertMatchesRegularExpression('/;\s*domain=example\.test/i', $session);
+        self::assertMatchesRegularExpression('/;\s*secure/i', $session, 'secure: true forces Secure on plain http');
+        self::assertMatchesRegularExpression('/;\s*SameSite=strict/i', $session);
+        self::assertMatchesRegularExpression('/;\s*max-age=3600/i', $session);
+
+        $xsrf = $this->cookie($response, 'XSRF-TOKEN');
+        self::assertNotNull($xsrf, 'the XSRF-TOKEN cookie is sent');
+        self::assertMatchesRegularExpression('/;\s*domain=example\.test/i', $xsrf);
+        self::assertMatchesRegularExpression('/;\s*secure/i', $xsrf, 'secure: true forces Secure on plain http');
+        self::assertMatchesRegularExpression('/;\s*SameSite=strict/i', $xsrf);
+        self::assertMatchesRegularExpression('/;\s*path=\//i', $xsrf);
+    }
+
     /**
      * @param list<string> $headers
      *
@@ -211,6 +231,7 @@ final class StandaloneAppHttpTest extends TestCase
             'secure' => ['public/secure.php', []],
             'trusted' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1']],
             'limited' => ['public/secure.php', ['FIXTURE_RATE_LIMIT' => '3']],
+            'strict-cookie' => ['public/secure.php', ['FIXTURE_COOKIE' => 'strict']],
             'samesite-none' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1', 'FIXTURE_COOKIE' => 'none']],
         };
 

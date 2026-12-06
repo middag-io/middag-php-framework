@@ -154,6 +154,8 @@ final class StandaloneApp
             StandaloneBootstrap::CSRF_ENABLED_PARAMETER => self::csrfEnabled($authenticated),
             CsrfServices::COOKIE_PATH_PARAMETER => $cookie->path,
             CsrfServices::COOKIE_SAMESITE_PARAMETER => $cookie->sameSite,
+            CsrfServices::COOKIE_DOMAIN_PARAMETER => $cookie->domain,
+            CsrfServices::COOKIE_SECURE_PARAMETER => $cookie->secure,
         ];
 
         $bootstrap = new StandaloneBootstrap(

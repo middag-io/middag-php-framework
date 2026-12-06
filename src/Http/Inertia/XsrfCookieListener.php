@@ -29,10 +29,12 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * It runs on `kernel.response` at priority -100, on the main request, and only
  * when the request carries {@see CsrfTokenShareListener::REQUEST_ATTRIBUTE}.
- * `Secure` follows `isSecure()` (trusted proxies apply). `Path` and `SameSite`
- * are the options of the session cookie, `/` and `lax` by default; the
- * composition passes its own values through the `middag.session.cookie_path`
- * and `middag.session.cookie_samesite` parameters.
+ * `Path`, `Domain`, `Secure` and `SameSite` are the options of the session
+ * cookie, `/`, none, the request and `lax` by default: a `secure` of null
+ * follows `isSecure()` (trusted proxies apply), `true` forces `Secure` and
+ * `false` never sets it. The composition passes its own values through the
+ * `middag.session.cookie_path`, `middag.session.cookie_domain`,
+ * `middag.session.cookie_secure` and `middag.session.cookie_samesite` parameters.
  *
  * @api
  */
@@ -43,6 +45,8 @@ final readonly class XsrfCookieListener
     public function __construct(
         private string $path = '/',
         private ?string $sameSite = Cookie::SAMESITE_LAX,
+        private ?string $domain = null,
+        private ?bool $secure = null,
     ) {}
 
     #[AsEventListener(event: KernelEvents::RESPONSE, priority: -100)]
@@ -60,7 +64,7 @@ final readonly class XsrfCookieListener
         }
 
         $event->getResponse()->headers->setCookie(
-            Cookie::create(self::COOKIE, $token, 0, $this->path, null, $request->isSecure(), false, false, $this->sameSite),
+            Cookie::create(self::COOKIE, $token, 0, $this->path, $this->domain, $this->secure ?? $request->isSecure(), false, false, $this->sameSite),
         );
     }
 }
