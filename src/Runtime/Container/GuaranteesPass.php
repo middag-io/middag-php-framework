@@ -35,6 +35,7 @@ use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Argument\ArgumentInterface;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -46,10 +47,13 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 /**
  * The guarantees of the standalone composition (FW-025, Guarantees pass).
  *
- * It runs in `TYPE_BEFORE_REMOVING` at priority -100, after
- * `RegisterListenersPass` (priority 0) has turned the listener tags into
- * `addListener` calls on the event dispatcher, and fails the compile, naming
- * what is missing, when a module or `config/services.php`:
+ * {@see self::register()} adds it twice, so no later pass can undo what it
+ * checked: last in `TYPE_BEFORE_REMOVING`, after `RegisterListenersPass` has
+ * turned the listener tags into `addListener` calls on the event dispatcher,
+ * with every check; and last in `TYPE_AFTER_REMOVING`, the last pass of the
+ * compile, checking the listeners again (the removing passes drop the aliases
+ * and unused services the other checks read, never a listener). It fails the
+ * compile, naming what is missing, when a module or `config/services.php`:
  *
  * - removed a guaranteed listener, moved it to another priority or replaced
  *   its class with one that is not the guaranteed class or a subclass of it;
@@ -65,15 +69,26 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  */
 final readonly class GuaranteesPass implements CompilerPassInterface
 {
-    /** The pass priority within `TYPE_BEFORE_REMOVING`. */
-    public const int PRIORITY = -100;
+    /** The pass priority within `TYPE_BEFORE_REMOVING` and `TYPE_AFTER_REMOVING`: the lowest. */
+    public const int PRIORITY = \PHP_INT_MIN;
 
     /** How deep a chain of decorators is followed. */
     private const int MAX_DEPTH = 16;
 
     public function __construct(
         private bool $inertia = false,
+        private bool $listenersOnly = false,
     ) {}
+
+    /**
+     * Add the full check last in `TYPE_BEFORE_REMOVING` and the listener check
+     * last in `TYPE_AFTER_REMOVING`. Call it after the modules are composed.
+     */
+    public static function register(ContainerBuilder $container, bool $inertia): void
+    {
+        $container->addCompilerPass(new self($inertia), PassConfig::TYPE_BEFORE_REMOVING, self::PRIORITY);
+        $container->addCompilerPass(new self($inertia, listenersOnly: true), PassConfig::TYPE_AFTER_REMOVING, self::PRIORITY);
+    }
 
     public function process(ContainerBuilder $container): void
     {
@@ -91,6 +106,10 @@ final readonly class GuaranteesPass implements CompilerPassInterface
             if (!$this->hasListener($container, $listeners, $event, $priority, $class)) {
                 throw new LogicException(sprintf('The standalone composition guarantees the listener %s on "%s" at priority %d; a module or config/services.php removed, re-prioritised or replaced it.', $class, $event, $priority));
             }
+        }
+
+        if ($this->listenersOnly) {
+            return;
         }
 
         if ($csrf && !$container->has(CsrfTokenVerifierInterface::class)) {

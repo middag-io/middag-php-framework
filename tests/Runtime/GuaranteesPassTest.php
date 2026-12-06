@@ -19,6 +19,7 @@ use Middag\Framework\Http\Inertia\XsrfCookieListener;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
@@ -35,6 +36,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use stdClass;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -52,9 +54,12 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * @internal
  */
 #[CoversClass(GuaranteesPass::class)]
+#[CoversClass(ModuleLoader::class)]
 final class GuaranteesPassTest extends TestCase
 {
     private const string APP = __DIR__ . '/../Fixtures/App';
+
+    private const string LATE_APP = __DIR__ . '/../Fixtures/LatePassApp';
 
     protected function setUp(): void
     {
@@ -64,13 +69,16 @@ final class GuaranteesPassTest extends TestCase
     protected function tearDown(): void
     {
         TamperingModule::$tamper = null;
+        TamperingModule::$lateTamper = null;
+        TamperingModule::$type = PassConfig::TYPE_BEFORE_OPTIMIZATION;
+        TamperingModule::$priority = 50;
         Request::setTrustedProxies([], -1);
         Request::setTrustedHosts([]);
         Environment::reset();
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
-        (new Filesystem())->remove(self::APP . '/var');
+        (new Filesystem())->remove([self::APP . '/var', self::LATE_APP . '/var']);
     }
 
     #[Test]
@@ -176,10 +184,42 @@ final class GuaranteesPassTest extends TestCase
         }
     }
 
+    #[Test]
+    public function aLatePassThatRemovesAGuaranteedListenerFailsTheCompile(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(SecurityHeadersListener::class);
+
+        TamperingModule::$lateTamper = static function (ContainerBuilder $container): void {
+            $container->removeDefinition(StandaloneBootstrap::PREFIX . 'listener.security_headers');
+        };
+
+        $this->compose(static function (ContainerBuilder $container): void {}, projectDir: self::LATE_APP);
+    }
+
+    #[Test]
+    public function aLateModulePassIsRefused(): void
+    {
+        foreach ([[PassConfig::TYPE_BEFORE_OPTIMIZATION, 10], [PassConfig::TYPE_BEFORE_OPTIMIZATION, 100], [PassConfig::TYPE_BEFORE_REMOVING, -1000], [PassConfig::TYPE_REMOVE, 0], [PassConfig::TYPE_AFTER_REMOVING, 0]] as [$type, $priority]) {
+            $this->tearDown();
+            TamperingModule::$type = $type;
+            TamperingModule::$priority = $priority;
+
+            try {
+                $this->compose(static function (ContainerBuilder $container): void {
+                    $container->removeDefinition(StandaloneBootstrap::PREFIX . 'listener.security_headers');
+                });
+                self::fail(sprintf('a module pass in "%s" at %d is refused', $type, $priority));
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString(sprintf('adds a compiler pass in "%s" at priority %d', $type, $priority), $logicException->getMessage());
+            }
+        }
+    }
+
     /**
      * @param Closure(ContainerBuilder): void $tamper
      */
-    private function compose(Closure $tamper, bool $authenticated = false): StandaloneApp
+    private function compose(Closure $tamper, bool $authenticated = false, string $projectDir = self::APP): StandaloneApp
     {
         TamperingModule::$tamper = $tamper;
         AbstractFacade::clearResolvedInstances();
@@ -187,7 +227,7 @@ final class GuaranteesPassTest extends TestCase
         Model::unsetEventDispatcher();
 
         return StandaloneApp::create(
-            projectDir: self::APP,
+            projectDir: $projectDir,
             debug: true,
             authenticator: $authenticated ? new GuestAuthenticator() : NoAuthenticator::None,
             accessDefault: $authenticated ? AccessDefault::RequireLogin : AccessDefault::Public,

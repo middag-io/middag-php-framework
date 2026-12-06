@@ -162,9 +162,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $this->discoverModules($builder);
         $this->moduleLoader->applyTo($builder);
 
-        // After RegisterListenersPass (priority 0 of the same type): a module
-        // or config/services.php cannot drop a guarantee of the composition.
-        $builder->addCompilerPass(new GuaranteesPass($this->inertia), PassConfig::TYPE_BEFORE_REMOVING, GuaranteesPass::PRIORITY);
+        // Last in its types: a module or config/services.php cannot drop a
+        // guarantee of the composition, not even from a later pass.
+        GuaranteesPass::register($builder, $this->inertia);
 
         if (!$this->inertia && $builder->hasDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID)) {
             $builder->removeDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
