@@ -142,6 +142,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $this->registerMessenger($builder);
         $this->registerConsole($builder);
         $this->registerRoutes($builder);
+        $this->registerEntityTypes($builder);
         $this->discoverModules($builder);
         $this->moduleLoader->applyTo($builder);
 
@@ -397,6 +398,16 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                     new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 ]);
         }
+    }
+
+    /**
+     * The entity types of the discovered classes fill the registry at compile
+     * time, so the composition needs no configurator for them.
+     */
+    private function registerEntityTypes(ContainerBuilder $builder): void
+    {
+        EntityTypePass::autoconfigure($builder);
+        $builder->addCompilerPass(new EntityTypePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, EntityTypePass::PRIORITY);
     }
 
     /**
