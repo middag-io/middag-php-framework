@@ -290,6 +290,36 @@ final class TwoProductsOneProcessTest extends TestCase
     }
 
     #[Test]
+    public function theProviderOfOneProductNeverReachesThePageOfTheOther(): void
+    {
+        $b = null;
+        $a = $this->bootA(['/page' => function (Request $request) use (&$b): InertiaResponse {
+            $b = $this->bootB(['/page' => static fn (Request $request): InertiaResponse => InertiaFactory::render('B', [], $request)]);
+            $b->kernel->handle(Request::create('/callback'), HttpKernelInterface::SUB_REQUEST);
+
+            return InertiaFactory::render('A', [], $request);
+        }]);
+
+        $request = InertiaKernel::inertiaRequest('/page');
+        $response = $a->kernel->handle($request);
+        $pageA = json_decode((string) $response->getContent(), true);
+        $a->kernel->terminate($request, $response);
+
+        self::assertIsArray($pageA);
+        self::assertSame('a', $pageA['props']['only-a'] ?? null);
+        self::assertArrayNotHasKey('only-b', $pageA['props']);
+
+        // B then serves its own page in the same process.
+        self::assertInstanceOf(Product::class, $b);
+        $pageB = json_decode((string) $b->kernel->handle(InertiaKernel::inertiaRequest('/page'))->getContent(), true);
+
+        self::assertIsArray($pageB);
+        self::assertSame('b', $pageB['props']['only-b'] ?? null);
+        self::assertSame('user-of-b', $pageB['props']['identity']);
+        self::assertArrayNotHasKey('only-a', $pageB['props']);
+    }
+
+    #[Test]
     public function aGuestProductThatRendersThroughTheAdapterGetsNoPropOfTheServingOne(): void
     {
         $thrown = null;

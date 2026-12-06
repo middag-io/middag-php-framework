@@ -299,6 +299,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
+- `Middag\Framework\Http\Inertia\SharedPropsProviderInterface`
 - `Middag\Framework\Http\Inertia\XsrfCookieListener`
 - `Middag\Framework\Http\Middleware\AbstractRouteMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`

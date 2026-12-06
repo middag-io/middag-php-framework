@@ -39,6 +39,7 @@ use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaRequestListener;
 use Middag\Framework\Http\Inertia\InertiaSharedPropsResetter;
+use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
 use Middag\Framework\Http\Routing\ActionAttributeReader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RequestContextHolder;
@@ -73,6 +74,7 @@ use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
+use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -267,6 +269,11 @@ final readonly class HttpKernelFactory
         self::registerFrameworkListeners($container);
         self::registerInertiaEntry($container);
         self::registerConsole($container);
+
+        // An Inertia shared props provider reaches the request listener through
+        // the tagged iterator of this tag, ordered by its priority attribute.
+        $container->registerForAutoconfiguration(SharedPropsProviderInterface::class)
+            ->addTag(SharedPropsProviderInterface::TAG);
 
         // A route middleware is found through the locator of this tag.
         $container->registerForAutoconfiguration(RouteMiddlewareInterface::class)
@@ -613,6 +620,7 @@ final readonly class HttpKernelFactory
             new Reference(self::REQUEST_STACK_ID),
             new Reference(InertiaConfiguration::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             new ServiceClosureArgument(new Reference(self::INERTIA_RESETTER_ID)),
+            new TaggedIteratorArgument(SharedPropsProviderInterface::TAG, needsIndexes: true),
         ]);
         $container->register(self::INERTIA_RESETTER_ID, InertiaSharedPropsResetter::class)
             ->setArguments([new Reference(self::INERTIA_REQUEST_LISTENER_ID)])

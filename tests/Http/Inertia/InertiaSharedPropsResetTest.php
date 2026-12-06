@@ -18,6 +18,7 @@ use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaRequestListener;
 use Middag\Framework\Http\Inertia\InertiaSharedPropsResetter;
+use Middag\Framework\Tests\Http\Inertia\Support\FixedSharedProps;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -53,7 +54,7 @@ final class InertiaSharedPropsResetTest extends TestCase
     #[Test]
     public function theResetterFlushesWhatItsListenerWrote(): void
     {
-        $listener = new InertiaRequestListener(new RequestStack(), new InertiaConfiguration(sharedProps: ['identity' => static fn (): string => 'alice']));
+        $listener = new InertiaRequestListener(new RequestStack(), new InertiaConfiguration(), sharedProps: [new FixedSharedProps(['identity' => 'alice'])]);
         $listener->onRequest($this->mainRequestEvent());
         InertiaManager::share('flash', ['ok']);
 
@@ -78,13 +79,14 @@ final class InertiaSharedPropsResetTest extends TestCase
     public function terminateFlushesTheSharedPropsThroughTheServicesResetter(): void
     {
         $kernel = InertiaKernel::build(
-            new InertiaConfiguration(sharedProps: ['identity' => static fn (): string => 'alice']),
+            new InertiaConfiguration(),
             ['/page' => static fn (): Response => new Response('ok')],
             static function (ContainerBuilder $container): void {
                 $class = MessengerDefinitions::servicesResetterClass();
                 self::assertNotNull($class);
                 $container->register(MessengerDefinitions::SERVICES_RESETTER, $class)->setArguments([new IteratorArgument([]), []]);
             },
+            ['app.identity_props' => ['identity' => 'alice']],
         );
         $request = Request::create('/page');
         $response = $kernel->handle($request);

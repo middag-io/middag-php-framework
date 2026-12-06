@@ -29,8 +29,11 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * before the router), on the main request only, it resets
  * {@see InertiaAdapter}, {@see InertiaFactory} and {@see InertiaVersionManager},
  * flushes {@see InertiaManager}, binds the kernel's request stack and writes
- * every field of its {@see InertiaConfiguration}. It records that request in an
- * instance field, compared by identity, never in a request attribute.
+ * every field of its {@see InertiaConfiguration}. It then calls every
+ * {@see SharedPropsProviderInterface} of its own container, in the order of
+ * the tag's priority, and shares what they return; two providers that return
+ * the same key throw a `LogicException` naming both. It records that request
+ * in an instance field, compared by identity, never in a request attribute.
  *
  * On `kernel.view` (priority 8) it turns an {@see InertiaResponse} returned by
  * the controller into the HTTP response, but only for the request it recorded.
@@ -38,8 +41,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * without a configuration) throws a `LogicException` naming the route, before
  * the shared props are read.
  *
- * Without a configuration it writes nothing, so a composition that renders no
- * Inertia page never touches the static state.
+ * Without a configuration it writes nothing and calls no provider, so a
+ * composition that renders no Inertia page never touches the static state.
  *
  * @api
  */
@@ -48,17 +51,21 @@ final class InertiaRequestListener
     private ?Request $recorded = null;
 
     /**
-     * @param null|Closure(): mixed $afterWrite called once the state is written; the
-     *                                          kernel passes the closure of its
-     *                                          {@see InertiaSharedPropsResetter},
-     *                                          so the reset service exists when the
-     *                                          request ends (Symfony resets only the
-     *                                          services already built)
+     * @param iterable<mixed>       $sharedProps the providers of this container, keyed by service id
+     *                                           (the kernel passes the tagged iterator of
+     *                                           {@see SharedPropsProviderInterface::TAG})
+     * @param null|Closure(): mixed $afterWrite  called once the state is written; the
+     *                                           kernel passes the closure of its
+     *                                           {@see InertiaSharedPropsResetter},
+     *                                           so the reset service exists when the
+     *                                           request ends (Symfony resets only the
+     *                                           services already built)
      */
     public function __construct(
         private readonly RequestStack $requestStack,
         private readonly ?InertiaConfiguration $configuration = null,
         private readonly ?Closure $afterWrite = null,
+        private readonly iterable $sharedProps = [],
     ) {}
 
     #[AsEventListener(event: KernelEvents::REQUEST, priority: 384)]
@@ -100,8 +107,8 @@ final class InertiaRequestListener
             InertiaFactory::setHtmlBootstrap(static fn (array $page, string $json, string $attribute): Response => $htmlBootstrap($page, $json, $attribute, $request));
         }
 
-        foreach ($configuration->sharedProps as $key => $value) {
-            InertiaManager::share($key, static fn (): mixed => $value($request));
+        foreach ($this->collectSharedProps($request) as $key => $value) {
+            InertiaManager::share($key, $value);
         }
 
         $this->recorded = $request;
@@ -157,5 +164,47 @@ final class InertiaRequestListener
     public function forget(): void
     {
         $this->recorded = null;
+    }
+
+    /**
+     * The props of every provider, in the iterator's order.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws LogicException when a provider is not a {@see SharedPropsProviderInterface},
+     *                        returns a key that is not a non-empty string, or returns a
+     *                        key another provider already returned
+     */
+    private function collectSharedProps(Request $request): array
+    {
+        $props = [];
+        $owners = [];
+
+        foreach ($this->sharedProps as $id => $provider) {
+            $name = is_string($id) ? $id : get_debug_type($provider);
+
+            if (!$provider instanceof SharedPropsProviderInterface) {
+                throw new LogicException(sprintf('The Inertia shared props provider "%s" does not implement %s.', $name, SharedPropsProviderInterface::class));
+            }
+
+            // The return type is a promise of the implementation; the key is checked.
+            /** @var array<array-key, mixed> $provided */
+            $provided = $provider->provide($request);
+
+            foreach ($provided as $key => $value) {
+                if (!is_string($key) || '' === $key) {
+                    throw new LogicException(sprintf('The Inertia shared props provider "%s" returned a prop without a non-empty string key.', $name));
+                }
+
+                if (array_key_exists($key, $owners)) {
+                    throw new LogicException(sprintf('The Inertia shared prop "%s" is returned by two providers, "%s" and "%s"; a shared prop has one provider.', $key, $owners[$key], $name));
+                }
+
+                $owners[$key] = $name;
+                $props[$key] = $value;
+            }
+        }
+
+        return $props;
     }
 }

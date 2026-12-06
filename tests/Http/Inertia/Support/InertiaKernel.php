@@ -16,6 +16,7 @@ use Closure;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaRequestListener;
+use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -39,10 +40,45 @@ final readonly class InertiaKernel
     ) {}
 
     /**
-     * @param array<string, Closure> $routes path => controller
+     * @param array<string, Closure>              $routes      path => controller
+     * @param array<string, array<string, mixed>> $sharedProps provider service id => the props of a
+     *                                                         {@see FixedSharedProps}, registered as a
+     *                                                         private autoconfigured service
      */
-    public static function build(?InertiaConfiguration $configuration, array $routes = [], ?Closure $configure = null): self
+    public static function build(?InertiaConfiguration $configuration, array $routes = [], ?Closure $configure = null, array $sharedProps = []): self
     {
+        // A definition cannot carry a closure: a provider with a closure value
+        // is a synthetic instance, tagged by hand; the others are private and
+        // autoconfigured, as an application registers them.
+        $instances = $configuration instanceof InertiaConfiguration ? [InertiaConfiguration::class => $configuration] : [];
+        $closures = [];
+
+        foreach ($sharedProps as $id => $props) {
+            if ([] !== array_filter($props, static fn (mixed $value): bool => $value instanceof Closure)) {
+                $closures[] = $id;
+                $instances[$id] = new FixedSharedProps($props);
+            }
+        }
+
+        if ([] !== $sharedProps) {
+            $inner = $configure;
+            $configure = static function (ContainerBuilder $container) use ($inner, $sharedProps, $closures): void {
+                foreach ($sharedProps as $id => $props) {
+                    if (in_array($id, $closures, true)) {
+                        $container->getDefinition($id)->addTag(SharedPropsProviderInterface::TAG);
+
+                        continue;
+                    }
+
+                    $container->register($id, FixedSharedProps::class)->setArguments([$props])->setAutoconfigured(true);
+                }
+
+                if ($inner instanceof Closure) {
+                    $inner($container);
+                }
+            };
+        }
+
         $collection = new RouteCollection();
 
         foreach ($routes as $path => $controller) {
@@ -56,7 +92,7 @@ final readonly class InertiaKernel
             }
         };
 
-        $harness = ContainerKernel::build($collection, configure: $configure, passes: [$publish], instances: $configuration instanceof InertiaConfiguration ? [InertiaConfiguration::class => $configuration] : []);
+        $harness = ContainerKernel::build($collection, configure: $configure, passes: [$publish], instances: $instances);
 
         return new self($harness);
     }
