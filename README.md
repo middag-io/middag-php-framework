@@ -233,7 +233,7 @@ use Middag\Framework\Persistence\Query\QueryBuilder;
 
 $conn = new PdoConnectionAdapter(new PDO('sqlite::memory:')); // CI tests SQLite; a MySQL dialect also ships, a PostgreSQL one does not
 
-// The QueryBuilder is immutable. ::on() binds a connection, so the terminals execute.
+// The QueryBuilder is mutable: each call changes it, so branch with clone(). ::on() binds a connection, so the terminals execute.
 $courses = QueryBuilder::on($conn, 'courses')
     ->where('published', true)   // equality shortcut
     ->orderBy('title')
@@ -282,7 +282,7 @@ Generic plumbing, organised by concern (each concern owns its own `Contract/`):
 | **Inertia** | The Inertia v3 page object with `component`, `props`, `url` and `version`, plus lazy (`optional`), deferred (`defer`, `deferredProps`), rescued (`rescuedProps`) and merge props (`merge` / `deepMerge`, `matchPropsOn`), partial reloads and asset versioning. Not emitted yet: the page-level `flash` (flash messages travel as a shared prop), `encryptHistory`, `clearHistory`, `prependProps`, `scrollProps`, `onceProps` and `sharedProps`, and there is no server-side rendering. |
 | **Form** | `AbstractForm` over the `FormValidatorInterface` contract, a set of field types (text, select, date, file, and more), and an Inertia renderer. |
 | **Runtime** | `Runtime\StandaloneApp`: the standalone composition. One `create()` call with closed, typed options builds the container, the HTTP kernel, the console (Messenger and Scheduler commands) and the listeners in a fixed order: trusted hosts and proxies, rate limit, CORS, session, flash, access gate with CSRF, security headers. Modules come from a closed list (`ModuleLoader`). |
-| **Persistence** | An immutable `QueryBuilder`, an active-record `Model`, `AbstractRepository` / `AbstractMapper`, and `Page` pagination. |
+| **Persistence** | A mutable `QueryBuilder` (branch with `clone()`), an active-record `Model`, `AbstractRepository` / `AbstractMapper`, and `Page` pagination. |
 | **Database** | `ConnectionAdapterInterface` with a default `PdoConnectionAdapter`, a SQL dialect layer, and a schema builder with migrations. |
 | **Bus** | One Symfony Messenger bus assembled by definitions that mirror FrameworkBundle (`MessengerDefinitions`, `MessengerConfigurator`, `MessengerOptions`): handlers by `#[AsMessageHandler]`, routing by `#[AsMessage(transport:)]`, Symfony's retry and failure-transport listeners, a `doctrine://` transport factory over the container's DBAL connection, and a `CommandSerializer` that keeps the queue-row payload contract. A message with no route is handled inline. The framework has no shadow bus, worker or retry types of its own. |
 | **Infrastructure** | Symfony contracts for the rest: an HTTP client (`GuardedHttpClient` pins the address it checked on every hop and refuses private networks by default; retries run through it), PSR-16 and Contracts cache over a filesystem pool, and Symfony's translator with a `TranslationProbeInterface` for `has()`. Each port has a conformance kit for host adapters. |
