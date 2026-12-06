@@ -35,6 +35,10 @@ use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductBFacade;
 use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductBHookFacade;
 use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
 use Middag\Framework\Tests\Persistence\Fixture\ProductBModel;
+use Middag\Framework\Http\Session\HostSessionStorage;
+use Middag\Framework\Http\Session\SessionTarget;
+use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -43,7 +47,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\Routing\RouteCollection;
 
 /**
  * Two products, each with its own kernel, in one PHP process, interleaved:
@@ -382,6 +388,33 @@ final class TwoProductsOneProcessTest extends TestCase
         self::assertTrue($recorded);
     }
 
+    #[Test]
+    public function flashOfOneProductIsNotConsumedByTheOther(): void
+    {
+        $storageA = new ArrayHostSessionStorage(save: true);
+        $a = $this->hostSession('a', $storageA);
+        $a->getFlashBag()->add('success', 'Saved by a.');
+        $a->getFlashBag()->set('errors', ['name' => ['Required.']]);
+        $a->set('_security.main.target_path', '/a/tickets');
+        $a->save();
+
+        $storageB = new ArrayHostSessionStorage(save: true);
+        $storageB->setSessionData($storageA->store);
+        $b = $this->hostSession('b', $storageB);
+
+        self::assertSame([], $b->getFlashBag()->all(), 'b reads none of the flash messages or flashed errors of a');
+        self::assertNull($b->get('_security.main.target_path'), 'b reads no intended URL of a');
+        $b->save();
+
+        $storageA2 = new ArrayHostSessionStorage(save: true);
+        $storageA2->setSessionData($storageB->store);
+        $again = $this->hostSession('a', $storageA2);
+
+        self::assertSame(['Saved by a.'], $again->getFlashBag()->get('success'));
+        self::assertSame(['name' => ['Required.']], $again->getFlashBag()->get('errors'));
+        self::assertSame('/a/tickets', $again->get('_security.main.target_path'));
+    }
+
     /**
      * @param array<string, Closure> $routes
      */
@@ -417,6 +450,28 @@ final class TwoProductsOneProcessTest extends TestCase
             'identity' => $this->resolvedShared()['identity'] ?? null,
             'request' => InertiaFactory::currentRequest()?->getPathInfo(),
         ];
+    }
+
+    private function hostSession(string $product, ArrayHostSessionStorage $storage): Session
+    {
+        $kernel = ContainerKernel::build(
+            new RouteCollection(),
+            configure: static function (ContainerBuilder $container) use ($product, $storage): void {
+                $container->set('test.host_storage', $storage);
+                $container->register('test.host_storage')->setSynthetic(true)->setPublic(true);
+                $container->setAlias(HostSessionStorage::class, 'test.host_storage')->setPublic(true);
+                HttpKernelFactory::registerSession($container, SessionTarget::Host, [
+                    'attributes_key' => '_middag_' . $product . '_attributes',
+                    'flash_key' => '_middag_' . $product . '_flashes',
+                ]);
+            },
+        );
+        $kernel->container->set('test.host_storage', $storage);
+
+        $session = $kernel->container->get(HttpKernelFactory::SESSION_ID);
+        self::assertInstanceOf(Session::class, $session);
+
+        return $session;
     }
 
     private function clearInertia(): void
