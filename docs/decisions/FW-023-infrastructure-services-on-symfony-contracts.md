@@ -231,7 +231,7 @@ Every row runs on the 7.4 and 8.1 CI jobs. The kit classes live in `src/` `Confo
 | The hasher port is Symfony's interface; the default is Symfony's `NativePasswordHasher`; the framework has no hasher type | tests/Security/PasswordHasherBindingTest | implemented |
 | bcrypt pre-hash: a password over 72 bytes and a password with NUL verify only against themselves, in `hash()` and `verify()` | tests/Security/PasswordHasherParityTest | implemented |
 | Input over 4096 bytes: `hash()` throws `InvalidPasswordException`, `verify()` is false, a DTO password field gives 422 | tests/Security/PasswordLengthLimitTest (a multibyte password counted in bytes gives 422, not `InvalidPasswordException`) | implemented |
-| Authenticators call `needsRehash()` after a successful verify | tests/Security/PasswordRehashOnLoginTest | planned |
+| Authenticators call `needsRehash()` after a successful verify | tests/Security/PasswordRehashOnLoginTest (aSuccessfulLoginUpgradesAWeakHash, aFailedLoginNeverRewritesTheStoredHash, aCurrentHashIsLeftAlone) | coded |
 | Required packages (including `egulias/email-validator` `^4.0`) are in `composer.json` `require`, the Symfony ones with `^7.4 \|\| ^8.1` | tests/Tooling/RequiredPackagesTest | implemented |
 | The default mailer is `Mailer` over `null://null` and `send()` does not throw | tests/Mail/StandaloneNullTransportTest | implemented |
 | A host transport refuses CR/LF in the subject and in header values with `TransportException`, before sending (the Symfony `Email` itself does not throw for a subject) | tests/Mail/MailHeaderInjectionTest | implemented |
