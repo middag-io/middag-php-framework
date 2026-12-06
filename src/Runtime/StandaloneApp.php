@@ -78,10 +78,16 @@ final class StandaloneApp
     private const array UNSAFE_PROXIES = ['*', '**', 'REMOTE_ADDR'];
 
     /**
-     * Two addresses of opposite halves of each family: an entry that matches
-     * both covers the whole family, whatever its spelling (`/0`, `/00`, `::0/0`).
+     * Two addresses of opposite halves of each family, IPv4-mapped IPv6
+     * included: a list whose entries match both covers the whole family,
+     * whatever its spelling (`/0`, `/00`, `::0/0`, `::ffff:0:0/96`) or split
+     * (`0.0.0.0/1` with `128.0.0.0/1`).
      */
-    private const array OPPOSITE_ADDRESSES = [['0.0.0.1', '255.255.255.254'], ['::1', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe']];
+    private const array OPPOSITE_ADDRESSES = [
+        ['0.0.0.1', '255.255.255.254'],
+        ['::ffff:0.0.0.1', '::ffff:255.255.255.254'],
+        ['::1', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe'],
+    ];
 
     private ?Application $console = null;
 
@@ -396,6 +402,12 @@ final class StandaloneApp
             }
         }
 
+        foreach (self::OPPOSITE_ADDRESSES as [$low, $high]) {
+            if (IpUtils::checkIp($low, $trustedProxies) && IpUtils::checkIp($high, $trustedProxies)) {
+                throw new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s" together: they trust whoever connects.', implode('", "', $trustedProxies)));
+            }
+        }
+
         if (!$debug && [] === $trustedHosts) {
             throw new InvalidArgumentException('The "trustedHosts" option is required when "debug" is false.');
         }
@@ -403,7 +415,8 @@ final class StandaloneApp
 
     /**
      * Whether a proxy entry trusts every client: a wildcard keyword, or a
-     * range that holds two addresses of opposite halves of its family.
+     * range that holds two addresses of opposite halves of its family. The
+     * list as a whole is checked the same way by the caller.
      */
     private static function trustsWhoeverConnects(string $proxy): bool
     {

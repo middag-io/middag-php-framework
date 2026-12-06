@@ -55,22 +55,28 @@ final class TrustedNetworkOptionsTest extends TestCase
 
     #[Test]
     #[DataProvider('wildcards')]
-    public function aProxyEntryThatTrustsWhoeverConnectsIsRefused(string $proxy): void
+    public function aProxyListThatTrustsWhoeverConnectsIsRefused(string ...$proxies): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('"trustedProxies"');
 
-        $this->create(trustedProxies: [$proxy]);
+        $this->create(trustedProxies: $proxies);
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, list<string>>
      */
     public static function wildcards(): iterable
     {
-        foreach (['*', '**', 'REMOTE_ADDR', '0.0.0.0/0', '::/0', '0.0.0.0/00', '::0/0', '0::/0', '1.2.3.4/0', '2001:db8::/0', ' 0.0.0.0/0'] as $proxy) {
+        foreach (['*', '**', 'REMOTE_ADDR', '0.0.0.0/0', '::/0', '0.0.0.0/00', '::0/0', '0::/0', '1.2.3.4/0', '2001:db8::/0', ' 0.0.0.0/0', '::ffff:0:0/96', '::ffff:0.0.0.0/96'] as $proxy) {
             yield $proxy => [$proxy];
         }
+
+        // Ranges that cover a family only together.
+        yield 'IPv4 halves' => ['0.0.0.0/1', '128.0.0.0/1'];
+        yield 'IPv4 halves among narrow ranges' => ['10.0.0.0/8', '128.0.0.0/1', '0.0.0.0/1'];
+        yield 'IPv6 halves' => ['::/1', '8000::/1'];
+        yield 'IPv4-mapped halves' => ['::ffff:0:0/97', '::ffff:128.0.0.0/97'];
     }
 
     #[Test]
