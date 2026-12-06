@@ -208,9 +208,6 @@ final class ArgumentResolverWiringTest extends TestCase
         }
     }
 
-    /**
-     * @return list<ValueResolverInterface>
-     */
     #[Test]
     public function theFormRequestResolverReceivesTheContainerKeyMap(): void
     {
@@ -236,6 +233,9 @@ final class ArgumentResolverWiringTest extends TestCase
         self::assertSame('validation.host.required', $keyMap->keyFor($violation));
     }
 
+    /**
+     * @return list<ValueResolverInterface>
+     */
     private function resolvers(ResolverHarness $harness): array
     {
         $argumentResolver = $harness->argumentResolver();
