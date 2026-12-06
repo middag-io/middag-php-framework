@@ -21,6 +21,8 @@ use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -33,8 +35,14 @@ use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Session\SessionTarget;
+use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
+use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
+use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
@@ -43,10 +51,13 @@ use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
 use Middag\Framework\Runtime\StandaloneApp;
+use Middag\Framework\Security\Contract\SignatureVerifierInterface;
+use Middag\Framework\Security\HmacSignatureVerifier;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Level;
 use Monolog\Logger;
 use PDO;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
@@ -143,6 +154,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $this->registerConsole($builder);
         $this->registerRoutes($builder);
         $this->registerEntityTypes($builder);
+        $this->registerPorts($builder);
         $this->discoverModules($builder);
         $this->moduleLoader->applyTo($builder);
 
@@ -398,6 +410,40 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                     new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 ]);
         }
+    }
+
+    /**
+     * The standalone defaults of the ports the ADRs promise one for (FW-024
+     * class A and C, the matrix in API-STABILITY "Ports"; the hook manager of
+     * FW-007), each only when the project has not bound it. A port without a
+     * promised default is left to {@see UnboundPortPass}.
+     */
+    private function registerPorts(ContainerBuilder $builder): void
+    {
+        $defaults = [
+            ConfigResolverInterface::class => new Definition(EnvConfigResolver::class),
+            MaintenanceGateInterface::class => new Definition(NullMaintenanceGate::class),
+            FilesystemInterface::class => new Definition(LocalFilesystem::class, [self::storageDirectory($this->projectDir)]),
+            SignatureVerifierInterface::class => (new Definition(HmacSignatureVerifier::class))
+                ->setArgument('$clock', new Reference(ClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)),
+            HookManagerInterface::class => new Definition(HookManager::class, [new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]),
+        ];
+
+        foreach ($defaults as $port => $definition) {
+            if (!$builder->has($port)) {
+                $builder->setDefinition($port, $definition);
+            }
+        }
+
+        $builder->addCompilerPass(new UnboundPortPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, UnboundPortPass::PRIORITY);
+    }
+
+    /**
+     * The root of the default filesystem: `<projectDir>/var/storage`.
+     */
+    public static function storageDirectory(string $projectDir): string
+    {
+        return implode('/', [$projectDir, self::VAR_DIRECTORY, 'storage']);
     }
 
     /**
