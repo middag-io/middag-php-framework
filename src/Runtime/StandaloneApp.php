@@ -108,6 +108,7 @@ final class StandaloneApp
      * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
      * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
      * @param null|InertiaConfiguration                                                   $inertia          the Inertia settings; null renders no Inertia page
+     * @param null|string                                                                 $storageDirectory absolute root of the default filesystem; null is `<projectDir>/var/storage`
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
@@ -135,8 +136,10 @@ final class StandaloneApp
         ?RateLimitPolicy $rateLimit = new RateLimitPolicy(),
         SecurityHeaders $securityHeaders = new SecurityHeaders(),
         ?InertiaConfiguration $inertia = null,
+        ?string $storageDirectory = null,
     ): self {
         $projectDir = self::projectDir($projectDir);
+        $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
         $authenticatorClass = self::authenticatorClass($authenticator);
         $authenticated = null !== $authenticatorClass;
         $resolved = self::environment($environment, $debug);
@@ -163,6 +166,8 @@ final class StandaloneApp
             CsrfServices::COOKIE_SAMESITE_PARAMETER => $cookie->sameSite,
             CsrfServices::COOKIE_DOMAIN_PARAMETER => $cookie->domain,
             CsrfServices::COOKIE_SECURE_PARAMETER => $cookie->secure,
+            // A literal % in the path is escaped, so the container reads it as written.
+            StandaloneBootstrap::STORAGE_DIRECTORY_PARAMETER => str_replace('%', '%%', $storageDirectory),
         ];
 
         $bootstrap = new StandaloneBootstrap(
@@ -319,6 +324,19 @@ final class StandaloneApp
         }
 
         return $real;
+    }
+
+    /**
+     * The root of the default filesystem: an absolute path. It need not exist
+     * yet; the filesystem creates it on the first write.
+     */
+    private static function storageDirectory(string $storageDirectory): string
+    {
+        if ('' === $storageDirectory || !str_starts_with($storageDirectory, '/') && 1 !== preg_match('#^[A-Za-z]:[\\\/]#', $storageDirectory)) {
+            throw new InvalidArgumentException(sprintf('The "storageDirectory" option must be an absolute path: got "%s".', $storageDirectory));
+        }
+
+        return rtrim($storageDirectory, '/\\') ?: '/';
     }
 
     private static function environment(?string $environment, bool $debug): string

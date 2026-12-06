@@ -108,6 +108,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     public const string CSRF_ENABLED_PARAMETER = self::PREFIX . 'csrf_enabled';
 
+    /** The parameter holding the root of the default filesystem (the `storageDirectory` option). */
+    public const string STORAGE_DIRECTORY_PARAMETER = self::PREFIX . 'storage_directory';
+
     /** The directory under the project that holds the cache and other runtime files. */
     public const string VAR_DIRECTORY = 'var';
 
@@ -454,7 +457,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $defaults = [
             ConfigResolverInterface::class => new Definition(EnvConfigResolver::class),
             MaintenanceGateInterface::class => new Definition(NullMaintenanceGate::class),
-            FilesystemInterface::class => new Definition(LocalFilesystem::class, [self::storageDirectory($this->projectDir)]),
+            FilesystemInterface::class => new Definition(LocalFilesystem::class, ['%' . self::STORAGE_DIRECTORY_PARAMETER . '%']),
             SignatureVerifierInterface::class => (new Definition(HmacSignatureVerifier::class))
                 ->setArgument('$clock', new Reference(ClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)),
         ];

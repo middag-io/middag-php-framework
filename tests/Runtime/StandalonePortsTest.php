@@ -34,6 +34,7 @@ use Middag\Framework\Security\HmacSignatureVerifier;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\UnboundApp\Module\Context\ContextModule;
 use Middag\Framework\Tests\Fixtures\UnboundApp\Module\Picker\PickerModule;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -51,6 +52,7 @@ use Symfony\Component\HttpFoundation\Request;
  */
 #[CoversClass(StandaloneBootstrap::class)]
 #[CoversClass(UnboundPortPass::class)]
+#[CoversClass(StandaloneApp::class)]
 final class StandalonePortsTest extends TestCase
 {
     private const string COMPOSED = __DIR__ . '/../Fixtures/ComposedApp';
@@ -88,6 +90,27 @@ final class StandalonePortsTest extends TestCase
             'stored' => 'stored',
         ], json_decode((string) $response->getContent(), true));
         self::assertFileExists(StandaloneBootstrap::storageDirectory((string) realpath(self::COMPOSED)) . '/probe.txt');
+    }
+
+    #[Test]
+    public function theStorageDirectoryOptionMovesTheDefaultFilesystemRoot(): void
+    {
+        $storage = (string) realpath(self::COMPOSED) . '/var/elsewhere';
+
+        // @phpstan-ignore argument.type (the fixture modules extend AbstractModule)
+        $app = StandaloneApp::create(projectDir: self::COMPOSED, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', storageDirectory: $storage . '/');
+
+        self::assertSame(200, $app->handle(Request::create('/ports'))->getStatusCode());
+        self::assertFileExists($storage . '/probe.txt');
+    }
+
+    #[Test]
+    public function aRelativeStorageDirectoryIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The "storageDirectory" option must be an absolute path: got "var/storage".');
+
+        StandaloneApp::create(projectDir: self::COMPOSED, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', storageDirectory: 'var/storage');
     }
 
     #[Test]

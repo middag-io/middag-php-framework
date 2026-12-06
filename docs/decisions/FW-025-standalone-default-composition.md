@@ -63,6 +63,7 @@ final class StandaloneApp
         ?RateLimitPolicy $rateLimit = new RateLimitPolicy(),
         SecurityHeaders $securityHeaders = new SecurityHeaders(),
         ?InertiaConfiguration $inertia = null,      // Inertia pages; null renders none (FW-016)
+        ?string $storageDirectory = null,            // root of the default filesystem; null is <projectDir>/var/storage
     ): self;
 
     public function handle(Request $request): Response;       // kernel handle, catch on
@@ -103,6 +104,8 @@ Option table:
 | `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only and never answers a preflight (see "CORS"). Null means no global policy. |
 | `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
 | `securityHeaders` | `SecurityHeaders` | Final readonly value object, see "Security headers". |
+| `inertia` | `?InertiaConfiguration` | See above. Null renders no Inertia page. |
+| `storageDirectory` | `?string` | Absolute path, the root of the default `FilesystemInterface` (`LocalFilesystem`). It need not exist; the filesystem creates it on the first write. A relative or empty path fails `create()` naming the option. Null means `<projectDir>/var/storage`, beside the cache under `var/` as in Symfony. A project that binds its own `FilesystemInterface` ignores it. |
 
 `StandaloneApp::create()` fails early, with a message that names the option, in these cases:
 

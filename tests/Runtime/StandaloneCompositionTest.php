@@ -93,6 +93,7 @@ final class StandaloneCompositionTest extends TestCase
         'rateLimit' => false,
         'securityHeaders' => false,
         'inertia' => false,
+        'storageDirectory' => false,
     ];
 
     public static function setUpBeforeClass(): void
