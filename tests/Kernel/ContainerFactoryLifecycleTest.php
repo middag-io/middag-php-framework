@@ -27,6 +27,7 @@ use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedFacade;
 use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedHookFacade;
+use Middag\Framework\Tests\Kernel\Fixture\StraySlot\StrayFacade;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -89,6 +90,21 @@ final class ContainerFactoryLifecycleTest extends TestCase
         $this->expectExceptionMessage('[' . HookFacade::class . '] on the default slot');
 
         (new ContainerFactory())->build($this->hookBootstrap(), facadeBase: SlottedFacade::class);
+    }
+
+    #[Test]
+    public function anyFacadeOnTheDefaultSlotIsRefusedWithAFacadeBase(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('[' . StrayFacade::class . '] on the default slot');
+
+        (new ContainerFactory())->build(
+            $this->hookBootstrap(),
+            projectRoot: __DIR__,
+            namespace: 'Middag\Framework\Tests\Kernel\Fixture\StraySlot',
+            sourceDirectory: 'Fixture/StraySlot',
+            facadeBase: SlottedFacade::class,
+        );
     }
 
     #[Test]
