@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.0-rc.14](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.13...v2.0.0-rc.14) (2026-12-06)
+
+
+### Features
+
+* retire the experimental tier; the module and service loader contracts are [@api](https://github.com/api) ([483513f](https://github.com/middag-io/middag-php-framework/commit/483513f1b73e639dc5e94486a67bcd1b4a825619))
+* the access kit runs the id type clause on the id types the host declares ([638501d](https://github.com/middag-io/middag-php-framework/commit/638501d004d9127baf1613a0e17189b8c3f3460c))
+* the four host ports are [@api](https://github.com/api) ([dfe9aa0](https://github.com/middag-io/middag-php-framework/commit/dfe9aa056bdeff8f1aeeea38bf92e1c16e5c6dc6))
+
+
+### Bug Fixes
+
+* the connection kit hands the logical table name to the query builder ([12bdc28](https://github.com/middag-io/middag-php-framework/commit/12bdc289a8d53438ebe6215a196eccfa028fbd4d))
+
+
+### Documentation
+
+* nested transaction boundaries rethrow, and undo or doom is host-defined ([089bcf0](https://github.com/middag-io/middag-php-framework/commit/089bcf01c0000d94ecd7a3ac189cefff5b0c2aa2))
+* state the host kernel lifecycle, the facade collision key and the transaction nesting rule ([a92aee2](https://github.com/middag-io/middag-php-framework/commit/a92aee2a513609cb574a233b25e927658a389261))
+
 ## [2.0.0-rc.13](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.12...v2.0.0-rc.13) (2026-12-06)
 
 
