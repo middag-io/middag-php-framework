@@ -65,6 +65,7 @@ Difference between 7.4 and 8.1: none in behaviour. Only line numbers move.
 - **Shared props are not limited automatically.** They are global data and tend to grow. Laziness is the only guard: a closure costs nothing when its key is not in the response. A size or count limit is not part of the protocol, so the framework adds none.
 - **`303` is chosen by the framework, not left to the caller.** Symfony's `RedirectResponse` defaults to 302. After `PUT`, `PATCH` and `DELETE` on an Inertia request the protocol requires 303 so that the client follows with a GET.
 - **A hard redirect to a non-SPA location uses `409` with `X-Inertia-Location`** for Inertia clients and a plain 302 for others. This is the protocol's rule, not Symfony's.
+- **`ResponseNormalizer` answers a circular reference with the class name.** Its circular-reference handler returns the object's fully qualified class name instead of throwing, so a prop graph with a cycle renders and the cycle shows as the class name. The class name is not a secret of the product, and a page that fails on a cycle is worse than one field that names the class.
 
 ## Tests that prove it
 
