@@ -20,6 +20,7 @@ use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\AbstractBrokenModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\AuditModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\BaseModule;
+use Middag\Framework\Tests\Runtime\Fixture\Modules\BaseTwinModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\CycleAModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\CycleBModule;
 use Middag\Framework\Tests\Runtime\Fixture\Modules\DisabledModule;
@@ -88,6 +89,8 @@ final class ModuleLoaderTest extends TestCase
         yield 'not a module' => [[stdClass::class], 'must be a concrete class'];
 
         yield 'duplicate' => [[BaseModule::class, BaseModule::class], 'listed twice'];
+
+        yield 'same name' => [[BaseModule::class, BaseTwinModule::class], 'share the name "base"'];
 
         yield 'missing dependency' => [[OrphanModule::class], 'depends on "ghost"'];
 
