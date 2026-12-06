@@ -400,8 +400,10 @@ final class ContainerFactory
         // the one declared class), but it cannot be added from here: the
         // dumper writes the declaration itself. Salting with the container
         // class, as PhpDumper's own default proxy dumper does, makes each
-        // ghost name as unique as the container's. On 8.4+ native lazy objects
-        // are used: no ghost class is generated and the salt is unused.
+        // ghost name as unique as the container's. On 8.4+ a lazy service of a
+        // concrete class is a native lazy object and needs no class, but a lazy
+        // service of an interface or one tagged `proxy` still gets a generated
+        // proxy class, named with the same salt, so the salt matters there too.
         $dumper->setProxyDumper(new LazyServiceDumper($class));
 
         $code = $dumper->dump(['class' => $class, 'debug' => $this->debug]);

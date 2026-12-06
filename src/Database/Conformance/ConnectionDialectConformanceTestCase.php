@@ -141,6 +141,8 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         $scratch = $connection->dialect()->table('middag_kit_ddl');
 
         $connection->execute('DROP TABLE IF EXISTS ' . $scratch);
+        // A DML first: a driver that keeps the last DML count must not report it for DDL.
+        $this->assertSame(2, $connection->execute('INSERT INTO ' . $this->table() . " (id, name) VALUES (1, 'a'), (2, 'b')"));
 
         try {
             $this->assertSame(0, $connection->execute('CREATE TABLE ' . $scratch . ' (id INTEGER NOT NULL PRIMARY KEY)'), 'CREATE TABLE returns 0.');

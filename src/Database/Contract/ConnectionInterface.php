@@ -41,7 +41,8 @@ interface ConnectionInterface
      *
      * @return int the number of rows affected as reported by the driver; 0
      *             means no row matched or changed; DDL returns 0; MySQL-family
-     *             drivers report changed rows, not matched rows, as Doctrine does
+     *             drivers report changed rows, not matched rows, as Doctrine does,
+     *             unless the connection enables found rows (CLIENT_FOUND_ROWS / PDO::MYSQL_ATTR_FOUND_ROWS)
      *
      * @throws MiddagPersistenceException when the statement fails
      */

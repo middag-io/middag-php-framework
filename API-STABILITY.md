@@ -808,7 +808,7 @@ fallback for the old form.
   case the adapter does not know.
   `execute()` returns the number of rows affected as reported by the driver:
   0 means no row matched or changed, DDL returns 0, and MySQL-family drivers
-  report changed rows, not matched rows, as Doctrine DBAL does. The count is a
+  report changed rows, not matched rows, as Doctrine DBAL does, unless the connection enables found rows (CLIENT_FOUND_ROWS / PDO::MYSQL_ATTR_FOUND_ROWS). The count is a
   contract, so a guarded `UPDATE ... WHERE ... IS NULL` that returns 1 then 0
   works as a claim. The conformance kit asserts it, inside and outside
   `transaction()`. An adapter whose host does not expose the count cannot pass
@@ -1197,10 +1197,13 @@ form.
   `update()`, `delete()` and `upsert()` is a contract for every adapter, so
   there is nothing to gate on. Code that named the case is a fatal error;
   delete the check. `QueryBuilder::updateOrInsert()` decides by `exists()` on
-  the attributes, as Laravel does: an existing row is updated and a missing
-  one inserted, and it returns `true` in both cases. The update's count never
-  decides the result, so a row that already holds the values is a success on
-  MySQL-family drivers too.
+  the attributes: existing rows are updated and a missing one inserted, and it
+  returns `true` in both cases. The update's count never decides the result,
+  so a row that already holds the values is a success on MySQL-family drivers
+  too. It differs from Laravel in two ways: it updates every row that matches
+  the attributes (Laravel limits the update to one row), and it returns `true`
+  for an identical row (Laravel returns the update's result, `false` there on
+  MySQL-family drivers).
 - Break of this release candidate: in the standalone composition, two
   `#[EntityType]` classes that declare the same key fail the container
   compile; before, the last one silently replaced the first. Rename one key.

@@ -32,8 +32,7 @@ use Middag\Framework\Exception\MiddagPersistenceException;
  * `PdoConnectionAdapter` does) and never quotes its way around a bad one.
  *
  * `update()` and `delete()` return nothing: when the caller needs an affected
- * count it uses {@see ConnectionInterface::execute()}, whose count may be 0 when
- * the host does not report affected rows.
+ * count it uses {@see ConnectionInterface::execute()}.
  *
  * @api
  */

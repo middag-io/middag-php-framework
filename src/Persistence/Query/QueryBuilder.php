@@ -802,7 +802,10 @@ final class QueryBuilder implements QueryBuilderInterface
      * $attributes, as Laravel does; the affected-row count of the update never
      * decides the result, because MySQL-family drivers report changed rows and
      * an update that leaves the row as it was counts 0 there. Returns true in
-     * both branches.
+     * both branches. Two differences from Laravel: every row matching
+     * $attributes is updated (Laravel limits the update to one row), and an
+     * identical row returns true (Laravel returns the update's result, false on
+     * MySQL-family drivers).
      *
      * @param array<string, mixed> $attributes
      * @param array<string, mixed> $values

@@ -76,8 +76,19 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
     public function execute(string $sql, array $params = []): int
     {
         try {
+            // SQLite's rowCount() is sqlite3_changes(), which a DDL statement
+            // does not reset: CREATE or DROP after a DML would report the DML's
+            // count. total_changes() moves only on INSERT, UPDATE and DELETE,
+            // so an unchanged total means the statement changed no row.
+            $sqlite = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+            $before = $sqlite ? $this->totalChanges() : 0;
+
             $stmt = $this->pdo->prepare($sql);
             $this->bindAndExecute($stmt, $params);
+
+            if ($sqlite && $this->totalChanges() === $before) {
+                return 0;
+            }
 
             return $stmt->rowCount();
         } catch (PDOException $pdoException) {
@@ -366,5 +377,12 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             $value === null => PDO::PARAM_NULL,
             default => PDO::PARAM_STR,
         };
+    }
+
+    private function totalChanges(): int
+    {
+        $total = $this->pdo->query('SELECT total_changes()');
+
+        return $total === false ? 0 : (int) $total->fetchColumn();
     }
 }

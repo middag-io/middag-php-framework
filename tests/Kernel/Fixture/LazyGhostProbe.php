@@ -16,7 +16,7 @@ namespace Middag\Framework\Tests\Kernel\Fixture;
  * Lazy service of the dumped-container ghost tests, kept apart from
  * {@see LazyProbe} so no other test has generated a ghost of it first.
  */
-class LazyGhostProbe
+class LazyGhostProbe implements PingProbe
 {
     public static int $built = 0;
 

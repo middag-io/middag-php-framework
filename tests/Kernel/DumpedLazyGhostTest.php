@@ -16,6 +16,7 @@ use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Kernel\Fixture\LazyGhostProbe;
+use Middag\Framework\Tests\Kernel\Fixture\PingProbe;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RequiresPhp;
 use PHPUnit\Framework\Attributes\Test;
@@ -80,6 +81,20 @@ final class DumpedLazyGhostTest extends TestCase
     }
 
     #[Test]
+    public function twoContainersWithALazyInterfaceProxyLoadInOneProcess(): void
+    {
+        $first = $this->dumped('standalone');
+        $second = $this->dumped('other-host');
+
+        $proxies = [$first->get('probe.by_interface'), $second->get('probe.by_interface')];
+
+        self::assertInstanceOf(PingProbe::class, $proxies[0]);
+        self::assertInstanceOf(PingProbe::class, $proxies[1]);
+        self::assertNotSame($proxies[0]::class, $proxies[1]::class, 'each container names its own proxy class');
+        self::assertSame('pong', $proxies[1]->ping());
+    }
+
+    #[Test]
     #[RequiresPhp('>= 8.4')]
     public function onNativeLazyObjectsTheServiceIsALazyInstanceOfItsOwnClass(): void
     {
@@ -128,6 +143,10 @@ final class DumpedLazyGhostTest extends TestCase
             {
                 $builder->register(LazyGhostProbe::class, LazyGhostProbe::class)
                     ->setLazy(true)
+                    ->setPublic(true);
+                $builder->register('probe.by_interface', LazyGhostProbe::class)
+                    ->setLazy(true)
+                    ->addTag('proxy', ['interface' => PingProbe::class])
                     ->setPublic(true);
             }
 
