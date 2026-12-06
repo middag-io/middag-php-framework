@@ -17,6 +17,40 @@ use Error;
 use FilesystemIterator;
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\NullUserContextResolver;
+use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
+use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Filesystem\LocalFilesystem;
+use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Renderer\RendererRegistry;
+use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Inertia\InertiaConfiguration;
+use Middag\Framework\Http\Inertia\InertiaManager;
+use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
+use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
+use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
+use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
+use Middag\Framework\Logging\Contract\ActorResolverInterface;
+use Middag\Framework\Logging\Contract\OriginResolverInterface;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\NullActorResolver;
+use Middag\Framework\Logging\NullOriginResolver;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Middag\Framework\Observability\NullErrorReporter;
+use Middag\Framework\Security\Contract\SignatureVerifierInterface;
+use Middag\Framework\Security\HmacSignatureVerifier;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\Cache\Adapter\AdapterInterface as CacheAdapterInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Mailer\Transport\NullTransport;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
+use Symfony\Component\PasswordHasher\PasswordHasherInterface;
+use Symfony\Component\Translation\Translator;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
@@ -70,6 +104,8 @@ final class StandaloneCompositionTest extends TestCase
 
     private const string GUARDED = __DIR__ . '/../Fixtures/GuardedApp';
 
+    private const string COMPOSED = __DIR__ . '/../Fixtures/ComposedApp';
+
     /** The parameter list of create(), name => required. */
     private const array OPTIONS = [
         'projectDir' => true,
@@ -98,7 +134,7 @@ final class StandaloneCompositionTest extends TestCase
 
     public static function setUpBeforeClass(): void
     {
-        (new Filesystem())->remove([self::APP . '/var', self::GUARDED . '/var']);
+        (new Filesystem())->remove([self::APP . '/var', self::GUARDED . '/var', self::COMPOSED . '/var']);
     }
 
     protected function tearDown(): void
@@ -337,6 +373,70 @@ final class StandaloneCompositionTest extends TestCase
 
         $changed = array_map(static fn (string $directory): string => basename($directory), glob($cacheRoot . '/*', \GLOB_ONLYDIR) ?: []);
         self::assertCount(2, $changed, 'a changed field of a value object changes the cache key');
+    }
+
+    #[Test]
+    public function portDefaults(): void
+    {
+        $app = $this->create(projectDir: self::COMPOSED, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
+        $response = $app->handle(Request::create('/port-defaults'));
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+        self::assertSame([
+            UserContextResolverInterface::class => NullUserContextResolver::class,
+            FilesystemInterface::class => LocalFilesystem::class,
+            ConfigResolverInterface::class => EnvConfigResolver::class,
+            MaintenanceGateInterface::class => NullMaintenanceGate::class,
+            CacheAdapterInterface::class => ArrayAdapter::class,
+            TransportInterface::class => NullTransport::class,
+            HttpClientInterface::class => GuardedHttpClient::class,
+            TranslatorInterface::class => Translator::class,
+            RecurringCommandCatalog::class => RecurringCommandCatalog::class,
+            ActorResolverInterface::class => NullActorResolver::class,
+            OriginResolverInterface::class => NullOriginResolver::class,
+            SecretRedactorInterface::class => DefaultSecretRedactor::class,
+            ErrorReporterInterface::class => NullErrorReporter::class,
+            SignatureVerifierInterface::class => HmacSignatureVerifier::class,
+            PasswordHasherInterface::class => NativePasswordHasher::class,
+        ], json_decode((string) $response->getContent(), true));
+    }
+
+    #[Test]
+    public function terminateResetsRequestState(): void
+    {
+        $app = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', inertia: new InertiaConfiguration());
+        $request = Request::create('/');
+        $response = $app->handle($request);
+        InertiaManager::share('leak', 'first request');
+
+        $app->terminate($request, $response);
+
+        self::assertArrayNotHasKey('leak', InertiaManager::getShared());
+    }
+
+    #[Test]
+    public function sessionStorageByEnvironment(): void
+    {
+        $test = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
+        self::assertSame(200, $test->handle(Request::create('/session'))->getStatusCode(), 'the mock storage serves the test environment');
+
+        $this->tearDown();
+        $dev = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'dev');
+        $response = $dev->handle(Request::create('/session', server: ['HTTP_ACCEPT' => 'application/json']));
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertStringContainsString('does not run on the CLI SAPI', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function hostEntriesOnly(): void
+    {
+        $container = $this->app(NoAuthenticator::None)->container();
+
+        self::assertTrue($container->has(LoggerInterface::class), 'a host entry is public');
+        self::assertTrue($container->has(EventDispatcherRegistrar::SERVICE_ID), 'a host entry is public');
+        self::assertFalse($container->has(RendererRegistry::class), 'a framework service stays private');
+        self::assertFalse($container->has(FormValidator::class), 'a framework service stays private');
     }
 
     /**

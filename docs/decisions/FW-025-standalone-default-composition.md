@@ -412,7 +412,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | coded |
 | An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | implemented |
 | `authenticator: SessionAuthenticator::class` logs in through the composition's session, a route without `#[Auth]` is 401 before the login, the login rotates the CSRF token; a class-string that is not a concrete authenticator fails | `tests/Integration/StandaloneSessionAuthenticatorTest` | implemented |
-| `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | planned |
+| `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | coded |
 | `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | coded |
 | Listener table: events, priorities and the order session, flash, access gate (CSRF inside it), token share | `tests/Runtime/StandaloneCompositionTest` (`listenerOrder`) | coded |
 | A module that removes, re-prioritises or replaces the class of a guaranteed listener fails the compile; the CSRF entries follow `middag.standalone.csrf_enabled` | `tests/Runtime/GuaranteesPassTest` | coded |
@@ -451,8 +451,8 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | The entity type registry is filled from the discovered `#[EntityType]` models and `EntityTypeInterface` services | `tests/Runtime/StandaloneEntityTypesTest` | coded |
 | With the mock session in `test`, a replayed session cookie carries the flash and the errors of a redirect to the next request | `tests/Runtime/StandaloneTestSessionTest` | coded |
 | The ports with a promised default resolve to it (`ConfigResolverInterface`, `MaintenanceGateInterface`, `FilesystemInterface`, `SignatureVerifierInterface`, and `HookManagerInterface` from `FrameworkDefaults`); an unbound port without one (`HostComponentContextInterface`, `EntitySourceRegistry`) fails the compile naming the port only when a service needs it | `tests/Runtime/StandalonePortsTest` | coded |
-| `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | planned |
-| `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`) | planned |
+| `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | coded |
+| `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`), `tests/Architecture/SetPublicOnlyInHostVisibilityPassTest` | coded |
 | README hello world runs in CI against `tests/Fixtures/App`: `GET /` answers 200 | `tests/Integration/ReadmeHelloWorldTest` | coded |
 
 ## Consumer impact

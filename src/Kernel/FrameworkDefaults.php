@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel;
 
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerServices;
+use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
@@ -37,6 +39,8 @@ use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
 use Middag\Framework\Mail\MailerFactory;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
@@ -376,6 +380,16 @@ final class FrameworkDefaults
         if (!$container->has(OriginResolverInterface::class)) {
             $container->register(NullOriginResolver::class, NullOriginResolver::class);
             $container->setAlias(OriginResolverInterface::class, NullOriginResolver::class);
+        }
+
+        if (!$container->has(ErrorReporterInterface::class)) {
+            $container->register(NullErrorReporter::class, NullErrorReporter::class);
+            $container->setAlias(ErrorReporterInterface::class, NullErrorReporter::class);
+        }
+
+        if (!$container->has(UserContextResolverInterface::class)) {
+            $container->register(NullUserContextResolver::class, NullUserContextResolver::class);
+            $container->setAlias(UserContextResolverInterface::class, NullUserContextResolver::class);
         }
 
         if (!$container->has(LoggerFactory::class)) {
