@@ -798,10 +798,11 @@ final class QueryBuilder implements QueryBuilderInterface
 
     /**
      * Update rows matching $attributes, or insert $attributes merged with
-     * $values when none match. Returns true when a row was inserted, or when an
-     * existing row matched and the update affected a row; false when the
-     * matching row already held $values (MySQL-family drivers report changed
-     * rows) or when no row matched at update time.
+     * $values when none match. Whether a row exists is decided by exists() on
+     * $attributes, as Laravel does; the affected-row count of the update never
+     * decides the result, because MySQL-family drivers report changed rows and
+     * an update that leaves the row as it was counts 0 there. Returns true in
+     * both branches.
      *
      * @param array<string, mixed> $attributes
      * @param array<string, mixed> $values
@@ -819,11 +820,11 @@ final class QueryBuilder implements QueryBuilderInterface
             return true;
         }
 
-        if ($values === []) {
-            return true;
+        if ($values !== []) {
+            $query->update($values);
         }
 
-        return $query->update($values) > 0;
+        return true;
     }
 
     /**

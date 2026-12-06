@@ -14,6 +14,7 @@ namespace Middag\Framework\Database\Conformance;
 
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Persistence\Query\QueryBuilder;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -102,6 +103,19 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
 
         $this->assertSame(1, $connection->execute($claim, ['now' => 1000, 'id' => 1]), 'The first claim affects the row.');
         $this->assertSame(0, $connection->execute($claim, ['now' => 2000, 'id' => 1]), 'The second claim affects no row.');
+    }
+
+    #[Test]
+    final public function updateOrInsertOfAnIdenticalRowSucceedsWithoutASecondRow(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'same')");
+
+        $result = QueryBuilder::on($connection, $table)->updateOrInsert(['id' => 1], ['name' => 'same']);
+
+        $this->assertTrue($result, 'An existing row that already holds the values is a success.');
+        $this->assertSame(1, $this->rowCount(), 'No second row is inserted.');
     }
 
     #[Test]

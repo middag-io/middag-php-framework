@@ -1196,8 +1196,11 @@ form.
   count of `ConnectionInterface::execute()` and of the query builder's
   `update()`, `delete()` and `upsert()` is a contract for every adapter, so
   there is nothing to gate on. Code that named the case is a fatal error;
-  delete the check. `QueryBuilder::updateOrInsert()` again returns the result
-  of the update (`true` when it affected a row), not `true` unconditionally.
+  delete the check. `QueryBuilder::updateOrInsert()` decides by `exists()` on
+  the attributes, as Laravel does: an existing row is updated and a missing
+  one inserted, and it returns `true` in both cases. The update's count never
+  decides the result, so a row that already holds the values is a success on
+  MySQL-family drivers too.
 - Break of this release candidate: in the standalone composition, two
   `#[EntityType]` classes that declare the same key fail the container
   compile; before, the last one silently replaced the first. Rename one key.
