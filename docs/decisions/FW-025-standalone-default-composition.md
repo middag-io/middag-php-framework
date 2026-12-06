@@ -215,7 +215,7 @@ final readonly class SessionCookieOptions
 
 ### One discovery point
 
-`ServiceDiscovery` (FW-022) is the only code that scans a directory. The composition calls it once over a list of resources: `<projectDir>/src`, then the directory of each module class. A module directory inside an already registered resource is skipped, so no class is registered twice.
+`ServiceDiscovery` (FW-022) is the only code that scans a directory. The composition calls it once over a list of resources: `<projectDir>/src`, then the directory of each enabled module class. A module directory inside an already registered resource is skipped, so no class is registered twice. A class belongs to the listed module with the deepest namespace that contains it; the definitions, and the aliases to them, that belong to a module that is not enabled are removed after the discovery, so a disabled module brings no route, command, service or hook, wherever its directory is.
 
 - **Services.** `registerClasses()` with the default `exclude` of FW-022.
 - **Controllers and routes.** The discovery registers `Symfony\Component\Routing\Attribute\Route` and `#[AsController]` for autoconfiguration, as Symfony's `FrameworkExtension` does. A class with `#[Route]` gets the tags `controller.service_arguments` and `routing.controller`. Routes are loaded from the classes of services tagged `routing.controller` with Symfony's `AttributeServicesLoader`, fed by `RoutingControllerPass`. The composition has no route directory scan: `RouteLoader::discoverRoutes()` has no caller in it, and the route loader never calls `setPublic(true)`.

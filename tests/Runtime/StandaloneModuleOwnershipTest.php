@@ -19,6 +19,8 @@ use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Counted\CountedModule;
+use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Off\OffController;
+use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Off\OffModule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -48,6 +50,17 @@ final class StandaloneModuleOwnershipTest extends TestCase
     {
         $this->release();
         (new Filesystem())->remove(self::APP . '/var');
+    }
+
+    #[Test]
+    public function aDisabledModuleHasNoRouteNoCommandAndNoService(): void
+    {
+        $app = $this->create([OffModule::class]);
+
+        self::assertSame(404, $this->statusOf($app, '/off'));
+        self::assertFalse($app->console()->has('off:run'), 'the command of a disabled module does not exist');
+        self::assertFalse($app->container()->has(OffController::class));
+        self::assertSame(200, $this->statusOf($app, '/ping'), 'the project source still answers');
     }
 
     #[Test]

@@ -348,17 +348,18 @@ final class StandaloneBootstrap implements BootstrapInterface
     }
 
     /**
-     * The one discovery over the module directories: each directory outside
-     * the project's `src/` (already discovered) is registered once.
+     * The one discovery over the directories of the enabled modules: each
+     * directory outside the project's `src/` (already discovered) is
+     * registered once. Then the definitions a module that is not enabled owns
+     * are removed, so it brings no route, command, service or hook.
      */
     private function discoverModules(ContainerBuilder $builder): void
     {
         $source = realpath($this->projectDir . '/src') ?: $this->projectDir . '/src';
         $seen = [];
 
-        foreach ($this->moduleLoader->getDefinitions() as $row) {
-            $class = $row['class'];
-            $reflection = new ReflectionClass($class);
+        foreach ($this->moduleLoader->enabled() as $module) {
+            $reflection = new ReflectionClass($module);
             $directory = \dirname((string) $reflection->getFileName());
             $real = realpath($directory) ?: $directory;
 
@@ -369,5 +370,73 @@ final class StandaloneBootstrap implements BootstrapInterface
             $seen[$real] = true;
             ServiceDiscovery::register($builder, \dirname($real), $reflection->getNamespaceName(), sourceDirectory: basename($real));
         }
+
+        $this->removeUnownedDefinitions($builder);
+    }
+
+    /**
+     * A class belongs to the module with the deepest namespace that contains
+     * it. Remove each definition, and each alias to it, whose class belongs to
+     * a module that is not enabled.
+     */
+    private function removeUnownedDefinitions(ContainerBuilder $builder): void
+    {
+        $enabled = [];
+
+        foreach ($this->moduleLoader->enabled() as $module) {
+            $enabled[$module::class] = true;
+        }
+
+        $owners = [];
+
+        foreach ($this->moduleLoader->getDefinitions() as $row) {
+            $owners[$row['class']] = self::namespaceOf($row['class']);
+        }
+
+        $removed = [];
+
+        foreach ($builder->getDefinitions() as $id => $definition) {
+            $class = $definition->getClass();
+            $owner = null === $class ? null : self::ownerOf($class, $owners);
+
+            if (null !== $owner && !isset($enabled[$owner])) {
+                $builder->removeDefinition($id);
+                $removed[$id] = true;
+            }
+        }
+
+        foreach ($builder->getAliases() as $alias => $target) {
+            if (isset($removed[(string) $target])) {
+                $builder->removeAlias($alias);
+            }
+        }
+    }
+
+    /**
+     * @param array<string, string> $owners module class => namespace prefix
+     */
+    private static function ownerOf(string $class, array $owners): ?string
+    {
+        $owner = null;
+        $depth = -1;
+
+        foreach ($owners as $module => $prefix) {
+            if (str_starts_with($class, $prefix) && \strlen($prefix) > $depth) {
+                $owner = $module;
+                $depth = \strlen($prefix);
+            }
+        }
+
+        return $owner;
+    }
+
+    /**
+     * The namespace of a class with its trailing separator.
+     */
+    private static function namespaceOf(string $class): string
+    {
+        $position = strrpos($class, '\\');
+
+        return false === $position ? '' : substr($class, 0, $position + 1);
     }
 }
