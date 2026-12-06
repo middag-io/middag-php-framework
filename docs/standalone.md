@@ -151,7 +151,7 @@ final class ReportsModule extends AbstractModule
 StandaloneApp::create(/* ... */, modules: [AccountsModule::class, ReportsModule::class]);
 ```
 
-The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails to boot stops the application. Hooks are the services tagged `middag.hook_register` under the module's namespace.
+The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails to boot stops the application. Hooks are the services tagged `middag.hook_register` under the module's namespace and not under a deeper module's; each runs once per boot. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
 
 ## 7. The console
 

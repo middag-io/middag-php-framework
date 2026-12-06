@@ -17,6 +17,7 @@ use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
@@ -33,8 +34,9 @@ use Symfony\Contracts\Service\ServiceProviderInterface;
  * A module does not scan its directory. Its classes become services through
  * the one discovery of the composition ({@see self::getPath()} names the
  * directory), its routes come from the controllers that discovery tags, and
- * its hooks are the services tagged `middag.hook_register` under its
- * namespace, which {@see self::registerHooks()} runs at boot.
+ * its hooks are the services tagged `middag.hook_register` that it owns, the
+ * deepest enabled module namespace that contains them, which
+ * {@see self::registerHooks()} runs at boot.
  *
  * Defaults: getName() and getLabel() both return MODULE_IDNUMBER; getVersion()
  * returns VERSION ('1.0.0'); getDependencies() returns REQUIRES; isAvailable()
@@ -125,10 +127,15 @@ abstract class AbstractModule implements ModuleInterface
     }
 
     /**
-     * Run the hooks of this module: the services tagged `middag.hook_register`
-     * whose class is under the module's namespace, read from the hook locator
-     * of the container ({@see KernelPasses::HOOK_REGISTER_LOCATOR}). A
-     * container without the locator has no hooks to run.
+     * Run the hooks of this module: the services tagged `middag.hook_register`,
+     * read from the hook locator of the container
+     * ({@see KernelPasses::HOOK_REGISTER_LOCATOR}), that this module owns. A
+     * hook belongs to the enabled module with the deepest namespace that
+     * contains its class; the enabled modules are those of the container
+     * parameter {@see ModuleLoader::ENABLED_PARAMETER} (ties go to the first),
+     * or this module alone when the container has no such parameter. So a
+     * module never runs the hooks of a module below it, and each hook runs
+     * once per boot. A container without the locator has no hooks to run.
      */
     public function registerHooks(): void
     {
@@ -140,10 +147,10 @@ abstract class AbstractModule implements ModuleInterface
             return;
         }
 
-        $prefix = (new ReflectionClass(static::class))->getNamespaceName() . '\\';
+        $modules = $this->enabledModules();
 
         foreach (array_keys($locator->getProvidedServices()) as $id) {
-            if (!str_starts_with($id, $prefix)) {
+            if (self::ownerOf($id, $modules) !== static::class) {
                 continue;
             }
 
@@ -153,5 +160,47 @@ abstract class AbstractModule implements ModuleInterface
                 $hook->register();
             }
         }
+    }
+
+    /**
+     * @return list<string> the classes of the enabled modules, in order
+     */
+    private function enabledModules(): array
+    {
+        $container = $this->container;
+
+        if ($container instanceof SymfonyContainerInterface && $container->hasParameter(ModuleLoader::ENABLED_PARAMETER)) {
+            $modules = array_values(array_filter((array) $container->getParameter(ModuleLoader::ENABLED_PARAMETER), \is_string(...)));
+
+            if (\in_array(static::class, $modules, true)) {
+                return $modules;
+            }
+        }
+
+        return [static::class];
+    }
+
+    /**
+     * The module with the deepest namespace that contains the class; the first
+     * one on a tie, null when none does.
+     *
+     * @param list<string> $modules
+     */
+    private static function ownerOf(string $class, array $modules): ?string
+    {
+        $owner = null;
+        $depth = -1;
+
+        foreach ($modules as $module) {
+            $position = strrpos($module, '\\');
+            $prefix = false === $position ? '' : substr($module, 0, $position + 1);
+
+            if (str_starts_with($class, $prefix) && \strlen($prefix) > $depth) {
+                $owner = $module;
+                $depth = \strlen($prefix);
+            }
+        }
+
+        return $owner;
     }
 }

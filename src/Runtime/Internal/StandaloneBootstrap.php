@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Runtime\Internal;
 
 use Doctrine\DBAL\Connection as DbalConnection;
+use LogicException;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
@@ -393,6 +394,18 @@ final class StandaloneBootstrap implements BootstrapInterface
             $owners[$row['class']] = self::namespaceOf($row['class']);
         }
 
+        // A module class the discovery found but the list does not name owns
+        // its namespace too, and is not enabled: it does not load.
+        foreach ($builder->getDefinitions() as $definition) {
+            $class = $definition->getClass();
+
+            if (null !== $class && !isset($owners[$class]) && class_exists($class) && is_subclass_of($class, AbstractModule::class)) {
+                $owners[$class] = self::namespaceOf($class);
+            }
+        }
+
+        $this->refuseSharedNamespaces($owners);
+
         $removed = [];
 
         foreach ($builder->getDefinitions() as $id => $definition) {
@@ -408,6 +421,32 @@ final class StandaloneBootstrap implements BootstrapInterface
         foreach ($builder->getAliases() as $alias => $target) {
             if (isset($removed[(string) $target])) {
                 $builder->removeAlias($alias);
+            }
+        }
+    }
+
+    /**
+     * Two module classes in one namespace cannot tell their classes apart:
+     * refuse it when one of them is listed.
+     *
+     * @param array<string, string> $owners module class => namespace prefix
+     *
+     * @throws LogicException naming the two modules and the namespace
+     */
+    private function refuseSharedNamespaces(array $owners): void
+    {
+        $listed = array_column($this->moduleLoader->getDefinitions(), 'class', 'class');
+        $byNamespace = [];
+
+        foreach ($owners as $module => $prefix) {
+            $byNamespace[$prefix][] = $module;
+        }
+
+        foreach ($byNamespace as $prefix => $modules) {
+            if (\count($modules) > 1 && array_intersect($modules, $listed) !== []) {
+                sort($modules);
+
+                throw new LogicException(sprintf('The modules "%s" share the namespace "%s"; give each module a namespace of its own.', implode('", "', $modules), rtrim($prefix, '\\')));
             }
         }
     }

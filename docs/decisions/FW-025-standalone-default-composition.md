@@ -219,7 +219,8 @@ final readonly class SessionCookieOptions
 
 - **Services.** `registerClasses()` with the default `exclude` of FW-022.
 - **Controllers and routes.** The discovery registers `Symfony\Component\Routing\Attribute\Route` and `#[AsController]` for autoconfiguration, as Symfony's `FrameworkExtension` does. A class with `#[Route]` gets the tags `controller.service_arguments` and `routing.controller`. Routes are loaded from the classes of services tagged `routing.controller` with Symfony's `AttributeServicesLoader`, fed by `RoutingControllerPass`. The composition has no route directory scan: `RouteLoader::discoverRoutes()` has no caller in it, and the route loader never calls `setPublic(true)`.
-- **Hooks.** Module hooks come from services tagged `middag.hook_register` (FW-022). `AbstractModule` does not scan for `*Controller` or `*Hooks` file names.
+- **Hooks.** Module hooks come from services tagged `middag.hook_register` (FW-022). `AbstractModule` does not scan for `*Controller` or `*Hooks` file names. A hook belongs to the enabled module, among the classes of `middag.modules`, with the deepest namespace that contains it, so a module never runs the hooks of a module below it and each hook runs once per boot.
+- **Ownership.** A module class the discovery finds but the `modules` option does not name owns its namespace and is not enabled: its classes are removed with those of a disabled module. Two module classes in one namespace, one of them listed, are a `LogicException` that names both, because their classes cannot be told apart.
 - **Modules.** Only the classes of the `modules` option. No directory is scanned for modules.
 
 `tests/Architecture/SingleDiscoveryPointTest` fails on any `RecursiveDirectoryIterator` or `Finder` use in `src/` outside `ServiceDiscovery` and the cache warm-up.
