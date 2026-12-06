@@ -108,7 +108,7 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 | The framework runs standalone: a command goes through the bus with no adapter | `tests/Runtime/StandaloneCompositionTest` (`commandThroughTheBus`) | coded |
 | The standalone composition resolves the OSS default of every class A and class C port that is not on the closed list and follows no option, with no adapter bound | `tests/Runtime/StandaloneCompositionTest` (`portDefaults`) | coded |
 | Every class C port has a default binding, and every other port has one or is on the closed list of ports bound by the composition or the host (authenticator and capability checker, CSRF token verifier, bootstrap, component context, class B ports with `HostSessionStorage`, `ServiceLoaderInterface`) | `tests/Architecture/PortDefaultsTest` | coded |
-| Each logging and observability port resolves to its OSS default, and an adapter's binding replaces it | `tests/Logging/LoggingPortsDefaultsTest` | planned |
+| Each logging and observability port resolves to its OSS default, and an adapter's binding replaces it | `tests/Logging/LoggingPortsDefaultsTest` | coded |
 | No product-named default in `src/`: a string-literal default that holds `middag` (any case) is outside the closed list of `_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV`; the fallback logger channel is `app` | `tests/Architecture/NoProductIdentityDefaultTest` | planned |
 | Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | coded |
 | Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | coded |
