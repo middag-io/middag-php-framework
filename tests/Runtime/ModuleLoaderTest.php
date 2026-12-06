@@ -124,6 +124,22 @@ final class ModuleLoaderTest extends TestCase
     }
 
     #[Test]
+    public function theEnabledClassesAreWrittenToAParameterAndReadBackWithoutABuild(): void
+    {
+        $container = new ContainerBuilder();
+        $loader = new ModuleLoader([BaseModule::class, DisabledModule::class]);
+
+        $enabled = $loader->applyTo($container);
+
+        self::assertSame([BaseModule::class], $container->getParameter(ModuleLoader::ENABLED_PARAMETER));
+        self::assertSame($enabled, $loader->modulesOf([BaseModule::class]));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('"' . ReportsModule::class . '", which is not listed');
+        $loader->modulesOf([ReportsModule::class]);
+    }
+
+    #[Test]
     public function modulePassTagsAreSeenByFrameworkPasses(): void
     {
         $container = new ContainerBuilder();

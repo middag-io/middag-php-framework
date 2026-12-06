@@ -28,8 +28,10 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * isEnabled() is false, or that depends on such a module, is not enabled.
  * {@see self::applyTo()} composes the enabled modules on the product's
  * builder, following FW-022, Product composition: the extension is
- * registered and loaded with no configuration, then `build()` runs. `register()` and `boot()` run after the
- * compile, in the order {@see self::applyTo()} returns.
+ * registered and loaded with no configuration, then `build()` runs, and the
+ * enabled classes are written to {@see self::ENABLED_PARAMETER}. `register()`
+ * and `boot()` run after the compile, in the order {@see self::applyTo()}
+ * returns, or {@see self::modulesOf()} on a boot from the dumped container.
  *
  * No directory is scanned.
  *
@@ -37,6 +39,13 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  */
 final class ModuleLoader implements ModuleLoaderInterface
 {
+    /**
+     * The container parameter that {@see self::applyTo()} writes: the classes
+     * of the enabled modules in dependency order, read back on a boot from the
+     * dumped container with {@see self::modulesOf()}.
+     */
+    public const string ENABLED_PARAMETER = 'middag.modules';
+
     /** @var null|list<AbstractModule> modules in dependency order, once loaded */
     private ?array $ordered = null;
 
@@ -170,7 +179,42 @@ final class ModuleLoader implements ModuleLoaderInterface
             $module->build($container);
         }
 
+        $container->setParameter(self::ENABLED_PARAMETER, array_map(static fn (AbstractModule $module): string => $module::class, $enabled));
+
         return $enabled;
+    }
+
+    /**
+     * The loaded modules of the given classes, in the given order, without
+     * composing them: a boot from the dumped container reads the enabled
+     * modules from {@see self::ENABLED_PARAMETER} and calls no `build()`.
+     *
+     * @param array<mixed> $classes
+     *
+     * @return list<AbstractModule>
+     *
+     * @throws LogicException for a class that is not a listed module
+     */
+    public function modulesOf(array $classes): array
+    {
+        $this->load();
+        $byClass = [];
+
+        foreach ($this->ordered ?? [] as $module) {
+            $byClass[$module::class] = $module;
+        }
+
+        $modules = [];
+
+        foreach ($classes as $class) {
+            if (!\is_string($class) || !isset($byClass[$class])) {
+                throw new LogicException(sprintf('The container names the module "%s", which is not listed; clear the cache directory.', \is_string($class) ? $class : get_debug_type($class)));
+            }
+
+            $modules[] = $byClass[$class];
+        }
+
+        return $modules;
     }
 
     /**

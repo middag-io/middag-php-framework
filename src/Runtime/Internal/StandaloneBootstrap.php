@@ -92,9 +92,6 @@ final class StandaloneBootstrap implements BootstrapInterface
     /** The directory under the project that holds the cache and other runtime files. */
     public const string VAR_DIRECTORY = 'var';
 
-    /** @var null|list<AbstractModule> */
-    private ?array $modules = null;
-
     /**
      * @param array<string, mixed>  $parameters the scalar parameters of the composition, written as they are
      * @param array<string, string> $transports transport name => DSN
@@ -136,8 +133,7 @@ final class StandaloneBootstrap implements BootstrapInterface
         $this->registerConsole($builder);
         $this->registerRoutes($builder);
         $this->discoverModules($builder);
-
-        $this->modules = $this->moduleLoader->applyTo($builder);
+        $this->moduleLoader->applyTo($builder);
 
         // After RegisterListenersPass (priority 0 of the same type): a module
         // or config/services.php cannot drop a guarantee of the composition.
@@ -161,17 +157,6 @@ final class StandaloneBootstrap implements BootstrapInterface
     public function getOptions(): array
     {
         return [];
-    }
-
-    /**
-     * The modules {@see self::configure()} composed, or null when the container
-     * came from the dump and configure() did not run.
-     *
-     * @return null|list<AbstractModule>
-     */
-    public function composedModules(): ?array
-    {
-        return $this->modules;
     }
 
     /**

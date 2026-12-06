@@ -36,7 +36,6 @@ use Psr\Log\LoggerInterface;
 use SensitiveParameter;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\CommandLoader\CommandLoaderInterface;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -221,8 +220,10 @@ final class StandaloneApp
         $container = $factory->build($bootstrap, $definitions, $projectDir);
 
         // Modules register and boot after the compile, in dependency order;
-        // a module that fails to boot stops the application.
-        $enabled = $bootstrap->composedModules() ?? $moduleLoader->applyTo(new ContainerBuilder());
+        // a module that fails to boot stops the application. The enabled list
+        // comes from the container, so a boot from the dump builds nothing.
+        $enabledClasses = $container->getParameter(ModuleLoader::ENABLED_PARAMETER);
+        $enabled = $moduleLoader->modulesOf(\is_array($enabledClasses) ? $enabledClasses : []);
 
         foreach ($enabled as $module) {
             $module->register($container);
