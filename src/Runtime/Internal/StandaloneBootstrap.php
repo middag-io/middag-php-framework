@@ -40,9 +40,7 @@ use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
-use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
-use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
@@ -446,9 +444,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     /**
      * The standalone defaults of the ports the ADRs promise one for (FW-024
-     * class A and C, the matrix in API-STABILITY "Ports"; the hook manager of
-     * FW-007), each only when the project has not bound it. A port without a
-     * promised default is left to {@see UnboundPortPass}.
+     * class A and C, the matrix in API-STABILITY "Ports"), each only when the
+     * project has not bound it. The hook manager of FW-007 comes from
+     * `FrameworkDefaults`, as for every host. A port without a promised
+     * default is left to {@see UnboundPortPass}.
      */
     private function registerPorts(ContainerBuilder $builder): void
     {
@@ -458,7 +457,6 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             FilesystemInterface::class => new Definition(LocalFilesystem::class, [self::storageDirectory($this->projectDir)]),
             SignatureVerifierInterface::class => (new Definition(HmacSignatureVerifier::class))
                 ->setArgument('$clock', new Reference(ClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)),
-            HookManagerInterface::class => new Definition(HookManager::class, [new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]),
         ];
 
         foreach ($defaults as $port => $definition) {

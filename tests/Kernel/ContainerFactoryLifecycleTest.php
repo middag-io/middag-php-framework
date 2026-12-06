@@ -96,6 +96,23 @@ final class ContainerFactoryLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function aFacadeBaseIsNotForcedToDeclareAHookFacadeByTheDefaultHookManager(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap(), facadeBase: SlottedFacade::class);
+
+        self::assertInstanceOf(HookManager::class, $container->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function aPlainBuildResolvesTheDefaultHookManager(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap());
+
+        self::assertInstanceOf(HookManager::class, $container->get(HookManagerInterface::class));
+        self::assertSame($container->get(HookManagerInterface::class), HookFacade::getFacadeRoot());
+    }
+
+    #[Test]
     public function anyFacadeOnTheDefaultSlotIsRefusedWithAFacadeBase(): void
     {
         $this->expectException(LogicException::class);

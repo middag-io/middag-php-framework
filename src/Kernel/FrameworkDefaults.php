@@ -29,6 +29,7 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\Framework\Logging\LoggerFactory;
@@ -62,8 +63,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * The framework's default bindings: clock, cache, form pipeline, message bus
- * and scheduler, entity-type registry and logging, each guarded so a binding
+ * The framework's default bindings: clock, cache, hook manager, form pipeline,
+ * message bus and scheduler, entity-type registry and logging, each guarded so a binding
  * the host or the product already made wins.
  *
  * The HTTP kernel services are not registered here: they need the event
@@ -90,16 +91,33 @@ final class FrameworkDefaults
      * binding is guarded, so an id the host or the product already defined
      * wins.
      *
+     * The hook manager of FW-007 is bound for every host under
+     * `HookManagerInterface`, unless the id is already bound: a host or
+     * product binding wins.
+     *
      * `HookFacade` is returned when a hook manager is bound, unless
      * `$facadeClasses` already holds a subclass of it: a product's own hook
-     * facade, in its own slot, replaces the default one.
+     * facade, in its own slot, replaces the default one. A composition off the
+     * default slot (`$defaultSlot` false: a product with its own facade base)
+     * is not handed `HookFacade` for the hook manager this method registers,
+     * so the default binding never forces it to declare a hook facade; when
+     * the composition bound the hook manager itself, `HookFacade` is returned
+     * as before and the facade-base rules apply to it.
      *
      * @param list<class-string<FacadeInterface>> $facadeClasses the facade classes the composition already has
+     * @param bool                                $defaultSlot   whether the composition resolves its facades through the default slot
      *
      * @return list<class-string<FacadeInterface>> the framework facades to hand to `KernelPasses::register()`
      */
-    public static function register(ContainerBuilder $container, array $facadeClasses = []): array
+    public static function register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true): array
     {
+        $hookManagerBound = $container->has(HookManagerInterface::class);
+
+        if (!$hookManagerBound) {
+            $container->register(HookManagerInterface::class, HookManager::class)
+                ->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
+        }
+
         if (!$container->has(ClockInterface::class)) {
             $container->register(ClockInterface::class, NativeClock::class);
         }
@@ -115,7 +133,7 @@ final class FrameworkDefaults
         self::bindLogChannels($container);
         self::tagHostEntries($container);
 
-        if (!$container->has(HookManagerInterface::class)) {
+        if (!$hookManagerBound && !$defaultSlot) {
             return [];
         }
 

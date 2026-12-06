@@ -371,7 +371,7 @@ final class ContainerFactory
             $container->setParameter('kernel.debug', $this->debug);
         }
 
-        $facades = [...$facades, ...FrameworkDefaults::register($container, $facades)];
+        $facades = [...$facades, ...FrameworkDefaults::register($container, $facades, $facadeBase === AbstractFacade::class)];
 
         if ($facadeBase !== AbstractFacade::class) {
             $this->refuseForeignSlots($facadeBase, $facades);
