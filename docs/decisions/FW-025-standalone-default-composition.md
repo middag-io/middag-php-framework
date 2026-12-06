@@ -74,7 +74,7 @@ final class StandaloneApp
 }
 ```
 
-The `inertia` option is the one source of the Inertia configuration (FW-016, FW-006): an immutable `Middag\Framework\Http\Inertia\InertiaConfiguration` (bundle path or version, URL generator, HTML bootstrap, mount id, shared props as closures), registered as a service and read by `InertiaRequestListener`. With null, the listener is not registered and an `InertiaResponse` throws a `LogicException`. The composition calls no static Inertia seam at boot.
+The `inertia` option is the one source of the Inertia configuration (FW-016, FW-006): an immutable `Middag\Framework\Http\Inertia\InertiaConfiguration` (bundle path or version, URL generator, HTML bootstrap, mount id), registered as a service and read by `InertiaRequestListener`. The composition registers no shared props provider of its own: the application's services that implement `SharedPropsProviderInterface` are autoconfigured by service discovery and are the only source of shared props besides the framework's flash, errors and CSRF listeners. With null, the listener is not registered and an `InertiaResponse` throws a `LogicException`. The composition calls no static Inertia seam at boot.
 
 `terminate()` dispatches `kernel.terminate`, which runs `HttpResetServicesListener` (FW-016), so request-scoped state such as the Inertia shared props does not pass to the next request. `run()` calls it after `send()`. A caller of `handle()`, such as a test or a long-running runtime, calls `terminate()` once per request.
 
@@ -145,7 +145,7 @@ The composition registers its listeners through the official tags (`kernel.event
 
 | Event | Priority | Listener | Defined in |
 |---|---|---|---|
-| `kernel.request` | 384 | `Http\Inertia\InertiaRequestListener` (only with the `inertia` option): resets and writes the Inertia configuration and shared props | FW-016, FW-001 |
+| `kernel.request` | 384 | `Http\Inertia\InertiaRequestListener` (only with the `inertia` option): resets and writes the Inertia configuration and the props of the shared props providers | FW-016, FW-001 |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (trusted hosts, trusted proxies) | Symfony |
 | `kernel.request` | 252 | `Http\EventListener\RateLimitListener` | this ADR |
 | `kernel.request` | 250 | `Http\EventListener\CorsListener::onRequest` (preflight, only for a route with `#[Cors]`) | this ADR |

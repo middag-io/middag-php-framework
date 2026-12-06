@@ -1087,6 +1087,20 @@ form.
   `__construct(array $codeRefinements = self::DEFAULT_CODE_REFINEMENTS)`; the
   table is the public constant `DEFAULT_CODE_REFINEMENTS`. `new ViolationKeyMap()`
   keeps working.
+- `InertiaConfiguration::__construct(?string $version = null, ?string $bundlePath = null, ?Closure $urlGenerator = null, ?Closure $htmlBootstrap = null, string $appId = 'app')`:
+  the `$sharedProps` argument and the public `$sharedProps` property are
+  removed. A call with `sharedProps:` is an `Error` (unknown named
+  parameter). Each shared prop moves to a service that implements the new
+  `Http\Inertia\SharedPropsProviderInterface` (`provide(Request $request): array`),
+  autoconfigured with the tag `middag.inertia.shared_props`; a static value is
+  a provider too. The Moodle and WordPress adapters' `registerInertia` must
+  stop passing shared props in the configuration and register their shared
+  props (identity and the like) as provider services of the product's
+  container.
+- `InertiaRequestListener::__construct(RequestStack $requestStack, ?InertiaConfiguration $configuration = null, ?Closure $afterWrite = null, iterable $sharedProps = [])`:
+  the new fourth argument takes the providers. `HttpKernelFactory::register()`
+  passes the tagged iterator of `middag.inertia.shared_props`; a composition
+  that builds the listener itself passes its providers there.
 
 **Changed behaviour**
 
@@ -1925,14 +1939,26 @@ section of the specification in its docblock:
 - An Inertia visit is never answered with JSON errors (`ExpectsJson`), and the
   validation failure of `#[Map*]` or a form is the flash and a 303 back, not a
   422 body.
-- Every closure of `InertiaConfiguration` receives the current request (the
-  main request `InertiaRequestListener` serves) as its last argument:
-  `urlGenerator(string $route, array $parameters, Request $request): string`,
-  `htmlBootstrap(array $page, string $json, string $attribute, Request $request): Response`
-  and each shared prop `fn (Request $request): mixed`. No closure receives the
-  container: a closure reads a service through its own `use` list. A closure
-  written for the earlier signatures, without the request, keeps working,
-  because PHP passes the extra argument to a closure that does not declare it.
+- Both closures of `InertiaConfiguration` receive the current request (the
+  main request `InertiaRequestListener` serves) as their last argument:
+  `urlGenerator(string $route, array $parameters, Request $request): string`
+  and `htmlBootstrap(array $page, string $json, string $attribute, Request $request): Response`.
+  No closure receives the container: a closure reads a service through its own
+  `use` list. A closure written for the earlier signatures, without the
+  request, keeps working, because PHP passes the extra argument to a closure
+  that does not declare it.
+- Shared props come only from services that implement
+  `SharedPropsProviderInterface::provide(Request $request): array`. The
+  interface autoconfigures the tag `middag.inertia.shared_props`
+  (`SharedPropsProviderInterface::TAG`); a provider is a private service that
+  `InertiaRequestListener` reaches through the tagged iterator of its own
+  container, in the order of the tag's `priority` attribute (highest first).
+  The listener calls the providers once, on the main request of a kernel with
+  a configuration, and shares each returned key; a value that costs anything
+  is returned as a `Closure`, resolved when the page is built. Two providers
+  that return the same key throw a `LogicException` naming both services,
+  before anything is shared. A provider of another product's container never
+  reaches the page.
 
 ## Form conditions
 

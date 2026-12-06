@@ -139,6 +139,27 @@ final class CourseController extends AbstractController
 
 `InertiaAdapter::render()` returns the `InertiaResponse` unconverted: the controller returns it, and the kernel's `InertiaRequestListener` turns it into the HTTP response on `kernel.view`, only for the main request it serves. A sub-request, or a guest product inside another product's request, gets a `LogicException` instead of a page built with the serving product's props.
 
+Props every page needs (the signed-in user, the locale) come from a shared props provider: a service that implements `SharedPropsProviderInterface`. It is autoconfigured with the tag `middag.inertia.shared_props`, stays private, and the listener calls it once on the main request; the tag's `priority` attribute orders providers, and two providers of the same key fail with a `LogicException`.
+
+```php
+use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
+use Symfony\Component\HttpFoundation\Request;
+
+final readonly class AccountProps implements SharedPropsProviderInterface
+{
+    public function __construct(private AccountDirectory $accounts) {}
+
+    public function provide(Request $request): array
+    {
+        return [
+            'locale' => $request->getLocale(),
+            // A closure is resolved only when the page is built, and skipped by a partial reload.
+            'account' => fn (): ?array => $this->accounts->current($request),
+        ];
+    }
+}
+```
+
 `CourseCatalog` is your service and `index()` stays plain PHP, so the domain it calls runs unchanged standalone, inside Moodle, or inside WordPress. On a host, the controller itself extends the adapter's base controller instead of `AbstractController`; the method body does not change.
 
 The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). Coming from `2.0.0-rc.9`, some URLs change: a class prefix with an empty method path is `/api`, no longer `/api/`; an invokable class with only a class-level `#[Route]` now gets a route; the class's `methods`, `host` and `schemes` now apply to its routes; a parameter default makes its placeholder optional; repeated unnamed `#[Route]` on one method each register (`_1`, `_2`). See [Route changes](API-STABILITY.md#route-changes-from-200-rc9). A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). A `condition` sees `request`, `context` and `params` as in Symfony and needs `symfony/expression-language` (`composer require symfony/expression-language`); without it the route fails when it loads. A host adapter builds the loader for you and decides which environment it passes. The standalone composition loads the routes of every controller its discovery registered.
