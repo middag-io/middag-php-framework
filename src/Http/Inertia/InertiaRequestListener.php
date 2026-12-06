@@ -51,15 +51,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
 final class InertiaRequestListener
 {
     /**
-     * The props of every provider, in the iterator's order.
-     *
-     * @return array<string, mixed>
-     *
-     * @throws LogicException when a provider is not a {@see SharedPropsProviderInterface},
-     *                        returns a key that is not a non-empty string, or returns a
-     *                        key another provider already returned
-     */
-    /**
      * Shared props the framework's own listeners write; a provider may not
      * return them, or the listener would overwrite it without a word.
      *
@@ -189,6 +180,15 @@ final class InertiaRequestListener
         $this->recorded = null;
     }
 
+    /**
+     * The props of every provider, in the iterator's order.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws LogicException when a provider is not a {@see SharedPropsProviderInterface},
+     *                        returns a key that is not a non-empty string, or returns a
+     *                        key another provider already returned
+     */
     private function collectSharedProps(Request $request): array
     {
         $props = [];
