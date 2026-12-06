@@ -1046,7 +1046,7 @@ StandaloneApp::create(
 
 Session, then flash, then CSRF holds by construction, with or without an authenticator: the composition always owns a session, so an unsafe method without a valid token is a 403 `csrf_token_mismatch` (`StandaloneApp::csrfEnabled()`).
 
-**One discovery point.** `ServiceDiscovery` runs over `src/` and over the directory of each listed module outside `src/`. Routes come from the controller services it registers (`#[Route]` is autoconfigured), through `RouteLoader`; nothing scans a route directory. Module hooks are the hook register services (tagged `middag.hook_register`) that the module lists in its `HOOKS` constant; a register listed by two enabled modules is refused. CORS has one implementation, the kernel's `CorsListener`; the `cors` option only supplies its global policy. The `EntityTypeRegistryInterface` is filled at compile time from the discovered classes: a class with `#[EntityType]` is registered as a `DefaultEntityType` with the attribute's key and label, and a service that implements `EntityTypeInterface` is registered as it is, with no configurator and no `EntityTypeRegistrar` call. A model in a directory discovery excludes (`Entity`, `Dto`, `Domain/Model`) is not discovered, so it is not registered.
+**One discovery point.** `ServiceDiscovery` runs over `src/` and over the directory of each listed module outside `src/`. Routes come from the controller services it registers (`#[Route]` is autoconfigured), through `RouteLoader`; nothing scans a route directory. Module hooks are the hook register services (tagged `middag.hook_register`) that the module lists in its `HOOKS` constant; a register listed by two enabled modules is refused. CORS has one implementation, the kernel's `CorsListener`; the `cors` option only supplies its global policy. The `EntityTypeRegistryInterface` is filled at compile time from the discovered classes: a class with `#[EntityType]` is registered as a `DefaultEntityType` with the attribute's key and label, and a service that implements `EntityTypeInterface` is registered as it is, with no configurator and no `EntityTypeRegistrar` call. A model class marked with Symfony's `#[Exclude]` is not a service but is still registered from its `#[EntityType]`, and its reflection is tracked, so the cached container is rebuilt when the class changes. A model in a directory discovery excludes (`Entity`, `Dto`, `Domain/Model`, or an `exclude` glob) or left out by `#[When]`/`#[WhenNot]` is not registered. Two `#[EntityType]` classes with the same key fail the compile with a message that names both.
 
 **Modules.** `ModuleLoader` validates the closed list (a class that exists, is concrete and extends `AbstractModule`; no duplicate; every dependency listed; no cycle), orders it by dependencies (ties keep the list order), and for each enabled module registers `getContainerExtension()`, loads it with no configuration and calls `build()` on the same builder. `register()` and `boot()` run after the compile; a module that fails to boot stops the application. A pass that tags services for a framework pass uses a priority from 11 to 99.
 
@@ -1198,6 +1198,11 @@ form.
   there is nothing to gate on. Code that named the case is a fatal error;
   delete the check. `QueryBuilder::updateOrInsert()` again returns the result
   of the update (`true` when it affected a row), not `true` unconditionally.
+- Break of this release candidate: in the standalone composition, two
+  `#[EntityType]` classes that declare the same key fail the container
+  compile; before, the last one silently replaced the first. Rename one key.
+  A model class marked `#[Exclude]` that carries `#[EntityType]` is now in the
+  entity type registry (before, it was missing).
 
 **Additions a subclass can collide with**
 
