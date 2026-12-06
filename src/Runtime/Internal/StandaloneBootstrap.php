@@ -76,6 +76,12 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * container is compiled: everything that must happen on every boot lives in
  * `StandaloneApp::create()`.
  *
+ * It runs after discovery and the project's `config/services.php`, so a
+ * replaceable default (cache, logger, HTTP client, mailer transport,
+ * database connection, URL generator) is registered only when the project
+ * has not defined its id: the project's definition wins, as in Symfony,
+ * where the application's configuration loads after the bundles'.
+ *
  * @internal
  */
 final readonly class StandaloneBootstrap implements BootstrapInterface
@@ -188,7 +194,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     private function registerCache(ContainerBuilder $builder): void
     {
-        $builder->setDefinition(CacheBindings::SERVICE_ID, CacheBindings::defaultPool($this->cacheDir(), $this->environment, self::cacheNamespace($this->projectDir, $this->environment, 'app')));
+        if (!$builder->has(CacheBindings::SERVICE_ID)) {
+            $builder->setDefinition(CacheBindings::SERVICE_ID, CacheBindings::defaultPool($this->cacheDir(), $this->environment, self::cacheNamespace($this->projectDir, $this->environment, 'app')));
+        }
 
         // The limiter counts across requests and workers in every environment,
         // tests included: a per-process pool would forget the count.
@@ -200,10 +208,23 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
      * The logger chain, from the inside out: the injected or default Monolog
      * logger, then {@see RedactingLogger}; the kernel's error layer adds the
      * fail-safe around it.
+     *
+     * A `LoggerInterface` the project's `config/services.php` defines is the
+     * inner logger: the project's definition wins, and it is still redacted.
+     *
+     * @throws LogicException when both the `logger` option and the project define the logger
      */
     private function registerLogger(ContainerBuilder $builder): void
     {
-        if (!$this->injectedLogger) {
+        if ($builder->hasAlias(LoggerInterface::class)) {
+            $this->refuseTwoLoggers();
+            $builder->setAlias(self::INNER_LOGGER_ID, (string) $builder->getAlias(LoggerInterface::class));
+            $builder->removeAlias(LoggerInterface::class);
+        } elseif ($builder->hasDefinition(LoggerInterface::class)) {
+            $this->refuseTwoLoggers();
+            $builder->setDefinition(self::INNER_LOGGER_ID, $builder->getDefinition(LoggerInterface::class));
+            $builder->removeDefinition(LoggerInterface::class);
+        } elseif (!$this->injectedLogger) {
             $builder->register(self::INNER_LOGGER_ID, Logger::class)
                 ->setArguments(['app', [new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, $this->debug ? Level::Debug : Level::Warning])]]);
         }
@@ -215,6 +236,13 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
         $builder->register(LoggerInterface::class, RedactingLogger::class)
             ->setArguments([new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)]);
+    }
+
+    private function refuseTwoLoggers(): void
+    {
+        if ($this->injectedLogger) {
+            throw new LogicException(sprintf('The "logger" option and the project\'s config/services.php both define %s; keep one.', LoggerInterface::class));
+        }
     }
 
     private function registerSession(ContainerBuilder $builder): void
@@ -281,27 +309,35 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     private function registerInfrastructure(ContainerBuilder $builder): void
     {
         // The guarded client of FW-023: GuardedHttpClient over HttpClient::create().
-        $builder->register(HttpClientInterface::class, HttpClientInterface::class)
-            ->setFactory([HttpClientFactory::class, 'create']);
+        if (!$builder->has(HttpClientInterface::class)) {
+            $builder->register(HttpClientInterface::class, HttpClientInterface::class)
+                ->setFactory([HttpClientFactory::class, 'create']);
+        }
 
-        $builder->register(MailerTransportInterface::class, MailerTransportInterface::class)
-            ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'mailerTransport'])
-            ->setArguments([
-                new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            ]);
+        if (!$builder->has(MailerTransportInterface::class)) {
+            $builder->register(MailerTransportInterface::class, MailerTransportInterface::class)
+                ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'mailerTransport'])
+                ->setArguments([
+                    new Reference('event_dispatcher', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                    new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                ]);
+        }
 
         if (!$this->database) {
             return;
         }
 
-        $builder->register(DbalConnection::class, DbalConnection::class)
-            ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'connection']);
+        if (!$builder->has(DbalConnection::class)) {
+            $builder->register(DbalConnection::class, DbalConnection::class)
+                ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'connection']);
+        }
 
         // The framework's adapter over the native PDO of the same connection:
         // one connection, one transaction scope.
-        $builder->register(ConnectionAdapterInterface::class, PdoConnectionAdapter::class)
-            ->setArguments([(new Definition(PDO::class))->setFactory([new Reference(DbalConnection::class), 'getNativeConnection'])]);
+        if (!$builder->has(ConnectionAdapterInterface::class)) {
+            $builder->register(ConnectionAdapterInterface::class, PdoConnectionAdapter::class)
+                ->setArguments([(new Definition(PDO::class))->setFactory([new Reference(DbalConnection::class), 'getNativeConnection'])]);
+        }
     }
 
     private function registerMessenger(ContainerBuilder $builder): void
@@ -353,12 +389,14 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // Symfony's generator over the compiled routes and the request context
         // RouterListener fills from the current request, as FrameworkBundle's
         // router: AbstractController::generateUrl() and redirectToRoute() read it.
-        $builder->register(UrlGeneratorInterface::class, UrlGenerator::class)
-            ->setArguments([
-                new Reference(RouteCollection::class),
-                new Reference(RequestContext::class),
-                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
-            ]);
+        if (!$builder->has(UrlGeneratorInterface::class)) {
+            $builder->register(UrlGeneratorInterface::class, UrlGenerator::class)
+                ->setArguments([
+                    new Reference(RouteCollection::class),
+                    new Reference(RequestContext::class),
+                    new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                ]);
+        }
     }
 
     /**
