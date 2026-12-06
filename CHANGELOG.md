@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.0.0-rc.12](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.11...v2.0.0-rc.12) (2026-12-06)
+
+
+### Features
+
+* FacadeLoaderInterface declares getDefinitions(), the facade classes a host hands to the kernel passes ([c78f93e](https://github.com/middag-io/middag-php-framework/commit/c78f93eae89cbffc315757958b4980193f1b4bd3))
+* feed the default renderer registry from the middag.form_renderer tag ([86f46bf](https://github.com/middag-io/middag-php-framework/commit/86f46bfd9d7a8dc013c484a5a0d863281c8991a8))
+* middag:rate-limiter:prune deletes the expired entries of the rate limiter pool ([9b1b076](https://github.com/middag-io/middag-php-framework/commit/9b1b076623a619a8e9590d1a51c75fdc3ec4ffe6))
+* test-services locator in the test environment for reading private services ([af1f981](https://github.com/middag-io/middag-php-framework/commit/af1f98166fdaa6710bfb37491dd8a6201b1e63e2))
+
+
+### Bug Fixes
+
+* a standalone composition without the inertia option registers no Inertia listener, and an Inertia response it meets throws ([092e697](https://github.com/middag-io/middag-php-framework/commit/092e697ccc9fe0f33159f44dfb75736290997c14))
+* bind the null user context resolver and error reporter as the OSS defaults of their ports ([7e21023](https://github.com/middag-io/middag-php-framework/commit/7e21023a6b43a214bce6ae59a6def8b3a5ee1039))
+* lower the symfony/deprecation-contracts floor to ^2.5, which the code works on ([c0c0399](https://github.com/middag-io/middag-php-framework/commit/c0c039960db592adf759774d613230461fb5d1a7))
+* raise the event dispatcher contracts floor to 3.5, the first without the implicit nullable deprecation ([9061b91](https://github.com/middag-io/middag-php-framework/commit/9061b91daecc9b4011ce817b0baa089f4576ffb4))
+* restore the docblock of InertiaRequestListener::collectSharedProps ([85bee95](https://github.com/middag-io/middag-php-framework/commit/85bee95e7df428f341364302d7188bf470a4d598))
+* the fallback logger channel is app, not a framework name ([2db4673](https://github.com/middag-io/middag-php-framework/commit/2db46737d3d24e31592bb9e732125e77773bd7c7))
+
+
+### Documentation
+
+* drop the release-candidate baseline from the persistence contract heading ([3dd4d96](https://github.com/middag-io/middag-php-framework/commit/3dd4d96b4caab765635d276e4a8005d7521ff255))
+* FW-015 open literals state the 2026-12-06 decision ([d7c0092](https://github.com/middag-io/middag-php-framework/commit/d7c00924054234229470c17acbc4e58deef2fec4))
+* list every API change of this release in the consumer breaks ([1622ba3](https://github.com/middag-io/middag-php-framework/commit/1622ba3fb19431e29625830057b118ee47ab507f))
+* list the persistence contract changes for host adapters ([2a46c56](https://github.com/middag-io/middag-php-framework/commit/2a46c56b788af415656cc92e55567dd0df29f2f1))
+* remove 1.x, release-candidate and customer-specific notes ([7b98058](https://github.com/middag-io/middag-php-framework/commit/7b980581d40c2faadbd2010eef3b4f0364f0de5d))
+* state the dependency policy in the security policy ([ca04c00](https://github.com/middag-io/middag-php-framework/commit/ca04c005f11b107b0dbbfebfb07b757c507f7ed3))
+* the Laravel-name rule and the Coming from Laravel page, audited per API ([1acb2f5](https://github.com/middag-io/middag-php-framework/commit/1acb2f5e883aef5f39de0790a67debb71635a287))
+* the README calls the QueryBuilder mutable, as the code is ([3e4ad06](https://github.com/middag-io/middag-php-framework/commit/3e4ad06c609cdc885d9f40f2f9822c5ab575fa5c))
+
 ## [2.0.0-rc.11](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.10...v2.0.0-rc.11) (2026-12-06)
 
 
