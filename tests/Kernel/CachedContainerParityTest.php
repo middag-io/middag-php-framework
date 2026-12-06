@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel;
 
+use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\SessionTarget;
@@ -32,6 +33,7 @@ use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\LoudGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedFacade;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -263,6 +265,53 @@ final class CachedContainerParityTest extends TestCase
     }
 
     #[Test]
+    public function twoBootstrapClassesOfTheSamePlatformSharingACacheDirectoryNeverShareADump(): void
+    {
+        $directory = $this->cacheDirectory();
+        $first = new CountingBootstrap();
+        $second = new SamePlatformBootstrap();
+
+        self::assertSame($first->platform(), $second->platform());
+
+        $a = (new ContainerFactory(cacheDirectory: $directory))->build($first);
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+        $b = (new ContainerFactory(cacheDirectory: $directory))->build($second);
+
+        self::assertSame(1, $second->configured, 'the second bootstrap class compiles its own container');
+        self::assertNotSame($a::class, $b::class);
+        self::assertTrue($b->has(SamePlatformBootstrap::ENTRY));
+        self::assertFalse($a->has(SamePlatformBootstrap::ENTRY));
+
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+        (new Filesystem())->remove($directory);
+    }
+
+    #[Test]
+    public function aDumpMadeWithoutAFacadeBaseIsNotReusedByABuildWithOne(): void
+    {
+        $directory = $this->cacheDirectory();
+        $bootstrap = new CountingBootstrap();
+
+        (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap);
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+
+        try {
+            (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, facadeBase: SlottedFacade::class);
+            self::fail('the warm boot with a facade base compiles and refuses the default slot');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('[' . HookFacade::class . '] on the default slot', $logicException->getMessage());
+        } finally {
+            SlottedFacade::setFacadeContainer(null);
+            (new Filesystem())->remove($directory);
+        }
+
+        self::assertSame(2, $bootstrap->configured, 'the build with a facade base compiled its own container');
+    }
+
+    #[Test]
     public function kernelDebugFollowsTheFactoryDebugFlagWhenTheBootstrapDoesNotSetIt(): void
     {
         $debug = (new ContainerFactory(debug: true))->build(new OtherCountingBootstrap());
@@ -291,14 +340,10 @@ final class CachedContainerParityTest extends TestCase
                 AbstractFacade::setFacadeContainer(null);
                 Model::unsetEventDispatcher();
 
-                // Date the dump before the bootstrap file, as an edit of the bootstrap would.
-                foreach (glob($directory . '/*.meta') ?: [] as $meta) {
-                    touch($meta, $mtime - 10);
-                }
-
-                foreach (glob($directory . '/*.php') ?: [] as $dumped) {
-                    touch($dumped, $mtime - 10);
-                }
+                // Date the bootstrap file after the dump, as an edit of it would; the dump stays untouched.
+                // The checkout mtime may be far in the past, so date it from now, not from the old mtime.
+                touch($file, max($mtime, time()) + 100);
+                clearstatcache(true, $file);
 
                 $again = (new ContainerFactory(cacheDirectory: $directory, debug: $debug))->build($bootstrap);
 
@@ -310,6 +355,8 @@ final class CachedContainerParityTest extends TestCase
                     self::assertSame($first::class, $again::class);
                 }
             } finally {
+                touch($file, $mtime);
+                clearstatcache(true, $file);
                 AbstractFacade::setFacadeContainer(null);
                 Model::unsetEventDispatcher();
                 (new Filesystem())->remove($directory);
@@ -462,6 +509,46 @@ final class OtherCountingBootstrap implements BootstrapInterface
     public function platform(): string
     {
         return 'other';
+    }
+
+    public function getProjectRoot(): string
+    {
+        return '';
+    }
+
+    /** @return array<string, mixed> */
+    public function getOptions(): array
+    {
+        return [];
+    }
+}
+
+/**
+ * A third bootstrap of the parity tests: the platform of {@see CountingBootstrap}, another class.
+ *
+ * @internal
+ */
+final class SamePlatformBootstrap implements BootstrapInterface
+{
+    public const string ENTRY = 'same.platform.entry';
+
+    public int $configured = 0;
+
+    public function configure(ContainerBuilder $builder): void
+    {
+        ++$this->configured;
+        $builder->register(self::ENTRY, stdClass::class)->setPublic(true);
+        $builder->register(RouteCollection::class, RouteCollection::class)
+            ->setFactory([PrivateByDefaultTest::class, 'routes']);
+        $builder->register(RequestContext::class, RequestContext::class);
+        $builder->register(HookManagerInterface::class, HookManager::class);
+        $builder->setAlias(AuthenticatorInterface::class, AnonymousAuthenticator::class);
+        HttpKernelFactory::registerSession($builder, SessionTarget::Standalone, ['mock_storage' => true]);
+    }
+
+    public function platform(): string
+    {
+        return 'standalone';
     }
 
     public function getProjectRoot(): string

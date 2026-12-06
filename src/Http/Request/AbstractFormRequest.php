@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\FormRequestInterface;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use ReflectionMethod;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
@@ -92,6 +93,8 @@ abstract class AbstractFormRequest implements FormRequestInterface
 
     private ?TranslatorInterface $translator = null;
 
+    private ?ViolationKeyMap $keyMap = null;
+
     /** @var array<string, mixed> */
     private array $validatedData = [];
 
@@ -130,7 +133,7 @@ abstract class AbstractFormRequest implements FormRequestInterface
         )));
 
         if (count($violations) > 0) {
-            throw new MiddagValidationException('Validation failed', (new ValidationErrorBag(translator: $this->translator))->fromViolations($violations));
+            throw new MiddagValidationException('Validation failed', (new ValidationErrorBag($this->keyMap ?? throw new LogicException(sprintf('Form request "%s" has no key map: call useValidator() first.', static::class)), $this->translator))->fromViolations($violations));
         }
 
         $this->branches = $tracker;
@@ -182,12 +185,14 @@ abstract class AbstractFormRequest implements FormRequestInterface
      * Use the container's validator (attribute mapping, service constraint
      * validators, the bound translator). `FormRequestValueResolver` calls it
      * before `validate()`; `validate()` refuses to run without it. The
-     * translator, when given, renders an error message whose private values
-     * were taken out in the request's locale.
+     * key map is the container's ({@see ViolationKeyMap}, a host may bind its
+     * own). The translator, when given, renders an error message whose private
+     * values were taken out in the request's locale.
      */
-    public function useValidator(ValidatorInterface $validator, ?TranslatorInterface $translator = null): void
+    public function useValidator(ValidatorInterface $validator, ViolationKeyMap $keyMap, ?TranslatorInterface $translator = null): void
     {
         $this->validator = $validator;
+        $this->keyMap = $keyMap;
         $this->translator = $translator;
     }
 

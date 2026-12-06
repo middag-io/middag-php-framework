@@ -1,0 +1,285 @@
+# Standalone application
+
+A product that runs without Moodle or WordPress is composed by one class, `Middag\Framework\Runtime\StandaloneApp` (FW-025). This page builds one end to end: a page, login, a form that posts, a module, the console, a queue, and the settings for production. The complete example application of this guide lives in [`tests/Fixtures/App`](../tests/Fixtures/App), and the test suite serves it over PHP's built-in server.
+
+## 1. Install
+
+```bash
+composer require "middag-io/framework:^2.0@RC"
+```
+
+The project needs a `composer.json` that maps `src/` (discovery reads the namespace from it), and a writable `var/` directory for the compiled container and the cache pools:
+
+```json
+{
+    "minimum-stability": "rc",
+    "prefer-stable": true,
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    }
+}
+```
+
+```text
+my-app/
+├── bin/console
+├── composer.json
+├── config/services.php     optional: explicit definitions, they win over discovery
+├── public/index.php
+├── src/                    every class becomes an autowired service
+└── var/                    compiled container and cache pools, not committed
+```
+
+## 2. The entry script
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Runtime\NoAuthenticator;
+use Middag\Framework\Runtime\StandaloneApp;
+use Symfony\Component\HttpFoundation\Request;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+StandaloneApp::create(
+    projectDir: dirname(__DIR__),
+    debug: true,
+    authenticator: NoAuthenticator::None,
+    accessDefault: AccessDefault::Public,
+)->run(Request::createFromGlobals());
+```
+
+`debug`, `authenticator` and `accessDefault` have no default: a call without one of them does not run. The options are typed named parameters, so a misspelled option is a PHP error at the call, never a guarantee that silently turns off. The entry script is the only place that reads the PHP globals.
+
+A controller is any class under `src/` with Symfony's `#[Route]`:
+
+```php
+namespace App;
+
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
+final class HelloController
+{
+    #[Route('/', name: 'hello', methods: ['GET'])]
+    public function __invoke(): Response
+    {
+        return new Response('Hello, world!');
+    }
+}
+```
+
+```bash
+php -S 127.0.0.1:8000 public/index.php
+```
+
+Discovery registers every class of `src/` as an autowired service (except `Entity`, `Dto` and `Domain/Model` directories), the controller gets its tags from `#[Route]`, and the routes come from those controller services. Nothing scans a route directory.
+
+## 3. What every response already has
+
+Without a line of configuration:
+
+- a session (`MIDDAGSESSID`, always `HttpOnly`, `SameSite=Lax`, `Secure` when the request is secure);
+- CSRF on every unsafe method (POST, PUT, PATCH, DELETE): a request without a valid token is a 403 with `csrf_token_mismatch`, with or without login;
+- `X-Content-Type-Options: nosniff`, `Content-Security-Policy: frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy`, plus HSTS on a secure request outside debug;
+- a rate limit of 120 requests per minute per client IP, answered with 429 and `Retry-After`;
+- an error page with no detail outside debug, in the framework's error envelope.
+
+## 4. Forms that post
+
+Every response carries the `XSRF-TOKEN` cookie, which is not `HttpOnly` so the front end can read it. Send its value back in the `X-XSRF-TOKEN` header, or as the `_token` field of a form. A token from another origin is refused even when it is valid.
+
+## 5. Login
+
+Pass an authenticator and `AccessDefault::RequireLogin`. Every route without `#[Auth]` then requires login (a browser is redirected to the authenticator's `loginPath()`, an API call gets a 401); a public route says so with `#[Auth(login: false)]`. The pair `Public` with an authenticator fails, so nothing opens by omission.
+
+```php
+StandaloneApp::create(
+    projectDir: dirname(__DIR__),
+    debug: true,
+    authenticator: new App\Security\TokenAuthenticator(),
+    accessDefault: AccessDefault::RequireLogin,
+);
+```
+
+```php
+#[Route('/login', name: 'login', methods: ['GET', 'POST'])]
+#[Auth(login: false)]
+public function login(): Response { /* ... */ }
+
+#[Route('/reports', name: 'reports')]
+#[Auth(capabilities: ['reports.view'])]
+public function reports(): Response { /* ... */ }
+```
+
+The authenticator implements `Middag\Framework\Http\Contract\AuthenticatorInterface`. Pass an instance, or pass a class and let the composition build it as a service. The framework's session authenticator needs the composition's own session and CSRF token storage, so it is always passed as a class:
+
+```php
+use Middag\Framework\Http\Auth\SessionAuthenticator;
+
+StandaloneApp::create(
+    projectDir: dirname(__DIR__),
+    debug: true,
+    authenticator: SessionAuthenticator::class,
+    accessDefault: AccessDefault::RequireLogin,
+);
+```
+
+```php
+#[Route('/login', name: 'login_check', methods: ['POST'])]
+#[Auth(login: false)]
+public function check(Request $request, AuthenticatorInterface $authenticator, Users $users): Response
+{
+    $user = $users->verify($request->request->getString('email'), $request->request->getString('password'))
+        ?? throw new AccessDeniedHttpException();
+    $authenticator->login($user->id);   // migrates the session and rotates the CSRF token
+
+    return new RedirectResponse('/');
+}
+```
+
+The application checks the credentials; `login()` only records the id. After it, a token read before the login no longer validates: the response carries a fresh `XSRF-TOKEN` cookie. With one, the composition also binds the session capability checker, which reads the capabilities the authenticator stores for the user. Without one (`NoAuthenticator::None`), a route that declares `#[Auth]` or a capability makes the boot fail, naming the class and the action.
+
+## 6. Modules
+
+A module groups controllers, services, hooks, a container extension and compiler passes, like a Symfony bundle. List the classes in `modules`; nothing scans for modules.
+
+```php
+use Middag\Framework\Kernel\Module\AbstractModule;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
+
+final class ReportsModule extends AbstractModule
+{
+    protected const MODULE_IDNUMBER = 'reports';
+
+    protected const REQUIRES = ['accounts'];
+
+    protected const HOOKS = [ReportsHooks::class];
+
+    public function getContainerExtension(): ?ExtensionInterface
+    {
+        return new ReportsExtension();
+    }
+
+    public function build(ContainerBuilder $container): void
+    {
+        $container->addCompilerPass(new ReportsPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 50);
+    }
+}
+```
+
+```php
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Contract\HookRegisterInterface;
+
+final class ReportsHooks implements HookRegisterInterface
+{
+    public function __construct(private readonly ReportIndex $index) {}
+
+    public function register(HookManagerInterface $hooks): void
+    {
+        $hooks->addAction('accounts.user_deleted', $this->index->forgetUser(...));
+    }
+}
+```
+
+```php
+StandaloneApp::create(/* ... */, modules: [AccountsModule::class, ReportsModule::class]);
+```
+
+The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails to boot stops the application. Hooks are the hook registers a module lists in `protected const HOOKS`; each runs once per boot and receives the hook manager, and a module never runs a register it does not list. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
+
+## 7. The console
+
+```php
+#!/usr/bin/env php
+<?php
+// bin/console
+
+declare(strict_types=1);
+
+use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Runtime\NoAuthenticator;
+use Middag\Framework\Runtime\StandaloneApp;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+exit(StandaloneApp::create(
+    projectDir: dirname(__DIR__),
+    debug: false,
+    authenticator: NoAuthenticator::None,
+    accessDefault: AccessDefault::Public,
+    trustedHosts: ['^localhost$'],
+)->console()->run());
+```
+
+The console lists Symfony's own Messenger and Scheduler commands (`messenger:consume`, `messenger:failed:show`, `messenger:failed:retry`, `messenger:failed:remove`, `messenger:setup-transports`, `messenger:stats`, `messenger:stop-workers`, `debug:scheduler`), the framework's commands, and any class with `#[AsCommand]` under `src/` or in a module. Build the console with the same options as the web entry, so both read one container.
+
+## 8. A queue
+
+Messages go where `#[AsMessage(transport:)]` says; a message with no transport is handled in the request. A durable queue uses the database:
+
+```php
+StandaloneApp::create(
+    /* ... */
+    databaseUrl: 'pdo-sqlite:///' . dirname(__DIR__) . '/var/app.sqlite',
+    transports: ['async' => 'doctrine://default?table_name=queue', 'failed' => 'doctrine://default?queue_name=failed'],
+    failureTransport: 'failed',
+);
+```
+
+It needs `doctrine/dbal` and `symfony/doctrine-messenger`. The queue table and the domain tables share the one connection, which the framework's `ConnectionAdapterInterface` also uses. Create the tables with `bin/console messenger:setup-transports`, then run the worker:
+
+```bash
+bin/console messenger:consume async
+```
+
+A durable transport needs a `failureTransport`, and `in-memory://` is refused in `prod` because it loses every message at the end of the process. Retry and the failure transport are Symfony's.
+
+## 9. Production
+
+```php
+StandaloneApp::create(
+    projectDir: dirname(__DIR__),
+    debug: false,
+    authenticator: new App\Security\TokenAuthenticator(),
+    accessDefault: AccessDefault::RequireLogin,
+    trustedHosts: ['^app\.example\.com$'],
+    trustedProxies: ['10.0.0.0/8'],
+    mailerDsn: getenv('MAILER_DSN') ?: 'null://null',
+    logger: $monolog,
+)->run(Request::createFromGlobals());
+```
+
+- `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
+- `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
+- The injected logger is wrapped in the redacting logger: a `password`, a `token` or another secret in a record's context or message never reaches it.
+- The compiled container is dumped under `var/cache/prod/container/`. Clear `var/cache/prod` on every deploy; any change of an option already selects a new dump.
+- `rateLimit: new RateLimitPolicy(limit: 600)` changes the limit, `rateLimit: null` turns it off.
+
+## 10. Testing the application
+
+Build the application with `environment: 'test'` and call `handle()` and `terminate()`: the session is the in-memory mock storage there, and the application cache is an array. Outside `test`, a request handled on the CLI is refused, because one session would be shared by every request of the process.
+
+```php
+$app = StandaloneApp::create(
+    projectDir: __DIR__ . '/..',
+    debug: true,
+    authenticator: NoAuthenticator::None,
+    accessDefault: AccessDefault::Public,
+    environment: 'test',
+);
+
+$request = Request::create('/');
+$response = $app->handle($request);
+$app->terminate($request, $response);
+```
+
+The rules of every option, the fixed order of the listeners and what the composition leaves out are in [API-STABILITY.md, Standalone composition](../API-STABILITY.md#standalone-composition).

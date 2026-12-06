@@ -59,7 +59,7 @@ final class InertiaRequestListenerTest extends TestCase
     public function theMainRequestWritesEverything(): void
     {
         $seen = [];
-        $kernel = InertiaKernel::build($this->configuration(), [
+        $kernel = $this->kernel([
             '/page' => static function () use (&$seen): Response {
                 $seen = [
                     'version' => InertiaVersionManager::getVersion(),
@@ -85,11 +85,42 @@ final class InertiaRequestListenerTest extends TestCase
     }
 
     #[Test]
+    public function everyClosureReceivesTheCurrentRequest(): void
+    {
+        $seen = [];
+        $configuration = new InertiaConfiguration(
+            urlGenerator: static function (string $route, array $parameters, Request $request) use (&$seen): string {
+                $seen['url'] = $request->getPathInfo();
+
+                return '/' . $route;
+            },
+            htmlBootstrap: static function (array $page, string $json, string $attribute, Request $request) use (&$seen): Response {
+                $seen['bootstrap'] = $request->getPathInfo();
+
+                return new Response($json);
+            },
+        );
+        $kernel = InertiaKernel::build($configuration, [
+            '/page' => static function (): InertiaResponse {
+                InertiaAdapter::redirect('dashboard');
+
+                return InertiaFactory::render('Page');
+            },
+        ], sharedProps: ['app.path_props' => ['path' => static fn (Request $request): string => $request->getPathInfo()]]);
+
+        $response = $kernel->handle(Request::create('/page'));
+
+        self::assertSame('/page', $seen['url'] ?? null);
+        self::assertSame('/page', $seen['bootstrap'] ?? null);
+        self::assertStringContainsString('"path":"/page"', (string) $response->getContent());
+    }
+
+    #[Test]
     public function aSubRequestWritesNothing(): void
     {
         InertiaFactory::setAppId('serving');
         InertiaManager::share('identity', 'serving-user');
-        $kernel = InertiaKernel::build($this->configuration(), ['/fragment' => static fn (): Response => new Response('ok')]);
+        $kernel = $this->kernel(['/fragment' => static fn (): Response => new Response('ok')]);
 
         $kernel->handle(Request::create('/fragment'), HttpKernelInterface::SUB_REQUEST);
 
@@ -135,7 +166,7 @@ final class InertiaRequestListenerTest extends TestCase
     #[Test]
     public function itRunsBeforeEveryListenerThatCanAnswer(): void
     {
-        $kernel = InertiaKernel::build($this->configuration());
+        $kernel = $this->kernel();
         $dispatcher = $kernel->harness->container->get('event_dispatcher');
         self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
 
@@ -165,7 +196,7 @@ final class InertiaRequestListenerTest extends TestCase
     public function theFlashSharedAfterTheListenerSurvives(): void
     {
         $shared = [];
-        $kernel = InertiaKernel::build($this->configuration(), [
+        $kernel = $this->kernel([
             '/page' => static function () use (&$shared): Response {
                 $shared = InertiaManager::getShared();
 
@@ -185,7 +216,7 @@ final class InertiaRequestListenerTest extends TestCase
     #[Test]
     public function theMainRequestPageIsBuiltFromTheReturnedInertiaResponse(): void
     {
-        $kernel = InertiaKernel::build($this->configuration(), [
+        $kernel = $this->kernel([
             '/page' => static fn (): InertiaResponse => InertiaFactory::render('Dashboard', ['n' => 1]),
         ]);
 
@@ -213,6 +244,16 @@ final class InertiaRequestListenerTest extends TestCase
         self::assertFalse($kernel->listener()->hasRecorded());
     }
 
+    /**
+     * Product A: its configuration and one provider of the shared prop `identity`.
+     *
+     * @param array<string, Closure> $routes
+     */
+    private function kernel(array $routes = [], ?Closure $configure = null): InertiaKernel
+    {
+        return InertiaKernel::build($this->configuration(), $routes, $configure, ['app.identity_props' => ['identity' => 'alice']]);
+    }
+
     private function configuration(): InertiaConfiguration
     {
         return new InertiaConfiguration(
@@ -220,7 +261,6 @@ final class InertiaRequestListenerTest extends TestCase
             urlGenerator: static fn (string $route): string => '/a/' . $route,
             htmlBootstrap: static fn (array $page): Response => new Response('<div id="product-a"></div>'),
             appId: 'product-a',
-            sharedProps: ['identity' => static fn (): string => 'alice'],
         );
     }
 

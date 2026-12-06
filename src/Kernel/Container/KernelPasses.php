@@ -14,6 +14,7 @@ namespace Middag\Framework\Kernel\Container;
 
 use Middag\Framework\Bus\DependencyInjection\MessageRoutingPass;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\ProfilingMiddlewarePass;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
@@ -22,6 +23,7 @@ use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Psr\Log\LoggerInterface;
@@ -60,8 +62,9 @@ final class KernelPasses
     /**
      * Ids that host code reads by id and that may be Symfony aliases, which
      * carry no `middag.host_entry` tag: the HTTP kernel entry, the request
-     * stack, the validator service and the host's PSR-3 logger. A listed id
-     * the builder does not register stays absent.
+     * stack, the validator service, the host's PSR-3 logger, and the hook
+     * locator and hook manager that module boot reads. A listed id the builder
+     * does not register stays absent.
      *
      * @var list<string>
      */
@@ -71,6 +74,7 @@ final class KernelPasses
         RequestSerializerDefinitions::VALIDATOR_ID,
         LoggerInterface::class,
         self::HOOK_REGISTER_LOCATOR,
+        HookManagerInterface::class,
     ];
 
     /**
@@ -164,6 +168,7 @@ final class KernelPasses
     private static function registerMessengerPasses(ContainerBuilder $container): void
     {
         $container->addCompilerPass(new MessageRoutingPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, MessageRoutingPass::PRIORITY);
+        $container->addCompilerPass(new ProfilingMiddlewarePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, ProfilingMiddlewarePass::PRIORITY);
         RecurringCommandPass::register($container);
         $container->addCompilerPass(new AddScheduleMessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $container->addCompilerPass(new MessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);

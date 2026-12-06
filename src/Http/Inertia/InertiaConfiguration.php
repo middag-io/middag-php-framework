@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Inertia;
 
 use Closure;
-use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -26,22 +26,26 @@ use Symfony\Component\HttpFoundation\Response;
  * another product that wrote before it in the same process.
  *
  * Either the version or the bundle path decides the asset version; with both
- * null it is `"dev"`. The shared props are closures, resolved when a page is
- * built.
+ * null it is `"dev"`.
+ *
+ * The shared props are not part of this value: each one comes from a service
+ * that implements {@see SharedPropsProviderInterface}. The two closures here
+ * are the product's adapters to its host (how a route name becomes a URL, how
+ * the first-visit HTML is rendered): they are settings of the protocol, read
+ * by the adapter and the factory, not props of the page.
+ *
+ * Both closures receive the current request, the main request the listener
+ * serves, as their last argument: `urlGenerator($route, $parameters, $request)`
+ * and `htmlBootstrap($page, $json, $attribute, $request)`. A closure reads a
+ * service through its own `use` list, never through the container.
  *
  * @api
  */
 final readonly class InertiaConfiguration
 {
-    /** @var array<string, Closure(): mixed> */
-    public array $sharedProps;
-
     /**
-     * @param null|Closure(string, array<string, mixed>): string           $urlGenerator
-     * @param null|Closure(array<string, mixed>, string, string): Response $htmlBootstrap
-     * @param array<array-key, mixed>                                      $sharedProps   a closure per prop name
-     *
-     * @throws InvalidArgumentException when a shared prop is not a closure or has an empty key
+     * @param null|Closure(string, array<string, mixed>, Request): string           $urlGenerator
+     * @param null|Closure(array<string, mixed>, string, string, Request): Response $htmlBootstrap
      */
     public function __construct(
         public ?string $version = null,
@@ -49,18 +53,5 @@ final readonly class InertiaConfiguration
         public ?Closure $urlGenerator = null,
         public ?Closure $htmlBootstrap = null,
         public string $appId = 'app',
-        array $sharedProps = [],
-    ) {
-        $props = [];
-
-        foreach ($sharedProps as $key => $value) {
-            if (!is_string($key) || '' === $key || !$value instanceof Closure) {
-                throw new InvalidArgumentException('An Inertia shared prop needs a non-empty string key and a Closure value.');
-            }
-
-            $props[$key] = $value;
-        }
-
-        $this->sharedProps = $props;
-    }
+    ) {}
 }

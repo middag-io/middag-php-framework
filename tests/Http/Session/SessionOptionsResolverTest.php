@@ -88,6 +88,18 @@ final class SessionOptionsResolverTest extends TestCase
     }
 
     #[Test]
+    public function aForcedSecureKeepsNoneOnANonSecureRequest(): void
+    {
+        $resolver = new SessionOptionsResolver();
+        $options = $resolver->resolve(['cookie_samesite' => 'None', 'cookie_secure' => '1'], false, true);
+
+        $this->assertSame('none', $options['cookie_samesite'], 'the cookie is secure, as the XSRF-TOKEN cookie is');
+        $this->assertSame(1, $options['cookie_secure']);
+        $this->assertSame('lax', $resolver->resolve(['cookie_samesite' => 'None', 'cookie_secure' => '1'], false)['cookie_samesite'], 'none still needs the option');
+        $this->assertSame('lax', $resolver->resolve(['cookie_samesite' => 'None', 'cookie_secure' => '0'], false, true)['cookie_samesite'], 'none still needs a secure cookie');
+    }
+
+    #[Test]
     public function secureFollowsTheRequestOrAnIniThatIsAlreadyOn(): void
     {
         $resolver = new SessionOptionsResolver();

@@ -39,6 +39,7 @@ use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaRequestListener;
 use Middag\Framework\Http\Inertia\InertiaSharedPropsResetter;
+use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
 use Middag\Framework\Http\Routing\ActionAttributeReader;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Middag\Framework\Http\Routing\RequestContextHolder;
@@ -51,6 +52,7 @@ use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Http\Session\FlashShareListener;
 use Middag\Framework\Http\Session\HostSessionStorage;
+use Middag\Framework\Http\Session\MockSessionCookieListener;
 use Middag\Framework\Http\Session\RequestSessionListener;
 use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionCacheControlListener;
@@ -66,11 +68,13 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
+use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -266,6 +270,11 @@ final readonly class HttpKernelFactory
         self::registerInertiaEntry($container);
         self::registerConsole($container);
 
+        // An Inertia shared props provider reaches the request listener through
+        // the tagged iterator of this tag, ordered by its priority attribute.
+        $container->registerForAutoconfiguration(SharedPropsProviderInterface::class)
+            ->addTag(SharedPropsProviderInterface::TAG);
+
         // A route middleware is found through the locator of this tag.
         $container->registerForAutoconfiguration(RouteMiddlewareInterface::class)
             ->addTag(RouteMiddlewareLocatorPass::TAG);
@@ -391,6 +400,12 @@ final readonly class HttpKernelFactory
             self::listener($container, 'middag.listener.save_session', SaveSessionListener::class, [new Reference(self::SESSION_ID)]);
         }
 
+        // The mock storage sends no cookie: carry its id as Symfony's session
+        // listener does, so a test client sees the previous session.
+        if (true === ($options['mock_storage'] ?? false) || 'test' === $environment) {
+            self::listener($container, 'middag.listener.mock_session_cookie', MockSessionCookieListener::class, [new Reference(self::SESSION_ID)]);
+        }
+
         // The gate: a session is bound, and the verifier port decides the token.
         $container->setParameter(self::SESSION_BOUND_PARAMETER, true);
 
@@ -420,6 +435,20 @@ final readonly class HttpKernelFactory
     }
 
     /**
+     * The one {@see ViolationKeyMap} of the container: private, registered only
+     * when the host has not bound the id (a definition or an alias) already. A
+     * host that binds its own after this call replaces it the same way.
+     *
+     * @internal shared by the HTTP and form defaults
+     */
+    public static function registerViolationKeyMap(ContainerBuilder $container): void
+    {
+        if (!$container->has(ViolationKeyMap::class)) {
+            $container->register(ViolationKeyMap::class, ViolationKeyMap::class);
+        }
+    }
+
+    /**
      * The services the kernel reads that a host may have bound already.
      */
     private static function registerCollaborators(ContainerBuilder $container): void
@@ -434,7 +463,7 @@ final readonly class HttpKernelFactory
 
         if (!$container->has(ExceptionRendererInterface::class)) {
             $container->register(ExceptionRendererInterface::class, DefaultExceptionRenderer::class)
-                ->setArguments(['%kernel.debug%']);
+                ->setArguments(['%kernel.debug%', new Reference(ValidationErrorSerializer::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE), new Reference(ViolationKeyMap::class)]);
         }
 
         if (!$container->has(ResponseEmitterInterface::class)) {
@@ -564,6 +593,7 @@ final readonly class HttpKernelFactory
             new Reference(RequestContext::class),
             new Reference(ControllerLocatorPass::LOCATOR_ID),
             '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
+            new Reference(CorsListener::GLOBAL_POLICY_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
         if (!$container->hasParameter('middag.auth_challenge')) {
             $container->setParameter('middag.auth_challenge', 'Session');
@@ -590,6 +620,7 @@ final readonly class HttpKernelFactory
             new Reference(self::REQUEST_STACK_ID),
             new Reference(InertiaConfiguration::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
             new ServiceClosureArgument(new Reference(self::INERTIA_RESETTER_ID)),
+            new TaggedIteratorArgument(SharedPropsProviderInterface::TAG, needsIndexes: true),
         ]);
         $container->register(self::INERTIA_RESETTER_ID, InertiaSharedPropsResetter::class)
             ->setArguments([new Reference(self::INERTIA_REQUEST_LISTENER_ID)])
@@ -615,7 +646,10 @@ final readonly class HttpKernelFactory
 
         // The bag renders a masked message through the bound translator, as the
         // form engine does, so the 422 and the flash keep the locale.
+        // The key map is a private service a host swaps by id or alias.
+        self::registerViolationKeyMap($container);
         $container->register(ValidationErrorBag::class, ValidationErrorBag::class)
+            ->setArgument('$keyMap', new Reference(ViolationKeyMap::class))
             ->setArgument('$translator', new Reference(TranslatorInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
 
         // A subscriber: it declares its own event and priority.

@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http\Resolver;
 
 use Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver;
 use Middag\Framework\Http\Contract\FormRequestInterface;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -31,7 +32,7 @@ final class FormRequestResolverTest extends TestCase
     #[Test]
     public function supportsReturnsTrueForFormRequestSubclass(): void
     {
-        $resolver = new FormRequestValueResolver(new ServiceLocator([FakeFormRequest::class => static fn (): FakeFormRequest => new FakeFormRequest()]));
+        $resolver = new FormRequestValueResolver(new ServiceLocator([FakeFormRequest::class => static fn (): FakeFormRequest => new FakeFormRequest()]), new ViolationKeyMap());
 
         // A resolver "supports" an argument by yielding a value for it.
         $this->assertCount(1, $resolver->resolve(Request::create('/'), $this->argument('request', FakeFormRequest::class)));
@@ -40,7 +41,7 @@ final class FormRequestResolverTest extends TestCase
     #[Test]
     public function supportsReturnsFalseForNonFormRequestType(): void
     {
-        $resolver = new FormRequestValueResolver(new ServiceLocator([]));
+        $resolver = new FormRequestValueResolver(new ServiceLocator([]), new ViolationKeyMap());
 
         $this->assertSame([], $resolver->resolve(Request::create('/'), $this->argument('plain', 'string')));
     }
@@ -50,7 +51,7 @@ final class FormRequestResolverTest extends TestCase
     {
         $instance = new FakeFormRequest();
         $request = Request::create('/');
-        $resolver = new FormRequestValueResolver(new ServiceLocator([FakeFormRequest::class => static fn (): FakeFormRequest => $instance]));
+        $resolver = new FormRequestValueResolver(new ServiceLocator([FakeFormRequest::class => static fn (): FakeFormRequest => $instance]), new ViolationKeyMap());
 
         $result = $resolver->resolve($request, $this->argument('request', FakeFormRequest::class));
 
@@ -62,7 +63,7 @@ final class FormRequestResolverTest extends TestCase
     #[Test]
     public function resolveDoesNotFallBackToNewWhenUnbound(): void
     {
-        $resolver = new FormRequestValueResolver(new ServiceLocator([]));
+        $resolver = new FormRequestValueResolver(new ServiceLocator([]), new ViolationKeyMap());
 
         $this->expectException(NearMissValueResolverException::class);
         $this->expectExceptionMessage(FakeFormRequest::class);

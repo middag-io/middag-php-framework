@@ -12,28 +12,37 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Module;
 
+use LogicException;
 use Middag\Framework\Kernel\Container\KernelPasses;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Psr\Container\ContainerInterface;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use ReflectionClass;
-use SplFileInfo;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
+use Symfony\Contracts\Service\ServiceProviderInterface;
 
 /**
  * Minimal base class for framework modules.
  *
- * Provides lifecycle defaults (register, boot) and filesystem-based
- * auto-discovery of controllers and hooks.
+ * A module composes on the product's `ContainerBuilder`, as a Symfony bundle
+ * does (FW-022, Product composition): before the compile the module loader
+ * registers {@see self::getContainerExtension()}, loads it with no
+ * configuration and calls {@see self::build()}; after the compile it calls
+ * {@see self::register()} and {@see self::boot()}.
+ *
+ * A module does not scan its directory. Its classes become services through
+ * the one discovery of the composition ({@see self::getPath()} names the
+ * directory), its routes come from the controllers that discovery tags, and
+ * its hooks are the hook registers it lists in {@see self::HOOKS}, services
+ * tagged `middag.hook_register`, which {@see self::registerHooks()} runs at
+ * boot.
  *
  * Defaults: getName() and getLabel() both return MODULE_IDNUMBER; getVersion()
  * returns VERSION ('1.0.0'); getDependencies() returns REQUIRES; isAvailable()
- * delegates to isEnabled() (true); boot() runs registerControllers() then
- * registerHooks(). Override the constants and methods as needed.
- *
- * Richer distribution-flavored module bases may extend this in a consumer
- * package. Platform adapters (Moodle, WordPress) extend their own AbstractModule.
+ * delegates to isEnabled() (true); boot() runs registerHooks(). Override the
+ * constants and methods as needed.
  *
  * @api
  */
@@ -48,7 +57,16 @@ abstract class AbstractModule implements ModuleInterface
     /** Human-readable version string. */
     protected const VERSION = '1.0.0';
 
+    /**
+     * The hook registers of this module, run by {@see self::registerHooks()}.
+     *
+     * @var list<class-string<HookRegisterInterface>>
+     */
+    protected const HOOKS = [];
+
     protected ?ContainerInterface $container = null;
+
+    private bool $hooksRegistered = false;
 
     public function getName(): string
     {
@@ -71,6 +89,33 @@ abstract class AbstractModule implements ModuleInterface
         return static::REQUIRES;
     }
 
+    /**
+     * The container extension of the module, as `Bundle::getContainerExtension()`:
+     * registered and loaded with no configuration before the compile. Null by default.
+     */
+    public function getContainerExtension(): ?ExtensionInterface
+    {
+        return null;
+    }
+
+    /**
+     * Add compiler passes and autoconfiguration to the product's builder, as
+     * `Bundle::build()`. A pass that tags services for a framework pass uses a
+     * priority from 11 to 99 in `TYPE_BEFORE_OPTIMIZATION` (FW-022). Empty by default.
+     */
+    public function build(ContainerBuilder $container): void {}
+
+    /**
+     * The directory of the module class, the resource the composition's one
+     * discovery reads for this module, as `Bundle::getPath()`.
+     */
+    public function getPath(): string
+    {
+        $file = (new ReflectionClass(static::class))->getFileName();
+
+        return false !== $file ? \dirname($file) : '';
+    }
+
     public function register(ContainerInterface $container): void
     {
         $this->container = $container;
@@ -78,7 +123,6 @@ abstract class AbstractModule implements ModuleInterface
 
     public function boot(): void
     {
-        $this->registerControllers();
         $this->registerHooks();
     }
 
@@ -93,97 +137,45 @@ abstract class AbstractModule implements ModuleInterface
     }
 
     /**
-     * Auto-discover and register controllers via #[Route] attributes.
-     */
-    public function registerControllers(): void
-    {
-        $this->discoverClassesBySuffix('Controller');
-    }
-
-    /**
-     * Auto-discover and register hook classes.
+     * Run the hook registers this module lists in {@see self::HOOKS}, once per
+     * boot: each is read from the hook locator of the container
+     * ({@see KernelPasses::HOOK_REGISTER_LOCATOR}) and receives the container's
+     * {@see HookManagerInterface}. A register of another module never runs
+     * here, whatever its namespace. A module with no hooks reads nothing.
      *
-     * Hook services are private: on a container built with `KernelPasses`
-     * they are read from its hook locator (`middag.hook_register_locator`),
-     * never from the container by id. A container without that locator (a
-     * host's own PSR-11 container) is read directly.
+     * @throws LogicException when a listed class is not a hook register service of the container, or the container has no hook manager
      */
     public function registerHooks(): void
     {
-        $hooks = $this->discoverClassesBySuffix('Hooks');
-        $source = $this->container;
-
-        if ($source?->has(KernelPasses::HOOK_REGISTER_LOCATOR) === true) {
-            $locator = $source->get(KernelPasses::HOOK_REGISTER_LOCATOR);
-            $source = $locator instanceof ContainerInterface ? $locator : null;
+        if ($this->hooksRegistered || [] === static::HOOKS) {
+            return;
         }
 
-        foreach ($hooks as $hookClass) {
-            if ($source?->has($hookClass) === true) {
-                $hook = $source->get($hookClass);
+        $container = $this->container
+            ?? throw new LogicException(sprintf('The module %s runs its hooks before register() gave it a container.', static::class));
+        $locator = $container->has(KernelPasses::HOOK_REGISTER_LOCATOR) ? $container->get(KernelPasses::HOOK_REGISTER_LOCATOR) : null;
+        $hooks = $container->has(HookManagerInterface::class) ? $container->get(HookManagerInterface::class) : null;
 
-                if ($hook instanceof HookRegisterInterface) {
-                    $hook->register();
-                }
-            }
-        }
-    }
-
-    /**
-     * Discover PHP classes in the module's directory matching a suffix.
-     *
-     * @return string[] FQCNs of discovered classes
-     */
-    protected function discoverClassesBySuffix(string $suffix): array
-    {
-        $moduleDir = $this->getModuleDirectory();
-
-        if ($moduleDir === null || !is_dir($moduleDir)) {
-            return [];
+        if (!$hooks instanceof HookManagerInterface) {
+            throw new LogicException(sprintf('The module %s lists hook registers, but the container binds no %s.', static::class, HookManagerInterface::class));
         }
 
-        $classes = [];
-        $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($moduleDir, RecursiveDirectoryIterator::SKIP_DOTS),
-        );
+        $registers = [];
 
-        /** @var SplFileInfo $file */
-        foreach ($iterator as $file) {
-            if ($file->getExtension() !== 'php') {
-                continue;
+        foreach (static::HOOKS as $class) {
+            $register = $locator instanceof ServiceProviderInterface && $locator->has($class) ? $locator->get($class) : null;
+
+            if (!$register instanceof HookRegisterInterface) {
+                throw new LogicException(sprintf('The module %s lists the hook register %s, which is not a %s service of the container (tag "%s").', static::class, $class, HookRegisterInterface::class, KernelPasses::HOOK_REGISTER_TAG));
             }
 
-            $filename = $file->getBasename('.php');
-
-            if (!str_ends_with($filename, $suffix)) {
-                continue;
-            }
-
-            $moduleReflection = new ReflectionClass(static::class);
-            $namespace = $moduleReflection->getNamespaceName();
-            $relativePath = str_replace($moduleDir, '', $file->getPath());
-            $subNamespace = str_replace('/', '\\', trim($relativePath, '/'));
-            $fqcn = $subNamespace !== ''
-                ? $namespace . '\\' . $subNamespace . '\\' . $filename
-                : $namespace . '\\' . $filename;
-
-            if (class_exists($fqcn)) {
-                $reflection = new ReflectionClass($fqcn);
-
-                if (!$reflection->isAbstract() && !$reflection->isInterface()) {
-                    $classes[] = $fqcn;
-                }
-            }
+            $registers[] = $register;
         }
 
-        return $classes;
-    }
+        $this->hooksRegistered = true;
 
-    protected function getModuleDirectory(): ?string
-    {
-        $reflection = new ReflectionClass(static::class);
-        $fileName = $reflection->getFileName();
-
-        return $fileName !== false ? dirname($fileName) : null;
+        foreach ($registers as $register) {
+            $register->register($hooks);
+        }
     }
 }

@@ -123,7 +123,7 @@ public function loginRequired(Request $request): bool;
 public function rememberTarget(Request $request, string $localTarget): void;
 ```
 
-`RouteAccessListener` reads it on every request. When the gate grants and `loginRequired()` returns `true`, the answer is the login refusal. Whenever a browser is sent to the login, `rememberTarget()` is called instead of the framework's own target path, with `$localTarget` the local page to return to. Without a bound policy nothing changes.
+`RouteAccessListener` reads it on every request. When the gate grants and `loginRequired()` returns `true`, the answer is the login refusal. Whenever a browser is sent to the login, `rememberTarget()` is called instead of the framework's own target path, but only when that path would have saved the target (a safe method and a local page): then `$localTarget` is the local page to return to. A refusal that does not save a target, such as a `POST`, never reaches the policy. Without a bound policy nothing changes.
 
 ## The router
 

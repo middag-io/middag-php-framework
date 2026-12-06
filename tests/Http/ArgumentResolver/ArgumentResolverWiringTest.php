@@ -24,6 +24,7 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\Greeter;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -49,6 +50,8 @@ use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\ConstraintViolation;
 
 /**
  * The resolver list and its priorities are the table the framework documents,
@@ -203,6 +206,31 @@ final class ArgumentResolverWiringTest extends TestCase
             self::assertSame(0, GreeterValueResolver::$calls);
             self::assertCount(0, $ran);
         }
+    }
+
+    #[Test]
+    public function theFormRequestResolverReceivesTheContainerKeyMap(): void
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
+            $container->register(ViolationKeyMap::class, ViolationKeyMap::class)
+                ->setArguments([[NotBlank::IS_BLANK_ERROR => 'host.required']]);
+        });
+
+        $resolver = null;
+
+        foreach ($this->resolvers($harness) as $candidate) {
+            if ($candidate instanceof FormRequestValueResolver) {
+                $resolver = $candidate;
+            }
+        }
+
+        self::assertInstanceOf(FormRequestValueResolver::class, $resolver);
+
+        $keyMap = (new ReflectionProperty($resolver, 'keyMap'))->getValue($resolver);
+        self::assertInstanceOf(ViolationKeyMap::class, $keyMap);
+
+        $violation = new ConstraintViolation('blank', 'blank', [], null, 'title', '', null, NotBlank::IS_BLANK_ERROR, new NotBlank());
+        self::assertSame('validation.host.required', $keyMap->keyFor($violation));
     }
 
     /**

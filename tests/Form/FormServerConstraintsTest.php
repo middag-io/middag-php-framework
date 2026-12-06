@@ -18,6 +18,8 @@ use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Validation\ServerConstraints;
+use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FileValue;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -59,7 +61,7 @@ final class FormServerConstraintsTest extends TestCase
     #[Test]
     public function readonlyDiscardsThePostedValue(): void
     {
-        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator())) extends AbstractForm {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()))) extends AbstractForm {
             public function schema(): array
             {
                 return [
@@ -328,7 +330,7 @@ final class FormServerConstraintsTest extends TestCase
      */
     private function validate(object $field, array $values): array
     {
-        return (new FormValidator(new ConditionEvaluator(), Validation::createValidator()))->validate([$field], $values);
+        return (new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap())))->validate([$field], $values);
     }
 
     private function limit(FieldMessage $message): mixed

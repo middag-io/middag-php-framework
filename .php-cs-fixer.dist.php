@@ -19,7 +19,9 @@ $finder = Finder::create()
     ->in([
         __DIR__ . '/src',
         __DIR__ . '/tests',
-    ]);
+    ])
+    // The containers the example applications dump at test time.
+    ->notPath('#^Fixtures/[A-Za-z]+/var/#');
 
 $cacheDir = __DIR__ . '/.cache';
 if (!is_dir($cacheDir) && (!mkdir($cacheDir, 0755, true) && !is_dir($cacheDir))) {

@@ -99,6 +99,20 @@ final class XsrfCookieListenerTest extends TestCase
     }
 
     #[Test]
+    public function domainAndAForcedSecureComeFromTheOptionsOfTheSessionCookie(): void
+    {
+        $plain = Request::create('http://app.example.test/page');
+
+        $forced = $this->cookieFor($plain, 'abc', new XsrfCookieListener('/', Cookie::SAMESITE_LAX, 'example.test', true));
+        self::assertSame('example.test', $forced->getDomain());
+        self::assertTrue($forced->isSecure(), 'secure: true forces Secure on plain http');
+
+        $never = $this->cookieFor(Request::create('https://app.example.test/page'), 'abc', new XsrfCookieListener('/', Cookie::SAMESITE_LAX, null, false));
+        self::assertNull($never->getDomain());
+        self::assertFalse($never->isSecure(), 'secure: false never sets Secure');
+    }
+
+    #[Test]
     public function theValueIsUrlEncodedByTheCookie(): void
     {
         $request = Request::create('https://app.example.test/page');

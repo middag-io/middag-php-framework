@@ -46,7 +46,8 @@ final class AccessDecisionSingleSourceTest extends TestCase
     /**
      * Every file allowed to name the ports: the two contracts, the gate and its
      * callers that bind or hand the ports over, the standalone implementations
-     * and what reads the authenticator's identity, and the conformance kit.
+     * and what reads the authenticator's identity, the conformance kit, and the
+     * standalone composition, which binds the ports and decides nothing.
      */
     private const array MAY_NAME_THE_PORTS = [
         'Http/Auth/SessionAuthenticator.php',
@@ -61,6 +62,8 @@ final class AccessDecisionSingleSourceTest extends TestCase
         'Http/Security/Conformance/AccessConformanceFixture.php',
         'Http/Security/Conformance/AccessConformanceTestCase.php',
         'Http/Security/Conformance/UnknownCapabilityDeniesConformanceTestCase.php',
+        'Runtime/Internal/StandaloneBootstrap.php',
+        'Runtime/StandaloneApp.php',
     ];
 
     /**
@@ -77,7 +80,8 @@ final class AccessDecisionSingleSourceTest extends TestCase
     /**
      * Files allowed to name the CSRF verifier port: the gate that asks it, the
      * listener that hands its token out, the composition that binds it, and the
-     * pass that gives it to the gate. The verifier implementations and the
+     * pass that gives it to the gate, and the standalone guarantees pass that
+     * checks it is still bound. The verifier implementations and the
      * conformance kits (`src/**\/Conformance/`) are on top of that.
      */
     private const array MAY_NAME_THE_CSRF_VERIFIER = [
@@ -89,6 +93,7 @@ final class AccessDecisionSingleSourceTest extends TestCase
         'Http/Security/CsrfTokenShareListener.php',
         'Http/Security/CsrfTokenVerifierInterface.php',
         'Http/Security/SymfonyCsrfTokenVerifier.php',
+        'Runtime/Container/GuaranteesPass.php',
     ];
 
     private const string CSRF_PORT_TOKEN = '/(?<![\w])CsrfTokenVerifierInterface(?![\w])/';

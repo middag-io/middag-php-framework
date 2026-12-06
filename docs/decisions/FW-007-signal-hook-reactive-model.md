@@ -99,7 +99,7 @@ The OSS has no `SignalDispatcherInterface`. It speaks `Symfony\Contracts\EventDi
 | Callback exceptions | propagate, never swallowed | propagate |
 
 - A hook tag is a free string. The page documents a naming convention (`vendor.component.thing`); nothing validates it.
-- `Middag\Framework\Kernel\Facade\HookFacade` is a facade over `HookManagerInterface` (FW-022 describes facades and slots). It is not `final`, so a product can put it in its own slot, and its `getFacadeAccessor()` returns `HookManagerInterface::class`. `HookManagerInterface` is the accessor service, registered by `FrameworkDefaults` (FW-022). The state lives on the resolved service.
+- `Middag\Framework\Kernel\Facade\HookFacade` is a facade over `HookManagerInterface` (FW-022 describes facades and slots). It is not `final`, so a product can put it in its own slot, and its `getFacadeAccessor()` returns `HookManagerInterface::class`. `HookManagerInterface` is the accessor service, registered by `FrameworkDefaults` (FW-022) as `HookManager` for every host, only when the id is not already bound, so a host or product binding wins and an adapter inherits it without a binding of its own. The state lives on the resolved service.
 - `HookManager` does not use the event dispatcher, and the event dispatcher does not use `HookManager`.
 
 ### Host event bridge

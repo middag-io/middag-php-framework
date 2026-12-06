@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Module;
 
+use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\Module\AbstractHookRegister;
 use Middag\Framework\Tests\Kernel\Module\Fixture\RecordingHookRegister;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -40,7 +41,7 @@ final class AbstractHookRegisterTest extends TestCase
     #[Test]
     public function registerRunsActionsThenFilters(): void
     {
-        RecordingHookRegister::register();
+        (new RecordingHookRegister())->register(new HookManager());
 
         self::assertSame(['actions', 'filters'], RecordingHookRegister::$calls);
     }
@@ -50,7 +51,7 @@ final class AbstractHookRegisterTest extends TestCase
     {
         $register = new class extends AbstractHookRegister {};
 
-        $register::register();
+        $register->register(new HookManager());
 
         $this->expectNotToPerformAssertions();
     }

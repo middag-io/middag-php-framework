@@ -32,6 +32,7 @@ use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Psr\SimpleCache\CacheInterface;
+use stdClass;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -140,14 +141,36 @@ final class FrameworkDefaultsTest extends TestCase
     }
 
     #[Test]
-    public function hookFacadeIsListedOnlyWithAHookManager(): void
+    public function theHookManagerIsBoundForEveryHostWithItsFacade(): void
     {
-        self::assertSame([], FrameworkDefaults::register(new ContainerBuilder()));
-
         $container = new ContainerBuilder();
-        $container->register(HookManagerInterface::class, HookManager::class);
 
         self::assertSame([HookFacade::class], FrameworkDefaults::register($container));
+        self::assertSame(HookManager::class, $container->findDefinition(HookManagerInterface::class)->getClass());
+    }
+
+    #[Test]
+    public function aHostHookManagerWinsOverTheDefault(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(HookManagerInterface::class, stdClass::class);
+
+        self::assertSame([HookFacade::class], FrameworkDefaults::register($container));
+        self::assertSame(stdClass::class, $container->findDefinition(HookManagerInterface::class)->getClass());
+    }
+
+    #[Test]
+    public function theDefaultHookManagerHandsNoFacadeOffTheDefaultSlot(): void
+    {
+        $container = new ContainerBuilder();
+
+        self::assertSame([], FrameworkDefaults::register($container, [], false));
+        self::assertTrue($container->has(HookManagerInterface::class));
+
+        $bound = new ContainerBuilder();
+        $bound->register(HookManagerInterface::class, HookManager::class);
+
+        self::assertSame([HookFacade::class], FrameworkDefaults::register($bound, [], false), 'a hook manager the composition bound keeps the facade-base rules');
     }
 
     #[Test]

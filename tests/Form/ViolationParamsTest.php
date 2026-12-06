@@ -19,6 +19,7 @@ use Middag\Framework\Form\Validation\PatternCompiler;
 use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Form\Validation\WholeValuePattern;
 use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -120,7 +121,7 @@ final class ViolationParamsTest extends TestCase
 
         $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($form);
         self::assertCount(1, $violations);
-        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violations[0]);
 
         self::assertArrayNotHasKey('compared_value', $message->params);
         self::assertArrayNotHasKey('compared_value_type', $message->params);
@@ -130,7 +131,7 @@ final class ViolationParamsTest extends TestCase
     #[Test]
     public function anAtLeastOneOfMessageCarriesNoNestedMessageWithTheSecret(): void
     {
-        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::atLeastOneOf());
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage(PrivateViolations::atLeastOneOf());
 
         self::assertSame('This value should satisfy at least one of the following constraints:', $message->message);
         self::assertStringNotContainsString(PrivateViolations::SECRET, (string) json_encode($message));
@@ -139,7 +140,7 @@ final class ViolationParamsTest extends TestCase
     #[Test]
     public function aBicAgainstAnotherFieldNamesTheFieldAndDropsItsValue(): void
     {
-        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::bicAgainstAnotherField());
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage(PrivateViolations::bicAgainstAnotherField());
 
         self::assertSame('This Business Identifier Code (BIC) is not associated with IBAN iban.', $message->message);
         self::assertArrayNotHasKey('iban', $message->params);
@@ -149,7 +150,7 @@ final class ViolationParamsTest extends TestCase
     #[Test]
     public function aFileViolationNeverCarriesTheClientFileName(): void
     {
-        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::fileWithClientName());
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage(PrivateViolations::fileWithClientName());
 
         self::assertArrayNotHasKey('name', $message->params);
         self::assertArrayNotHasKey('extension', $message->params);
@@ -164,7 +165,7 @@ final class ViolationParamsTest extends TestCase
     public function aParserErrorNeverCarriesThePostedText(): void
     {
         foreach ([PrivateViolations::yamlError(), PrivateViolations::expressionSyntaxError()] as $violation) {
-            $message = (new ViolationMessages())->fieldMessage($violation);
+            $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violation);
 
             self::assertStringNotContainsString(PrivateViolations::SECRET, (string) json_encode($message));
         }
@@ -173,7 +174,7 @@ final class ViolationParamsTest extends TestCase
     #[Test]
     public function theFileNameMasksLeaveTheSameNamesOfAnotherConstraintAlone(): void
     {
-        $message = (new ViolationMessages())->fieldMessage(PrivateViolations::nameOfAnotherConstraint());
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage(PrivateViolations::nameOfAnotherConstraint());
 
         self::assertSame('The section title is required (core).', $message->message);
         self::assertSame('title', $message->params['name'] ?? null);
@@ -197,7 +198,7 @@ final class ViolationParamsTest extends TestCase
 
         $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->setTranslator($translator)->setTranslationDomain('validators')->getValidator()->validate($form);
         self::assertCount(1, $violations);
-        $message = (new ViolationMessages(translator: $translator))->fieldMessage($violations[0]);
+        $message = (new ViolationMessages(new ViolationKeyMap(), translator: $translator))->fieldMessage($violations[0]);
 
         self::assertSame('Este valor deve ser igual a password.', $message->message);
         self::assertStringNotContainsString('hunter2-posted', (string) json_encode($message));
@@ -233,7 +234,7 @@ final class ViolationParamsTest extends TestCase
             null,
             File::NOT_READABLE_ERROR,
         );
-        $message = (new ViolationMessages())->fieldMessage($violation);
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violation);
 
         self::assertArrayNotHasKey('file', $message->params);
         self::assertStringNotContainsString('/tmp/phpAbC123', (string) json_encode($message));
@@ -243,7 +244,7 @@ final class ViolationParamsTest extends TestCase
     public function maskingNeverDamagesTheDigitsOfAConstant(): void
     {
         $violations = Validation::createValidator()->validate(1, new Assert\GreaterThan(10));
-        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violations[0]);
 
         self::assertSame('This value should be greater than 10.', $message->message);
         self::assertSame('10', $message->params['compared_value']);
@@ -269,7 +270,7 @@ final class ViolationParamsTest extends TestCase
         foreach ([1, 99999] as $qty) {
             $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($range(['qty' => $qty]));
             self::assertCount(1, $violations);
-            $message = (new ViolationMessages())->fieldMessage($violations[0]);
+            $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violations[0]);
             $json = (string) json_encode($message);
 
             self::assertStringNotContainsString('4242', $json);
@@ -292,7 +293,7 @@ final class ViolationParamsTest extends TestCase
             public int $qty = 1;
         };
         $violations = Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator()->validate($form);
-        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violations[0]);
 
         self::assertStringNotContainsString('4242', (string) json_encode($message));
         self::assertStringContainsString('start', $message->message);
@@ -302,7 +303,7 @@ final class ViolationParamsTest extends TestCase
     public function aConstantRangeKeepsItsNumbers(): void
     {
         $violations = Validation::createValidator()->validate(9, new Assert\Range(min: 1, max: 5));
-        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violations[0]);
 
         self::assertSame('This value should be between 1 and 5.', $message->message);
         self::assertSame(1, $message->params['min']);
@@ -322,11 +323,11 @@ final class ViolationParamsTest extends TestCase
             null,
             File::NOT_READABLE_ERROR,
         );
-        $message = (new ViolationMessages())->fieldMessage($violation);
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violation);
         self::assertStringNotContainsString('/tmp/phpAbC123', $message->message);
 
         $withValue = new ConstraintViolation('Bad hunter2-posted', 'Bad {{ value }}', ['{{ value }}' => 'hunter2-posted'], null, 'name', 'hunter2-posted');
-        self::assertStringNotContainsString('hunter2-posted', (new ViolationMessages())->fieldMessage($withValue)->message);
+        self::assertStringNotContainsString('hunter2-posted', (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($withValue)->message);
     }
 
     #[Test]
@@ -336,7 +337,7 @@ final class ViolationParamsTest extends TestCase
         $constraint->message = 'Use {{ pattern }}';
 
         $violations = Validation::createValidator()->validate('ZZZ-no', $constraint);
-        $message = (new ViolationMessages())->fieldMessage($violations[0]);
+        $message = (new ViolationMessages(new ViolationKeyMap()))->fieldMessage($violations[0]);
 
         self::assertSame('Use ^[a-z]+$', $message->message);
         self::assertStringNotContainsString('(*UTF)', (string) json_encode($message));
@@ -345,7 +346,7 @@ final class ViolationParamsTest extends TestCase
     private function messageFor(object $field, string $value): FieldMessage
     {
         $name = $field->name();
-        $errors = (new FormValidator(new ConditionEvaluator(), Validation::createValidator()))->validate([$field], [$name => $value]);
+        $errors = (new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap())))->validate([$field], [$name => $value]);
 
         self::assertArrayHasKey($name, $errors);
         $message = $errors[$name];

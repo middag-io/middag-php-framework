@@ -17,9 +17,8 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 /**
  * Concrete AbstractModule fixture.
  *
- * Rooted in this Fixture/ directory so AbstractModule::getModuleDirectory()
- * resolves here and the filesystem hook auto-discovery finds RecordingHooks
- * as a sibling.
+ * Rooted in this Fixture/ directory, so AbstractModule::getPath() resolves
+ * here and its namespace covers RecordingHooks.
  *
  * @internal
  */

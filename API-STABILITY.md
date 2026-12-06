@@ -299,6 +299,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
+- `Middag\Framework\Http\Inertia\SharedPropsProviderInterface`
 - `Middag\Framework\Http\Inertia\XsrfCookieListener`
 - `Middag\Framework\Http\Middleware\AbstractRouteMiddleware`
 - `Middag\Framework\Http\Middleware\MiddlewareDispatcher`
@@ -387,6 +388,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Loader\HookfileLoader`
 - `Middag\Framework\Kernel\Manager\HookManager`
 - `Middag\Framework\Kernel\Module\AbstractModule`
+- `Middag\Framework\Kernel\Module\ModuleLoader`
 - `Middag\Framework\Kernel\ServiceDiscovery`
 - `Middag\Framework\Kernel\ShutdownCleanup`
 - `Middag\Framework\Kernel\Version\LibraryVersionGuard`
@@ -477,8 +479,11 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Runtime
 
-- `Middag\Framework\Runtime\ServiceMap`
-- `Middag\Framework\Runtime\StandaloneRuntime`
+- `Middag\Framework\Runtime\NoAuthenticator`
+- `Middag\Framework\Runtime\RateLimitPolicy`
+- `Middag\Framework\Runtime\SecurityHeaders`
+- `Middag\Framework\Runtime\SessionCookieOptions`
+- `Middag\Framework\Runtime\StandaloneApp`
 
 ### Security
 
@@ -510,6 +515,16 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Translation\StandaloneTranslator`
 - `Middag\Framework\Translation\TranslationProbeInterface`
 
+`ViolationKeyMap` is a private service of the container under its class name.
+Its constructor takes the error-code table
+(`array $codeRefinements = ViolationKeyMap::DEFAULT_CODE_REFINEMENTS`, the
+public constant of the default table); a host binds its own instance under the
+id, or an alias of it, to change the keys.
+`FormRequestValueResolver::__construct()` takes the key map as its second
+argument, and `AbstractFormRequest::useValidator()` takes it after the
+validator. The full list of changes is in
+[Consumer breaks from `2.0.0-rc.10`](#consumer-breaks-from-200-rc10).
+
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
 `TranslationProbeInterface::has()` answers whether the catalogue holds the id;
 `ValidationErrorSerializer` asks it before using a translation and falls back
@@ -535,7 +550,6 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
 | `Kernel\Contract\HostKernelInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
-| `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry since `2.0.0-rc.5`, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
@@ -610,7 +624,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
 | `Middag\Framework\Kernel\Contract\HostKernelInterface` | E | `@experimental` | none |
-| `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@experimental` | none in the framework |
+| `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@experimental` | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
 | `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@experimental` | none |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\ConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -933,6 +947,201 @@ lists the events in order and where each piece of the framework runs.
   request is the one the kernel dispatched, taken from the request stack; the
   composition entry point is the one place that reads the globals.
 
+## Standalone composition
+
+`Middag\Framework\Runtime\StandaloneApp` (`@api`, `final`, FW-025) is the one standalone composition. A product that runs without Moodle or WordPress builds it with one call and gets the container, the HTTP kernel, the console and the listeners in a fixed order. The framework has no `StandaloneRuntime` and no `ServiceMap`: the bus, the database connection and the worker are services of the composition, and the worker is `messenger:consume`.
+
+```php
+StandaloneApp::create(
+    projectDir: dirname(__DIR__),            // absolute; holds src/, composer.json, optional config/services.php, var/
+    debug: false,                            // required, no default
+    authenticator: SessionAuthenticator::class, // an instance, a class, or NoAuthenticator::None written out
+    accessDefault: AccessDefault::RequireLogin, // Public with NoAuthenticator::None
+    trustedHosts: ['^app\.example\.com$'], // required when debug is false
+)->run(Request::createFromGlobals());
+```
+
+**Options.** Typed named parameters of `create()`, and nothing else: no options array, no builder, no setter, so an unknown option is a PHP `Error` at the call. The list is fixed by a reflection test (`tests/Runtime/StandaloneCompositionTest`); adding an option is a change of FW-025.
+
+| Option | Default | Rule |
+|---|---|---|
+| `projectDir` | required | Absolute, existing directory with `src/` and a `composer.json` that maps it (PSR-4). |
+| `debug` | required | A call without it is an `ArgumentCountError`. |
+| `authenticator` | required | An `AuthenticatorInterface` instance; the class-string of a concrete one (`SessionAuthenticator::class`), registered as a private, autowired service with the composition's session and CSRF token storage; or `NoAuthenticator::None`. Any other string fails. |
+| `accessDefault` | required | `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`; any other pair fails. |
+| `environment` | `dev` with debug, else `prod` | `dev`, `test`, `prod` or an alias; an unknown value fails. |
+| `cookie` | `new SessionCookieOptions()` | Session cookie name, lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
+| `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
+| `trustedProxies`, `trustedHeaders` | none, Symfony's header set | IPs, CIDR ranges or `PRIVATE_SUBNETS`; `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` and `::/0` fail. |
+| `trustedHosts` | none | Host regexes; required when `debug` is false. |
+| `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`; the default is Monolog on the PHP error log. |
+| `modules` | `[]` | Closed list of `AbstractModule` classes (`ModuleLoader`). |
+| `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; `doctrine://` needs `databaseUrl`. |
+| `databaseUrl` | none | DBAL URL of the one connection; the framework's `ConnectionAdapterInterface` wraps its native PDO. |
+| `mailerDsn` | `null://null` | Symfony Mailer DSN. |
+| `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |
+| `rateLimit` | `new RateLimitPolicy()` (120 per minute per client IP) | `null` turns it off. |
+| `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age. |
+| `inertia` | none | The Inertia settings; without them the Inertia request listener is not registered. |
+| `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
+
+**Fixed order.** No step is replaceable. Higher priority runs first.
+
+| Event | Priority | Listener |
+|---|---|---|
+| `kernel.request` | 256 | Symfony `ValidateRequestListener` (an untrusted `Host` is a 400) |
+| `kernel.request` | 252 | `RateLimitListener` (429 with `Retry-After`) |
+| `kernel.request` | 250 | `CorsListener::onRequest` (preflight of a route with `#[Cors]`) |
+| `kernel.request` | 128 | `RequestSessionListener` |
+| `kernel.request` | 120 | `FlashShareListener` |
+| `kernel.request` | 32 | Symfony `RouterListener` |
+| `kernel.controller` | 128 | `RouteAccessListener`: login, capability, then CSRF |
+| `kernel.controller` | 118 | `CsrfTokenShareListener` |
+| `kernel.controller` | 64 | route middleware |
+| `kernel.response` | -15 | `CorsListener::onResponse` |
+| `kernel.response` | -100 | `XsrfCookieListener` |
+| `kernel.response` | -200 | `SecurityHeadersListener`: `nosniff`, `frame-ancestors`, `X-Frame-Options`, `Referrer-Policy`, HSTS on a secure request outside debug; never overwrites a header |
+| `kernel.response` | -1000, -1001 | session cache control, session save |
+| `kernel.terminate` | -1024 | `HttpResetServicesListener` |
+
+Session, then flash, then CSRF holds by construction, with or without an authenticator: the composition always owns a session, so an unsafe method without a valid token is a 403 `csrf_token_mismatch` (`StandaloneApp::csrfEnabled()`).
+
+**One discovery point.** `ServiceDiscovery` runs over `src/` and over the directory of each listed module outside `src/`. Routes come from the controller services it registers (`#[Route]` is autoconfigured), through `RouteLoader`; nothing scans a route directory. Module hooks are the hook register services (tagged `middag.hook_register`) that the module lists in its `HOOKS` constant; a register listed by two enabled modules is refused. CORS has one implementation, the kernel's `CorsListener`; the `cors` option only supplies its global policy. The `EntityTypeRegistryInterface` is filled at compile time from the discovered classes: a class with `#[EntityType]` is registered as a `DefaultEntityType` with the attribute's key and label, and a service that implements `EntityTypeInterface` is registered as it is, with no configurator and no `EntityTypeRegistrar` call. A model in a directory discovery excludes (`Entity`, `Dto`, `Domain/Model`) is not discovered, so it is not registered.
+
+**Modules.** `ModuleLoader` validates the closed list (a class that exists, is concrete and extends `AbstractModule`; no duplicate; every dependency listed; no cycle), orders it by dependencies (ties keep the list order), and for each enabled module registers `getContainerExtension()`, loads it with no configuration and calls `build()` on the same builder. `register()` and `boot()` run after the compile; a module that fails to boot stops the application. A pass that tags services for a framework pass uses a priority from 11 to 99.
+
+**Infrastructure.** The only `HttpClientInterface` is the guarded stack of `HttpClientFactory::create()` (no private networks); the mailer runs on `mailerDsn`; `cache.app` is a `FilesystemAdapter` in `<projectDir>/var/cache/<environment>/pools/app`, with a namespace seeded by the project directory, and an `ArrayAdapter` in `test`. The rate limiter counts in its own filesystem pool in every environment. `Symfony\Component\Routing\Generator\UrlGeneratorInterface` is Symfony's `UrlGenerator` over the compiled `RouteCollection` and the `RequestContext` that `RouterListener` fills from the current request, so `AbstractController::generateUrl()` and `redirectToRoute()` work. The console (`console()`) reads Symfony's Messenger and Scheduler commands (`messenger:consume`, `messenger:failed:*`, `messenger:setup-transports`, `messenger:stats`, `messenger:stop-workers`, `debug:scheduler`) and every `#[AsCommand]` service through the container command loader.
+
+**Ports.** The composition binds the standalone default of the ports the matrix ("Ports") gives one, each only when the project or a module has not bound it: `ConfigResolverInterface` to `EnvConfigResolver`, `MaintenanceGateInterface` to `NullMaintenanceGate`, `FilesystemInterface` to `LocalFilesystem` rooted at the `storageDirectory` option (default `<projectDir>/var/storage`), and `SignatureVerifierInterface` to `HmacSignatureVerifier` (SHA-256, hex, on the container's clock). `HookManagerInterface` is bound to `HookManager` by `FrameworkDefaults` for every host (FW-007), so the standalone and the adapters get it without a binding of their own; it is the accessor of `HookFacade`. A port without a standalone default, `HostComponentContextInterface` (the composition root injects it, FW-015) and `EntitySourceRegistry`, is left unbound: when a service that stays in the container needs it, the compile fails with `The standalone composition has no default <port>, <what needs it>. Bind <port> in config/services.php or in a module, or disable the service that needs it.`; when nothing needs it, nothing fails. A controller action argument typed on such a port fails the same way when the action is resolved.
+
+**Project configuration wins.** The composition registers its replaceable defaults after discovery and the project's `config/services.php`, and only for an id the project has not defined, as an application's configuration wins over a bundle's in Symfony: `cache.app`, `Psr\Log\LoggerInterface`, `HttpClientInterface`, the mailer `TransportInterface`, the DBAL `Connection`, `ConnectionAdapterInterface` and `UrlGeneratorInterface`. A `LoggerInterface` the project defines becomes the inner logger, still wrapped in `RedactingLogger`; defining it in `config/services.php` and passing the `logger` option fails with a `LogicException`. The listeners of the fixed order are not replaceable this way.
+
+**Dump.** The compiled container is dumped under `<projectDir>/var/cache/<environment>/container/<key>`, where the key hashes every option except the four objects set as synthetic services. The database URL and the mailer DSN reach the container only through a synthetic service set on every boot, never as a parameter.
+
+**What stays out.**
+
+- `run()` takes the request: the entry script builds it from the PHP globals, so no class of the framework reads them.
+- The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
+- No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
+- Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, the `middag:rate-limiter:prune` command, and keeping the Messenger transport DSNs out of the dump.
+
+### Consumer breaks from `2.0.0-rc.10`
+
+Every `@api` member that this release removes or changes, and every behaviour a
+consumer can observe. The framework keeps no alias and no fallback for the old
+form.
+
+**Removed `@api` types**
+
+- `Runtime\StandaloneRuntime`, with `__construct()`, `pdo()`, `connection()`,
+  `services()`, `logger()`, `transports()`, `bus()` and `worker()`. Use
+  `StandaloneApp::create()`: the connection, the bus, the transports and the
+  logger are services of its container, and the worker is `messenger:consume`.
+- `Runtime\ServiceMap`, with `with()`, `get()` and `has()`. Register the
+  services in the container (`config/services.php` or a module's `build()`).
+
+**Removed `@api` methods**
+
+- `AbstractModule::registerControllers()`, `AbstractModule::discoverClassesBySuffix()`
+  and `AbstractModule::getModuleDirectory()`. A subclass that calls or
+  overrides them fails. Controllers come from service discovery
+  (`#[Route]` is autoconfigured), and a module adds services through
+  `getContainerExtension()` or `build()`.
+
+**Changed `@api` signatures**
+
+- `HookRegisterInterface::register(HookManagerInterface $hooks): void` is an
+  instance method (it was `public static function register(): void`). A
+  register is a private, autowired service: it takes its own dependencies in
+  its constructor and the hook manager as the argument, so it needs no facade.
+  `AbstractHookRegister::registerActions()` and `registerFilters()` are
+  instance methods that receive the hook manager. An implementation with the
+  static signature is a fatal error.
+- `AbstractModule::registerHooks()` runs only the registers the module lists
+  in the new `protected const HOOKS` (`list<class-string<HookRegisterInterface>>`),
+  once per boot. It no longer matches registers by namespace: a module that
+  lists none runs none, so a module with hooks must list them. A listed class
+  that is not a `middag.hook_register` service, or a container that binds no
+  `HookManagerInterface`, throws `LogicException`. The standalone composition
+  binds `HookManager` when the project does not, and `HookManagerInterface` is
+  a host entry (public) in every container `KernelPasses::register()` builds.
+
+- `StandaloneApp::create()`: `$authenticator` is
+  `AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator`
+  (native `AuthenticatorInterface|string|NoAuthenticator`). A class is
+  registered as a private, autowired service aliased as
+  `AuthenticatorInterface`, so `SessionAuthenticator::class` gets the
+  composition's session and token storage. A string that is not a concrete
+  authenticator class fails `create()`. Existing calls keep working.
+
+- `ValidationFailedListener::__construct(ValidationErrorBag $errorBag, ?ValidatorInterface $validator = null)`:
+  `$errorBag` has no default any more. Its type is `@internal`, so the
+  constructor is container-only: get the listener from the container that
+  `HttpKernelFactory::register()` builds, never with `new`.
+- `FormRequestValueResolver::__construct(ContainerInterface $locator, ViolationKeyMap $keyMap, ?ValidatorInterface $validator = null, ?TranslatorInterface $translator = null)`:
+  the key map is the new second argument.
+- `AbstractFormRequest::useValidator(ValidatorInterface $validator, ViolationKeyMap $keyMap, ?TranslatorInterface $translator = null)`:
+  the key map is the new second argument, and the translator moves to the
+  third.
+- `ViolationKeyMap` is `final readonly`, with
+  `__construct(array $codeRefinements = self::DEFAULT_CODE_REFINEMENTS)`; the
+  table is the public constant `DEFAULT_CODE_REFINEMENTS`. `new ViolationKeyMap()`
+  keeps working.
+- `InertiaConfiguration::__construct(?string $version = null, ?string $bundlePath = null, ?Closure $urlGenerator = null, ?Closure $htmlBootstrap = null, string $appId = 'app')`:
+  the `$sharedProps` argument and the public `$sharedProps` property are
+  removed. A call with `sharedProps:` is an `Error` (unknown named
+  parameter). Each shared prop moves to a service that implements the new
+  `Http\Inertia\SharedPropsProviderInterface` (`provide(Request $request): array`),
+  autoconfigured with the tag `middag.inertia.shared_props`; a static value is
+  a provider too. The Moodle and WordPress adapters' `registerInertia` must
+  stop passing shared props in the configuration and register their shared
+  props (identity and the like) as provider services of the product's
+  container.
+- `InertiaRequestListener::__construct(RequestStack $requestStack, ?InertiaConfiguration $configuration = null, ?Closure $afterWrite = null, iterable $sharedProps = [])`:
+  the new fourth argument takes the providers. `HttpKernelFactory::register()`
+  passes the tagged iterator of `middag.inertia.shared_props`; a composition
+  that builds the listener itself passes its providers there.
+
+**Changed behaviour**
+
+- `AbstractModule::boot()` no longer discovers controllers. `registerHooks()`
+  runs only the hook registers the module lists in its `HOOKS` constant, read
+  from the hook locator (services tagged `middag.hook_register`); a listed
+  class that is not such a service fails the boot, and nothing scans the
+  module directory.
+- The default `DefaultExceptionRenderer` that `HttpKernelFactory::register()`
+  binds takes the container's `ValidationErrorSerializer` and `ViolationKeyMap`.
+  The `violations` titles of a 422 built from a Symfony `ValidationFailedException`
+  use the host's key map and translator, as the validation listener does.
+- An occupied facade slot logs its warning in the logger of the new container
+  and in that of the previous one.
+- With `ContainerFactory::build(..., ?string $facadeBase)` given, a facade on
+  the default slot that reaches the compile (`HookFacade` without a subclass
+  included) is a `LogicException`.
+
+**Additions a subclass can collide with**
+
+- `AccessInvariantConformanceTestCase::createKernel(AccessGate $gate, callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface`
+  (protected). A subclass that already declares a `createKernel()` with
+  another signature fails.
+- `AbstractModule::getContainerExtension()`, `build()` and `getPath()`. A
+  subclass that already declares one of them with another signature fails.
+
+**Additive (no break)**
+
+- `CorsListener`: `GLOBAL_POLICY_ID` and an optional fifth argument
+  `?Cors $global = null`.
+- `CacheBindings::defaultPool(?string $cacheDirectory, string $environment = 'prod', string $namespace = self::DEFAULT_NAMESPACE)`.
+- `DefaultExceptionRenderer::__construct(?bool $debug = null, ?ValidationErrorSerializer $serializer = null, ?ViolationKeyMap $keyMap = null)`.
+- `AbstractFacade::slotOf()`, `ContainerFactory::build(..., ?string $facadeBase = null)`
+  and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true)`.
+- New requirements: `symfony/rate-limiter` and `symfony/finder`.
+
+**Internal constructors (no promise)**
+
+`ValidationErrorBag`, `ViolationMessages` and `FormValidator` now require the
+key map or the messages. They are `@internal`; the container builds them.
+
 ## Session
 
 The session is Symfony's `Session` (HttpFoundation), and flash is Symfony's
@@ -965,6 +1174,15 @@ that reaches the kernel carries the session, so `$request->getSession()` works.
   without a word. `SessionTarget::Host` takes the host's
   `HostSessionStorage` (the option `host_storage` names its service) and builds
   a `HostSession` over it; a host without one fails loudly.
+- **Mock session cookie.** With the mock storage, `MockSessionCookieListener`
+  (`@internal`) carries the session between requests as Symfony's session
+  listener does for a storage that sends no cookie: on `kernel.request` (126)
+  the session cookie's value becomes the id of the session, and on
+  `kernel.response` (-1002, after the save) a session that holds data gets its
+  cookie (`MOCKSESSID`), and the cookie of a session left empty is cleared. A
+  test that replays the cookies of a response, as Symfony's test client does,
+  has `hasPreviousSession()` true, so the flash and the errors of a redirect
+  reach the next request (`tests/Runtime/StandaloneTestSessionTest`).
 - **Cookie hardening.** `SessionOptionsResolver` states `use_strict_mode=1`,
   `use_cookies=1`, `lazy_write=1`, `cookie_httponly=1`, `cache_expire=0` and
   `cache_limiter='0'` (not the empty string: with `''` Symfony's session
@@ -1241,7 +1459,10 @@ the controller lifecycle, argument coercion or DTO validation: an anonymous
 caller gets a 401, not a 422. Tests:
 `tests/Http/KernelListenerOrderTest::gateThenMiddlewareThenArguments`,
 `tests/Http/KernelListenerOrderTest::anAnonymousCallerGets401NotAValidationError`
-and the conformance test `tests/Conformance/AccessInvariantTest`.
+and the conformance test `tests/Conformance/AccessInvariantTest`. A host
+adapter runs the same kit against its own kernel by overriding
+`AccessInvariantConformanceTestCase::createKernel(AccessGate $gate,
+callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface` (FW-024).
 
 How a refusal is answered: an Inertia visit gets a 409 with `X-Inertia-Location`
 set to the login URL; a client that expects JSON gets a 401 with
@@ -1718,6 +1939,29 @@ section of the specification in its docblock:
 - An Inertia visit is never answered with JSON errors (`ExpectsJson`), and the
   validation failure of `#[Map*]` or a form is the flash and a 303 back, not a
   422 body.
+- Both closures of `InertiaConfiguration` receive the current request (the
+  main request `InertiaRequestListener` serves) as their last argument:
+  `urlGenerator(string $route, array $parameters, Request $request): string`
+  and `htmlBootstrap(array $page, string $json, string $attribute, Request $request): Response`.
+  No closure receives the container: a closure reads a service through its own
+  `use` list. A closure written for the earlier signatures, without the
+  request, keeps working, because PHP passes the extra argument to a closure
+  that does not declare it.
+- Shared props come only from services that implement
+  `SharedPropsProviderInterface::provide(Request $request): array`. The
+  interface autoconfigures the tag `middag.inertia.shared_props`
+  (`SharedPropsProviderInterface::TAG`); a provider is a private service that
+  `InertiaRequestListener` reaches through the tagged iterator of its own
+  container, in the order of the tag's `priority` attribute (highest first).
+  The listener calls the providers once, on the main request of a kernel with
+  a configuration, and shares each returned key; a value that costs anything
+  is returned as a `Closure`, resolved when the page is built. Two providers
+  that return the same key throw a `LogicException` naming both services,
+  before anything is shared. The keys `flash`, `errors` and `csrfToken` are
+  reserved for the framework's `FlashShareListener` and
+  `CsrfTokenShareListener`: a provider that returns one throws a
+  `LogicException` naming the provider and the listener that owns the key. A
+  provider of another product's container never reaches the page.
 
 ## Form conditions
 
@@ -1755,7 +1999,8 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   never by id from outside. What is public: the ids tagged
   `middag.host_entry`, the ids the `HostVisibilityPass` constructor lists
   (`KernelPasses::register()` lists `HttpKernelInterface`, `RequestStack`,
-  `validator`, `LoggerInterface` and `middag.hook_register_locator`), the facade
+  `validator`, `LoggerInterface`, `middag.hook_register_locator` and
+  `HookManagerInterface`), the facade
   accessors, the controllers (Symfony's controller argument pass) and the
   synthetic services, which Symfony requires public. A host that reads one of
   its own services by id tags it `middag.host_entry`.
@@ -1766,6 +2011,10 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   `middag.hook_register` by autoconfiguration and reached by module boot
   through the `middag.hook_register_locator` locator
   (`KernelPasses::HOOK_REGISTER_TAG`, `KernelPasses::HOOK_REGISTER_LOCATOR`).
+  A module runs only the registers it lists in `AbstractModule::HOOKS`, once
+  per boot, passing the container's `HookManagerInterface`; the namespace of a
+  register plays no part. A listed class that is not a register service, or a
+  container with no hook manager, fails the boot.
 - `new ContainerFactory(cacheDirectory: $dir, debug: $debug)`: with a cache
   directory, the compiled container is dumped with `PhpDumper` into a
   `ConfigCache` whose file name carries the environment and the debug flag
@@ -1909,9 +2158,28 @@ slot.
   `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
   `clearResolvedInstances()` followed by `setFacadeContainer(null)` resets a
   slot.
+- `AbstractFacade::slotOf(string $facadeClass): string` returns the slot of a
+  facade class and throws `InvalidArgumentException` for a class outside the
+  facade hierarchy.
+- `ContainerFactory::build(..., ?string $facadeBase = null)` takes the
+  product's facade base: `build()` binds and `reset()` clears that slot, never
+  the default one. With a base, a facade class that reaches the compile on
+  another slot, the default one (`HookFacade` without a subclass included) or
+  another product's, is refused with a `LogicException` before the compile
+  that names both slots, and a base whose slot is not the base itself (one
+  that inherits another product's slot included) is refused too. Null is the
+  default slot, for the standalone runtime only.
+- `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true): array`
+  binds `HookManager` to `HookManagerInterface` for every host when the id
+  is not already bound (FW-007), and omits `HookFacade` when
+  `$facadeClasses` holds a subclass of it, or when `$defaultSlot` is false
+  and the hook manager is the one it bound: a product with its own facade
+  base is not made to declare a hook facade by the default binding.
+  `ContainerFactory::build()` passes `$defaultSlot` from its facade base.
 - `setFacadeContainer()` on a slot that already holds another container
-  replaces it and logs a warning through the new container's
-  `Psr\Log\LoggerInterface`, or PHP's error log when it has none; the
+  replaces it and logs a warning, naming the slot and both container
+  classes, through the `Psr\Log\LoggerInterface` of the new container and
+  that of the previous one, or PHP's error log for one that has none; the
   warning never throws, even when the logger fails. Before the
   new container is stored, the slot's cached and swapped instances are
   cleared, as by `clearResolvedInstances()`, so none of the previous container

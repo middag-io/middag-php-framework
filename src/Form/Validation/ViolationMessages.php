@@ -53,6 +53,8 @@ final readonly class ViolationMessages
     private const array NUMERIC = ['limit', 'min', 'max', 'step', 'count', 'value_length'];
 
     /**
+     * @param ViolationKeyMap          $keyMap     the key map of the container
+     *                                             (a host may bind its own)
      * @param null|TranslatorInterface $translator the translator the validator
      *                                             uses (domain `validators`), so
      *                                             a message re-rendered without
@@ -60,7 +62,7 @@ final readonly class ViolationMessages
      *                                             locale
      */
     public function __construct(
-        private ViolationKeyMap $keyMap = new ViolationKeyMap(),
+        private ViolationKeyMap $keyMap,
         private ?TranslatorInterface $translator = null,
     ) {}
 

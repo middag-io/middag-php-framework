@@ -60,8 +60,13 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
 
     private MetadataAwareNameConverter $nameConverter;
 
+    /**
+     * Container-only: the bag is `@internal`, built by the container with
+     * its key map. Get the listener from the container that
+     * `HttpKernelFactory::register()` builds.
+     */
     public function __construct(
-        private ValidationErrorBag $errorBag = new ValidationErrorBag(),
+        private ValidationErrorBag $errorBag,
         private ?ValidatorInterface $validator = null,
     ) {
         $this->nameConverter = SerializerFactory::nameConverter(new CamelCaseToSnakeCaseNameConverter());

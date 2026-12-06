@@ -902,13 +902,13 @@ final class InertiaResponseTest extends TestCase
             '/page' => static fn (Request $request): InertiaResponse => InertiaFactory::render('Guest', [], $request),
         ]);
         $identityReads = 0;
-        $serving = InertiaKernel::build(new InertiaConfiguration(sharedProps: ['identity' => static function () use (&$identityReads): string {
+        $serving = InertiaKernel::build(new InertiaConfiguration(), [
+            '/page' => static fn (): Response => $guest->handle(Request::create('/page'), HttpKernelInterface::SUB_REQUEST),
+        ], sharedProps: ['app.identity_props' => ['identity' => static fn (): Closure => static function () use (&$identityReads): string {
             ++$identityReads;
 
             return 'alice';
-        }]), [
-            '/page' => static fn (): Response => $guest->handle(Request::create('/page'), HttpKernelInterface::SUB_REQUEST),
-        ]);
+        }]]);
 
         try {
             $serving->handle(Request::create('/page'));

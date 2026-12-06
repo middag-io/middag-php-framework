@@ -17,6 +17,7 @@ use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Http\ValidationErrorSerializer;
 use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -50,7 +51,7 @@ final class ViolationPrivacyHttpTest extends TestCase
         $translator->addResource('array', ['This value should be greater than {{ compared_value }}.' => 'Este valor deve ser maior que {{ compared_value }}.'], 'pt_BR', 'validators');
 
         $violation = PrivateViolations::comparison($translator);
-        $errors = ['amount' => (new ValidationErrorBag(translator: $translator))->messageFor($violation)];
+        $errors = ['amount' => (new ValidationErrorBag(new ViolationKeyMap(), translator: $translator))->messageFor($violation)];
         $serializer = new ValidationErrorSerializer($translator);
 
         self::assertSame('Este valor deve ser maior que other.', $serializer->serialize($errors)['amount']['message']);
@@ -63,7 +64,7 @@ final class ViolationPrivacyHttpTest extends TestCase
     {
         /** @var ConstraintViolationInterface $violation */
         $violation = $violation();
-        $errors = ['field' => (new ValidationErrorBag())->messageFor($violation)];
+        $errors = ['field' => (new ValidationErrorBag(new ViolationKeyMap()))->messageFor($violation)];
         $serializer = ValidationErrorSerializer::standalone();
 
         self::assertStringNotContainsString($secret, (string) json_encode($errors['field']->params));
@@ -95,7 +96,7 @@ final class ViolationPrivacyHttpTest extends TestCase
     #[Test]
     public function theFileNameMasksApplyToFileConstraintsOnly(): void
     {
-        $message = (new ValidationErrorBag())->messageFor(PrivateViolations::nameOfAnotherConstraint());
+        $message = (new ValidationErrorBag(new ViolationKeyMap()))->messageFor(PrivateViolations::nameOfAnotherConstraint());
 
         self::assertSame('The section title is required (core).', $message->defaultMessage);
         self::assertSame(['name' => 'title', 'extension' => 'core'], array_intersect_key($message->params, ['name' => 0, 'extension' => 0]));
@@ -139,13 +140,13 @@ final class ViolationPrivacyHttpTest extends TestCase
             $constraint,
         );
 
-        $errors = ['field' => (new ValidationErrorBag(translator: $translator))->messageFor($violation)];
+        $errors = ['field' => (new ValidationErrorBag(new ViolationKeyMap(), translator: $translator))->messageFor($violation)];
         $serializer = new ValidationErrorSerializer($translator);
 
         self::assertStringNotContainsString($secret, $errors['field']->defaultMessage ?? '');
         self::assertStringNotContainsString($secret, json_encode($serializer->serialize($errors), JSON_THROW_ON_ERROR));
         self::assertStringNotContainsString($secret, json_encode($serializer->formErrors($errors), JSON_THROW_ON_ERROR));
-        self::assertStringNotContainsString($secret, (new ViolationMessages(translator: $translator))->fieldMessage($violation)->message);
+        self::assertStringNotContainsString($secret, (new ViolationMessages(new ViolationKeyMap(), translator: $translator))->fieldMessage($violation)->message);
     }
 
     /**
@@ -163,7 +164,7 @@ final class ViolationPrivacyHttpTest extends TestCase
     #[Test]
     public function anAtLeastOneOfMessageIsTheOwnMessageOfTheConstraint(): void
     {
-        $message = (new ValidationErrorBag())->messageFor(PrivateViolations::atLeastOneOf());
+        $message = (new ValidationErrorBag(new ViolationKeyMap()))->messageFor(PrivateViolations::atLeastOneOf());
 
         self::assertSame('This value should satisfy at least one of the following constraints:', $message->defaultMessage);
     }
@@ -171,7 +172,7 @@ final class ViolationPrivacyHttpTest extends TestCase
     #[Test]
     public function aBicAgainstAnotherFieldNamesTheField(): void
     {
-        $message = (new ValidationErrorBag())->messageFor(PrivateViolations::bicAgainstAnotherField());
+        $message = (new ValidationErrorBag(new ViolationKeyMap()))->messageFor(PrivateViolations::bicAgainstAnotherField());
 
         self::assertSame('This Business Identifier Code (BIC) is not associated with IBAN iban.', $message->defaultMessage);
     }

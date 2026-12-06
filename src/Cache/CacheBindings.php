@@ -85,9 +85,10 @@ final class CacheBindings
 
     /**
      * The standalone default pool: a filesystem adapter, or an array adapter in
-     * the `test` environment.
+     * the `test` environment. The standalone composition passes its own
+     * directory and a namespace seeded by the project directory.
      */
-    public static function defaultPool(?string $cacheDirectory, string $environment = 'prod'): Definition
+    public static function defaultPool(?string $cacheDirectory, string $environment = 'prod', string $namespace = self::DEFAULT_NAMESPACE): Definition
     {
         if (self::TEST_ENVIRONMENT === $environment) {
             return new Definition(ArrayAdapter::class);
@@ -95,7 +96,7 @@ final class CacheBindings
 
         return (new Definition(FilesystemAdapter::class))
             ->setFactory([self::class, 'createFilesystemAdapter'])
-            ->setArguments([self::poolDirectory($cacheDirectory)]);
+            ->setArguments([self::poolDirectory($cacheDirectory), $namespace]);
     }
 
     /**

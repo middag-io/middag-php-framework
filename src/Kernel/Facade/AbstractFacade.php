@@ -99,8 +99,9 @@ abstract class AbstractFacade implements FacadeInterface
      * Set the container of this facade's slot, or remove it with null.
      *
      * A slot that already holds another container gets the new one, and a
-     * warning is logged through the new container's PSR-3 logger, or PHP's
-     * error log when it has none, without ever throwing: two kernels sharing a slot is usually a product that did not
+     * warning is logged through the PSR-3 logger of the new container and
+     * that of the previous one (PHP's error log for one that has none),
+     * without ever throwing: two kernels sharing a slot is usually a product that did not
      * declare its own slot. Before the new container is stored, the slot's
      * cached and swapped instances are cleared, as by
      * {@see self::clearResolvedInstances()}, so none of the previous container
@@ -116,7 +117,7 @@ abstract class AbstractFacade implements FacadeInterface
         $previous = $state['container'];
 
         if ($container instanceof ContainerInterface && $previous instanceof ContainerInterface && $previous !== $container) {
-            self::warnReplacedContainer($container, $slot);
+            self::warnReplacedContainer($container, $previous, $slot);
 
             // Clear what the slot resolved or swapped from the previous
             // container, so no instance of it leaks into the new one.
@@ -212,6 +213,25 @@ abstract class AbstractFacade implements FacadeInterface
     }
 
     /**
+     * The slot of a facade class: the value its `facadeSlot()` returns.
+     *
+     * A composition reads it to refuse, in a host product, a facade class
+     * that would use the default slot (`AbstractFacade::class`).
+     *
+     * @param class-string $facadeClass
+     *
+     * @throws InvalidArgumentException when the class is not a facade of this hierarchy
+     */
+    public static function slotOf(string $facadeClass): string
+    {
+        if (!is_a($facadeClass, self::class, true)) {
+            throw new InvalidArgumentException(sprintf('The class [%s] does not extend %s.', $facadeClass, self::class));
+        }
+
+        return $facadeClass::facadeSlot();
+    }
+
+    /**
      * The class whose slot this facade uses. A product with its own kernel
      * declares an abstract facade base that returns its own class here.
      */
@@ -301,25 +321,39 @@ abstract class AbstractFacade implements FacadeInterface
     }
 
     /**
-     * Log that the slot's container was replaced: through the PSR-3 logger of
-     * `$container` when it has one, otherwise through PHP's error log. It
-     * never throws: a logger that fails does not stop the switch.
+     * Log that the slot's container was replaced, through the PSR-3 logger of
+     * the new container and through that of the previous one, so the product
+     * that lost the slot learns it from its own log. A container without a
+     * logger, or whose logger cannot be read, warns through PHP's error log.
+     * It never throws: a logger that fails does not stop the switch.
      */
-    private static function warnReplacedContainer(ContainerInterface $container, string $slot): void
+    private static function warnReplacedContainer(ContainerInterface $container, ContainerInterface $previous, string $slot): void
     {
-        $message = 'The facade slot {slot} already held another container; it now resolves from the new one. A product with its own kernel declares its own facade slot.';
+        $message = 'The facade slot {slot} already held another container ({previous}); it now resolves from {container}. A product with its own kernel declares its own facade slot.';
+        $context = ['slot' => $slot, 'container' => $container::class, 'previous' => $previous::class];
 
+        foreach ([$container, $previous] as $owner) {
+            try {
+                self::loggerOf($owner)->warning($message, $context);
+            } catch (Throwable) {
+                // The warning is advisory: the switch goes on.
+            }
+        }
+    }
+
+    /**
+     * The PSR-3 logger of `$container`, or the error-log fallback when it has
+     * none or reading it throws.
+     */
+    private static function loggerOf(ContainerInterface $container): LoggerInterface
+    {
         try {
             $logger = $container->has(LoggerInterface::class) ? $container->get(LoggerInterface::class) : null;
-
-            if (!$logger instanceof LoggerInterface) {
-                $logger = new ErrorLogFallbackLogger();
-            }
-
-            $logger->warning($message, ['slot' => $slot]);
         } catch (Throwable) {
-            // The warning is advisory: the switch goes on.
+            $logger = null;
         }
+
+        return $logger instanceof LoggerInterface ? $logger : new ErrorLogFallbackLogger();
     }
 
     /**

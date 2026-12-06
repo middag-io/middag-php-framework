@@ -12,16 +12,25 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel;
 
+use LogicException;
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Tests\Kernel\Fixture\ForeignSlot\ForeignHookFacade;
+use Middag\Framework\Tests\Kernel\Fixture\InheritedSlot\InheritingFacade;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedFacade;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedHookFacade;
+use Middag\Framework\Tests\Kernel\Fixture\StraySlot\StrayFacade;
+use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductAFacade;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -29,6 +38,7 @@ use Psr\Clock\ClockInterface;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Throwable;
 
 /**
@@ -44,6 +54,122 @@ final class ContainerFactoryLifecycleTest extends TestCase
     {
         // build() binds the default Model slot; leave it empty for the next test.
         Model::unsetEventDispatcher();
+
+        foreach ([AbstractFacade::class, SlottedFacade::class] as $slot) {
+            $slot::clearResolvedInstances();
+            $slot::setFacadeContainer(null);
+        }
+    }
+
+    #[Test]
+    public function buildBindsTheGivenFacadeBase(): void
+    {
+        $factory = new ContainerFactory();
+        $container = $this->buildSlotted($factory);
+
+        self::assertSame($container->get(HookManagerInterface::class), SlottedHookFacade::getFacadeRoot());
+
+        $factory->reset();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Facade container not set. Call ' . SlottedFacade::class);
+        SlottedHookFacade::getFacadeRoot();
+    }
+
+    #[Test]
+    public function buildWithAFacadeBaseLeavesTheDefaultSlotAlone(): void
+    {
+        $this->buildSlotted(new ContainerFactory());
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Facade container not set');
+        HookFacade::getFacadeRoot();
+    }
+
+    #[Test]
+    public function aClassOnTheDefaultSlotIsRefusedWithAFacadeBase(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('[' . HookFacade::class . '] on the default slot');
+
+        (new ContainerFactory())->build($this->hookBootstrap(), facadeBase: SlottedFacade::class);
+    }
+
+    #[Test]
+    public function aFacadeBaseIsNotForcedToDeclareAHookFacadeByTheDefaultHookManager(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap(), facadeBase: SlottedFacade::class);
+
+        self::assertInstanceOf(HookManager::class, $container->get(HookManagerInterface::class));
+    }
+
+    #[Test]
+    public function aPlainBuildResolvesTheDefaultHookManager(): void
+    {
+        $container = (new ContainerFactory())->build($this->bootstrap());
+
+        self::assertInstanceOf(HookManager::class, $container->get(HookManagerInterface::class));
+        self::assertSame($container->get(HookManagerInterface::class), HookFacade::getFacadeRoot());
+    }
+
+    #[Test]
+    public function anyFacadeOnTheDefaultSlotIsRefusedWithAFacadeBase(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('[' . StrayFacade::class . '] on the default slot');
+
+        (new ContainerFactory())->build(
+            $this->hookBootstrap(),
+            projectRoot: __DIR__,
+            namespace: 'Middag\Framework\Tests\Kernel\Fixture\StraySlot',
+            sourceDirectory: 'Fixture/StraySlot',
+            facadeBase: SlottedFacade::class,
+        );
+    }
+
+    #[Test]
+    public function aFacadeBaseWithoutItsOwnSlotIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('must extend');
+
+        (new ContainerFactory())->build($this->bootstrap(), facadeBase: HookFacade::class);
+    }
+
+    #[Test]
+    public function aFacadeBaseThatInheritsAnotherSlotIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('[' . InheritingFacade::class . '] must extend');
+
+        (new ContainerFactory())->build($this->bootstrap(), facadeBase: InheritingFacade::class);
+    }
+
+    #[Test]
+    public function aFacadeOnAnotherProductsSlotIsRefusedNamingBothSlots(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('[' . ForeignHookFacade::class . '] on the slot [' . ProductAFacade::class . "], not on the product's slot [" . SlottedFacade::class . ']');
+
+        (new ContainerFactory())->build(
+            $this->hookBootstrap(),
+            projectRoot: __DIR__,
+            namespace: 'Middag\Framework\Tests\Kernel\Fixture\ForeignSlot',
+            sourceDirectory: 'Fixture/ForeignSlot',
+            facadeBase: SlottedFacade::class,
+        );
+    }
+
+    #[Test]
+    public function aHookFacadeSubclassReplacesTheDefaultOne(): void
+    {
+        self::assertSame([], FrameworkDefaults::register($this->hookBuilder(), [SlottedHookFacade::class]));
+        self::assertSame([HookFacade::class], FrameworkDefaults::register($this->hookBuilder(), [SlottedFacade::class]));
+
+        // Through build(): the discovered subclass is the only hook facade, so
+        // the product composition compiles and resolves through its own slot.
+        $container = $this->buildSlotted(new ContainerFactory());
+        self::assertSame($container->get(HookManagerInterface::class), SlottedHookFacade::getFacadeRoot());
     }
 
     #[Test]
@@ -65,6 +191,41 @@ final class ContainerFactoryLifecycleTest extends TestCase
 
         $this->expectException(MiddagLifecycleViolationException::class);
         $factory->addSynthetic('demo.late', (object) []);
+    }
+
+    #[Test]
+    public function aSecondBuildWithoutResetThrowsLifecycleViolation(): void
+    {
+        $factory = new ContainerFactory();
+        $factory->build($this->bootstrap());
+
+        $this->expectException(MiddagLifecycleViolationException::class);
+        $this->expectExceptionMessage('reset()');
+
+        $factory->build($this->bootstrap());
+    }
+
+    #[Test]
+    public function aRefusedBuildLeavesTheSlotOfAnotherFactoryBound(): void
+    {
+        $owner = $this->buildSlotted(new ContainerFactory());
+        $refused = new ContainerFactory();
+
+        try {
+            $refused->build(
+                $this->hookBootstrap(),
+                projectRoot: __DIR__,
+                namespace: 'Middag\Framework\Tests\Kernel\Fixture\StraySlot',
+                sourceDirectory: 'Fixture/StraySlot',
+                facadeBase: SlottedFacade::class,
+            );
+            self::fail('the stray facade is refused');
+        } catch (LogicException) {
+        }
+
+        $refused->reset();
+
+        self::assertSame($owner->get(HookManagerInterface::class), SlottedHookFacade::getFacadeRoot(), 'reset() clears only a slot its build bound');
     }
 
     #[Test]
@@ -176,6 +337,51 @@ final class ContainerFactoryLifecycleTest extends TestCase
         $factory->bootModules([$ok, $bad]);
 
         self::assertSame(['bad'], $policy->failed, 'the failing module is routed to the policy, the healthy one boots');
+    }
+
+    private function hookBuilder(): ContainerBuilder
+    {
+        $builder = new ContainerBuilder();
+        $builder->register(HookManagerInterface::class, HookManager::class);
+
+        return $builder;
+    }
+
+    private function buildSlotted(ContainerFactory $factory): SymfonyContainerInterface
+    {
+        return $factory->build(
+            $this->hookBootstrap(),
+            projectRoot: __DIR__,
+            namespace: 'Middag\Framework\Tests\Kernel\Fixture\SlottedProduct',
+            sourceDirectory: 'Fixture/SlottedProduct',
+            facadeBase: SlottedFacade::class,
+        );
+    }
+
+    private function hookBootstrap(): BootstrapInterface
+    {
+        return new class implements BootstrapInterface {
+            public function configure(ContainerBuilder $builder): void
+            {
+                $builder->register(HookManagerInterface::class, HookManager::class);
+            }
+
+            public function platform(): string
+            {
+                return 'test';
+            }
+
+            public function getProjectRoot(): string
+            {
+                return '';
+            }
+
+            /** @return array<string, mixed> */
+            public function getOptions(): array
+            {
+                return [];
+            }
+        };
     }
 
     private function bootstrap(): BootstrapInterface

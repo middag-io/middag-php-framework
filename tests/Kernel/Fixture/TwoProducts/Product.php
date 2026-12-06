@@ -20,6 +20,7 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Tests\Http\Inertia\Support\FixedSharedProps;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -62,10 +63,17 @@ final readonly class Product
             new InertiaConfiguration(
                 version: 'v-' . $name,
                 appId: 'product-' . $name,
-                sharedProps: ['identity' => static fn (): string => 'user-of-' . $name],
             ),
             $routes + ['/callback' => static fn (): Response => new Response($name)],
             static function (ContainerBuilder $container) use ($name): void {
+                // Each product shares its own identity through its own provider,
+                // and one prop only it shares, through a second provider.
+                $container->register('product.identity_props', FixedSharedProps::class)
+                    ->setArguments([['identity' => 'user-of-' . $name]])
+                    ->setAutoconfigured(true);
+                $container->register('product.own_props', FixedSharedProps::class)
+                    ->setArguments([['only-' . $name => $name]])
+                    ->setAutoconfigured(true);
                 $container->register(HookManagerInterface::class, HookManager::class)->setPublic(true)->addTag('middag.facade_accessor');
                 $container->register(HostComponentContextInterface::class, ProductContext::class)->setArguments([$name])->setPublic(true);
 

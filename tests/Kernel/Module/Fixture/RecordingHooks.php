@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Module\Fixture;
 
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 
 /**
@@ -27,7 +28,7 @@ final class RecordingHooks implements HookRegisterInterface
 {
     public static int $calls = 0;
 
-    public static function register(): void
+    public function register(HookManagerInterface $hooks): void
     {
         ++self::$calls;
     }

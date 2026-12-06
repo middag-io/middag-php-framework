@@ -6,6 +6,7 @@ Moved to the hub: [framework overview](https://docs.middag.dev/framework/explana
 
 | Page | Content |
 |---|---|
+| [Standalone application](standalone.md) | A product without a host, end to end on `StandaloneApp`: routes, login, CSRF, modules, console, queue and production settings |
 | [Request lifecycle](request-lifecycle.md) | The kernel events in order and where each piece of the framework runs |
 | [Writing a host adapter](host-adapter.md) | The ports an adapter implements and how the conformance kit proves each one |
 | [Running the worker](worker.md) | Messenger worker on the standalone composition, `WorkerFactory` for host ticks, and the host receiver contract |

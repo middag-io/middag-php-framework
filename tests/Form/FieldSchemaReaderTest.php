@@ -17,10 +17,12 @@ use Middag\Framework\Form\Attribute\Field;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
+use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Form\Fixture\ProfileDto;
 use Middag\Framework\Tests\Form\Fixture\StatusDto;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Form\FieldMessage;
@@ -155,7 +157,7 @@ final class FieldSchemaReaderTest extends TestCase
         };
 
         $fields = (new FieldSchemaReader())->read($dto::class);
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         self::assertTrue($fields[1]->toDefinition()->constraints->required);
 
@@ -178,7 +180,7 @@ final class FieldSchemaReaderTest extends TestCase
         };
 
         $fields = (new FieldSchemaReader())->read($dto::class);
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         self::assertSame([], $validator->validate($fields, ['age' => '42']));
 
@@ -193,7 +195,7 @@ final class FieldSchemaReaderTest extends TestCase
     public function testAChoiceCallbackNamingAStaticMethodIsBoundToTheClass(): void
     {
         $fields = (new FieldSchemaReader())->read(StatusDto::class);
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
 
         self::assertSame([], $validator->validate($fields, ['status' => 'open']));
 
@@ -224,7 +226,7 @@ final class FieldSchemaReaderTest extends TestCase
         self::assertIsArray($rules);
         self::assertCount(1, $rules);
         self::assertInstanceOf(Assert\Length::class, $rules[0]);
-        self::assertSame([], (new FormValidator(new ConditionEvaluator(), Validation::createValidator()))->validate($fields, ['password' => 'secret', 'repeat' => 'other']));
+        self::assertSame([], (new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap())))->validate($fields, ['password' => 'secret', 'repeat' => 'other']));
     }
 
     public function testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName(): void
