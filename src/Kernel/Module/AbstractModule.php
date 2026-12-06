@@ -12,13 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Module;
 
+use LogicException;
 use Middag\Framework\Kernel\Container\KernelPasses;
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
@@ -56,7 +57,16 @@ abstract class AbstractModule implements ModuleInterface
     /** Human-readable version string. */
     protected const VERSION = '1.0.0';
 
+    /**
+     * The hook registers of this module, run by {@see self::registerHooks()}.
+     *
+     * @var list<class-string<HookRegisterInterface>>
+     */
+    protected const HOOKS = [];
+
     protected ?ContainerInterface $container = null;
+
+    private bool $hooksRegistered = false;
 
     public function getName(): string
     {
@@ -127,80 +137,45 @@ abstract class AbstractModule implements ModuleInterface
     }
 
     /**
-     * Run the hooks of this module: the services tagged `middag.hook_register`,
-     * read from the hook locator of the container
-     * ({@see KernelPasses::HOOK_REGISTER_LOCATOR}), that this module owns. A
-     * hook belongs to the enabled module with the deepest namespace that
-     * contains its class; the enabled modules are those of the container
-     * parameter {@see ModuleLoader::ENABLED_PARAMETER} (ties go to the first),
-     * or this module alone when the container has no such parameter. So a
-     * module never runs the hooks of a module below it, and each hook runs
-     * once per boot. A container without the locator has no hooks to run.
+     * Run the hook registers this module lists in {@see self::HOOKS}, once per
+     * boot: each is read from the hook locator of the container
+     * ({@see KernelPasses::HOOK_REGISTER_LOCATOR}) and receives the container's
+     * {@see HookManagerInterface}. A register of another module never runs
+     * here, whatever its namespace. A module with no hooks reads nothing.
+     *
+     * @throws LogicException when a listed class is not a hook register service of the container, or the container has no hook manager
      */
     public function registerHooks(): void
     {
-        $locator = $this->container?->has(KernelPasses::HOOK_REGISTER_LOCATOR) === true
-            ? $this->container->get(KernelPasses::HOOK_REGISTER_LOCATOR)
-            : null;
-
-        if (!$locator instanceof ServiceProviderInterface) {
+        if ($this->hooksRegistered || [] === static::HOOKS) {
             return;
         }
 
-        $modules = $this->enabledModules();
+        $container = $this->container
+            ?? throw new LogicException(sprintf('The module %s runs its hooks before register() gave it a container.', static::class));
+        $locator = $container->has(KernelPasses::HOOK_REGISTER_LOCATOR) ? $container->get(KernelPasses::HOOK_REGISTER_LOCATOR) : null;
+        $hooks = $container->has(HookManagerInterface::class) ? $container->get(HookManagerInterface::class) : null;
 
-        foreach (array_keys($locator->getProvidedServices()) as $id) {
-            if ($this->ownerOf($id, $modules) !== static::class) {
-                continue;
-            }
-
-            $hook = $locator->get($id);
-
-            if ($hook instanceof HookRegisterInterface) {
-                $hook->register();
-            }
-        }
-    }
-
-    /**
-     * @return list<string> the classes of the enabled modules, in order
-     */
-    private function enabledModules(): array
-    {
-        $container = $this->container;
-
-        if ($container instanceof SymfonyContainerInterface && $container->hasParameter(ModuleLoader::ENABLED_PARAMETER)) {
-            $modules = array_values(array_filter((array) $container->getParameter(ModuleLoader::ENABLED_PARAMETER), \is_string(...)));
-
-            if (\in_array(static::class, $modules, true)) {
-                return $modules;
-            }
+        if (!$hooks instanceof HookManagerInterface) {
+            throw new LogicException(sprintf('The module %s lists hook registers, but the container binds no %s.', static::class, HookManagerInterface::class));
         }
 
-        return [static::class];
-    }
+        $registers = [];
 
-    /**
-     * The module with the deepest namespace that contains the class; the first
-     * one on a tie, null when none does.
-     *
-     * @param list<string> $modules
-     */
-    private function ownerOf(string $class, array $modules): ?string
-    {
-        $owner = null;
-        $depth = -1;
+        foreach (static::HOOKS as $class) {
+            $register = $locator instanceof ServiceProviderInterface && $locator->has($class) ? $locator->get($class) : null;
 
-        foreach ($modules as $module) {
-            $position = strrpos($module, '\\');
-            $prefix = false === $position ? '' : substr($module, 0, $position + 1);
-
-            if (str_starts_with($class, $prefix) && \strlen($prefix) > $depth) {
-                $owner = $module;
-                $depth = \strlen($prefix);
+            if (!$register instanceof HookRegisterInterface) {
+                throw new LogicException(sprintf('The module %s lists the hook register %s, which is not a %s service of the container (tag "%s").', static::class, $class, HookRegisterInterface::class, KernelPasses::HOOK_REGISTER_TAG));
             }
+
+            $registers[] = $register;
         }
 
-        return $owner;
+        $this->hooksRegistered = true;
+
+        foreach ($registers as $register) {
+            $register->register($hooks);
+        }
     }
 }

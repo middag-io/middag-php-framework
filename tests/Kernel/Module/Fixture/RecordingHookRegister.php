@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Module\Fixture;
 
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Module\AbstractHookRegister;
 
 /**
@@ -30,12 +31,12 @@ final class RecordingHookRegister extends AbstractHookRegister
         self::$calls = [];
     }
 
-    protected static function registerActions(): void
+    protected function registerActions(HookManagerInterface $hooks): void
     {
         self::$calls[] = 'actions';
     }
 
-    protected static function registerFilters(): void
+    protected function registerFilters(HookManagerInterface $hooks): void
     {
         self::$calls[] = 'filters';
     }

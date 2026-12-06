@@ -22,4 +22,6 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 final class ProbeModule extends AbstractModule
 {
     protected const MODULE_IDNUMBER = 'probe';
+
+    protected const HOOKS = [ProbeHooks::class];
 }

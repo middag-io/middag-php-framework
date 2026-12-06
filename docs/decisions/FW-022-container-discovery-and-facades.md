@@ -71,7 +71,7 @@ The adapter reports its hint with the `@api` static `Environment::reportHostHint
   |---|---|---|---|---|
   | Message handlers | `messenger.message_handler` | Symfony's `MessengerPass` | handlers locator | the bus (FW-008) |
   | Route middleware | `middag.route_middleware` | `Middag\Framework\Kernel\Container\RouteMiddlewareLocatorPass` | `middag.route_middleware_locator` | route middleware listener (FW-001) |
-  | Module hooks | `middag.hook_register` (autoconfigured on `HookRegisterInterface`) | `Middag\Framework\Kernel\Container\TaggedLocatorPass` | `middag.hook_register_locator` | module boot (FW-025) |
+  | Module hooks | `middag.hook_register` (autoconfigured on `HookRegisterInterface`) | `Middag\Framework\Kernel\Container\TaggedLocatorPass` | `middag.hook_register_locator` | module boot (FW-025): a module reads only the classes it lists in `AbstractModule::HOOKS` and calls `register(HookManagerInterface $hooks)` on each, once |
   | Controllers | `controller.service_arguments` | `Middag\Framework\Kernel\Container\ControllerLocatorPass`; Symfony's `RegisterControllerArgumentLocatorsPass` | `middag.controller_locator`; `argument_resolver.controller_locator` | `LocatorControllerResolver` (FW-001); `ServiceValueResolver` (FW-019) |
   | Form, form request and Inertia entries | `middag.form`, `middag.form_request`, `middag.inertia_entry` | `TaggedLocatorPass`, one instance per tag | one locator per tag | their value resolvers (FW-019) |
   | Kernel services (authenticator, capability checker, exception renderer, logger, translator, session layer) | none | none | constructor arguments | the kernel listeners (FW-001, FW-010, FW-020, FW-021) |

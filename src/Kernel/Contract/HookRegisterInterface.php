@@ -12,22 +12,27 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Contract;
 
+use Middag\Framework\Kernel\Module\AbstractModule;
+
 /**
  * Contract for the hooks of a module.
  *
- * An implementation becomes a service through the discovery of the
- * composition (FW-022), and autoconfiguration tags it `middag.hook_register`.
- * At boot, the module that owns it calls register() through
- * AbstractModule::registerHooks(): the enabled module with the deepest
- * namespace that contains the class, once per boot. No directory is scanned.
+ * An implementation is a private service like the rest: the discovery of the
+ * composition registers it (FW-022), autowiring builds it with its
+ * constructor dependencies, and autoconfiguration tags it
+ * `middag.hook_register`, so module boot reaches it through the hook locator.
+ * The binding to a module is explicit: the module lists the class in
+ * {@see AbstractModule::HOOKS}, and
+ * AbstractModule::registerHooks() calls register() once per boot, with the
+ * container's hook manager. The namespace of the class plays no part.
  *
  * @api
  */
 interface HookRegisterInterface
 {
     /**
-     * Entry point called by AbstractModule::registerHooks() during the boot phase.
-     * Must register all actions and filters for the module.
+     * Register the actions and filters of the module on the given hook manager.
+     * Called once per boot by the module that lists this class.
      */
-    public static function register(): void;
+    public function register(HookManagerInterface $hooks): void;
 }

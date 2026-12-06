@@ -20,4 +20,6 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 final class InnerModule extends AbstractModule
 {
     protected const MODULE_IDNUMBER = 'inner';
+
+    protected const HOOKS = [InnerHooks::class];
 }

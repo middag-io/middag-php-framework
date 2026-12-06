@@ -1048,6 +1048,22 @@ form.
 
 **Changed `@api` signatures**
 
+- `HookRegisterInterface::register(HookManagerInterface $hooks): void` is an
+  instance method (it was `public static function register(): void`). A
+  register is a private, autowired service: it takes its own dependencies in
+  its constructor and the hook manager as the argument, so it needs no facade.
+  `AbstractHookRegister::registerActions()` and `registerFilters()` are
+  instance methods that receive the hook manager. An implementation with the
+  static signature is a fatal error.
+- `AbstractModule::registerHooks()` runs only the registers the module lists
+  in the new `protected const HOOKS` (`list<class-string<HookRegisterInterface>>`),
+  once per boot. It no longer matches registers by namespace: a module that
+  lists none runs none, so a module with hooks must list them. A listed class
+  that is not a `middag.hook_register` service, or a container that binds no
+  `HookManagerInterface`, throws `LogicException`. The standalone composition
+  binds `HookManager` when the project does not, and `HookManagerInterface` is
+  a host entry (public) in every container `KernelPasses::register()` builds.
+
 - `StandaloneApp::create()`: `$authenticator` is
   `AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator`
   (native `AuthenticatorInterface|string|NoAuthenticator`). A class is
@@ -1951,7 +1967,8 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   never by id from outside. What is public: the ids tagged
   `middag.host_entry`, the ids the `HostVisibilityPass` constructor lists
   (`KernelPasses::register()` lists `HttpKernelInterface`, `RequestStack`,
-  `validator`, `LoggerInterface` and `middag.hook_register_locator`), the facade
+  `validator`, `LoggerInterface`, `middag.hook_register_locator` and
+  `HookManagerInterface`), the facade
   accessors, the controllers (Symfony's controller argument pass) and the
   synthetic services, which Symfony requires public. A host that reads one of
   its own services by id tags it `middag.host_entry`.
@@ -1962,6 +1979,10 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   `middag.hook_register` by autoconfiguration and reached by module boot
   through the `middag.hook_register_locator` locator
   (`KernelPasses::HOOK_REGISTER_TAG`, `KernelPasses::HOOK_REGISTER_LOCATOR`).
+  A module runs only the registers it lists in `AbstractModule::HOOKS`, once
+  per boot, passing the container's `HookManagerInterface`; the namespace of a
+  register plays no part. A listed class that is not a register service, or a
+  container with no hook manager, fails the boot.
 - `new ContainerFactory(cacheDirectory: $dir, debug: $debug)`: with a cache
   directory, the compiled container is dumped with `PhpDumper` into a
   `ConfigCache` whose file name carries the environment and the debug flag

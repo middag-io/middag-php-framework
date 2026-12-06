@@ -20,4 +20,6 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 final class AlphaModule extends AbstractModule
 {
     protected const MODULE_IDNUMBER = 'alpha';
+
+    protected const HOOKS = [AlphaHooks::class];
 }

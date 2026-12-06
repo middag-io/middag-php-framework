@@ -161,6 +161,8 @@ final class ReportsModule extends AbstractModule
 
     protected const REQUIRES = ['accounts'];
 
+    protected const HOOKS = [ReportsHooks::class];
+
     public function getContainerExtension(): ?ExtensionInterface
     {
         return new ReportsExtension();
@@ -174,10 +176,25 @@ final class ReportsModule extends AbstractModule
 ```
 
 ```php
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
+use Middag\Framework\Kernel\Contract\HookRegisterInterface;
+
+final class ReportsHooks implements HookRegisterInterface
+{
+    public function __construct(private readonly ReportIndex $index) {}
+
+    public function register(HookManagerInterface $hooks): void
+    {
+        $hooks->addAction('accounts.user_deleted', $this->index->forgetUser(...));
+    }
+}
+```
+
+```php
 StandaloneApp::create(/* ... */, modules: [AccountsModule::class, ReportsModule::class]);
 ```
 
-The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails to boot stops the application. Hooks are the services tagged `middag.hook_register` under the module's namespace and not under a deeper module's; each runs once per boot. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
+The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails to boot stops the application. Hooks are the hook registers a module lists in `protected const HOOKS`; each runs once per boot and receives the hook manager, and a module never runs a register it does not list. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
 
 ## 7. The console
 

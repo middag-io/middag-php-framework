@@ -219,7 +219,7 @@ final readonly class SessionCookieOptions
 
 - **Services.** `registerClasses()` with the default `exclude` of FW-022.
 - **Controllers and routes.** The discovery registers `Symfony\Component\Routing\Attribute\Route` and `#[AsController]` for autoconfiguration, as Symfony's `FrameworkExtension` does. A class with `#[Route]` gets the tags `controller.service_arguments` and `routing.controller`. Routes are loaded from the classes of services tagged `routing.controller` with Symfony's `AttributeServicesLoader`, fed by `RoutingControllerPass`. The composition has no route directory scan: `RouteLoader::discoverRoutes()` has no caller in it, and the route loader never calls `setPublic(true)`.
-- **Hooks.** Module hooks come from services tagged `middag.hook_register` (FW-022). `AbstractModule` does not scan for `*Controller` or `*Hooks` file names. A hook belongs to the enabled module, among the classes of `middag.modules`, with the deepest namespace that contains it, so a module never runs the hooks of a module below it and each hook runs once per boot.
+- **Hooks.** Module hooks come from services tagged `middag.hook_register` (FW-022). `AbstractModule` does not scan for `*Controller` or `*Hooks` file names, and it does not match hooks by namespace. The binding is explicit: a module lists its hook register classes in `protected const HOOKS`, and `AbstractModule::registerHooks()` reads each from the hook locator and calls `register(HookManagerInterface $hooks)` with the container's hook manager, once per boot. A register is an autowired service, so it takes its dependencies in its constructor and needs no facade. A module never runs a register it does not list, whatever the namespaces; a listed class that is not a register service, or a container with no hook manager, fails the boot. The composition binds `HookManager` to `HookManagerInterface` when the project does not.
 - **Ownership.** A module class the discovery finds but the `modules` option does not name owns its namespace and is not enabled: its classes are removed with those of a disabled module. Two module classes in one namespace, one of them listed, are a `LogicException` that names both, because their classes cannot be told apart.
 - **Modules.** Only the classes of the `modules` option. No directory is scanned for modules.
 
@@ -434,7 +434,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | planned |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
 | `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, duplicate name, disabled module, module whose dependency is disabled, enabled list in `middag.modules` | `tests/Runtime/ModuleLoaderTest` | coded |
-| A disabled module has no route, command or service; an unlisted module below a listed one does not load; each hook runs once, from the deepest module; two modules in one namespace are refused; a boot from the dump calls no `build()` | `tests/Runtime/StandaloneModuleOwnershipTest` | coded |
+| A disabled module has no route, command or service; an unlisted module below a listed one does not load; each hook register runs once, from the module that lists it, and a parent and a nested module never run each other's; two modules in one namespace are refused; a boot from the dump calls no `build()` | `tests/Runtime/StandaloneModuleOwnershipTest`, `tests/Kernel/Module/AbstractModuleTest` | coded |
 | The cache and rate limiter pools are seeded by the project directory and the environment | `tests/Runtime/StandaloneCacheSeedTest` (`theCacheAndTheRateLimiterPoolAreSeededByTheProject`) | coded |
 | A module's extension and compiler pass are both applied in the compiled container; its route answers | `tests/Runtime/StandaloneModuleCompositionTest` | coded |
 | Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`syntheticOptionsAndCacheKey`, FW-012) | planned |
@@ -461,7 +461,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 - **middag-io/wordpress:**
   - it does not use `StandaloneApp`;
   - the same `CorsListener` as Moodle;
-  - `AbstractModule` does not scan for `*Controller` and `*Hooks` files, so its modules rely on the discovery of FW-022 and the `middag.hook_register` tag.
+  - `AbstractModule` does not scan for `*Controller` and `*Hooks` files, so its modules rely on the discovery of FW-022, the `middag.hook_register` tag and the `HOOKS` list of each module.
 - **Demo:**
   - the standalone shell replaces its hand-built wiring with one `StandaloneApp::create()` call and a `public/index.php` that calls `run()`;
   - its Inertia setup moves from static calls at boot to the `inertia` option, and its own configuration listener is removed;

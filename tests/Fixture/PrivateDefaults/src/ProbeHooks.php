@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Fixture\PrivateDefaults\src;
 
+use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 
 /**
@@ -23,7 +24,7 @@ final class ProbeHooks implements HookRegisterInterface
 {
     public static int $calls = 0;
 
-    public static function register(): void
+    public function register(HookManagerInterface $hooks): void
     {
         ++self::$calls;
     }
