@@ -432,7 +432,9 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/ErrorListenerRedactionTest` | planned |
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | planned |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
-| `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, disabled module | `tests/Runtime/ModuleLoaderTest` | coded |
+| `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, duplicate name, disabled module, module whose dependency is disabled, enabled list in `middag.modules` | `tests/Runtime/ModuleLoaderTest` | coded |
+| A disabled module has no route, command or service; an unlisted module below a listed one does not load; each hook runs once, from the deepest module; two modules in one namespace are refused; a boot from the dump calls no `build()` | `tests/Runtime/StandaloneModuleOwnershipTest` | coded |
+| The cache and rate limiter pools are seeded by the project directory and the environment | `tests/Runtime/StandaloneCacheSeedTest` (`theCacheAndTheRateLimiterPoolAreSeededByTheProject`) | coded |
 | A module's extension and compiler pass are both applied in the compiled container; its route answers | `tests/Runtime/StandaloneModuleCompositionTest` | coded |
 | Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`syntheticOptionsAndCacheKey`, FW-012) | planned |
 | The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | coded |
