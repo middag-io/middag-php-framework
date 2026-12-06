@@ -521,7 +521,8 @@ public constant of the default table); a host binds its own instance under the
 id, or an alias of it, to change the keys.
 `FormRequestValueResolver::__construct()` takes the key map as its second
 argument, and `AbstractFormRequest::useValidator()` takes it after the
-validator.
+validator. The full list of changes is in
+[Consumer breaks from `2.0.0-rc.10`](#consumer-breaks-from-200-rc10).
 
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
 `TranslationProbeInterface::has()` answers whether the catalogue holds the id;
@@ -1017,6 +1018,84 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
 - Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, the `middag:rate-limiter:prune` command, and keeping the Messenger transport DSNs out of the dump.
+
+### Consumer breaks from `2.0.0-rc.10`
+
+Every `@api` member that this release removes or changes, and every behaviour a
+consumer can observe. The framework keeps no alias and no fallback for the old
+form.
+
+**Removed `@api` types**
+
+- `Runtime\StandaloneRuntime`, with `__construct()`, `pdo()`, `connection()`,
+  `services()`, `logger()`, `transports()`, `bus()` and `worker()`. Use
+  `StandaloneApp::create()`: the connection, the bus, the transports and the
+  logger are services of its container, and the worker is `messenger:consume`.
+- `Runtime\ServiceMap`, with `with()`, `get()` and `has()`. Register the
+  services in the container (`config/services.php` or a module's `build()`).
+
+**Removed `@api` methods**
+
+- `AbstractModule::registerControllers()`, `AbstractModule::discoverClassesBySuffix()`
+  and `AbstractModule::getModuleDirectory()`. A subclass that calls or
+  overrides them fails. Controllers come from service discovery
+  (`#[Route]` is autoconfigured), and a module adds services through
+  `getContainerExtension()` or `build()`.
+
+**Changed `@api` signatures**
+
+- `ValidationFailedListener::__construct(ValidationErrorBag $errorBag, ?ValidatorInterface $validator = null)`:
+  `$errorBag` has no default any more. Its type is `@internal`, so the
+  constructor is container-only: get the listener from the container that
+  `HttpKernelFactory::register()` builds, never with `new`.
+- `FormRequestValueResolver::__construct(ContainerInterface $locator, ViolationKeyMap $keyMap, ?ValidatorInterface $validator = null, ?TranslatorInterface $translator = null)`:
+  the key map is the new second argument.
+- `AbstractFormRequest::useValidator(ValidatorInterface $validator, ViolationKeyMap $keyMap, ?TranslatorInterface $translator = null)`:
+  the key map is the new second argument, and the translator moves to the
+  third.
+- `ViolationKeyMap` is `final readonly`, with
+  `__construct(array $codeRefinements = self::DEFAULT_CODE_REFINEMENTS)`; the
+  table is the public constant `DEFAULT_CODE_REFINEMENTS`. `new ViolationKeyMap()`
+  keeps working.
+
+**Changed behaviour**
+
+- `AbstractModule::boot()` no longer discovers controllers. `registerHooks()`
+  runs only the services tagged `middag.hook_register` under the module's
+  namespace, read from the hook locator; a container without the locator runs
+  none, and nothing scans the module directory.
+- The default `DefaultExceptionRenderer` that `HttpKernelFactory::register()`
+  binds takes the container's `ValidationErrorSerializer` and `ViolationKeyMap`.
+  The `violations` titles of a 422 built from a Symfony `ValidationFailedException`
+  use the host's key map and translator, as the validation listener does.
+- An occupied facade slot logs its warning in the logger of the new container
+  and in that of the previous one.
+- With `ContainerFactory::build(..., ?string $facadeBase)` given, a facade on
+  the default slot that reaches the compile (`HookFacade` without a subclass
+  included) is a `LogicException`.
+
+**Additions a subclass can collide with**
+
+- `AccessInvariantConformanceTestCase::createKernel(AccessGate $gate, callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface`
+  (protected). A subclass that already declares a `createKernel()` with
+  another signature fails.
+- `AbstractModule::getContainerExtension()`, `build()` and `getPath()`. A
+  subclass that already declares one of them with another signature fails.
+
+**Additive (no break)**
+
+- `CorsListener`: `GLOBAL_POLICY_ID` and an optional fifth argument
+  `?Cors $global = null`.
+- `CacheBindings::defaultPool(?string $cacheDirectory, string $environment = 'prod', string $namespace = self::DEFAULT_NAMESPACE)`.
+- `DefaultExceptionRenderer::__construct(?bool $debug = null, ?ValidationErrorSerializer $serializer = null, ?ViolationKeyMap $keyMap = null)`.
+- `AbstractFacade::slotOf()`, `ContainerFactory::build(..., ?string $facadeBase = null)`
+  and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [])`.
+- New requirements: `symfony/rate-limiter` and `symfony/finder`.
+
+**Internal constructors (no promise)**
+
+`ValidationErrorBag`, `ViolationMessages` and `FormValidator` now require the
+key map or the messages. They are `@internal`; the container builds them.
 
 ## Session
 
