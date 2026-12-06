@@ -39,12 +39,14 @@ final class SessionOptionsResolver
     /**
      * @param array<string, false|string> $ini               current `session.*` values, keys without the prefix
      * @param bool                        $secure            `Request::isSecure()`, so trusted proxies count
-     * @param bool                        $allowSameSiteNone an explicit composition option; `none` is kept only with it and with `$secure`
+     * @param bool                        $allowSameSiteNone an explicit composition option; `none` is kept only with it and with a
+     *                                                       secure cookie: `$secure` or a forced `cookie_secure`
      *
      * @return array<string, int|string> options for `NativeSessionStorage`
      */
     public function resolve(array $ini, bool $secure, bool $allowSameSiteNone = false): array
     {
+        $secure = $secure || $this->enabled($ini['cookie_secure'] ?? false);
         $options = [
             'use_strict_mode' => 1,
             'use_cookies' => 1,
@@ -60,7 +62,7 @@ final class SessionOptionsResolver
             'cache_expire' => 0,
         ];
 
-        if ($secure || $this->enabled($ini['cookie_secure'] ?? false)) {
+        if ($secure) {
             $options['cookie_secure'] = 1;
         }
 
