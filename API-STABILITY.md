@@ -806,6 +806,13 @@ fallback for the old form.
   `PdoConnectionAdapter` does, and never quotes its way around a bad one.
   `Database\Enum\Capability` stays open: `supports()` answers `false` for a
   case the adapter does not know.
+  `execute()` returns the number of rows affected as reported by the driver:
+  0 means no row matched or changed, DDL returns 0, and MySQL-family drivers
+  report changed rows, not matched rows, as Doctrine DBAL does. The count is a
+  contract, so a guarded `UPDATE ... WHERE ... IS NULL` that returns 1 then 0
+  works as a claim. The conformance kit asserts it, inside and outside
+  `transaction()`. An adapter whose host does not expose the count cannot pass
+  the kit.
 - **`Persistence\Contract\ConditionCompilerInterface`**: unchanged.
 - **`Persistence\Contract\EntityInterface`**: unchanged.
 
@@ -1184,6 +1191,13 @@ form.
   (`TestServiceContainerPass::ID`). In `dev` and `prod` it does not exist,
   and a module cannot register the pass (see [Test-services locator](#test-services-locator)).
 - The standalone console has the command `middag:rate-limiter:prune`.
+- Break of this release candidate: the case `Database\Enum\Capability::AffectedRows`
+  (added in an earlier 2.0.0 release candidate) is removed. The affected-row
+  count of `ConnectionInterface::execute()` and of the query builder's
+  `update()`, `delete()` and `upsert()` is a contract for every adapter, so
+  there is nothing to gate on. Code that named the case is a fatal error;
+  delete the check. `QueryBuilder::updateOrInsert()` again returns the result
+  of the update (`true` when it affected a row), not `true` unconditionally.
 
 **Additions a subclass can collide with**
 

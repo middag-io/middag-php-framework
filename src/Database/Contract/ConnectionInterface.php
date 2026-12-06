@@ -39,9 +39,9 @@ interface ConnectionInterface
      *
      * @param array<int|string, mixed> $params
      *
-     * @return int the affected row count when the adapter supports
-     *             Capability::AffectedRows; otherwise a successful write may
-     *             return 0, which must not be read as "nothing changed"
+     * @return int the number of rows affected as reported by the driver; 0
+     *             means no row matched or changed; DDL returns 0; MySQL-family
+     *             drivers report changed rows, not matched rows, as Doctrine does
      *
      * @throws MiddagPersistenceException when the statement fails
      */

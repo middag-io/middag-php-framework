@@ -24,7 +24,10 @@ use RuntimeException;
  * extends this class in its own test suite and returns its adapter.
  *
  * It asserts what the persistence layer relies on: `execute()`, `fetch()` and
- * `fetchAll()` with bound parameters; `transaction()` commits, and rolls back
+ * `fetchAll()` with bound parameters; `execute()` returns the number of rows
+ * the driver reports as affected (0 for no match and for DDL), also inside a
+ * transaction, so a guarded `UPDATE ... WHERE ... IS NULL` can serve as a
+ * claim; `transaction()` commits, and rolls back
  * and rethrows the same `Throwable`; `supports()` answers a boolean for every
  * capability and never claims a row lock or an upsert its dialect cannot write;
  * and the dialect's `quoteIdentifier()`, `inClause()`, `limitOffset()` and `upsertClause()` build SQL
@@ -44,7 +47,7 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         $this->connection = $this->createConnection();
         $this->connection->execute('DROP TABLE IF EXISTS ' . $this->table());
         $this->connection->execute(
-            'CREATE TABLE ' . $this->table() . ' (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(50) NOT NULL)',
+            'CREATE TABLE ' . $this->table() . ' (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(50) NOT NULL, escalated_at INTEGER NULL)',
         );
     }
 
@@ -71,6 +74,66 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         $rows = $connection->fetchAll("SELECT id FROM {$table} WHERE id >= ? ORDER BY id", [1]);
         $this->assertSame([1, 2], array_map(static fn (array $r): int => (int) $r['id'], $rows));
         $this->assertSame([], $connection->fetchAll("SELECT id FROM {$table} WHERE id > ?", [99]));
+    }
+
+    #[Test]
+    final public function executeReturnsTheAffectedRowCount(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+
+        foreach ([1, 2, 3, 4] as $id) {
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (?, ?)", [$id, 'n' . $id]);
+        }
+
+        $this->assertSame(3, $connection->execute("UPDATE {$table} SET name = :name WHERE id <= :id", ['name' => 'changed', 'id' => 3]), 'UPDATE of n rows returns n.');
+        $this->assertSame(0, $connection->execute("UPDATE {$table} SET name = :name WHERE id > :id", ['name' => 'none', 'id' => 99]), 'UPDATE of no row returns 0.');
+        $this->assertSame(0, $connection->execute("DELETE FROM {$table} WHERE id > :id", ['id' => 99]), 'DELETE of no row returns 0.');
+        $this->assertSame(2, $connection->execute("DELETE FROM {$table} WHERE id >= :id", ['id' => 3]), 'DELETE of n rows returns n.');
+    }
+
+    #[Test]
+    final public function aGuardedUpdateClaimsTheRowOnce(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'claim')");
+        $claim = "UPDATE {$table} SET escalated_at = :now WHERE id = :id AND escalated_at IS NULL";
+
+        $this->assertSame(1, $connection->execute($claim, ['now' => 1000, 'id' => 1]), 'The first claim affects the row.');
+        $this->assertSame(0, $connection->execute($claim, ['now' => 2000, 'id' => 1]), 'The second claim affects no row.');
+    }
+
+    #[Test]
+    final public function aGuardedUpdateClaimsTheRowOnceInsideATransaction(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'claim')");
+        $claim = "UPDATE {$table} SET escalated_at = :now WHERE id = :id AND escalated_at IS NULL";
+
+        $counts = $connection->transaction(static fn (ConnectionAdapterInterface $c): array => [
+            $c->execute($claim, ['now' => 1000, 'id' => 1]),
+            $c->execute($claim, ['now' => 2000, 'id' => 1]),
+        ]);
+
+        $this->assertSame([1, 0], $counts);
+    }
+
+    #[Test]
+    final public function ddlReturnsZero(): void
+    {
+        $connection = $this->connection();
+        $scratch = $connection->dialect()->table('middag_kit_ddl');
+
+        $connection->execute('DROP TABLE IF EXISTS ' . $scratch);
+
+        try {
+            $this->assertSame(0, $connection->execute('CREATE TABLE ' . $scratch . ' (id INTEGER NOT NULL PRIMARY KEY)'), 'CREATE TABLE returns 0.');
+            $this->assertSame(0, $connection->execute('DROP TABLE ' . $scratch), 'DROP TABLE returns 0.');
+        } finally {
+            $connection->execute('DROP TABLE IF EXISTS ' . $scratch);
+        }
     }
 
     #[Test]

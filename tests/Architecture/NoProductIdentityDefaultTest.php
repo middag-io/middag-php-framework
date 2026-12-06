@@ -65,7 +65,7 @@ final class NoProductIdentityDefaultTest extends TestCase
         'Http/DependencyInjection/ReservedListenerPriorityPass.php' => ['Middag\Framework\\\\'],
         'Http/EventListener/RateLimitListener.php' => ['middag_http_%d_%s'],
         'Http/Security/TargetPath.php' => ['_middag.target_path'],
-        'Database/Conformance/ConnectionDialectConformanceTestCase.php' => ['middag_kit_items'],
+        'Database/Conformance/ConnectionDialectConformanceTestCase.php' => ['middag_kit_items', 'middag_kit_ddl'],
     ];
 
     #[Test]
