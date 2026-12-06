@@ -94,7 +94,9 @@
     "rector/rector": "2.8.4",
     "sentry/sentry": "^4.0",
     "symfony/doctrine-messenger": "^7.4 || ^8.1",
-    "symfony/expression-language": "^7.4 || ^8.1"
+    "symfony/error-handler": "^7.4 || ^8.1",
+    "symfony/expression-language": "^7.4 || ^8.1",
+    "symfony/stopwatch": "^7.4 || ^8.1"
   },
   "conflict": {
     "webmozart/assert": "<1.11"
