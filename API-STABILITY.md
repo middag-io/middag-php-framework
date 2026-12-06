@@ -783,6 +783,42 @@ The decisions and their tests are in
   logs a warning. The container sets the slot's dispatcher before modules boot.
 - **Engines** proven in CI: SQLite, MySQL 8.4, MariaDB 11.8 and PostgreSQL 17.
 
+### Persistence contract changes from `2.0.0-rc.6`
+
+What changed between `2.0.0-rc.6` and this release in the five persistence
+contracts that a host adapter implements. The framework keeps no alias and no
+fallback for the old form.
+
+- **`Database\Contract\SqlDialectInterface`** gains a required method,
+  `quoteIdentifier(string $segment): string`. Every implementer must add it.
+  It quotes one identifier segment, never a dotted path: double quotes with a
+  `"` doubled for ANSI, SQLite and PostgreSQL, backticks with a backtick
+  doubled for MySQL and MariaDB. An adapter whose host API owns the quoting
+  (Moodle DML, `$wpdb`) may return the segment unchanged. The query layer
+  validates every name against a closed grammar first, then quotes each
+  segment through this method. `upsertClause()` now writes each column
+  through `quoteIdentifier()`; the bundled dialects throw
+  `InvalidArgumentException` for a column that is not a bare
+  `[A-Za-z_][A-Za-z0-9_]*` name, and an implementer should do the same.
+- **`Database\Contract\TransactionManagerInterface`** moves from `@api` to
+  `@experimental`: its shape may change in an incompatible way in a MINOR
+  release (see "Experimental types"). The signatures are unchanged.
+- **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
+  Through `RecordConnectionInterface` it now states that the table and every
+  record or condition key are untrusted: an adapter that writes them into
+  SQL text checks that each key is a bare column name first, as
+  `PdoConnectionAdapter` does, and never quotes its way around a bad one.
+  `Database\Enum\Capability` stays open: `supports()` answers `false` for a
+  case the adapter does not know.
+- **`Persistence\Contract\ConditionCompilerInterface`**: unchanged.
+- **`Persistence\Contract\EntityInterface`**: unchanged.
+
+The mutable `QueryBuilder` (a fluent call changes the builder; branch with
+`clone()`) and `Persistence\Collection` (returned by `all()`, `get()` and
+to-many relations) change no signature of these five contracts: none of them
+takes or returns a query builder or a collection. They change code that calls
+the query builder, not the adapter that implements the contracts.
+
 ## SQL identifiers
 
 The query layer binds every value as a parameter. Identifiers cannot be
