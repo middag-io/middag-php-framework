@@ -62,6 +62,7 @@ use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\DependencyInjection\AddConsoleCommandPass;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -168,8 +169,16 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // not for the CSRF verifier or the HTTP client and logger chains.
         GuaranteesPass::register($builder, $this->inertia);
 
-        if (!$this->inertia && $builder->hasDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID)) {
-            $builder->removeDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
+        if (!$this->inertia) {
+            // The kernel services are registered after this method, so the
+            // listener without a configuration leaves at compile time.
+            $builder->addCompilerPass(new class implements CompilerPassInterface {
+                public function process(ContainerBuilder $container): void
+                {
+                    $container->removeDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
+                    $container->removeDefinition(HttpKernelFactory::INERTIA_RESETTER_ID);
+                }
+            }, PassConfig::TYPE_BEFORE_OPTIMIZATION, 1024);
         }
     }
 
