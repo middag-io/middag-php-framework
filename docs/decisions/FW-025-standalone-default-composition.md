@@ -428,8 +428,8 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | `middag:rate-limiter:prune` deletes the expired entries of the pool | `tests/Runtime/RateLimiterPruneCommandTest` | coded |
 | One CORS implementation; policy order route then global; preflight 204 only on a route with `#[Cors]`; the global option adds headers and never answers a preflight; headers on 401, 422, 429 and 500 | `tests/Http/EventListener/CorsListenerTest` | planned |
 | CORS header rules of `CorsListener` (origin echo, `Vary`, wildcard with credentials refused) | `tests/Http/CorsHeaderApplierTest` | coded |
-| No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | planned |
-| Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest` | planned |
+| No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | coded |
+| Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest`, `tests/Runtime/StandaloneModuleOwnershipTest` (`eachHookRunsOnceFromTheModuleThatOwnsIt`) | coded |
 | Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | coded |
 | Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` | planned |
 | The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Runtime/StandaloneHttpClientTest` | planned |
