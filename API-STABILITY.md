@@ -548,7 +548,6 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
 | `Kernel\Contract\HostKernelInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
-| `Kernel\Contract\ModuleLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry since `2.0.0-rc.5`, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
@@ -623,7 +622,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
 | `Middag\Framework\Kernel\Contract\HostKernelInterface` | E | `@experimental` | none |
-| `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@experimental` | none in the framework |
+| `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@experimental` | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
 | `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@experimental` | none |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\ConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
