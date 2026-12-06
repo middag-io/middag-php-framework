@@ -206,7 +206,7 @@ Every host product boots its own kernel (Moodle and WordPress alike), so each de
 
 The slot map (container and instance cache per slot) is the only static state of this record. It belongs to the closed list of static points in FW-016, and it is reset by `clearResolvedInstances()` followed by `setFacadeContainer(null)`.
 
-**Loader.** The framework ships `FacadeLoaderInterface` and no concrete loader. The interface declares `getDefinitions(): array<string, class-string<FacadeInterface>>` (short name to class). A host implements it and passes the result to `KernelPasses::register()` before the compile. Two facade classes that share a short name are refused with a `LogicException` that names both; a loader never keeps one of them in silence (FW-024, amendment of 2026-12-06).
+**Loader.** The framework ships `FacadeLoaderInterface` and no concrete loader. The interface declares `getDefinitions(): array<string, class-string<FacadeInterface>>` (short name to class). A host implements it and passes the result to `KernelPasses::register()` before the compile. The key is the class's unqualified name as declared (`ReflectionClass::getShortName()`), compared byte for byte. Two different facade classes with the same key are refused with a `LogicException` that names both, when `getDefinitions()` runs and before `KernelPasses::register()`; a loader never keeps one of them in silence. The same class found twice is not a collision (FW-024, amendment of 2026-12-06).
 
 ### Controller bases
 
