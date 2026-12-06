@@ -162,8 +162,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $this->discoverModules($builder);
         $this->moduleLoader->applyTo($builder);
 
-        // Last in its types: a module or config/services.php cannot drop a
-        // guarantee of the composition, not even from a later pass.
+        // Last in its types. A module pass cannot drop a guarantee: the
+        // module window refuses a late one. A late pass from the project's
+        // config/services.php is checked only for the guaranteed listeners,
+        // not for the CSRF verifier or the HTTP client and logger chains.
         GuaranteesPass::register($builder, $this->inertia);
 
         if (!$this->inertia && $builder->hasDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID)) {

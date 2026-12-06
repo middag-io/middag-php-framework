@@ -1134,7 +1134,7 @@ form.
 - `CacheBindings::defaultPool(?string $cacheDirectory, string $environment = 'prod', string $namespace = self::DEFAULT_NAMESPACE)`.
 - `DefaultExceptionRenderer::__construct(?bool $debug = null, ?ValidationErrorSerializer $serializer = null, ?ViolationKeyMap $keyMap = null)`.
 - `AbstractFacade::slotOf()`, `ContainerFactory::build(..., ?string $facadeBase = null)`
-  and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [])`.
+  and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true)`.
 - New requirements: `symfony/rate-limiter` and `symfony/finder`.
 
 **Internal constructors (no promise)**
@@ -1957,8 +1957,11 @@ section of the specification in its docblock:
   a configuration, and shares each returned key; a value that costs anything
   is returned as a `Closure`, resolved when the page is built. Two providers
   that return the same key throw a `LogicException` naming both services,
-  before anything is shared. A provider of another product's container never
-  reaches the page.
+  before anything is shared. The keys `flash`, `errors` and `csrfToken` are
+  reserved for the framework's `FlashShareListener` and
+  `CsrfTokenShareListener`: a provider that returns one throws a
+  `LogicException` naming the provider and the listener that owns the key. A
+  provider of another product's container never reaches the page.
 
 ## Form conditions
 

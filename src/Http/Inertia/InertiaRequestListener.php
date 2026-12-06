@@ -14,6 +14,8 @@ namespace Middag\Framework\Http\Inertia;
 
 use Closure;
 use LogicException;
+use Middag\Framework\Http\Security\CsrfTokenShareListener;
+use Middag\Framework\Http\Session\FlashShareListener;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -48,6 +50,27 @@ use Symfony\Component\HttpKernel\KernelEvents;
  */
 final class InertiaRequestListener
 {
+    /**
+     * The props of every provider, in the iterator's order.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws LogicException when a provider is not a {@see SharedPropsProviderInterface},
+     *                        returns a key that is not a non-empty string, or returns a
+     *                        key another provider already returned
+     */
+    /**
+     * Shared props the framework's own listeners write; a provider may not
+     * return them, or the listener would overwrite it without a word.
+     *
+     * @var array<string, class-string>
+     */
+    private const array RESERVED_PROPS = [
+        'flash' => FlashShareListener::class,
+        'errors' => FlashShareListener::class,
+        CsrfTokenShareListener::PROP => CsrfTokenShareListener::class,
+    ];
+
     private ?Request $recorded = null;
 
     /**
@@ -166,15 +189,6 @@ final class InertiaRequestListener
         $this->recorded = null;
     }
 
-    /**
-     * The props of every provider, in the iterator's order.
-     *
-     * @return array<string, mixed>
-     *
-     * @throws LogicException when a provider is not a {@see SharedPropsProviderInterface},
-     *                        returns a key that is not a non-empty string, or returns a
-     *                        key another provider already returned
-     */
     private function collectSharedProps(Request $request): array
     {
         $props = [];
@@ -194,6 +208,10 @@ final class InertiaRequestListener
             foreach ($provided as $key => $value) {
                 if (!is_string($key) || '' === $key) {
                     throw new LogicException(sprintf('The Inertia shared props provider "%s" returned a prop without a non-empty string key.', $name));
+                }
+
+                if (array_key_exists($key, self::RESERVED_PROPS)) {
+                    throw new LogicException(sprintf('The Inertia shared props provider "%s" returned the reserved prop "%s", which %s writes; choose another key.', $name, $key, self::RESERVED_PROPS[$key]));
                 }
 
                 if (array_key_exists($key, $owners)) {

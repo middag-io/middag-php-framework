@@ -24,6 +24,7 @@ use Middag\Framework\Http\Inertia\SharedPropsProviderInterface;
 use Middag\Framework\Tests\Http\Inertia\Support\FixedSharedProps;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -108,6 +109,29 @@ final class SharedPropsProviderTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('The Inertia shared prop "identity" is returned by two providers, "app.first" and "app.second"');
         $kernel->handle(Request::create('/page'));
+    }
+
+    #[Test]
+    #[DataProvider('reservedProps')]
+    public function aProviderThatReturnsAReservedPropFailsNamingTheOwner(string $key, string $owner): void
+    {
+        $listener = new InertiaRequestListener(new RequestStack(), new InertiaConfiguration(), sharedProps: ['app.clash' => new FixedSharedProps([$key => 1])]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches(sprintf('/"app\.clash" returned the reserved prop "%s", which .*%s writes/', $key, $owner));
+        $listener->onRequest($this->event(HttpKernelInterface::MAIN_REQUEST));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function reservedProps(): iterable
+    {
+        yield 'flash' => ['flash', 'FlashShareListener'];
+
+        yield 'errors' => ['errors', 'FlashShareListener'];
+
+        yield 'csrfToken' => ['csrfToken', 'CsrfTokenShareListener'];
     }
 
     #[Test]
