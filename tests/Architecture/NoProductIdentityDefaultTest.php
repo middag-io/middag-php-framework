@@ -58,7 +58,7 @@ final class NoProductIdentityDefaultTest extends TestCase
         'Runtime/SessionCookieOptions.php' => ['MIDDAGSESSID'],
         'Http/Attribute/Csrf.php' => ['middag'],
         'Cache/CacheBindings.php' => ['middag', '/middag-cache'],
-        // Framework-named literals left to coordination.
+        // Framework-named literals not decided on 2026-12-06 (FW-015, Open).
         'Runtime/StandaloneApp.php' => ['middag'],
         'Kernel/ContainerFactory.php' => ['MiddagContainer'],
         'Kernel/Version/LibraryVersionGuard.php' => ['middag-io/', '/middag-io'],
@@ -111,7 +111,7 @@ final class NoProductIdentityDefaultTest extends TestCase
             }
         }
 
-        self::markTestIncomplete('Open in FW-015: the session cookie, the default CSRF token id and the cache namespace derive from the product identity in the next release candidate; the other pending literals wait on coordination.');
+        self::markTestIncomplete('Open in FW-015: the session cookie, the default CSRF token id and the cache namespace derive from the product identity in the next release candidate; the other pending literals keep their values until a later FW-015 decision.');
     }
 
     /**

@@ -116,10 +116,10 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 
 | A string literal of `src/` names the framework only through the closed list; the open items below are listed by file and fail the test when they change | `tests/Architecture/NoProductIdentityDefaultTest` | coded |
 
-**Open.** The scan of the string literals of `src/` still finds framework-named literals outside the closed list. None of them is decided here:
+**Open.** The scan of the string literals of `src/` still finds framework-named literals outside the closed list. The decision of 2026-12-06 kept the error type prefix `urn:middag:error:` and the console command prefix `middag:` on the closed list and settled the product state below; the rest stay as they are until a later decision:
 
 - **Product state, first mandatory item of the next release candidate.** The session cookie `MIDDAGSESSID`, the default CSRF token id `middag` (`Csrf::DEFAULT_ID`) and the cache namespace `middag` (with the pool directory `middag-cache`) must derive from the product identity (component name or app name), overridable by the option, with a test that two products in one process do not collide. They are wire or storage values a host and a client already read, so the change is not small and does not land in this release candidate.
-- **Framework wire and internal defaults, left to coordination.** The console application name `middag`, the dumped container class `MiddagContainer`, the package prefix `middag-io/` of the version guard, the framework namespace prefix of the reserved listener priority pass, the rate limiter id `middag_http_`, the target path session key `_middag.target_path` and the conformance kit table `middag_kit_items`. Whether each is renamed or added to the closed list is open.
+- **Framework wire and internal defaults, not decided on 2026-12-06.** The console application name `middag`, the dumped container class `MiddagContainer`, the package prefix `middag-io/` of the version guard, the framework namespace prefix of the reserved listener priority pass, the rate limiter id `middag_http_`, the target path session key `_middag.target_path` and the conformance kit table `middag_kit_items`. They keep their current values; renaming each or adding it to the closed list waits on a later decision of this ADR.
 
 ## Consumer impact
 
