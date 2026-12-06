@@ -806,6 +806,13 @@ fallback for the old form.
   `PdoConnectionAdapter` does, and never quotes its way around a bad one.
   `Database\Enum\Capability` stays open: `supports()` answers `false` for a
   case the adapter does not know.
+  `execute()` returns the number of rows affected as reported by the driver:
+  0 means no row matched or changed, DDL returns 0, and MySQL-family drivers
+  report changed rows, not matched rows, as Doctrine DBAL does, unless the connection enables found rows (CLIENT_FOUND_ROWS / PDO::MYSQL_ATTR_FOUND_ROWS). The count is a
+  contract, so a guarded `UPDATE ... WHERE ... IS NULL` that returns 1 then 0
+  works as a claim. The conformance kit asserts it, inside and outside
+  `transaction()`. An adapter whose host does not expose the count cannot pass
+  the kit.
 - **`Persistence\Contract\ConditionCompilerInterface`**: unchanged.
 - **`Persistence\Contract\EntityInterface`**: unchanged.
 
@@ -1039,7 +1046,7 @@ StandaloneApp::create(
 
 Session, then flash, then CSRF holds by construction, with or without an authenticator: the composition always owns a session, so an unsafe method without a valid token is a 403 `csrf_token_mismatch` (`StandaloneApp::csrfEnabled()`).
 
-**One discovery point.** `ServiceDiscovery` runs over `src/` and over the directory of each listed module outside `src/`. Routes come from the controller services it registers (`#[Route]` is autoconfigured), through `RouteLoader`; nothing scans a route directory. Module hooks are the hook register services (tagged `middag.hook_register`) that the module lists in its `HOOKS` constant; a register listed by two enabled modules is refused. CORS has one implementation, the kernel's `CorsListener`; the `cors` option only supplies its global policy. The `EntityTypeRegistryInterface` is filled at compile time from the discovered classes: a class with `#[EntityType]` is registered as a `DefaultEntityType` with the attribute's key and label, and a service that implements `EntityTypeInterface` is registered as it is, with no configurator and no `EntityTypeRegistrar` call. A model in a directory discovery excludes (`Entity`, `Dto`, `Domain/Model`) is not discovered, so it is not registered.
+**One discovery point.** `ServiceDiscovery` runs over `src/` and over the directory of each listed module outside `src/`. Routes come from the controller services it registers (`#[Route]` is autoconfigured), through `RouteLoader`; nothing scans a route directory. Module hooks are the hook register services (tagged `middag.hook_register`) that the module lists in its `HOOKS` constant; a register listed by two enabled modules is refused. CORS has one implementation, the kernel's `CorsListener`; the `cors` option only supplies its global policy. The `EntityTypeRegistryInterface` is filled at compile time from the discovered classes: a class with `#[EntityType]` is registered as a `DefaultEntityType` with the attribute's key and label, and a service that implements `EntityTypeInterface` is registered as it is, with no configurator and no `EntityTypeRegistrar` call. A model class marked with Symfony's `#[Exclude]` is not a service but is still registered from its `#[EntityType]`, and its reflection is tracked, so the cached container is rebuilt when the class changes. A model in a directory discovery excludes (`Entity`, `Dto`, `Domain/Model`, or an `exclude` glob over a directory), an abstract class, or a class that `#[When]`/`#[WhenNot]` leave out of the current `kernel.environment` is not registered; a single file excluded by name still registers from `#[Exclude]` with `#[EntityType]`. Two `#[EntityType]` classes with the same key fail the compile with a message that names both.
 
 **Modules.** `ModuleLoader` validates the closed list (a class that exists, is concrete and extends `AbstractModule`; no duplicate; every dependency listed; no cycle), orders it by dependencies (ties keep the list order), and for each enabled module registers `getContainerExtension()`, loads it with no configuration and calls `build()` on the same builder. `register()` and `boot()` run after the compile; a module that fails to boot stops the application. A pass that tags services for a framework pass uses a priority from 11 to 99.
 
@@ -1184,6 +1191,27 @@ form.
   (`TestServiceContainerPass::ID`). In `dev` and `prod` it does not exist,
   and a module cannot register the pass (see [Test-services locator](#test-services-locator)).
 - The standalone console has the command `middag:rate-limiter:prune`.
+- Break of this release candidate: the case `Database\Enum\Capability::AffectedRows`
+  (added in an earlier 2.0.0 release candidate) is removed. The affected-row
+  count of `ConnectionInterface::execute()` and of the query builder's
+  `update()`, `delete()` and `upsert()` is a contract for every adapter, so
+  there is nothing to gate on. Code that named the case is a fatal error;
+  delete the check. `QueryBuilder::updateOrInsert()` decides by `exists()` on
+  the attributes: existing rows are updated and a missing one inserted, and it
+  returns `true` in both cases. The update's count never decides the result,
+  so a row that already holds the values is a success on MySQL-family drivers
+  too. It differs from Laravel in two ways: it updates every row that matches
+  the attributes (Laravel limits the update to one row), and it returns `true`
+  for an identical row (Laravel returns the update's result, `false` there on
+  MySQL-family drivers).
+- Break of this release candidate: in the standalone composition, two
+  `#[EntityType]` classes that declare the same key fail the container
+  compile; before, the last one silently replaced the first. Rename one key.
+  A model class marked `#[Exclude]` that carries `#[EntityType]` is now in the
+  entity type registry (before, it was missing).
+- Fixed in this release candidate: on PHP 8.3, a second dumped container in
+  one process with a `#[Lazy]` service no longer fails with "Cannot declare
+  class ...Ghost...". No consumer change.
 
 **Additions a subclass can collide with**
 
@@ -2093,6 +2121,10 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   trusted until the directory is cleared. Without a cache directory the
   container is compiled on every boot, with no resource tracking, and the
   object returned is a compiled `ContainerBuilder`.
+- Several dumped containers load in one process (a refreshed dump, or two
+  products), each with the same `#[Lazy]` service. On PHP 8.3 each dump
+  declares its own lazy ghost class, named after the dumped container class;
+  on 8.4 and later native lazy objects are used and no ghost class exists.
 - Do not call builder-only methods (definitions, tags, compiler passes) on the
   returned container: with a cache directory it is the dumped class.
 - The graph is configured in `BootstrapInterface::configure()`, which receives

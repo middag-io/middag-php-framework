@@ -390,7 +390,21 @@ final class ContainerFactory
         // file itself only names it.
         $class = $classBase . '_' . bin2hex(random_bytes(8));
         $dumper = new PhpDumper($container);
-        $dumper->setProxyDumper(new LazyServiceDumper());
+        // On PHP < 8.4 a lazy service gets a generated ghost class, appended to
+        // the dumped file with no class_exists() guard. Its name is the short
+        // service class plus a hash of (salt, class, proxy tags) only, so with
+        // an empty salt every dump names the ghost of one class the same, and
+        // a second container dumped in this process (a refreshed dump, or a
+        // second product) fatals on redeclaring it. A guard would be sound in
+        // a single process (the ghost body is generated from the reflection of
+        // the one declared class), but it cannot be added from here: the
+        // dumper writes the declaration itself. Salting with the container
+        // class, as PhpDumper's own default proxy dumper does, makes each
+        // ghost name as unique as the container's. On 8.4+ a lazy service of a
+        // concrete class is a native lazy object and needs no class, but a lazy
+        // service of an interface or one tagged `proxy` still gets a generated
+        // proxy class, named with the same salt, so the salt matters there too.
+        $dumper->setProxyDumper(new LazyServiceDumper($class));
 
         $code = $dumper->dump(['class' => $class, 'debug' => $this->debug]);
         $directory = dirname($cache->getPath());

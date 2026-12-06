@@ -21,6 +21,7 @@ use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\ComposedApp\src\Model\Article;
 use Middag\Framework\Tests\Fixtures\ComposedApp\src\Model\CourseType;
+use Middag\Framework\Tests\Fixtures\ComposedApp\src\Model\Note;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +30,8 @@ use Symfony\Component\HttpFoundation\Request;
 
 /**
  * The standalone composition fills the entity type registry from the
- * discovered `#[EntityType]` models and `EntityTypeInterface` classes.
+ * discovered `#[EntityType]` models, including the ones marked `#[Exclude]`,
+ * and `EntityTypeInterface` classes.
  *
  * @internal
  */
@@ -63,6 +65,7 @@ final class StandaloneEntityTypesTest extends TestCase
         self::assertSame([
             'article' => [Article::class, 'Article'],
             'course' => [CourseType::class, 'Course'],
+            'note' => [Note::class, 'Note'],
         ], json_decode((string) $response->getContent(), true));
     }
 }

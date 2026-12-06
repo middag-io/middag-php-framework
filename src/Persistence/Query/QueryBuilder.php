@@ -731,9 +731,9 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Update all rows matching the current WHERE and return the affected count.
      *
-     * The count is meaningful only when the connection supports
-     * Capability::AffectedRows; otherwise a successful write may return 0,
-     * which must not be read as "nothing changed".
+     * Returns the number of rows affected as reported by the driver; 0 means
+     * no row matched or changed; MySQL-family drivers report changed rows, not
+     * matched rows, as Doctrine does.
      *
      * @param array<string, mixed> $values
      */
@@ -767,9 +767,9 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Delete all rows matching the current WHERE and return the affected count.
      *
-     * The count is meaningful only when the connection supports
-     * Capability::AffectedRows; otherwise a successful write may return 0,
-     * which must not be read as "nothing changed".
+     * Returns the number of rows affected as reported by the driver; 0 means
+     * no row matched or changed; MySQL-family drivers report changed rows, not
+     * matched rows, as Doctrine does.
      */
     public function delete(): int
     {
@@ -798,8 +798,14 @@ final class QueryBuilder implements QueryBuilderInterface
 
     /**
      * Update rows matching $attributes, or insert $attributes merged with
-     * $values when none match. Returns true when a row was inserted or updated; an update is reported as
-     * success whatever the affected count says.
+     * $values when none match. Whether a row exists is decided by exists() on
+     * $attributes, as Laravel does; the affected-row count of the update never
+     * decides the result, because MySQL-family drivers report changed rows and
+     * an update that leaves the row as it was counts 0 there. Returns true in
+     * both branches. Two differences from Laravel: every row matching
+     * $attributes is updated (Laravel limits the update to one row), and an
+     * identical row returns true (Laravel returns the update's result, false on
+     * MySQL-family drivers).
      *
      * @param array<string, mixed> $attributes
      * @param array<string, mixed> $values
@@ -817,13 +823,9 @@ final class QueryBuilder implements QueryBuilderInterface
             return true;
         }
 
-        if ($values === []) {
-            return true;
+        if ($values !== []) {
+            $query->update($values);
         }
-
-        // The affected count is not a success signal: hosts that do not report
-        // affected rows return 0 for a row that was updated.
-        $query->update($values);
 
         return true;
     }
@@ -834,10 +836,9 @@ final class QueryBuilder implements QueryBuilderInterface
      * rows sharing the same columns; $update defaults to every column that is
      * not part of $uniqueBy. Engine-specific SQL comes from the dialect
      * ({@see SqlDialectInterface::upsertClause()}); callers needing portability
-     * can gate on supports(Capability::Upsert). Returns the affected row count,
-     * which is meaningful only when the connection supports
-     * Capability::AffectedRows; otherwise a successful write may return 0,
-     * which must not be read as "nothing changed".
+     * can gate on supports(Capability::Upsert). Returns the number of rows
+     * affected as reported by the driver; MySQL-family drivers report changed
+     * rows, not matched rows, as Doctrine does.
      *
      * @param array<int, array<string, mixed>>|array<string, mixed> $rows
      * @param list<string>|string                                   $uniqueBy

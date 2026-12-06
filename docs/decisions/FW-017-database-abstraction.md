@@ -82,6 +82,7 @@ Difference between 7.4 and 8.1: none in behaviour. `createTable()` moves five li
 | Schema builders turn descriptors into DDL | tests/Database/Schema/MysqlSchemaBuilderAdapterTest, tests/Database/Schema/SqliteSchemaBuilderAdapterTest, tests/Database/Schema/DbalSchemaBuilderAdapterTest | coded |
 | Install is idempotent; upgrade is additive and tracks the version | tests/Database/Schema/MigrationRunnerTest, tests/Database/Schema/MysqlMigrationRunnerTest | coded |
 | Forward-only: `MigrationRunner` has no down, rollback or downgrade method, and `upgrade()` never calls `dropTable()`, `dropColumn()` or `dropIndex()` | tests/Database/Schema/MigrationRunnerForwardOnlyTest | coded |
+| `execute()` returns the affected-row count the driver reports (0 for no match and for DDL; changed rows on MySQL-family drivers), also inside `transaction()`; there is no capability to opt out | src/Database/Conformance/ConnectionDialectConformanceTestCase (run by tests/Conformance/ConnectionDialectDefaultsTest on SQLite and tests/Database/Matrix/ConnectionDialectMatrixTest on PostgreSQL, MySQL and MariaDB) | coded |
 
 ## Consumer impact
 

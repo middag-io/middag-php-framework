@@ -84,14 +84,4 @@ enum Capability: string
      * (it locks the whole database), so a SQLite-backed adapter reports false.
      */
     case RowLock = 'row_lock';
-
-    /**
-     * Report the number of rows a write affected.
-     *
-     * When true, the count returned by execute() and by the QueryBuilder's
-     * update() and delete() is the real count. When false, a successful write
-     * may return 0, and 0 must not be read as "nothing changed". Moodle's DML
-     * does not expose the count.
-     */
-    case AffectedRows = 'affected_rows';
 }

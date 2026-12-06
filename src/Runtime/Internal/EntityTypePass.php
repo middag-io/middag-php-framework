@@ -16,10 +16,15 @@ use Middag\Framework\Persistence\Attribute\EntityType;
 use Middag\Framework\Persistence\Contract\EntityTypeInterface;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\DefaultEntityType;
+use ReflectionClass;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+use Symfony\Component\DependencyInjection\Attribute\When;
+use Symfony\Component\DependencyInjection\Attribute\WhenNot;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
@@ -32,6 +37,18 @@ use Symfony\Component\DependencyInjection\Reference;
  * The tag comes from autoconfiguration, so it reaches every class discovery
  * registered; the classes themselves stay private and, when nothing else
  * uses them, are removed after the registry has read them.
+ *
+ * A model class marked with Symfony's `#[Exclude]` is not a service, so it
+ * carries no tag: discovery leaves an abstract `container.excluded`
+ * definition for it, and a class among those that carries both `#[Exclude]`
+ * and `#[EntityType]` is registered too. Its reflection is tracked, so the
+ * cached container is rebuilt when the class changes. Abstract classes,
+ * classes inside a directory discovery excludes, and classes whose
+ * `#[When]`/`#[WhenNot]` leave out the current `kernel.environment` stay out.
+ * A single file excluded by name still leaves a definition, so `#[Exclude]`
+ * with `#[EntityType]` registers it.
+ *
+ * Two `#[EntityType]` classes with the same key fail the compile.
  *
  * @internal
  */
@@ -64,6 +81,9 @@ final class EntityTypePass implements CompilerPassInterface
 
         $registry = $container->findDefinition(EntityTypeRegistryInterface::class);
 
+        /** @var array<string, string> $keys key => class */
+        $keys = [];
+
         foreach ($container->findTaggedServiceIds(self::TAG) as $id => $tags) {
             $class = $container->getDefinition($id)->getClass() ?? $id;
 
@@ -77,8 +97,78 @@ final class EntityTypePass implements CompilerPassInterface
 
             if (\is_string($key)) {
                 $label = $tags[0]['label'] ?? null;
-                $registry->addMethodCall('register', [new Definition(DefaultEntityType::class, [$key, $class, \is_string($label) ? $label : null])]);
+                $this->registerAttributeType($registry, $keys, $key, $class, \is_string($label) ? $label : null);
             }
         }
+
+        foreach ($container->getDefinitions() as $id => $definition) {
+            if (!$definition->hasTag('container.excluded')) {
+                continue;
+            }
+
+            $class = $definition->getClass() ?? $id;
+            $reflection = $container->getReflectionClass($class, false);
+
+            if (!$reflection instanceof ReflectionClass || $reflection->isAbstract() || $reflection->getAttributes(Exclude::class) === []) {
+                continue;
+            }
+
+            if (!$this->activeIn($container, $reflection)) {
+                continue;
+            }
+
+            $attributes = $reflection->getAttributes(EntityType::class);
+
+            if ($attributes === []) {
+                continue;
+            }
+
+            $attribute = $attributes[0]->newInstance();
+            $this->registerAttributeType($registry, $keys, $attribute->key, $reflection->getName(), $attribute->label);
+        }
+    }
+
+    /**
+     * @param array<string, string> $keys key => class of the types registered so far
+     *
+     * @throws LogicException when another class already declared the key
+     */
+    private function registerAttributeType(Definition $registry, array &$keys, string $key, string $class, ?string $label): void
+    {
+        if (isset($keys[$key]) && $keys[$key] !== $class) {
+            throw new LogicException(\sprintf('The entity type key "%s" is declared by both "%s" and "%s".', $key, $keys[$key], $class));
+        }
+
+        if (isset($keys[$key])) {
+            return;
+        }
+
+        $keys[$key] = $class;
+        $registry->addMethodCall('register', [new Definition(DefaultEntityType::class, [$key, $class, $label])]);
+    }
+
+    /**
+     * @param ReflectionClass<object> $reflection
+     */
+    private function activeIn(ContainerBuilder $container, ReflectionClass $reflection): bool
+    {
+        if (!$container->hasParameter('kernel.environment')) {
+            return true;
+        }
+
+        $env = $container->getParameter('kernel.environment');
+        $when = $reflection->getAttributes(When::class);
+
+        if ($when !== [] && !\in_array($env, array_map(static fn ($a): string => $a->newInstance()->env, $when), true)) {
+            return false;
+        }
+
+        foreach ($reflection->getAttributes(WhenNot::class) as $attribute) {
+            if ($attribute->newInstance()->env === $env) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
