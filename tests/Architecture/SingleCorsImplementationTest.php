@@ -44,7 +44,7 @@ final class SingleCorsImplementationTest extends TestCase
 
             $relative = substr($file->getPathname(), \strlen($root));
 
-            if (self::OWNER !== $relative && self::namesACorsHeader((string) file_get_contents($file->getPathname()))) {
+            if (self::OWNER !== $relative && $this->namesACorsHeader((string) file_get_contents($file->getPathname()))) {
                 $found[] = $relative;
             }
         }
@@ -55,11 +55,11 @@ final class SingleCorsImplementationTest extends TestCase
     #[Test]
     public function theScanSeesAHeaderInCodeAndNotInAComment(): void
     {
-        self::assertTrue(self::namesACorsHeader('<?php $r->headers->set("Access-Control-Allow-Origin", "*");'));
-        self::assertFalse(self::namesACorsHeader('<?php /** Access-Control-Allow-Origin */ // access-control-max-age'));
+        self::assertTrue($this->namesACorsHeader('<?php $r->headers->set("Access-Control-Allow-Origin", "*");'));
+        self::assertFalse($this->namesACorsHeader('<?php /** Access-Control-Allow-Origin */ // access-control-max-age'));
     }
 
-    private static function namesACorsHeader(string $source): bool
+    private function namesACorsHeader(string $source): bool
     {
         foreach (token_get_all($source) as $token) {
             if (\is_array($token) && \T_CONSTANT_ENCAPSED_STRING === $token[0] && 1 === preg_match('/access-control-/i', $token[1])) {

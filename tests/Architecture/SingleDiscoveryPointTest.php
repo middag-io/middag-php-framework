@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionClass;
 use SplFileInfo;
 
 /**
@@ -75,7 +76,7 @@ final class SingleDiscoveryPointTest extends TestCase
     #[Test]
     public function aRouteClassIsTaggedRoutingController(): void
     {
-        $code = (string) file_get_contents((string) (new \ReflectionClass(ArgumentResolverDefinitions::class))->getFileName());
+        $code = (string) file_get_contents((string) (new ReflectionClass(ArgumentResolverDefinitions::class))->getFileName());
 
         self::assertStringContainsString("addTag('routing.controller')", $code);
     }

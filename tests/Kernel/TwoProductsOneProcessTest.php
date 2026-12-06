@@ -21,6 +21,8 @@ use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaRequestListener;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
+use Middag\Framework\Http\Session\HostSessionStorage;
+use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
@@ -28,6 +30,8 @@ use Middag\Framework\Kernel\HostContext;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
+use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
+use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\Product;
 use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductAFacade;
 use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductAHookFacade;
@@ -35,10 +39,6 @@ use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductBFacade;
 use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductBHookFacade;
 use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
 use Middag\Framework\Tests\Persistence\Fixture\ProductBModel;
-use Middag\Framework\Http\Session\HostSessionStorage;
-use Middag\Framework\Http\Session\SessionTarget;
-use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
-use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -400,6 +400,7 @@ final class TwoProductsOneProcessTest extends TestCase
 
         $storageB = new ArrayHostSessionStorage(save: true);
         $storageB->setSessionData($storageA->store);
+
         $b = $this->hostSession('b', $storageB);
 
         self::assertSame([], $b->getFlashBag()->all(), 'b reads none of the flash messages or flashed errors of a');
@@ -408,6 +409,7 @@ final class TwoProductsOneProcessTest extends TestCase
 
         $storageA2 = new ArrayHostSessionStorage(save: true);
         $storageA2->setSessionData($storageB->store);
+
         $again = $this->hostSession('a', $storageA2);
 
         self::assertSame(['Saved by a.'], $again->getFlashBag()->get('success'));

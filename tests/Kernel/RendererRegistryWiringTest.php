@@ -22,6 +22,7 @@ use Middag\Ui\Shared\Enum\RenderTarget;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -51,7 +52,7 @@ final class RendererRegistryWiringTest extends TestCase
         $registry = $this->registry($container);
 
         self::assertInstanceOf(HtmlFormRenderer::class, $registry->get(RenderTarget::Html));
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(RuntimeException::class);
         $registry->get(RenderTarget::Props);
     }
 

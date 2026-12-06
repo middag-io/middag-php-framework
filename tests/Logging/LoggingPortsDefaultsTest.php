@@ -38,18 +38,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 final class LoggingPortsDefaultsTest extends TestCase
 {
     /**
-     * @return iterable<string, array{class-string, class-string}>
-     */
-    public static function ports(): iterable
-    {
-        yield 'actor' => [ActorResolverInterface::class, NullActorResolver::class];
-
-        yield 'origin' => [OriginResolverInterface::class, NullOriginResolver::class];
-
-        yield 'error reporter' => [ErrorReporterInterface::class, NullErrorReporter::class];
-    }
-
-    /**
      * @param class-string $port
      * @param class-string $default
      */
@@ -77,5 +65,17 @@ final class LoggingPortsDefaultsTest extends TestCase
         FrameworkDefaults::register($container);
 
         self::assertSame(stdClass::class, $container->findDefinition($port)->getClass());
+    }
+
+    /**
+     * @return iterable<string, array{class-string, class-string}>
+     */
+    public static function ports(): iterable
+    {
+        yield 'actor' => [ActorResolverInterface::class, NullActorResolver::class];
+
+        yield 'origin' => [OriginResolverInterface::class, NullOriginResolver::class];
+
+        yield 'error reporter' => [ErrorReporterInterface::class, NullErrorReporter::class];
     }
 }
