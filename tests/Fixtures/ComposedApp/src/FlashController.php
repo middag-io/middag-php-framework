@@ -18,7 +18,6 @@ use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Ui\Form\FormErrors;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
-use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\Routing\Attribute\Route;
@@ -32,7 +31,7 @@ final class FlashController
 {
     #[Route('/remember', name: 'remember', methods: ['GET'])]
     #[Auth(login: false)]
-    public function remember(SessionInterface $session): Response
+    public function remember(SessionInterface $session): RedirectResponse
     {
         if ($session instanceof Session) {
             $session->getFlashBag()->add('success', 'Saved.');

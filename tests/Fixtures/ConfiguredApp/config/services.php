@@ -10,7 +10,6 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-
 use Middag\Framework\Tests\Fixtures\ConfiguredApp\src\RecordingLogger;
 use Middag\Framework\Tests\Fixtures\ConfiguredApp\src\RecordingTransport;
 use Psr\Log\LoggerInterface;

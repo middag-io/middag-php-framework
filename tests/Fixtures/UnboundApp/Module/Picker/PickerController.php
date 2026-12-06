@@ -22,10 +22,10 @@ use Symfony\Component\Routing\Attribute\Route;
  *
  * @internal
  */
-final class PickerController
+final readonly class PickerController
 {
     public function __construct(
-        private readonly EntitySourceRegistry $port,
+        private EntitySourceRegistry $port,
     ) {}
 
     #[Route('/picker', name: 'picker', methods: ['GET'])]

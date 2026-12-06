@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Fixtures\ComposedApp\src;
 
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -27,7 +28,7 @@ final class LinkController extends AbstractController
 {
     #[Route('/go', name: 'go', methods: ['GET'])]
     #[Auth(login: false)]
-    public function go(): Response
+    public function go(): RedirectResponse
     {
         return $this->redirectToRoute('item', ['id' => 7]);
     }

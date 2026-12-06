@@ -12,8 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Fixtures\UnboundApp\Module\Context;
 
-use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -22,10 +22,10 @@ use Symfony\Component\Routing\Attribute\Route;
  *
  * @internal
  */
-final class ContextController
+final readonly class ContextController
 {
     public function __construct(
-        private readonly HostComponentContextInterface $port,
+        private HostComponentContextInterface $port,
     ) {}
 
     #[Route('/context', name: 'context', methods: ['GET'])]

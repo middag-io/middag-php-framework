@@ -13,8 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel\Container;
 
 use Middag\Framework\Bus\DependencyInjection\MessageRoutingPass;
-use Middag\Framework\Bus\DependencyInjection\ProfilingMiddlewarePass;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\ProfilingMiddlewarePass;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;

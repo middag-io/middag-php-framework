@@ -200,6 +200,14 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         return implode('/', [$projectDir, self::VAR_DIRECTORY, 'cache', $environment]);
     }
 
+    /**
+     * The root of the default filesystem: `<projectDir>/var/storage`.
+     */
+    public static function storageDirectory(string $projectDir): string
+    {
+        return implode('/', [$projectDir, self::VAR_DIRECTORY, 'storage']);
+    }
+
     private function cacheDir(): string
     {
         return self::cacheDirectory($this->projectDir, $this->environment);
@@ -436,14 +444,6 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         }
 
         $builder->addCompilerPass(new UnboundPortPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, UnboundPortPass::PRIORITY);
-    }
-
-    /**
-     * The root of the default filesystem: `<projectDir>/var/storage`.
-     */
-    public static function storageDirectory(string $projectDir): string
-    {
-        return implode('/', [$projectDir, self::VAR_DIRECTORY, 'storage']);
     }
 
     /**
