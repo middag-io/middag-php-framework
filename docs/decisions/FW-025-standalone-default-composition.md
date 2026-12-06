@@ -434,8 +434,8 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` | planned |
 | The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Runtime/StandaloneHttpClientTest` | planned |
 | Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
-| A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/ErrorListenerRedactionTest` | planned |
-| Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | planned |
+| A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest` | coded |
+| Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | coded |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
 | `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, duplicate name, disabled module, module whose dependency is disabled, enabled list in `middag.modules` | `tests/Runtime/ModuleLoaderTest` | coded |
 | A disabled module has no route, command or service; an unlisted module below a listed one does not load; each hook register runs once, from the module that lists it, and a parent and a nested module never run each other's; two modules in one namespace are refused; a boot from the dump calls no `build()` | `tests/Runtime/StandaloneModuleOwnershipTest`, `tests/Kernel/Module/AbstractModuleTest` | coded |
