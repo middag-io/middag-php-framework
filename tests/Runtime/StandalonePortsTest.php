@@ -95,7 +95,7 @@ final class StandalonePortsTest extends TestCase
     #[Test]
     public function theStorageDirectoryOptionMovesTheDefaultFilesystemRoot(): void
     {
-        $storage = (string) realpath(self::COMPOSED) . '/var/elsewhere';
+        $storage = realpath(self::COMPOSED) . '/var/elsewhere';
 
         // @phpstan-ignore argument.type (the fixture modules extend AbstractModule)
         $app = StandaloneApp::create(projectDir: self::COMPOSED, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', storageDirectory: $storage . '/');
