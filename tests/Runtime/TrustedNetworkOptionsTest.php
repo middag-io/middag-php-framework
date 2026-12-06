@@ -53,16 +53,6 @@ final class TrustedNetworkOptionsTest extends TestCase
         $this->releaseSlots();
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function wildcards(): iterable
-    {
-        foreach (['*', '**', 'REMOTE_ADDR', '0.0.0.0/0', '::/0', '0.0.0.0/00', '::0/0', '0::/0', '1.2.3.4/0', '2001:db8::/0', ' 0.0.0.0/0'] as $proxy) {
-            yield $proxy => [$proxy];
-        }
-    }
-
     #[Test]
     #[DataProvider('wildcards')]
     public function aProxyEntryThatTrustsWhoeverConnectsIsRefused(string $proxy): void
@@ -71,6 +61,16 @@ final class TrustedNetworkOptionsTest extends TestCase
         $this->expectExceptionMessage('"trustedProxies"');
 
         $this->create(trustedProxies: [$proxy]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function wildcards(): iterable
+    {
+        foreach (['*', '**', 'REMOTE_ADDR', '0.0.0.0/0', '::/0', '0.0.0.0/00', '::0/0', '0::/0', '1.2.3.4/0', '2001:db8::/0', ' 0.0.0.0/0'] as $proxy) {
+            yield $proxy => [$proxy];
+        }
     }
 
     #[Test]
