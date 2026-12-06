@@ -2003,10 +2003,12 @@ slot.
   facade hierarchy.
 - `ContainerFactory::build(..., ?string $facadeBase = null)` takes the
   product's facade base: `build()` binds and `reset()` clears that slot, never
-  the default one. With a base, a facade class that reaches the compile on the
-  default slot (`HookFacade` without a subclass included) is refused with a
-  `LogicException` before the compile, and a base without its own slot is
-  refused too. Null is the default slot, for the standalone runtime only.
+  the default one. With a base, a facade class that reaches the compile on
+  another slot, the default one (`HookFacade` without a subclass included) or
+  another product's, is refused with a `LogicException` before the compile
+  that names both slots, and a base whose slot is not the base itself (one
+  that inherits another product's slot included) is refused too. Null is the
+  default slot, for the standalone runtime only.
 - `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = []): array`
   omits `HookFacade` when `$facadeClasses` holds a subclass of it.
 - `setFacadeContainer()` on a slot that already holds another container

@@ -129,8 +129,9 @@ final class ContainerFactory
      *
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
      *
-     * @throws LogicException when the facade base has no slot of its own, or, with a facade base, when a facade class
-     *                        reaching the compile (`HookFacade` without a subclass included) is on the default slot
+     * @throws LogicException when the slot of the facade base is not the base itself, or, with a facade base, when a
+     *                        facade class reaching the compile (`HookFacade` without a subclass included) is on
+     *                        another slot: the default one or another product's
      */
     public function build(
         BootstrapInterface $bootstrap,
@@ -255,15 +256,16 @@ final class ContainerFactory
     /**
      * @return class-string<AbstractFacade>
      *
-     * @throws LogicException when the base is not a facade class with its own slot
+     * @throws LogicException when the base is not a facade class whose slot is the base itself
      */
     private function checkFacadeBase(string $facadeBase): string
     {
-        if (!is_a($facadeBase, AbstractFacade::class, true) || AbstractFacade::slotOf($facadeBase) === AbstractFacade::class) {
+        if (!is_a($facadeBase, AbstractFacade::class, true) || AbstractFacade::slotOf($facadeBase) !== $facadeBase) {
             throw new LogicException(sprintf(
-                'The facade base [%s] must extend %s and declare its own facadeSlot().',
+                'The facade base [%s] must extend %s and declare its own facadeSlot(), which returns the base itself%s.',
                 $facadeBase,
                 AbstractFacade::class,
+                is_a($facadeBase, AbstractFacade::class, true) ? '; its slot is [' . AbstractFacade::slotOf($facadeBase) . ']' : '',
             ));
         }
 
@@ -272,24 +274,31 @@ final class ContainerFactory
 
     /**
      * Refuse, in a composition with its own facade base, every facade class
-     * that would use the default slot.
+     * whose slot is not that base: the default slot or another product's.
      *
      * @param list<class-string> $facades
      *
-     * @throws LogicException naming the product's facade base and the class
+     * @throws LogicException naming the product's facade base, the class and the slot of the class
      */
-    private function refuseDefaultSlot(array $facades): void
+    private function refuseForeignSlots(string $facadeBase, array $facades): void
     {
         foreach ($facades as $class) {
-            if (AbstractFacade::slotOf($class) === AbstractFacade::class) {
-                throw new LogicException(sprintf(
-                    "The product with the facade base [%s] has the facade [%s] on the default slot %s, which is for the standalone runtime only; declare it in the product's slot%s.",
-                    $this->facadeBase,
-                    $class,
-                    AbstractFacade::class,
-                    $class === HookFacade::class ? ' with a subclass of ' . HookFacade::class : '',
-                ));
+            $slot = AbstractFacade::slotOf($class);
+
+            if ($slot === $facadeBase) {
+                continue;
             }
+
+            throw new LogicException(sprintf(
+                "The product with the facade base [%s] has the facade [%s] on %s, not on the product's slot [%s]; declare it in the product's slot%s.",
+                $facadeBase,
+                $class,
+                $slot === AbstractFacade::class
+                    ? 'the default slot ' . AbstractFacade::class . ', which is for the standalone runtime only'
+                    : 'the slot [' . $slot . ']',
+                $facadeBase,
+                $class === HookFacade::class ? ' with a subclass of ' . HookFacade::class : '',
+            ));
         }
     }
 
@@ -353,7 +362,7 @@ final class ContainerFactory
         $facades = [...$facades, ...FrameworkDefaults::register($container, $facades)];
 
         if ($this->facadeBase !== AbstractFacade::class) {
-            $this->refuseDefaultSlot($facades);
+            $this->refuseForeignSlots($this->facadeBase, $facades);
         }
 
         KernelPasses::register($container, $facades);

@@ -25,9 +25,12 @@ use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Tests\Kernel\Fixture\ForeignSlot\ForeignHookFacade;
+use Middag\Framework\Tests\Kernel\Fixture\InheritedSlot\InheritingFacade;
 use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedFacade;
 use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedHookFacade;
 use Middag\Framework\Tests\Kernel\Fixture\StraySlot\StrayFacade;
+use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductAFacade;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -114,6 +117,30 @@ final class ContainerFactoryLifecycleTest extends TestCase
         $this->expectExceptionMessage('must extend');
 
         (new ContainerFactory())->build($this->bootstrap(), facadeBase: HookFacade::class);
+    }
+
+    #[Test]
+    public function aFacadeBaseThatInheritsAnotherSlotIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('[' . InheritingFacade::class . '] must extend');
+
+        (new ContainerFactory())->build($this->bootstrap(), facadeBase: InheritingFacade::class);
+    }
+
+    #[Test]
+    public function aFacadeOnAnotherProductsSlotIsRefusedNamingBothSlots(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('[' . ForeignHookFacade::class . '] on the slot [' . ProductAFacade::class . "], not on the product's slot [" . SlottedFacade::class . ']');
+
+        (new ContainerFactory())->build(
+            $this->hookBootstrap(),
+            projectRoot: __DIR__,
+            namespace: 'Middag\\Framework\\Tests\\Kernel\\Fixture\\ForeignSlot',
+            sourceDirectory: 'Fixture/ForeignSlot',
+            facadeBase: SlottedFacade::class,
+        );
     }
 
     #[Test]
