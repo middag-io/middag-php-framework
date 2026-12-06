@@ -14,8 +14,10 @@ namespace Middag\Framework\Tests\Runtime;
 
 use ArgumentCountError;
 use Error;
+use FilesystemIterator;
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
@@ -32,16 +34,22 @@ use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\NoAuthenticator;
+use Middag\Framework\Runtime\SecurityHeaders;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\App\Support\GuestAuthenticator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionNamedType;
+use SplFileInfo;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
@@ -187,6 +195,10 @@ final class StandaloneCompositionTest extends TestCase
         self::assertTrue(StandaloneApp::csrfEnabled(false));
 
         foreach ([new GuestAuthenticator(), NoAuthenticator::None] as $authenticator) {
+            $container = $this->app($authenticator)->container();
+            self::assertInstanceOf(Container::class, $container);
+            self::assertTrue($container->getParameter(StandaloneBootstrap::CSRF_ENABLED_PARAMETER), 'the guarantees pass reads the same condition');
+
             $classes = array_keys($this->priorities($this->app($authenticator), KernelEvents::CONTROLLER));
             self::assertContains(CsrfTokenShareListener::class, $classes);
             self::assertContains(XsrfCookieListener::class, array_keys($this->priorities($this->app($authenticator), KernelEvents::RESPONSE)));
@@ -254,6 +266,76 @@ final class StandaloneCompositionTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', trustedProxies: ['10.0.0.2']);
+    }
+
+    #[Test]
+    public function theGlobalCorsOptionAddsHeadersEndToEndAndNeverAnswersAPreflight(): void
+    {
+        $app = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', cors: new Cors(origins: ['https://front.example.test'], credentials: true));
+
+        $listed = $app->handle(Request::create('http://localhost/', server: ['HTTP_ORIGIN' => 'https://front.example.test']));
+        self::assertSame(200, $listed->getStatusCode());
+        self::assertSame('https://front.example.test', $listed->headers->get('Access-Control-Allow-Origin'));
+        self::assertSame('true', $listed->headers->get('Access-Control-Allow-Credentials'));
+
+        $error = $app->handle(Request::create('http://localhost/boom', server: ['HTTP_ORIGIN' => 'https://front.example.test', 'HTTP_ACCEPT' => 'application/json']));
+        self::assertSame(500, $error->getStatusCode());
+        self::assertSame('https://front.example.test', $error->headers->get('Access-Control-Allow-Origin'), 'an error response carries the headers too');
+
+        $other = $app->handle(Request::create('http://localhost/', server: ['HTTP_ORIGIN' => 'https://evil.example.test']));
+        self::assertNull($other->headers->get('Access-Control-Allow-Origin'), 'an origin off the list is not reflected');
+
+        $preflight = $app->handle(Request::create('http://localhost/', 'OPTIONS', server: ['HTTP_ORIGIN' => 'https://front.example.test', 'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'GET']));
+        self::assertNotSame(204, $preflight->getStatusCode(), 'the global option never answers a preflight');
+    }
+
+    #[Test]
+    public function theCompositionSendsNoHstsWithDebug(): void
+    {
+        $debug = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
+        self::assertFalse($debug->handle(Request::create('https://localhost/'))->headers->has('Strict-Transport-Security'));
+
+        $this->tearDown();
+        $production = $this->create(projectDir: self::APP, debug: false, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', trustedHosts: ['^localhost$']);
+        self::assertTrue($production->handle(Request::create('https://localhost/'))->headers->has('Strict-Transport-Security'));
+    }
+
+    #[Test]
+    public function dumpHoldsNoObjectAndNoDsn(): void
+    {
+        $databaseUrl = 'mysql://app:db-secret-7f3a@db.example.test:3306/app';
+        $mailerDsn = 'smtp://mailer:mail-secret-9c2e@mail.example.test:25';
+        $cacheRoot = self::APP . '/var/cache/test/container';
+        (new Filesystem())->remove(self::APP . '/var');
+
+        $app = $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', databaseUrl: $databaseUrl, mailerDsn: $mailerDsn);
+
+        $container = $app->container();
+        self::assertInstanceOf(Container::class, $container);
+        $parameters = $container->getParameterBag()->all();
+        array_walk_recursive($parameters, static function (mixed $value, int|string $name): void {
+            self::assertTrue(null === $value || \is_scalar($value), sprintf('the parameter "%s" is a scalar', $name));
+        });
+
+        $dumped = glob($cacheRoot . '/*/*') ?: [];
+        self::assertNotSame([], $dumped, 'the container was dumped');
+        $keys = array_map(static fn (string $directory): string => basename($directory), glob($cacheRoot . '/*', \GLOB_ONLYDIR) ?: []);
+        self::assertCount(1, $keys);
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($cacheRoot, FilesystemIterator::SKIP_DOTS)) as $file) {
+            \assert($file instanceof SplFileInfo);
+            $contents = (string) file_get_contents($file->getPathname());
+
+            foreach (['db-secret-7f3a', 'mail-secret-9c2e', 'db.example.test', 'mail.example.test'] as $secret) {
+                self::assertStringNotContainsString($secret, $contents, sprintf('%s holds no DSN part', $file->getFilename()));
+            }
+        }
+
+        $this->tearDown();
+        $this->create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', databaseUrl: $databaseUrl, mailerDsn: $mailerDsn, securityHeaders: new SecurityHeaders(hstsMaxAge: 60));
+
+        $changed = array_map(static fn (string $directory): string => basename($directory), glob($cacheRoot . '/*', \GLOB_ONLYDIR) ?: []);
+        self::assertCount(2, $changed, 'a changed field of a value object changes the cache key');
     }
 
     /**

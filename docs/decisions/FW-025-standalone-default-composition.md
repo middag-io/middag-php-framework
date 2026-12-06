@@ -404,7 +404,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 |---|---|---|
 | `create()` takes exactly the documented options (`flashBag` included); no array of free options; `debug`, `authenticator` and `accessDefault` are required | `tests/Runtime/StandaloneCompositionTest` (`options`) | coded |
 | `RequireLogin` with `NoAuthenticator::None` fails; `Public` with an authenticator fails; `#[Auth]` route with `None` fails naming route and class | `tests/Runtime/StandaloneCompositionTest` (`access`) | coded |
-| The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | planned |
+| The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | coded |
 | An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | implemented |
 | `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | planned |
 | `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | coded |
@@ -413,7 +413,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | With the `inertia` option the listener writes the configured Inertia settings on the main request; without it no listener is registered and an `InertiaResponse` throws | `tests/Runtime/StandaloneInertiaTest` (`theStandaloneListenerWritesTheConfiguredInertiaSettings`, `withoutTheOptionAnInertiaResponseThrows`) | planned |
 | A decorator chain that drops the guarded client of FW-023, or a logger chain that drops `RedactingLogger`, fails the compile; a decorator over either is accepted | `tests/Runtime/GuaranteesPassTest` (`httpClientAndLoggerChains`) | coded |
 | A listener outside `Middag\Framework\` at priority 64 or above on `kernel.controller` fails the compile | `tests/Http/DependencyInjection/ReservedListenerPriorityPassTest` | planned |
-| Cookie object: always `HttpOnly`, `secure` null follows the request, `none` needs `secure: true`, `XSRF-TOKEN` shares the options | `tests/Runtime/SessionCookieOptionsTest` | planned |
+| Cookie object: always `HttpOnly`, `secure` null follows the request, `none` needs `secure: true`, `XSRF-TOKEN` shares the options | `tests/Runtime/SessionCookieOptionsTest` | coded |
 | Trusted proxies and hosts: wildcard refused, hosts required without debug, conflicting second app refused through the `Request` getters, an empty current value counts as unset | `tests/Runtime/TrustedNetworkOptionsTest` | coded |
 | Behind a trusted proxy `isSecure()` is true; behind an untrusted one `X-Forwarded-Proto` is ignored; untrusted `Host` is a 400 | `tests/Integration/StandaloneAppHttpTest` (`proxy`) | coded |
 | With an authenticator: POST without CSRF is 403 with the code; cookie flags; 500 without detail; route without `#[Auth]` asks for login. With `None`: public routes only, and a POST without a token is 403 as well | `tests/Integration/StandaloneAppHttpTest` (`defaults`) | coded |
@@ -434,7 +434,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, disabled module | `tests/Runtime/ModuleLoaderTest` | coded |
 | A module's extension and compiler pass are both applied in the compiled container; its route answers | `tests/Runtime/StandaloneModuleCompositionTest` | coded |
 | Dumped container equals the in-memory one with synthetic options; changed option, new cache key | `tests/Kernel/CachedContainerParityTest` (`syntheticOptionsAndCacheKey`, FW-012) | planned |
-| The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | planned |
+| The dump holds only scalar parameters, a changed field of a value object changes the cache key, and the dumped container file holds no DSN | `tests/Runtime/StandaloneCompositionTest` (`dumpHoldsNoObjectAndNoDsn`) | coded |
 | A module pass at priority 11 that tags a controller is seen by `AccessConfigurationPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassTagsAreSeenByFrameworkPasses`) | coded |
 | A module pass at priority 0 or 10 is not seen by `MessengerPass` or `MessageRoutingPass` | `tests/Runtime/ModuleLoaderTest` (`modulePassBelowTheWindowIsNotSeen`) | planned |
 | `CsrfTokenShareListener` shares the token on an anonymous GET of a public route | `tests/Http/Security/CsrfTokenShareListenerTest` (`anAnonymousGetOfAPublicRouteOpensASessionAndSharesTheToken`) | implemented |
