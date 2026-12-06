@@ -12,10 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Tooling;
 
-use Middag\Framework\Database\Contract\TransactionManagerInterface;
-use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
-use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
-use Middag\Framework\Kernel\Contract\HostKernelInterface;
 use Middag\Framework\Kernel\Contract\ModuleLoaderInterface;
 use Middag\Framework\Kernel\Contract\ServiceLoaderInterface;
 use Middag\Framework\Tests\Tooling\Fixture\Stability\MarkedExperimental;
@@ -36,10 +32,6 @@ use PHPUnit\Framework\TestCase;
 final class ExperimentalListTest extends TestCase
 {
     private const array CLOSED_LIST = [
-        TransactionManagerInterface::class,
-        ComponentNameResolverInterface::class,
-        FacadeLoaderInterface::class,
-        HostKernelInterface::class,
         ModuleLoaderInterface::class,
         ServiceLoaderInterface::class,
     ];

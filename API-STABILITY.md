@@ -167,6 +167,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Database\Contract\RecordConnectionInterface`
 - `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface`
 - `Middag\Framework\Database\Contract\SqlDialectInterface`
+- `Middag\Framework\Database\Contract\TransactionManagerInterface`
 - `Middag\Framework\Database\Contract\VersionTrackerInterface`
 - `Middag\Framework\Database\Enum\Capability`
 - `Middag\Framework\Database\MysqlSqlDialect`
@@ -363,14 +364,17 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Container\TestServiceContainerPass`
 - `Middag\Framework\Kernel\Contract\BootFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\BootstrapInterface`
+- `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
 - `Middag\Framework\Kernel\Contract\FacadeInterface`
+- `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
 - `Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface`
 - `Middag\Framework\Kernel\Contract\HookManagerInterface`
 - `Middag\Framework\Kernel\Contract\HookRegisterInterface`
 - `Middag\Framework\Kernel\Contract\HookfileLoaderInterface`
 - `Middag\Framework\Kernel\Contract\HostComponentContextInterface`
 - `Middag\Framework\Kernel\Contract\HostEventBridgeInterface`
+- `Middag\Framework\Kernel\Contract\HostKernelInterface`
 - `Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\LoaderInterface`
 - `Middag\Framework\Kernel\Contract\MaintenanceGateInterface`
@@ -535,7 +539,7 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 |---|---|
 | `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
-| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. `@experimental` (see [Experimental types](#experimental-types)). |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. Host port: the Moodle and WordPress adapters implement it. |
 
 ### Ports without an open-source implementation
 
@@ -546,26 +550,22 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
 | `Kernel\Contract\HostKernelInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
-| `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
+| `Kernel\Contract\FacadeLoaderInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
-| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
+| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
-| `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
+| `Database\Contract\TransactionManagerInterface` | The Moodle and WordPress adapters |
 | `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
 
 ## Experimental types
 
 The `@experimental` types are a closed list. Each is public and documented, and each may change in an incompatible way in a MINOR release, never in a PATCH. The list is the class E ports and the class B ports with one implementation (see [Ports](#ports)).
 
-- `Middag\Framework\Database\Contract\TransactionManagerInterface`
-- `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
-- `Middag\Framework\Kernel\Contract\FacadeLoaderInterface`
-- `Middag\Framework\Kernel\Contract\HostKernelInterface`
 - `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
 - `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
 
-A one-ended class B port is promoted to `@api` in a MINOR, in the release that carries a second independent implementation and a conformance test for it. `tests/Tooling/ExperimentalListTest.php` fails when this list and the tags in `src/` differ. The conformance kit classes are `@api`, never `@experimental`.
+A one-ended class B port is promoted to `@api` in a MINOR, in the release that carries a second independent implementation and a conformance test for it; for a port with no kit piece, that test is a named test of each implementing package (FW-024, amendment of 2026-12-06). `HostKernelInterface`, `FacadeLoaderInterface`, `ComponentNameResolverInterface` and `TransactionManagerInterface` were promoted that way in 2.0.0-rc.14. `tests/Tooling/ExperimentalListTest.php` fails when this list and the tags in `src/` differ. The conformance kit classes are `@api`, never `@experimental`.
 
 ## Ports
 
@@ -603,13 +603,14 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator) |
 | `Symfony\Contracts\Translation\TranslatorInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator` |
 | `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface` | B | `@api`, host port | none: without a bound policy the access gate keeps its own login and target path (host port) |
 | `Middag\Framework\Http\Session\HostSessionStorage` | B | `@api`, host port | none: the standalone uses Symfony native storage (host port) |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Kernel\Contract\FacadeLoaderInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Kernel\Contract\HostKernelInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Persistence\Contract\ConditionCompilerInterface` | B | `@api`, host port | none (host port) |
-| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B1 | `@experimental` | none |
-| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | B1 | `@experimental` | none |
-| `Middag\Framework\Kernel\Contract\FacadeLoaderInterface` | B1 | `@experimental` | none |
 | `Middag\Framework\Bus\Schedule\RecurringCommandCatalog` | C | `@api`, full promise | the catalog built by the recurring-command pass |
 | `Middag\Framework\Logging\Contract\ActorResolverInterface` | C | `@api`, full promise | `Logging\NullActorResolver` |
 | `Middag\Framework\Logging\Contract\OriginResolverInterface` | C | `@api`, full promise | `Logging\NullOriginResolver` |
@@ -619,7 +620,6 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Security\Contract\SignatureVerifierInterface` | C | `@api`, full promise | `Security\HmacSignatureVerifier` |
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
-| `Middag\Framework\Kernel\Contract\HostKernelInterface` | E | `@experimental` | none |
 | `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@experimental` | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
 | `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@experimental` | none |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -796,9 +796,9 @@ fallback for the old form.
   through `quoteIdentifier()`; the bundled dialects throw
   `InvalidArgumentException` for a column that is not a bare
   `[A-Za-z_][A-Za-z0-9_]*` name, and an implementer should do the same.
-- **`Database\Contract\TransactionManagerInterface`** moves from `@api` to
-  `@experimental`: its shape may change in an incompatible way in a MINOR
-  release (see "Experimental types"). The signatures are unchanged.
+- **`Database\Contract\TransactionManagerInterface`** stays `@api`, as a
+  host port: the Moodle and WordPress adapters implement it. The signatures
+  are unchanged. (Pre-releases up to 2.0.0-rc.13 marked it `@experimental`.)
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
   Through `RecordConnectionInterface` it now states that the table and every
   record or condition key are untrusted: an adapter that writes them into
@@ -1143,15 +1143,17 @@ form.
   passes the tagged iterator of `middag.inertia.shared_props`; a composition
   that builds the listener itself passes its providers there.
 
-- `Kernel\Contract\FacadeLoaderInterface` (`@experimental`) declares
+- `Kernel\Contract\FacadeLoaderInterface` (`@api`, host port) declares
   `getDefinitions(): array` (`array<string, class-string<FacadeInterface>>`,
   the facade classes the host found, by short name). An implementation
   without the method is a fatal error; a host passes the values to
-  `KernelPasses::register()`.
+  `KernelPasses::register()`. Two facade classes with the same short name
+  are refused with a `LogicException` that names both; an implementation
+  never keeps one of them in silence.
 - The persistence contracts a host adapter implements:
   `SqlDialectInterface::quoteIdentifier(string $segment): string` is a new
-  required method, and `TransactionManagerInterface` moves from `@api` to
-  `@experimental`. The full list is in
+  required method, and `TransactionManagerInterface` keeps its signatures.
+  The full list is in
   [Persistence contract changes for host adapters in 2.0.0](#persistence-contract-changes-for-host-adapters-in-200).
 
 **Changed behaviour**

@@ -2,7 +2,7 @@
 title: 'Ports, stability levels and the conformance kit'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-06
 lang: en
 domains: [framework, adapters, portability, stability]
 deciders: [leadership]
@@ -52,17 +52,17 @@ A **port** is a contract the framework calls, or whose result a host hands to th
 | Class | Rule | Promise | Members |
 |---|---|---|---|
 | A | Common ports. The standalone default and both adapters implement the same contract. | `@api`, full promise. A conformance test is required. | `BootstrapInterface`, `HostComponentContextInterface`, `ConfigResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface`, `ConnectionAdapterInterface` with `SqlDialectInterface`, `VersionTrackerInterface`, `FilesystemInterface`, `UserContextResolverInterface`, `AuthenticatorInterface` with `CapabilityCheckerInterface`, `CsrfTokenVerifierInterface`, `ResponseEmitterInterface`, Symfony `TransportInterface` (mail), Symfony `TranslatorInterface` with `TranslationProbeInterface`, Symfony cache `AdapterInterface`, Symfony `HttpClientInterface` as a guarded decorator |
-| B, two ends | Host-side ports with no standalone default by nature, implemented by at least two independent parties (an adapter and either the OSS code or the other adapter). | `@api`, full promise, label "host port". | `HostEventBridgeInterface`, `ConditionCompilerInterface`, `SchemaBuilderAdapterInterface`, `HostSessionStorage` (FW-021: the port is the storage, `HostSession` is the state object it reads; Moodle and WordPress each write one, and the standalone uses Symfony's native storage) |
-| B, one end | The same ports with fewer than two implementations. | `@experimental`. | `TransactionManagerInterface`, `ComponentNameResolverInterface`, `FacadeLoaderInterface` (the framework ships no concrete loader, FW-022; the WordPress adapter may pass its facade classes to `KernelPasses::register()` instead of implementing it; `@experimental` with one end, see Deliberate exceptions) |
+| B, two ends | Host-side ports with no standalone default by nature, implemented by at least two independent parties (an adapter and either the OSS code or the other adapter). | `@api`, full promise, label "host port". | `HostEventBridgeInterface`, `ConditionCompilerInterface`, `SchemaBuilderAdapterInterface`, `HostKernelInterface`, `FacadeLoaderInterface`, `ComponentNameResolverInterface`, `TransactionManagerInterface` (promoted by the amendment of 2026-12-06), `HostSessionStorage` (FW-021: the port is the storage, `HostSession` is the state object it reads; Moodle and WordPress each write one, and the standalone uses Symfony's native storage) |
+| B, one end | The same ports with fewer than two implementations. | `@experimental`. | none since the amendment of 2026-12-06 |
 | C | Services the standalone provides. The host already solves the matter. A host may override, and does not have to. | `@api`, full promise. The documentation says what the host offers instead. | Symfony `PasswordHasherInterface`, `SignatureVerifierInterface`, `ErrorReporterInterface`, `ProfileCollectorInterface`, `ActorResolverInterface`, `OriginResolverInterface`, `SecretRedactorInterface`, the Messenger transports and `Middag\Framework\Bus\Schedule\RecurringCommandCatalog` (the read API of the recurring commands, public through `middag.host_entry`, FW-008) |
 | D | Concepts both adapters have and the framework has no port for. | `@api` of the adapter that owns it, label "host-specific". The framework does not promise portability. | The router, the host's own authentication objects behind the authenticator port, capability registries and definitions, host CSRF attributes (sesskey, nonce), settings screens, privacy providers, the host's Inertia bootstrap |
-| E | Asymmetric between hosts: the adapters shape the contract differently, or the framework has one implementation and no second compatible user. | `@experimental`. | `HostKernelInterface`, `ModuleLoaderInterface`, `ServiceLoaderInterface` |
+| E | Asymmetric between hosts: the adapters shape the contract differently, or the framework has one implementation and no second compatible user. | `@experimental`. | `ModuleLoaderInterface`, `ServiceLoaderInterface` |
 
 Rules that follow from the table:
 
 - A class A or two-ended class B port needs two independent implementations before it is `@api`. A null stub is not one.
-- The closed `@experimental` list is exactly the class E types and the one-ended class B types: `HostKernelInterface`, `ModuleLoaderInterface`, `ServiceLoaderInterface`, `TransactionManagerInterface`, `ComponentNameResolverInterface` and `FacadeLoaderInterface`.
-- A one-ended class B port is promoted in a MINOR when a second independent implementation exists and the kit has a test for it, both in the same release. The matrix in `API-STABILITY.md` ("Ports") is the one place that says which class a contract is in, and a test keeps it complete.
+- The closed `@experimental` list is exactly the class E types and the one-ended class B types: `ModuleLoaderInterface` and `ServiceLoaderInterface` since the amendment of 2026-12-06.
+- A one-ended class B port is promoted in a MINOR when a second independent implementation exists and the kit has a test for it, both in the same release. A port with no kit piece is proved instead by a named test in each implementing package (amendment of 2026-12-06). The matrix in `API-STABILITY.md` ("Ports") is the one place that says which class a contract is in, and a test keeps it complete.
 - A class D concept becomes a port only through a new record. An adapter does not move it by itself.
 - The adapter's own wrappers around a host API stay a second tier (not extension points), as `API-STABILITY.md` already says.
 
@@ -204,8 +204,20 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 - **The router has no interface in the framework.** Each adapter keeps its own `RouterInterface` (class D). A new framework interface would have one consumer per adapter and no second user. The shared test fixes the one part that matters. The cost is that the framework cannot type-hint a router, and does not need to.
 - **`getRoutes()` is in the common surface** only so the test can read the stored `Route`. It is the same in both adapters today.
 - **Kit classes carry no `@experimental` mark.** A clause set that can change in a MINOR would defeat its purpose. The kit is `@api`, with the clause rule above.
-- **`FacadeLoaderInterface` is `@experimental` although a product package depends on it.** The contract the framework ships lists it as a contract, and a proprietary product calls it, so the mark is a promise with a limit and not a hidden type. Only the Moodle adapter implements it, and `KernelPasses::register()` takes an `iterable` of facade classes, not the interface, so WordPress passes its classes without implementing it. One end means no second user to fix the shape. It is promoted by the rule above, in the release that carries a second independent implementation and its kit test.
-- **`HostKernelInterface`, `ModuleLoaderInterface` and `ServiceLoaderInterface` stay `@experimental` although they exist.** `ModuleLoaderInterface` has one OSS implementation, `ModuleLoader` (closed list, FW-025), and the Moodle and WordPress adapters shape their module rows differently, so the row shape needs a second compatible user. `ServiceLoaderInterface` (`Middag\Framework\Kernel\Contract`, extends `LoaderInterface`) is the contract of a host's discovery loader and has no OSS implementation. The adapters shape the kernel differently. A promise needs a second user. The static entry points of `HostKernelInterface` are called on a class of each product and the adapter's base keeps one instance per `static::class` (FW-016, kernel slot), so the contract holds for several kernels in one process.
+- **`FacadeLoaderInterface` was `@experimental` until the amendment of 2026-12-06 although a product package depends on it.** The contract the framework ships lists it as a contract, and a proprietary product calls it, so the mark is a promise with a limit and not a hidden type. Only the Moodle adapter implements it, and `KernelPasses::register()` takes an `iterable` of facade classes, not the interface, so WordPress passes its classes without implementing it. One end means no second user to fix the shape. It is promoted by the rule above, in the release that carries a second independent implementation and its kit test.
+- **`ModuleLoaderInterface` and `ServiceLoaderInterface` stay `@experimental` although they exist (`HostKernelInterface` did until the amendment of 2026-12-06).** `ModuleLoaderInterface` has one OSS implementation, `ModuleLoader` (closed list, FW-025), and the Moodle and WordPress adapters shape their module rows differently, so the row shape needs a second compatible user. `ServiceLoaderInterface` (`Middag\Framework\Kernel\Contract`, extends `LoaderInterface`) is the contract of a host's discovery loader and has no OSS implementation. The adapters shape the kernel differently. A promise needs a second user. The static entry points of `HostKernelInterface` are called on a class of each product and the adapter's base keeps one instance per `static::class` (FW-016, kernel slot), so the contract holds for several kernels in one process.
+
+## Amendment of 2026-12-06: the four host ports are `@api`
+
+**Decision.** `HostKernelInterface`, `FacadeLoaderInterface`, `ComponentNameResolverInterface` and `TransactionManagerInterface` move from `@experimental` to `@api` in 2.0.0-rc.14, as two-ended class B host ports. Leadership decided it so that the Moodle and WordPress adapters can mark their own kernel bases, and the pieces that implement these ports, `@api` before 2.0.0.
+
+**Why the rule above is met.** Each of the four has two independent implementations: the Moodle adapter (`Runtime\Kernel`, `Runtime\Loader\FacadeLoader`, `Runtime\MoodleComponentNameResolver`, `Database\TransactionManager`) and the WordPress adapter (`Runtime\WpKernel`, `Runtime\WpFacadeLoader`, `Runtime\WpComponentNameResolver`, `Database\WpTransactionManager`). The kit has no piece for them. For a port with no kit piece, the rule's "kit test" is read as a named test in each implementing package, the rule WP-006 already follows; the port tables of both adapters name those tests.
+
+**What was checked before the promotion.** The signatures, the camelCase parameter names and the return types are the ones both adapters implement, and none changes in this release. One behaviour was left open and is now part of the contract: `FacadeLoaderInterface::getDefinitions()` refuses two facade classes that share a short name, with a `LogicException` that names both, and never keeps one of them in silence.
+
+**`HostKernelInterface` leaves class E.** The adapters still shape their kernel bases differently, but the contract this interface states (four static entry points, one instance per `static::class`, FW-016) is the same in both, and that contract is what the promise covers. The adapters' bases stay theirs.
+
+**Consumer impact.** The Moodle adapter's `FacadeLoader` refuses a short-name collision instead of keeping the first class. Both adapters move their own marks on these four ports from `@experimental` to `@api`.
 
 ## Tests that prove it
 
@@ -228,6 +240,8 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | Translator kit (`trans()` and `has()`) | `tests/Conformance/TranslatorDefaultsTest` | implemented |
 | Emitter kit | `tests/Conformance/ResponseEmitterDefaultsTest` | coded |
 | Connection and dialect kit | `tests/Conformance/ConnectionDialectDefaultsTest` | coded |
+| The connection kit hands the logical table name to the query builder and the physical one to raw SQL | `tests/Conformance/ConnectionDialectPrefixedTablesTest` | coded |
+| The access kit's id type clause runs on the id types the host declares | `tests/Conformance/AccessIntegerIdsOnlyTest`, `tests/Conformance/AccessStringIdsOnlyTest` | coded |
 | Config kit | `tests/Conformance/ConfigResolverDefaultsTest` | coded |
 | Filesystem kit | `tests/Conformance/FilesystemDefaultsTest` | coded |
 | Version tracker kit | `tests/Conformance/VersionTrackerDefaultsTest` | coded |
