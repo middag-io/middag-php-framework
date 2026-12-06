@@ -54,6 +54,7 @@ use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
 use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\Messenger\Command\SetupTransportsCommand;
@@ -224,7 +225,15 @@ final class StandaloneBootstrap implements BootstrapInterface
 
     private function registerSession(ContainerBuilder $builder): void
     {
-        HttpKernelFactory::registerSession($builder, SessionTarget::Standalone, ['environment' => $this->environment]);
+        $cookie = $builder->getParameter(self::PREFIX . 'cookie');
+        \assert(\is_array($cookie));
+
+        // A cookie option of SameSite=None (which needs secure: true) must
+        // stand in the session cookie as it does in the XSRF-TOKEN cookie.
+        HttpKernelFactory::registerSession($builder, SessionTarget::Standalone, [
+            'environment' => $this->environment,
+            'allow_same_site_none' => Cookie::SAMESITE_NONE === $cookie['same_site'],
+        ]);
 
         // The flash bag given as an option, a synthetic service, is the session's bag.
         $builder->setAlias(HttpKernelFactory::SESSION_FLASH_BAG_ID, self::FLASH_BAG_ID);

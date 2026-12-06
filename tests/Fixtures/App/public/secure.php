@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Runtime\RateLimitPolicy;
+use Middag\Framework\Runtime\SessionCookieOptions;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Tests\Fixtures\App\Module\ReportsModule;
 use Middag\Framework\Tests\Fixtures\App\Support\GuestAuthenticator;
@@ -23,11 +24,20 @@ require dirname(__DIR__, 4) . '/vendor/autoload.php';
 // test server picks the proxy trust and the rate limit through the environment.
 $limit = (int) (getenv('FIXTURE_RATE_LIMIT') ?: 120);
 
+// FIXTURE_COOKIE picks a non-default session cookie: `none` (cross-site, Secure)
+// or `strict` (Secure forced, a domain and a lifetime).
+$cookie = match (getenv('FIXTURE_COOKIE')) {
+    'none' => new SessionCookieOptions(secure: true, sameSite: 'none'),
+    'strict' => new SessionCookieOptions(lifetime: 3600, path: '/', domain: 'example.test', secure: true, sameSite: 'strict'),
+    default => new SessionCookieOptions(),
+};
+
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
     debug: false,
     authenticator: new GuestAuthenticator(),
     accessDefault: AccessDefault::RequireLogin,
+    cookie: $cookie,
     trustedProxies: '1' === getenv('FIXTURE_TRUST_PROXY') ? ['127.0.0.1'] : [],
     trustedHosts: ['^127\.0\.0\.1$', '^localhost$'],
     modules: [ReportsModule::class],

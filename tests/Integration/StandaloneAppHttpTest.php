@@ -125,6 +125,22 @@ final class StandaloneAppHttpTest extends TestCase
         self::assertSame(400, $this->request('secure', 'GET', '/', ['Host: evil.example.test'])['status'], 'an untrusted Host');
     }
 
+    #[Test]
+    public function sameSiteNoneReachesTheSessionCookieAndTheXsrfCookie(): void
+    {
+        $response = $this->request('samesite-none', 'GET', '/session', ['X-Forwarded-Proto: https']);
+
+        $session = $this->cookie($response, 'MIDDAGSESSID');
+        self::assertNotNull($session, 'the session cookie is sent');
+        self::assertMatchesRegularExpression('/;\s*SameSite=none/i', $session);
+        self::assertMatchesRegularExpression('/;\s*secure/i', $session);
+
+        $xsrf = $this->cookie($response, 'XSRF-TOKEN');
+        self::assertNotNull($xsrf, 'the XSRF-TOKEN cookie is sent');
+        self::assertMatchesRegularExpression('/;\s*SameSite=none/i', $xsrf);
+        self::assertMatchesRegularExpression('/;\s*secure/i', $xsrf);
+    }
+
     /**
      * @param list<string> $headers
      *
@@ -195,6 +211,7 @@ final class StandaloneAppHttpTest extends TestCase
             'secure' => ['public/secure.php', []],
             'trusted' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1']],
             'limited' => ['public/secure.php', ['FIXTURE_RATE_LIMIT' => '3']],
+            'samesite-none' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1', 'FIXTURE_COOKIE' => 'none']],
         };
 
         $port = $this->freePort();
