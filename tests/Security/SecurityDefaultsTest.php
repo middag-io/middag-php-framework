@@ -56,16 +56,6 @@ final class SecurityDefaultsTest extends TestCase
         'A replayed HMAC signature under a fresh timestamp fails' => 'tests/Security/HmacVerifyFreshTest::replayingAnOldSignatureUnderAFreshHeaderTimestampFails',
     ];
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function guarantees(): iterable
-    {
-        foreach (self::GUARANTEES as $guarantee => $test) {
-            yield $guarantee => [$test];
-        }
-    }
-
     #[Test]
     #[DataProvider('guarantees')]
     public function eachGuaranteeHasARunnableNamedTest(string $test): void
@@ -90,6 +80,16 @@ final class SecurityDefaultsTest extends TestCase
     public function theSecurityDefaultsSectionPointsToEachTest(string $test): void
     {
         self::assertStringContainsString('`' . $test . '`', $this->section());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function guarantees(): iterable
+    {
+        foreach (self::GUARANTEES as $guarantee => $test) {
+            yield $guarantee => [$test];
+        }
     }
 
     #[Test]
