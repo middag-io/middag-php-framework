@@ -35,9 +35,8 @@ A type carries exactly one of the three annotations. If a type has none, treat i
 - **Not shipped:** MIDDAG domain base classes and utility bags.
   `Persistence\Contract\EntityInterface` is the generic contract here;
   `AbstractEntity`, `AbstractValueObject`, MIDDAG formatting helpers and
-  validators belong to `middag-io/core`. Legacy/speculative
-  `abstract_service`, faker helpers and generic validator packages are not
-  supported framework API.
+  validators belong to the proprietary layer. Faker helpers and generic
+  validator packages are not framework API.
 
 If you need behaviour exposed only by an `@internal` symbol, open an issue to
 have it promoted rather than reaching in. Promoting a symbol to `@api` is an
@@ -54,12 +53,8 @@ The framework keeps process-wide static state only at the points of a closed lis
 ## Lifecycle
 
 - **`2.0.0` is the first supported release.** Support starts there.
-- **The `1.x` line is pre-stable and unsupported.** It carries no
-  compatibility promise, no deprecation cycle, no backports and no security
-  fixes. A breaking change may ship in a `1.x` minor.
-- **The cut to `2.0.0` is clean.** There is no supported upgrade path from
-  `1.x` or from the release candidates. [`UPGRADING.md`](UPGRADING.md) starts
-  at `2.0.0`. The `CHANGELOG` continues across the cut.
+- **[`UPGRADING.md`](UPGRADING.md) starts at `2.0.0`.** The `CHANGELOG`
+  continues across the cut.
 
 ## Versioning from `2.0.0`
 
@@ -524,7 +519,7 @@ id, or an alias of it, to change the keys.
 `FormRequestValueResolver::__construct()` takes the key map as its second
 argument, and `AbstractFormRequest::useValidator()` takes it after the
 validator. The full list of changes is in
-[Consumer breaks from `2.0.0-rc.10`](#consumer-breaks-from-200-rc10).
+[Consumer breaks in `2.0.0`](#consumer-breaks-in-200).
 
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
 `TranslationProbeInterface::has()` answers whether the catalogue holds the id;
@@ -553,7 +548,7 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle adapter |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
-| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry since `2.0.0-rc.5`, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
+| `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
 | `Database\Contract\TransactionManagerInterface` | The Moodle adapter |
@@ -723,7 +718,7 @@ The decisions and their tests are in
   form requests and DTOs; a host replaces it by binding its own.
 - **Forms** enforce on the server: a posted value of a read-only field is
   discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
-  `min`, `max` and `step` (server only: `middag-io/ui` rc.7 carries no date
+  `min`, `max` and `step` (server only: `middag-io/ui` carries no date
   hint); text length; and `pattern`, sent without delimiters and anchored by
   the server as `/(*UTF)^(?:…)$/D`: UTF-8 comes from the `(*UTF)` verb, not the
   `/u` modifier (which would make `\d`, `\w`, `\s` and `\b` Unicode-aware, where
@@ -1062,7 +1057,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
 - Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, the `middag:rate-limiter:prune` command, and keeping the Messenger transport DSNs out of the dump.
 
-### Consumer breaks from `2.0.0-rc.10`
+### Consumer breaks in `2.0.0`
 
 Every `@api` member that this release removes or changes, and every behaviour a
 consumer can observe. The framework keeps no alias and no fallback for the old
@@ -1650,41 +1645,6 @@ the decode fail with `MiddagInfrastructureException` as its cause. The standalon
 `SessionCapabilityChecker` grants only the system scope, from the capability
 keys that `login()` stored under `attributes['capabilities']`.
 
-### Route changes from `2.0.0-rc.9`
-
-Up to `2.0.0-rc.9`, `RouteLoader` read `#[Route]` itself and applied only
-`path`, `name`, `requirements`, `defaults` and `methods` of the method, and the
-path and name prefixes of the class. Reading through Symfony changes the
-route set of existing controllers in these ways:
-
-- **Empty path under a class prefix.** `#[Route('/api')]` on the class with
-  `#[Route('')]` on a method is `/api`; it was `/api/`. `/api/` now answers a
-  301 to `/api` for `GET` and `HEAD`, and 404 for other methods. Generate
-  URLs by route name rather than writing them.
-- **Invokable classes.** A class with `__invoke()` and a `#[Route]` only on
-  the class now registers that route for `[class, '__invoke']`; it registered
-  none.
-- **Class-level arguments.** The class `#[Route]`'s `methods`, `host`,
-  `schemes`, `requirements`, `defaults` and `condition` now apply to every
-  route of the class, so a route that answered any method, host or scheme can
-  now answer 405, 404 or a 301 to `https`.
-- **Method arguments that were ignored.** `host`, `schemes`, `condition`,
-  `options`, `utf8`, `priority`, `alias` and `env` now apply. A localized path
-  registers one route per locale (`about.en`, `about.fr`) instead of the first
-  path under the bare name. A route or class with `env` is skipped unless
-  `RouteLoader` gets that environment (see [Route env](#route-env)); it was
-  loaded everywhere.
-- **Optional placeholders.** A method parameter with a default value makes its
-  placeholder optional: `#[Route('/pages/{page}')]` on
-  `pages(int $page = 1)` also matches `/pages`, which answered 404.
-- **Repeated unnamed routes.** Several `#[Route]` without `name` on one method
-  each register, as `<generated>`, `<generated>_1`, `<generated>_2`; the later
-  ones replaced the earlier under one name, so only the last path was served.
-- **Generated names.** A route without `name` still gets the lowercased class
-  and method, and a method with a single route also gets the alias
-  `Class::method`. `name: ''` is now the empty name, as in Symfony; it got
-  the generated name. Omit `name` to get a generated one.
-
 ### Route env
 
 `RouteLoader` takes the environment as its constructor argument,
@@ -1993,9 +1953,6 @@ section of the specification in its docblock:
   sub-request, a guest product inside another product's request) gets a
   `LogicException` before the shared props are read.
   `InertiaResponse::toResponse()` is `@internal`: only the listener calls it.
-  Up to `2.0.0-rc.9`, `render()` and `page()` returned the converted
-  `Response`; a controller typed `: Response` that returns them now declares
-  `: InertiaResponse` (or a union with `Response`).
 - The protocol runs on the request the kernel dispatched. `InertiaResponse`
   takes it from the request stack (`InertiaFactory` holds the stack) or from its
   constructor, and throws a `LogicException` when there is none: it never builds

@@ -18,7 +18,7 @@
 
 > Your domain should not know, or care, where it runs.
 
-Status: `1.x`, pre-stable and unsupported; `2.0.0` is the first supported release and the cut to it is clean. From `2.0.0` the framework is part of the open-source `middag-php-*` version family, which shares only the MAJOR: a minor never breaks, and each package is required with `^2.0`, or with the MINOR whose features you use (see [`API-STABILITY.md`](API-STABILITY.md)). License: Apache-2.0.
+Status: `2.0` release candidate. From `2.0.0` the framework is part of the open-source `middag-php-*` version family, which shares only the MAJOR: a minor never breaks, and each package is required with `^2.0`, or with the MINOR whose features you use (see [`API-STABILITY.md`](API-STABILITY.md)). License: Apache-2.0.
 
 ## Why middag-io/framework?
 
@@ -162,7 +162,7 @@ final readonly class AccountProps implements SharedPropsProviderInterface
 
 `CourseCatalog` is your service and `index()` stays plain PHP, so the domain it calls runs unchanged standalone, inside Moodle, or inside WordPress. On a host, the controller itself extends the adapter's base controller instead of `AbstractController`; the method body does not change.
 
-The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes). Coming from `2.0.0-rc.9`, some URLs change: a class prefix with an empty method path is `/api`, no longer `/api/`; an invokable class with only a class-level `#[Route]` now gets a route; the class's `methods`, `host` and `schemes` now apply to its routes; a parameter default makes its placeholder optional; repeated unnamed `#[Route]` on one method each register (`_1`, `_2`). See [Route changes](API-STABILITY.md#route-changes-from-200-rc9). A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). A `condition` sees `request`, `context` and `params` as in Symfony and needs `symfony/expression-language` (`composer require symfony/expression-language`); without it the route fails when it loads. A host adapter builds the loader for you and decides which environment it passes. The standalone composition loads the routes of every controller its discovery registered.
+The `#[Route]` attribute is read by `RouteLoader`, which fills the `RouteCollection` the HTTP kernel matches. It delegates to Symfony's own attribute loader, so every `#[Route]` argument (methods, requirements, host, schemes, priority, localized paths, a class-level `#[Route]` and so on) works as in Symfony, and `_controller` is the array `[class, method]`. The rules are in [`API-STABILITY.md`](API-STABILITY.md#route-attributes).  A route with `env` (`#[Route('/debug', env: 'dev')]`) is loaded only when `RouteLoader` gets that environment (`new RouteLoader(env: 'dev')`, Symfony's `dev`/`test`/`prod`); without one, such a route does not exist and answers 404, see [Route env](API-STABILITY.md#route-env). A `condition` sees `request`, `context` and `params` as in Symfony and needs `symfony/expression-language` (`composer require symfony/expression-language`); without it the route fails when it loads. A host adapter builds the loader for you and decides which environment it passes. The standalone composition loads the routes of every controller its discovery registered.
 
 The kernel is Symfony's `HttpKernel`, and the framework's own pieces are listeners on its events: the access gate, route middleware, CORS, Inertia, the error renderer. [`docs/request-lifecycle.md`](docs/request-lifecycle.md) lists the events in order and where each piece runs. A PSR-15 pipeline can sit in front of it through `Http\Psr15\Psr15RequestHandler`.
 
@@ -222,7 +222,7 @@ The session is Symfony's `Session` over a storage chosen per target. On the stan
 `#[Auth]` is a declaration; the kernel that dispatches the controller enforces it.
 
 - **Standalone:** the framework's HTTP kernel decides access in one place, `AccessGate`, before the controller runs: with an `AuthenticatorInterface` registered in the container a route requires login unless it declares `#[Auth(login: false)]`, and the capabilities of `#[Auth]` are checked through a `CapabilityCheckerInterface`. A declaration whose port is missing fails the boot, and a request that changes state needs a valid CSRF token (a 403 with the code `csrf_token_mismatch` otherwise). The controller carries no access code. See [Security defaults](API-STABILITY.md#security-defaults) and `middag:routes:access`.
-- **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. From `middag-io/moodle` `2.0.0-rc.5` and `middag-io/wordpress` `2.0.0-rc.2`, the adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
+- **On a host:** login and capabilities are checked by the adapter, and only on controllers that extend the adapter's base controller. The adapters fail closed: they refuse a controller that declares `#[Auth]` outside their base, and the WordPress adapter refuses `#[Auth]` on a REST controller registered imperatively, instead of running it without the check.
 - **Platform attributes:** the adapter registers a `kernel.controller` listener below priority 64, which runs after the framework's gate for every dispatched route, a public route (`#[Auth(login: false)]`) included, so a platform attribute on a public action (a CSRF opt-out, say) still reaches the controller.
 
 And the proof of decoupling: the query layer runs with no host at all, over a plain PDO connection.
@@ -314,7 +314,7 @@ Async work with retries is open source: this package ships a durable Doctrine tr
 
 ## Professional services
 
-Adopting the framework, building a custom adapter, or migrating a legacy plugin to a testable domain? MIDDAG offers consulting and custom development. Reach us at [email@middag.io](mailto:email@middag.io) or visit [middag.io](https://middag.io) for more.
+Adopting the framework, building a custom adapter, or migrating a legacy plugin to a testable domain? MIDDAG offers consulting and custom development. Reach us at [services@middag.io](mailto:services@middag.io) or visit [middag.io](https://middag.io) for more.
 
 ## Development
 
@@ -333,7 +333,7 @@ Git hooks are wired automatically on install; the `commit-msg` hook enforces [Co
 
 ## Help and status
 
-- **Status:** the 1.x line is pre-stable and unsupported; support starts at 2.0.0. See https://docs.middag.dev/libraries/reference/versioning-and-compatibility
+- **Status:** support starts at 2.0.0. See https://docs.middag.dev/libraries/reference/versioning-and-compatibility
 - **Questions and bugs:** https://github.com/middag-io/middag-php-framework/issues
 - **Security reports:** see [`SECURITY.md`](SECURITY.md) (do not open a public issue).
 - **Changes:** every release is listed in [`CHANGELOG.md`](CHANGELOG.md).
