@@ -1,5 +1,83 @@
 # Changelog
 
+## [2.0.0-rc.11](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.10...v2.0.0-rc.11) (2026-12-06)
+
+
+### Features
+
+* a storageDirectory option moves the standalone filesystem root ([07f9d91](https://github.com/middag-io/middag-php-framework/commit/07f9d91725906d0e64c5c221f602bdff7306164e))
+* add a createKernel() hook to the access-invariant kit ([ecb5d93](https://github.com/middag-io/middag-php-framework/commit/ecb5d93a885cbefb75320ae1eb008f69992276ef))
+* bind a product facade base in ContainerFactory and refuse the default slot ([2ee98fc](https://github.com/middag-io/middag-php-framework/commit/2ee98fca9062cf00d531ff796ae80d191e6b5b3a))
+* bind the promised port defaults and name unbound ports in the standalone composition ([b01c4ab](https://github.com/middag-io/middag-php-framework/commit/b01c4ab89483997418ee357c466e6c7e6bec08c9))
+* closed-list ModuleLoader composing modules on the product builder ([023953e](https://github.com/middag-io/middag-php-framework/commit/023953ed6e5e4052154a6d7dfab4dc28ac0c6831))
+* fail the standalone compile when a module drops a security guarantee ([c8a5849](https://github.com/middag-io/middag-php-framework/commit/c8a58499915af3d30e905086550f457250c69329))
+* fill the entity type registry from discovery in the standalone composition ([9430e36](https://github.com/middag-io/middag-php-framework/commit/9430e36deb80e140f34ebda82fb069a83b3d9185))
+* global CORS policy on the one CORS listener ([e30078a](https://github.com/middag-io/middag-php-framework/commit/e30078a416594a603bdfe8842c111b2c4c9f5d0a))
+* hook registers are services bound explicitly to the module that lists them ([f812498](https://github.com/middag-io/middag-php-framework/commit/f81249805c91d527f0b178440e22b2b4a35bfc8c))
+* inertia shared props come from tagged provider services ([b6de37c](https://github.com/middag-io/middag-php-framework/commit/b6de37c6d4248047d1f74498cb5b22d5e4886aa9))
+* make ViolationKeyMap a private container service a host can swap ([119db9a](https://github.com/middag-io/middag-php-framework/commit/119db9a123e39f09d8049d9eb6f71ac9859cee53))
+* pass the current request to every Inertia configuration closure ([62d141d](https://github.com/middag-io/middag-php-framework/commit/62d141d1865c5dbbfcfa7c283c289ff0ebe9d339))
+* read a facade slot with slotOf() and warn both containers on an occupied slot ([4656996](https://github.com/middag-io/middag-php-framework/commit/46569964be6868bdb74abad1363c84bb9dacab17))
+* register the url generator in the standalone composition ([d95e0d2](https://github.com/middag-io/middag-php-framework/commit/d95e0d21ed3e4c9672f237bfaa10a80473eecd4f))
+* standalone option value objects, security headers and rate limit listeners ([3a28601](https://github.com/middag-io/middag-php-framework/commit/3a2860134c16ef7416a281c01c9eed041155ccb2))
+* StandaloneApp, the final standalone composition with closed options ([5d3358a](https://github.com/middag-io/middag-php-framework/commit/5d3358ad7cef31ea86ab8d014de89ce14dca73f1))
+* take the authenticator of the access kit's kernel from the fixture ([9930a4a](https://github.com/middag-io/middag-php-framework/commit/9930a4a09e078cfc15f58bc97bc0ccb5d385a601))
+* the framework defaults bind the hook manager for every host ([2a84f90](https://github.com/middag-io/middag-php-framework/commit/2a84f90bcfed7b38a67f6f14c7ead67668dd9ea9))
+* the standalone authenticator option accepts an authenticator class, wired by the composition ([5a4de8b](https://github.com/middag-io/middag-php-framework/commit/5a4de8bb3439aeec3a19427df0abec3b8dcd7486))
+* the standalone composition binds a HookManager, and HookManagerInterface is a host entry ([8b52b39](https://github.com/middag-io/middag-php-framework/commit/8b52b39143223a1f7209f8eef97ed203db55b924))
+* the standalone console carries the setup-transports, stats and stop-workers commands ([25eada5](https://github.com/middag-io/middag-php-framework/commit/25eada5b380dbc4e7f165943edce7944a91bbb68))
+
+
+### Bug Fixes
+
+* a disabled module brings no route, command or service ([a8de829](https://github.com/middag-io/middag-php-framework/commit/a8de829187ac8d5cfc8c2139b8ddd4407a5a69a5))
+* boot the modules from the enabled list of the container without building them again ([59fed4d](https://github.com/middag-io/middag-php-framework/commit/59fed4db683e68d2e0c1fb66d7ecf1f3c1966b32))
+* carry the mock session cookie between test requests ([e7bb26a](https://github.com/middag-io/middag-php-framework/commit/e7bb26afe05f3fb31c9941fe5fa59adb5fda4f41))
+* decide the messenger profiling middleware at compile time ([7da63ef](https://github.com/middag-io/middag-php-framework/commit/7da63efd1364b8612822cf87461881fd37a189e3))
+* DefaultExceptionRenderer renders violations with the container key map ([15f5338](https://github.com/middag-io/middag-php-framework/commit/15f53388be66d959309150a27259a27cd4347b92))
+* give the XSRF-TOKEN cookie the domain and the forced Secure of the cookie option ([25eefb4](https://github.com/middag-io/middag-php-framework/commit/25eefb4ad14d88d5ca0e58172f2710a8ce6f2562))
+* keep SameSite=None of the cookie option on the standalone session cookie ([c19fe5d](https://github.com/middag-io/middag-php-framework/commit/c19fe5dbebd0796fb4aa12678e507a966d6de954))
+* keep SameSite=None on the session cookie when secure is forced ([86733f5](https://github.com/middag-io/middag-php-framework/commit/86733f5571cba27b0e5819af7e3bda6be7bbdc45))
+* key the dumped container by the facade base so a warm boot keeps the slot refusal ([334963f](https://github.com/middag-io/middag-php-framework/commit/334963f48320fd157d5abec142ce651f5eb2cd48))
+* let the project's services win over the standalone defaults ([9b097f1](https://github.com/middag-io/middag-php-framework/commit/9b097f110c30dc382a1bd3fe4eab25d37d74c589))
+* record the facade base only after a successful compile and refuse a second build ([9460943](https://github.com/middag-io/middag-php-framework/commit/9460943fb72132ebe377de3541bfee19d72119b7))
+* refuse a facade base or a facade on another product's slot ([6adb93a](https://github.com/middag-io/middag-php-framework/commit/6adb93a35493c7be51b6e2d3ee8ec1d5b17b4cbc))
+* refuse a module compiler pass outside the window of FW-022 ([70577c4](https://github.com/middag-io/middag-php-framework/commit/70577c46e1bbc187fa9e633c194c2a12e12e7375))
+* refuse a trusted proxy range that covers a whole address family in any spelling ([d95a774](https://github.com/middag-io/middag-php-framework/commit/d95a7745bafc1c94f1c2a374416a139df24ea737))
+* refuse the framework's reserved shared prop keys in a provider ([27d991d](https://github.com/middag-io/middag-php-framework/commit/27d991dedc23baa3be9d53ca17e47f1ca23bfdea))
+* refuse trusted proxies that cover a family through IPv4-mapped or split ranges ([de4a06a](https://github.com/middag-io/middag-php-framework/commit/de4a06a48fa1f219193011c03c7eb6d3b0cba849))
+* require symfony/finder, which service discovery needs for its exclude globs ([e6f101f](https://github.com/middag-io/middag-php-framework/commit/e6f101fa999fdcbe5aa27901fe03cb1a3f3986ce))
+* run the guarantees check last, so a later pass cannot drop a guarantee ([96ed5fc](https://github.com/middag-io/middag-php-framework/commit/96ed5fc0c96501f9d6fadb1ab2d2c3105f652805))
+* skip a module whose dependency is not enabled ([2986b6e](https://github.com/middag-io/middag-php-framework/commit/2986b6ec5b2076f7a30e20bba0c4b22045cac391))
+* the rate limiter id carries the policy, so a changed policy starts a fresh count ([5fd434b](https://github.com/middag-io/middag-php-framework/commit/5fd434be1a81d0898cf8c1dfb1e30ece6f7796eb))
+* tie each hook and class to the deepest module namespace so unlisted modules do not load and hooks run once ([5eda94e](https://github.com/middag-io/middag-php-framework/commit/5eda94ea5617f85bc6ec79d1360a69cf4d55e333))
+
+
+### Refactoring
+
+* code style and static analysis of the standalone composition ([b67f9c7](https://github.com/middag-io/middag-php-framework/commit/b67f9c79e9d5eba7b29630cd2559670abfba9b67))
+* code style of the queue options test ([f7fbbd2](https://github.com/middag-io/middag-php-framework/commit/f7fbbd20302e2d429820cbbbe03bbed64411b50a))
+* make ViolationKeyMap a readonly class ([e36df7e](https://github.com/middag-io/middag-php-framework/commit/e36df7e4209a1cb5ee61634dac327773f8719da9))
+* modules take bundle hooks and read hooks from the tag, no directory scan ([58175c5](https://github.com/middag-io/middag-php-framework/commit/58175c5d8d3a21cce33bd06a7c862fbecbd0c824))
+* remove StandaloneRuntime and ServiceMap, StandaloneApp is the only standalone composition ([987d65e](https://github.com/middag-io/middag-php-framework/commit/987d65e3fd36bd51d0e157bca41cfba26f636583))
+
+
+### Documentation
+
+* API-STABILITY names ModuleLoader as the open-source ModuleLoaderInterface ([69855f9](https://github.com/middag-io/middag-php-framework/commit/69855f91dfabb71575c69b4479973fb7e156213f))
+* API-STABILITY standalone composition section ([6cbff47](https://github.com/middag-io/middag-php-framework/commit/6cbff47918b6c6c7c21333a19879c53071c07bc9))
+* CORS listener docblock names the global policy ([6bc20e6](https://github.com/middag-io/middag-php-framework/commit/6bc20e64881760550c42a9d1edda6deed3cd6888))
+* describe module hooks by the HOOKS list ([4d759b6](https://github.com/middag-io/middag-php-framework/commit/4d759b6a87fce665384aef430c762a20753d9450))
+* describe module hooks by the HOOKS list ([d9bc0a7](https://github.com/middag-io/middag-php-framework/commit/d9bc0a7891d964c961f0126c062c598d9d097851))
+* describe the tagged hook services in the HookRegisterInterface docblock ([7df9fff](https://github.com/middag-io/middag-php-framework/commit/7df9fff768e4c375150f67b3ce2fd5f4d115cc31))
+* document the product facade base and slotOf() ([fd93c86](https://github.com/middag-io/middag-php-framework/commit/fd93c8635ed1ef725c76b92083d67250b5c48ec0))
+* follow the createKernel() signature in FW-024 and API-STABILITY ([6fe8d38](https://github.com/middag-io/middag-php-framework/commit/6fe8d38cc3c263f747157b64ecbf87c9ca78ea4d))
+* list every consumer break from rc.10, incl. the container-only ValidationFailedListener constructor ([3b108f6](https://github.com/middag-io/middag-php-framework/commit/3b108f6efbce5455862fec670388ff111c8c8f5b))
+* README quickstart is a runnable StandaloneApp hello world ([5fba5c1](https://github.com/middag-io/middag-php-framework/commit/5fba5c1643ac79026ef61461263a931e86970884))
+* record the createKernel() hook of the access kit in FW-024 and API-STABILITY ([c55b381](https://github.com/middag-io/middag-php-framework/commit/c55b381afb478d8f8a0b5ef91295a02576ea63e9))
+* record the swappable ViolationKeyMap in FW-023 and API-STABILITY ([402612f](https://github.com/middag-io/middag-php-framework/commit/402612f5b28fe39850cb825e8075af5a938b3914))
+* shared props providers in the decisions, the API stability page and the readme ([bdccd4a](https://github.com/middag-io/middag-php-framework/commit/bdccd4a1551504e1355849001ac8d1cee6819d71))
+
 ## [2.0.0-rc.10](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.9...v2.0.0-rc.10) (2026-12-05)
 
 
