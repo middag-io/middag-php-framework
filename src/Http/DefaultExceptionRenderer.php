@@ -60,15 +60,21 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
 
     private ValidationErrorSerializer $serializer;
 
+    private ViolationKeyMap $keyMap;
+
     /**
-     * @param null|bool $debug the host's debug decision; only `true` turns
-     *                         debug on, `null` means off
+     * @param null|bool            $debug  the host's debug decision; only `true` turns
+     *                                     debug on, `null` means off
+     * @param null|ViolationKeyMap $keyMap the container's key map (the kernel
+     *                                     wires it); `null` uses the default map
      */
     public function __construct(
         private ?bool $debug = null,
         ?ValidationErrorSerializer $serializer = null,
+        ?ViolationKeyMap $keyMap = null,
     ) {
         $this->serializer = $serializer ?? ValidationErrorSerializer::standalone();
+        $this->keyMap = $keyMap ?? new ViolationKeyMap();
     }
 
     /**
@@ -217,9 +223,9 @@ readonly class DefaultExceptionRenderer implements ExceptionRendererInterface
                 // value. The bag renders the masked template, as the listener
                 // does for the violations it converts. The path stays Symfony's
                 // raw one (FW-010, the ConstraintViolationListNormalizer shape).
-                // Only the message text is read here, never the key, so the
-                // container's key map has no bearing on this output.
-                $bag = new ValidationErrorBag(new ViolationKeyMap());
+                // The key comes from the container's key map, so a host map
+                // picks the translation the serializer looks up.
+                $bag = new ValidationErrorBag($this->keyMap);
 
                 foreach ($current->getViolations() as $violation) {
                     foreach ($this->serializer->serialize(['_' => $bag->messageFor($violation)]) as $entry) {

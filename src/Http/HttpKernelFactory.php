@@ -449,7 +449,7 @@ final readonly class HttpKernelFactory
 
         if (!$container->has(ExceptionRendererInterface::class)) {
             $container->register(ExceptionRendererInterface::class, DefaultExceptionRenderer::class)
-                ->setArguments(['%kernel.debug%']);
+                ->setArguments(['%kernel.debug%', new Reference(ValidationErrorSerializer::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE), new Reference(ViolationKeyMap::class)]);
         }
 
         if (!$container->has(ResponseEmitterInterface::class)) {
