@@ -365,6 +365,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
 - `Middag\Framework\Kernel\Container\HostVisibilityPass`
 - `Middag\Framework\Kernel\Container\KernelPasses`
+- `Middag\Framework\Kernel\Container\TestServiceContainerPass`
 - `Middag\Framework\Kernel\Contract\BootFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\BootstrapInterface`
 - `Middag\Framework\Kernel\Contract\ConfigResolverInterface`
@@ -2004,8 +2005,9 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   accessors, the controllers (Symfony's controller argument pass) and the
   synthetic services, which Symfony requires public. A host that reads one of
   its own services by id tags it `middag.host_entry`.
-- `setPublic(true)` appears in `src/` only in `HostVisibilityPass` and in the
-  synthetic definitions of `ContainerFactory`
+- `setPublic(true)` appears in `src/` only in `HostVisibilityPass`, in the
+  synthetic definitions of `ContainerFactory` and in the test-only locator
+  of `TestServiceContainerPass`
   (`tests/Architecture/SetPublicOnlyInHostVisibilityPassTest`).
 - Module hooks (`HookRegisterInterface` services) are tagged
   `middag.hook_register` by autoconfiguration and reached by module boot
@@ -2041,6 +2043,31 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   `{$projectRoot}/composer.json` that maps that directory, and fails with a
   `LogicException` that says how to pass it. `build()` passes
   `$sourceDirectory` to discovery (see below).
+
+### Test-services locator
+
+`Kernel\Container\TestServiceContainerPass` (`@api`) gives a test the
+private services, as Symfony's `test.service_container` does. Decision and
+tests: `docs/decisions/FW-022-container-discovery-and-facades.md`,
+"Test-services locator".
+
+- In the `test` environment only, `KernelPasses::register()` adds it, and
+  the container has one more public id, `test.service_container`
+  (`TestServiceContainerPass::ID`): a PSR-11 service locator of the private
+  definitions and aliases that survive removal.
+  `$container->get(TestServiceContainerPass::ID)->get($id)` returns the same
+  instance the container injects.
+- In `dev` and `prod` the id does not exist. Never read it from product
+  code.
+- The locator keeps no service alive: a service that nothing injects is
+  removed by the compile and is not in it.
+- `TestServiceContainerPass::register(ContainerBuilder $container, string $environment): void`
+  adds the two phases (`TYPE_BEFORE_REMOVING` at
+  `TestServiceContainerPass::PRIORITY` = -32, then `TYPE_AFTER_REMOVING`)
+  when `$environment` is `test`, and nothing otherwise. A host that builds
+  its own `ContainerBuilder` gets it through `KernelPasses::register()`.
+- A module cannot register it: the module pass window (11 to 99 in
+  `TYPE_BEFORE_OPTIMIZATION`) refuses both phases, in every environment.
 
 ### Service discovery
 

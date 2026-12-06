@@ -26,6 +26,7 @@ use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Shared\Util\Environment;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -45,6 +46,9 @@ use Symfony\Component\Scheduler\DependencyInjection\AddScheduleMessengerPass;
  * registers the HTTP kernel services ({@see HttpKernelFactory::register()}),
  * which need those passes and the dispatcher; a host registers its own
  * bindings (route collection, authenticator, renderer, logger) before it.
+ *
+ * In the `test` environment it also adds {@see TestServiceContainerPass},
+ * the `test.service_container` locator of the private services.
  *
  * `ContainerFactory::build()` calls it. A host that builds its own
  * `ContainerBuilder` calls it too, once.
@@ -102,6 +106,9 @@ final class KernelPasses
         self::registerHttpPasses($container);
         self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);
+
+        // The test-services locator exists in the test environment only.
+        TestServiceContainerPass::register($container, Environment::getEnvironment());
 
         // The worker factory reads the shared dispatcher and the default bus, so it
         // is bound once both exist; a container with no messenger bus has no worker.

@@ -96,6 +96,16 @@ Every service the framework registers is private. A host reads a service by id (
 
 A listed id that is not registered is skipped. To read one of your own services by id, tag its definition `middag.host_entry`; never call `setPublic(true)` yourself.
 
+### Reading private services in a test
+
+In the `test` environment (`Environment::getEnvironment()` returns `test`), `KernelPasses::register()` adds `Kernel\Container\TestServiceContainerPass`, which gives the container one more public id, `test.service_container` (`TestServiceContainerPass::ID`): a service locator of the private services that survive removal, as Symfony's `test.service_container`. A product or adapter test reads a private service through it, without tagging it a host entry:
+
+```php
+$mailer = $container->get(TestServiceContainerPass::ID)->get(MailerInterface::class);
+```
+
+A service that nothing injects is removed by the compile and is not in the locator; the locator keeps no service alive. In `dev` and `prod` the id does not exist. A module never registers the pass: its two phases run outside the module pass window, and the module loader refuses them.
+
 The worker factory is a host entry: `middag.worker_factory` (`WorkerServices::FACTORY_ID`) is tagged, so a host cron or CLI script reads it by id to run the consumer. It is guarded: a host that registers its own id keeps it. See [The worker](worker.md).
 
 ## Host hooks in the HTTP layer
