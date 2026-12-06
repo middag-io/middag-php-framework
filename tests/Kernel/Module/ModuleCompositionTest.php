@@ -17,7 +17,10 @@ use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Tests\Http\Fixture\PlainActionController;
+use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Alpha\AlphaHooks;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\ExtensionModule;
+use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\HookOwnerModule;
+use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\HookSharingModule;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\RecordingExtension;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\WindowModule;
 use LogicException;
@@ -96,6 +99,15 @@ final class ModuleCompositionTest extends TestCase
                 self::assertStringContainsString(sprintf('priority %d', $priority), $logicException->getMessage());
             }
         }
+    }
+
+    #[Test]
+    public function aHookRegisterListedByTwoEnabledModulesIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(sprintf('The hook register %s is listed by the modules %s and %s', AlphaHooks::class, HookOwnerModule::class, HookSharingModule::class));
+
+        (new ModuleLoader([HookOwnerModule::class, HookSharingModule::class]))->applyTo(new ContainerBuilder());
     }
 
     /**
