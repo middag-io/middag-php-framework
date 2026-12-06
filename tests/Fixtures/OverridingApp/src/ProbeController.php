@@ -32,7 +32,7 @@ final class ProbeController
     #[Auth(login: false)]
     public function probe(AdapterInterface $cache, HttpClientInterface $client, Connection $connection, ConnectionAdapterInterface $adapter, UrlGeneratorInterface $urls): JsonResponse
     {
-        $marker = $adapter->fetch("SELECT name FROM sqlite_master WHERE name = ?", [ProjectDatabase::MARKER_TABLE]);
+        $marker = $adapter->fetch('SELECT name FROM sqlite_master WHERE name = ?', [ProjectDatabase::MARKER_TABLE]);
 
         return new JsonResponse([
             'cache' => $cache::class,

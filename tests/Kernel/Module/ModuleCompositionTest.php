@@ -12,18 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Module;
 
+use LogicException;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Module\ModuleLoader;
-use Middag\Framework\Tests\Http\Fixture\PlainActionController;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Alpha\AlphaHooks;
+use Middag\Framework\Tests\Http\Fixture\PlainActionController;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\ExtensionModule;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\HookOwnerModule;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\HookSharingModule;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\RecordingExtension;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\WindowModule;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -82,7 +82,6 @@ final class ModuleCompositionTest extends TestCase
             self::assertSame([true, true], $this->seenAt(11, $modulesFirst), 'priority 11');
             self::assertSame([true, true], $this->seenAt(99, $modulesFirst), 'priority 99');
         }
-
     }
 
     #[Test]

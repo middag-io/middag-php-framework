@@ -74,8 +74,11 @@ final class TrustedNetworkOptionsTest extends TestCase
 
         // Ranges that cover a family only together.
         yield 'IPv4 halves' => ['0.0.0.0/1', '128.0.0.0/1'];
+
         yield 'IPv4 halves among narrow ranges' => ['10.0.0.0/8', '128.0.0.0/1', '0.0.0.0/1'];
+
         yield 'IPv6 halves' => ['::/1', '8000::/1'];
+
         yield 'IPv4-mapped halves' => ['::ffff:0:0/97', '::ffff:128.0.0.0/97'];
     }
 
