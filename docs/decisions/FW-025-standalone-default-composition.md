@@ -99,7 +99,7 @@ Option table:
 | `modules` | `list<class-string<AbstractModule>>` | Closed list. See "Modules". |
 | `transports` | `array<string, string>` | Transport name to Messenger DSN. Empty means every message is handled in the request (`sync://`). |
 | `failureTransport` | `?string` | Must name a key of `transports`. Required when a durable transport is configured. |
-| `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. |
+| `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. Needs `doctrine/dbal` (a suggest); without the option the composition loads no Doctrine DBAL class, so the package may be absent. |
 | `mailerDsn` | `string` | Default `null://null`. |
 | `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only and never answers a preflight (see "CORS"). Null means no global policy. |
 | `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
@@ -453,6 +453,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | The ports with a promised default resolve to it (`ConfigResolverInterface`, `MaintenanceGateInterface`, `FilesystemInterface`, `SignatureVerifierInterface`, and `HookManagerInterface` from `FrameworkDefaults`); an unbound port without one (`HostComponentContextInterface`, `EntitySourceRegistry`) fails the compile naming the port only when a service needs it | `tests/Runtime/StandalonePortsTest` | coded |
 | `MockArraySessionStorage` only in `test`; `handle()` on the CLI SAPI in another environment throws | `tests/Runtime/StandaloneCompositionTest` (`sessionStorageByEnvironment`) | coded |
 | `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`), `tests/Architecture/SetPublicOnlyInHostVisibilityPassTest` | coded |
+| Without `databaseUrl` and without `doctrine/dbal` the composition compiles, serves a request and runs its console, and no Doctrine DBAL class is loaded | `tests/Runtime/StandaloneWithoutDbalTest` (`aCompositionWithoutADatabaseUrlNeverLoadsDoctrineDbal`) | coded |
 | README hello world runs in CI against `tests/Fixtures/App`: `GET /` answers 200 | `tests/Integration/ReadmeHelloWorldTest` | coded |
 
 ## Consumer impact
