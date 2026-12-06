@@ -20,6 +20,7 @@ use Middag\Framework\Tests\Http\Fixture\PlainActionController;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\ExtensionModule;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\RecordingExtension;
 use Middag\Framework\Tests\Kernel\Module\Fixture\Composition\WindowModule;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -79,10 +80,22 @@ final class ModuleCompositionTest extends TestCase
             self::assertSame([true, true], $this->seenAt(99, $modulesFirst), 'priority 99');
         }
 
-        // At 10 or below a pass shares or follows the consumers' priority:
-        // the consumer can read the tags before the pass writes them.
-        self::assertSame([true, false], $this->seenAt(10, false), 'priority 10 runs after the recurring command pass');
-        self::assertSame([false, false], $this->seenAt(0, false), 'priority 0 runs after both consumers');
+    }
+
+    #[Test]
+    public function aModulePassOutsideTheWindowIsRefused(): void
+    {
+        // At 10 or below a pass shares or follows the consumers' priority, and
+        // at 100 or above it runs among the passes Symfony runs first.
+        foreach ([10, 100, 0, -200] as $priority) {
+            try {
+                $this->seenAt($priority, false);
+                self::fail(sprintf('priority %d is refused', $priority));
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString(WindowModule::class, $logicException->getMessage());
+                self::assertStringContainsString(sprintf('priority %d', $priority), $logicException->getMessage());
+            }
+        }
     }
 
     /**

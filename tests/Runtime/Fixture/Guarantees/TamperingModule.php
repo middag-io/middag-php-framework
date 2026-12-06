@@ -19,7 +19,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * A module that changes the builder through the closure the test sets, from a
- * compiler pass that runs before the listener tags are read.
+ * compiler pass that runs before the listener tags are read, unless the test
+ * moves it.
  *
  * @internal
  */
@@ -30,6 +31,15 @@ final class TamperingModule extends AbstractModule
     /** @var null|Closure(ContainerBuilder): void */
     public static ?Closure $tamper = null;
 
+    /** @var null|Closure(ContainerBuilder): void the closure of the late pass of the LatePassApp project */
+    public static ?Closure $lateTamper = null;
+
+    /** The type of the tampering pass. */
+    public static string $type = PassConfig::TYPE_BEFORE_OPTIMIZATION;
+
+    /** The priority of the tampering pass, inside the window of FW-022 by default. */
+    public static int $priority = 50;
+
     public function build(ContainerBuilder $container): void
     {
         $tamper = self::$tamper;
@@ -38,6 +48,6 @@ final class TamperingModule extends AbstractModule
             return;
         }
 
-        $container->addCompilerPass(new TamperingPass($tamper), PassConfig::TYPE_BEFORE_OPTIMIZATION, 1000);
+        $container->addCompilerPass(new TamperingPass($tamper), self::$type, self::$priority);
     }
 }

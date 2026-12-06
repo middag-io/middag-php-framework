@@ -15,6 +15,8 @@ namespace Middag\Framework\Kernel\Module;
 use LogicException;
 use Middag\Framework\Kernel\Contract\ModuleLoaderInterface;
 use ReflectionClass;
+use ReflectionProperty;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -45,6 +47,20 @@ final class ModuleLoader implements ModuleLoaderInterface
      * dumped container with {@see self::modulesOf()}.
      */
     public const string ENABLED_PARAMETER = 'middag.modules';
+
+    /** The lowest priority of a module compiler pass in `TYPE_BEFORE_OPTIMIZATION` (FW-022). */
+    public const int MODULE_PASS_MIN_PRIORITY = 11;
+
+    /** The highest priority of a module compiler pass in `TYPE_BEFORE_OPTIMIZATION` (FW-022). */
+    public const int MODULE_PASS_MAX_PRIORITY = 99;
+
+    private const array PASS_TYPES = [
+        PassConfig::TYPE_BEFORE_OPTIMIZATION,
+        PassConfig::TYPE_OPTIMIZE,
+        PassConfig::TYPE_BEFORE_REMOVING,
+        PassConfig::TYPE_REMOVE,
+        PassConfig::TYPE_AFTER_REMOVING,
+    ];
 
     /** @var null|list<AbstractModule> modules in dependency order, once loaded */
     private ?array $ordered = null;
@@ -159,11 +175,20 @@ final class ModuleLoader implements ModuleLoaderInterface
      * register the extension, load it with no configuration when none was
      * given, then call `build()`.
      *
+     * A compiler pass that `build()` adds must run in `TYPE_BEFORE_OPTIMIZATION`
+     * at a priority from {@see self::MODULE_PASS_MIN_PRIORITY} to
+     * {@see self::MODULE_PASS_MAX_PRIORITY} (FW-022), so it cannot run after
+     * the passes of the framework that read or check what it tags.
+     *
      * @return list<AbstractModule> the enabled modules in dependency order
+     *
+     * @throws LogicException for a hook register listed by two enabled modules, or twice by one,
+     *                        or a module compiler pass outside the window of FW-022
      */
     public function applyTo(ContainerBuilder $container): array
     {
         $enabled = $this->enabled();
+        $this->assertUniqueHooks($enabled);
 
         foreach ($enabled as $module) {
             $extension = $module->getContainerExtension();
@@ -176,7 +201,9 @@ final class ModuleLoader implements ModuleLoaderInterface
                 }
             }
 
+            $before = $this->passes($container);
             $module->build($container);
+            $this->assertPassWindow($module, $before, $this->passes($container));
         }
 
         $container->setParameter(self::ENABLED_PARAMETER, array_map(static fn (AbstractModule $module): string => $module::class, $enabled));
@@ -215,6 +242,72 @@ final class ModuleLoader implements ModuleLoaderInterface
         }
 
         return $modules;
+    }
+
+    /**
+     * Refuse a hook register that two enabled modules list, or one module
+     * lists twice: each module runs its own list at boot, so the register
+     * would run more than once.
+     *
+     * @param list<AbstractModule> $modules
+     */
+    private function assertUniqueHooks(array $modules): void
+    {
+        $owners = [];
+
+        foreach ($modules as $module) {
+            $hooks = (new ReflectionClass($module))->getConstant('HOOKS');
+
+            foreach (\is_array($hooks) ? $hooks : [] as $hook) {
+                if (!\is_string($hook)) {
+                    continue;
+                }
+
+                if (isset($owners[$hook])) {
+                    throw new LogicException(sprintf('The hook register %s is listed by the modules %s and %s; list it in one module, once.', $hook, $owners[$hook], $module::class));
+                }
+
+                $owners[$hook] = $module::class;
+            }
+        }
+    }
+
+    /**
+     * The compiler passes of the builder by object id: type and priority.
+     *
+     * @return array<int, array{0: string, 1: int}>
+     */
+    private function passes(ContainerBuilder $container): array
+    {
+        $config = $container->getCompilerPassConfig();
+        $passes = [];
+
+        foreach (self::PASS_TYPES as $type) {
+            $byPriority = (new ReflectionProperty(PassConfig::class, $type . 'Passes'))->getValue($config);
+
+            foreach (\is_array($byPriority) ? $byPriority : [] as $priority => $list) {
+                foreach (\is_array($list) ? $list : [] as $pass) {
+                    if (\is_object($pass)) {
+                        $passes[spl_object_id($pass)] = [$type, (int) $priority];
+                    }
+                }
+            }
+        }
+
+        return $passes;
+    }
+
+    /**
+     * @param array<int, array{0: string, 1: int}> $before
+     * @param array<int, array{0: string, 1: int}> $after
+     */
+    private function assertPassWindow(AbstractModule $module, array $before, array $after): void
+    {
+        foreach (array_diff_key($after, $before) as [$type, $priority]) {
+            if (PassConfig::TYPE_BEFORE_OPTIMIZATION !== $type || $priority < self::MODULE_PASS_MIN_PRIORITY || $priority > self::MODULE_PASS_MAX_PRIORITY) {
+                throw new LogicException(sprintf('The module %s adds a compiler pass in "%s" at priority %d; a module pass runs in "%s" at a priority from %d to %d (FW-022).', $module::class, $type, $priority, PassConfig::TYPE_BEFORE_OPTIMIZATION, self::MODULE_PASS_MIN_PRIORITY, self::MODULE_PASS_MAX_PRIORITY));
+            }
+        }
     }
 
     /**
