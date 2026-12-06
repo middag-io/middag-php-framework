@@ -9,8 +9,8 @@ From `2.0.0`, `middag-io/framework` is part of the `middag-php-*` version family
 ## Dependency policy
 
 - Each runtime dependency in `composer.json` is a deliberate addition; optional integrations stay in `suggest`.
-- Every constraint is a version range the CI proves at its lowest and its highest resolution; `composer.lock` is for the library's own CI only and is not shipped to consumers.
-- `composer audit` runs on every pull request, on every push to `main` and on the weekly scheduled run: the `composer audit` job fails on any advisory against the locked set, and each check job fails on a critical or high advisory against the versions it resolved. A failing audit blocks a release until the constraint excludes the affected versions.
+- Every constraint is a version range the CI proves at its lowest and its highest resolution; the repository keeps no `composer.lock`, and none is shipped to consumers.
+- `composer audit` runs on every pull request, on every push to `main` and on the weekly scheduled run: the `composer audit` job resolves a lock without installing anything and fails on any advisory against that resolved set, and each check job fails on a critical or high advisory against the versions it resolved. A failing audit blocks a release until the constraint excludes the affected versions.
 - A security fix in a dependency is adopted by raising the floor of its constraint in the next MINOR of the supported line, following the dependency floor rule of [`API-STABILITY.md`](API-STABILITY.md).
 - Abandoned packages are reported by the audit and replaced before the next MINOR.
 

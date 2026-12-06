@@ -211,6 +211,10 @@ jobs:
   # - Symfony\Component\ExpressionLanguage: route conditions and #[Cache]
   #   expressions, used only after a class_exists() guard.
   # - Composer\Autoload: the Composer runtime that the version guard reads.
+  # - Middag\Ui and Cron: the namespaces of middag-io/ui and
+  #   dragonmantank/cron-expression, runtime requires already in
+  #   allowed-packages; the check runs without vendor/, so it cannot map a
+  #   namespace to its package and needs them by name.
   php-oss-purity-check:
     name: purity check
     runs-on: ubuntu-24.04
@@ -241,16 +245,19 @@ jobs:
             webmozart/assert
           allowed-namespaces: |
             Composer\Autoload
+            Cron
             Doctrine\DBAL
             League\Flysystem
+            Middag\Ui
             PHPUnit\Framework
             Sentry
             Symfony\Component\ExpressionLanguage
           source-directories: src
 
-  # Dependency audit of the locked set, on its own so an advisory fails a
-  # named check (the composite also audits each resolution above). It reads
-  # composer.lock only: nothing is installed and no script runs. Every
+  # Dependency audit of the resolved set, on its own so an advisory fails a
+  # named check (the composite also audits each resolution above). The
+  # repository keeps no composer.lock, so the job resolves one first with
+  # --no-install: nothing is installed, and no script or plugin runs. Every
   # severity fails; abandoned packages are reported, not failed.
   composer-audit:
     name: composer audit
@@ -264,7 +271,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Audit the locked dependencies
+      - name: Resolve the lock without installing
+        run: composer update --no-install --no-scripts --no-plugins --no-interaction --no-progress
+
+      - name: Audit the resolved dependencies
         run: composer audit --locked --no-interaction --abandoned=report
 
   # Opt-in gate of the database matrix below. The matrix needs a service
