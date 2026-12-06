@@ -107,6 +107,8 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     public const string RATE_LIMITER_POOL_ID = self::PREFIX . 'rate_limiter.pool';
 
+    public const string RATE_LIMITER_PRUNE_COMMAND_ID = self::PREFIX . 'rate_limiter.prune_command';
+
     public const string CSRF_ENABLED_PARAMETER = self::PREFIX . 'csrf_enabled';
 
     /** The parameter holding the root of the default filesystem (the `storageDirectory` option). */
@@ -238,6 +240,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // tests included: a per-process pool would forget the count.
         $builder->register(self::RATE_LIMITER_POOL_ID, FilesystemAdapter::class)
             ->setArguments([self::cacheNamespace($this->projectDir, $this->environment, 'rate_limiter'), 0, $this->cacheDir() . '/pools/rate_limiter']);
+        $builder->register(self::RATE_LIMITER_PRUNE_COMMAND_ID, RateLimiterPruneCommand::class)
+            ->setArguments([new Reference(self::RATE_LIMITER_POOL_ID)])
+            ->addTag('console.command', ['command' => RateLimiterPruneCommand::NAME]);
     }
 
     /**
