@@ -216,7 +216,7 @@ StandaloneApp::create(
 ```
 
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
-- `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard or `REMOTE_ADDR` is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
+- `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
 - The injected logger is wrapped in the redacting logger: a `password`, a `token` or another secret in a record's context or message never reaches it.
 - The compiled container is dumped under `var/cache/prod/container/`. Clear `var/cache/prod` on every deploy; any change of an option already selects a new dump.
 - `rateLimit: new RateLimitPolicy(limit: 600)` changes the limit, `rateLimit: null` turns it off.

@@ -109,7 +109,7 @@ Option table:
 - `accessDefault` is `RequireLogin` and `authenticator` is `NoAuthenticator::None`;
 - `accessDefault` is `Public` and `authenticator` is an authenticator;
 - `debug` is false and `trustedHosts` is empty;
-- `trustedProxies` holds `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` or `::/0`;
+- `trustedProxies` holds `*`, `**`, `REMOTE_ADDR`, an entry with surrounding blanks, or a range that covers a whole address family in any spelling (`0.0.0.0/0`, `0.0.0.0/00`, `::/0`, `::0/0`, `1.2.3.4/0`): the check matches two addresses of opposite halves of the family, not a string;
 - `modules` is invalid (see "Modules");
 - a `transports` DSN has no registered factory, or names `in-memory://` while the environment is `prod`;
 - a `doctrine://` DSN is used with no `databaseUrl`, or without `symfony/doctrine-messenger` and `doctrine/dbal` installed (the message names the package);
@@ -414,7 +414,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | A decorator chain that drops `NoPrivateNetworkHttpClient`, or a logger chain that drops `RedactingLogger`, fails the compile | `tests/Runtime/GuaranteesPassTest` (`httpClientAndLoggerChains`) | planned |
 | A listener outside `Middag\Framework\` at priority 64 or above on `kernel.controller` fails the compile | `tests/Http/DependencyInjection/ReservedListenerPriorityPassTest` | planned |
 | Cookie object: always `HttpOnly`, `secure` null follows the request, `none` needs `secure: true`, `XSRF-TOKEN` shares the options | `tests/Runtime/SessionCookieOptionsTest` | planned |
-| Trusted proxies and hosts: wildcard refused, hosts required without debug, conflicting second app refused through the `Request` getters, an empty current value counts as unset | `tests/Runtime/TrustedNetworkOptionsTest` | planned |
+| Trusted proxies and hosts: wildcard refused, hosts required without debug, conflicting second app refused through the `Request` getters, an empty current value counts as unset | `tests/Runtime/TrustedNetworkOptionsTest` | coded |
 | Behind a trusted proxy `isSecure()` is true; behind an untrusted one `X-Forwarded-Proto` is ignored; untrusted `Host` is a 400 | `tests/Integration/StandaloneAppHttpTest` (`proxy`) | coded |
 | With an authenticator: POST without CSRF is 403 with the code; cookie flags; 500 without detail; route without `#[Auth]` asks for login. With `None`: public routes only, and a POST without a token is 403 as well | `tests/Integration/StandaloneAppHttpTest` (`defaults`) | coded |
 | `X-Content-Type-Options: nosniff`, `frame-ancestors`, `X-Frame-Options`, HSTS only on a secure non-debug request, no overwrite | `tests/Http/EventListener/SecurityHeadersListenerTest` | coded |

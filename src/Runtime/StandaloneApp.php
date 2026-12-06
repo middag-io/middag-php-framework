@@ -74,8 +74,14 @@ final class StandaloneApp
     /** The default trusted header set, as Symfony's kernel. */
     public const int DEFAULT_TRUSTED_HEADERS = Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO;
 
-    /** Proxy entries that trust whoever connects. */
-    private const array UNSAFE_PROXIES = ['*', '**', 'REMOTE_ADDR', '0.0.0.0/0', '::/0'];
+    /** Proxy entries that are not addresses and trust whoever connects. */
+    private const array UNSAFE_PROXIES = ['*', '**', 'REMOTE_ADDR'];
+
+    /**
+     * Two addresses of opposite halves of each family: an entry that matches
+     * both covers the whole family, whatever its spelling (`/0`, `/00`, `::0/0`).
+     */
+    private const array OPPOSITE_ADDRESSES = [['0.0.0.1', '255.255.255.254'], ['::1', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe']];
 
     private ?Application $console = null;
 
@@ -339,7 +345,7 @@ final class StandaloneApp
     private static function checkTrustedNetwork(bool $debug, array $trustedProxies, array $trustedHosts): void
     {
         foreach ($trustedProxies as $proxy) {
-            if (\in_array($proxy, self::UNSAFE_PROXIES, true)) {
+            if (self::trustsWhoeverConnects($proxy)) {
                 throw new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s": it trusts whoever connects.', $proxy));
             }
         }
@@ -347,6 +353,27 @@ final class StandaloneApp
         if (!$debug && [] === $trustedHosts) {
             throw new InvalidArgumentException('The "trustedHosts" option is required when "debug" is false.');
         }
+    }
+
+    /**
+     * Whether a proxy entry trusts every client: a wildcard keyword, or a
+     * range that holds two addresses of opposite halves of its family.
+     */
+    private static function trustsWhoeverConnects(string $proxy): bool
+    {
+        $entry = trim($proxy);
+
+        if ($entry !== $proxy || \in_array(strtoupper($entry), self::UNSAFE_PROXIES, true)) {
+            return true;
+        }
+
+        foreach (self::OPPOSITE_ADDRESSES as [$low, $high]) {
+            if (IpUtils::checkIp($low, $entry) && IpUtils::checkIp($high, $entry)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function checkCookie(bool $debug, SessionCookieOptions $cookie): void
