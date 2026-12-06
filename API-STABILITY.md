@@ -1056,7 +1056,8 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - `run()` takes the request: the entry script builds it from the PHP globals, so no class of the framework reads them.
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
-- Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, the `middag:rate-limiter:prune` command, and keeping the Messenger transport DSNs out of the dump.
+- Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, and keeping the Messenger transport DSNs out of the dump.
+- The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; a product schedules it, because a filesystem pool deletes an expired entry only when it reads it.
 
 ### Consumer breaks in `2.0.0`
 
@@ -1135,6 +1136,17 @@ form.
   passes the tagged iterator of `middag.inertia.shared_props`; a composition
   that builds the listener itself passes its providers there.
 
+- `Kernel\Contract\FacadeLoaderInterface` (`@experimental`) declares
+  `getDefinitions(): array` (`array<string, class-string<FacadeInterface>>`,
+  the facade classes the host found, by short name). An implementation
+  without the method is a fatal error; a host passes the values to
+  `KernelPasses::register()`.
+- The persistence contracts a host adapter implements:
+  `SqlDialectInterface::quoteIdentifier(string $segment): string` is a new
+  required method, and `TransactionManagerInterface` moves from `@api` to
+  `@experimental`. The full list is in
+  [Persistence contract changes for host adapters in 2.0.0](#persistence-contract-changes-for-host-adapters-in-200).
+
 **Changed behaviour**
 
 - `AbstractModule::boot()` no longer discovers controllers. `registerHooks()`
@@ -1151,6 +1163,27 @@ form.
 - With `ContainerFactory::build(..., ?string $facadeBase)` given, a facade on
   the default slot that reaches the compile (`HookFacade` without a subclass
   included) is a `LogicException`.
+
+- `FrameworkDefaults::register()` binds `Observability\NullErrorReporter` to
+  `ErrorReporterInterface` and `Bus\NullUserContextResolver` to
+  `UserContextResolverInterface` when the container has no binding, so a
+  service that autowires either port resolves without a host binding, and
+  `has()` on either id answers `true`. A host binding replaces the default.
+- The default `RendererRegistry` is fed by the tag `middag.form_renderer`
+  (`RendererRegistry::TAG`). `InertiaRenderer` carries it at priority 100; a
+  renderer service a host tags joins the registry, and a host that binds its
+  own `RendererRegistry` keeps it.
+- `ErrorLogFallbackLogger`'s default channel is `app` (it was a framework
+  name). A log reader that matched the old channel must match `app`.
+- A standalone composition without the `inertia` option registers no
+  Inertia listener and no Inertia resetter. An `InertiaResponse` that reaches
+  `ControllerResultListener` throws a `LogicException` and is never encoded
+  as JSON.
+- In the `test` environment, every container `KernelPasses::register()`
+  builds has one more public id, `test.service_container`
+  (`TestServiceContainerPass::ID`). In `dev` and `prod` it does not exist,
+  and a module cannot register the pass (see [Test-services locator](#test-services-locator)).
+- The standalone console has the command `middag:rate-limiter:prune`.
 
 **Additions a subclass can collide with**
 
@@ -1169,6 +1202,14 @@ form.
 - `AbstractFacade::slotOf()`, `ContainerFactory::build(..., ?string $facadeBase = null)`
   and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true)`.
 - New requirements: `symfony/rate-limiter` and `symfony/finder`.
+- `Kernel\Container\TestServiceContainerPass` (`@api`, new) with `ID`,
+  `PRIORITY` and `register(ContainerBuilder $container, string $environment): void`.
+- `RendererRegistry::TAG` (`'middag.form_renderer'`).
+- Raised floors: `nyholm/psr7` `^1.8.2`, `psr/http-factory` `^1.1` and
+  `symfony/translation-contracts` `^3.6`. A project locked below one of them
+  must update it.
+- Lowered floor: `symfony/deprecation-contracts` `^2.5 || ^3.0` (it was
+  `^3.5`); no project needs a change.
 
 **Internal constructors (no promise)**
 
