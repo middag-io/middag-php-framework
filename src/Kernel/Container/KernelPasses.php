@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel\Container;
 
 use Middag\Framework\Bus\DependencyInjection\MessageRoutingPass;
+use Middag\Framework\Bus\DependencyInjection\ProfilingMiddlewarePass;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Worker\WorkerServices;
@@ -164,6 +165,7 @@ final class KernelPasses
     private static function registerMessengerPasses(ContainerBuilder $container): void
     {
         $container->addCompilerPass(new MessageRoutingPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, MessageRoutingPass::PRIORITY);
+        $container->addCompilerPass(new ProfilingMiddlewarePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, ProfilingMiddlewarePass::PRIORITY);
         RecurringCommandPass::register($container);
         $container->addCompilerPass(new AddScheduleMessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $container->addCompilerPass(new MessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);

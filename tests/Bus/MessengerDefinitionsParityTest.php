@@ -16,6 +16,7 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
+use Middag\Framework\Bus\DependencyInjection\ProfilingMiddlewarePass;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Observability\ProfileCollector;
@@ -226,6 +227,7 @@ final class MessengerDefinitionsParityTest extends TestCase
         $container->register(ProfileCollectorInterface::class, ProfileCollector::class);
         $this->definitions($container);
         MessengerConfigurator::configure($container, new MessengerOptions());
+        (new ProfilingMiddlewarePass())->process($container);
 
         $ids = array_column($container->getParameter('messenger.bus.default.middleware'), 'id');
 

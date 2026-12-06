@@ -39,7 +39,8 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  *
  * The default middleware stack of a bus is FrameworkBundle's, in Symfony's
  * order, with the profiling middleware first when a
- * {@see ProfileCollectorInterface} is bound:
+ * {@see ProfileCollectorInterface} is bound at compile time, which
+ * {@see ProfilingMiddlewarePass} decides:
  *
  * 1. `middag_profiling`
  * 2. `add_default_stamps_middleware`
@@ -103,15 +104,9 @@ final class MessengerConfigurator
     private static function registerBuses(ContainerBuilder $container, array $buses, string $defaultBus): void
     {
         $decodeFailed = MessengerDefinitions::hasDecodeFailedMiddleware();
-        $profiling = $container->has(ProfileCollectorInterface::class);
 
         foreach ($buses as $busId => $bus) {
             $middleware = [];
-
-            if ($profiling) {
-                $middleware[] = ['id' => 'middag_profiling'];
-            }
-
             $middleware[] = ['id' => 'add_default_stamps_middleware'];
             $middleware[] = ['id' => 'add_bus_name_stamp_middleware', 'arguments' => [$busId]];
             $middleware[] = ['id' => 'reject_redelivered_message_middleware'];
