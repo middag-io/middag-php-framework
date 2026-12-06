@@ -32,6 +32,8 @@ use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\LoudGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedFacade;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -284,6 +286,29 @@ final class CachedContainerParityTest extends TestCase
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
         (new Filesystem())->remove($directory);
+    }
+
+    #[Test]
+    public function aDumpMadeWithoutAFacadeBaseIsNotReusedByABuildWithOne(): void
+    {
+        $directory = $this->cacheDirectory();
+        $bootstrap = new CountingBootstrap();
+
+        (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap);
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
+
+        try {
+            (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, facadeBase: SlottedFacade::class);
+            self::fail('the warm boot with a facade base compiles and refuses the default slot');
+        } catch (LogicException $e) {
+            self::assertStringContainsString('[' . HookFacade::class . '] on the default slot', $e->getMessage());
+        } finally {
+            SlottedFacade::setFacadeContainer(null);
+            (new Filesystem())->remove($directory);
+        }
+
+        self::assertSame(2, $bootstrap->configured, 'the build with a facade base compiled its own container');
     }
 
     #[Test]

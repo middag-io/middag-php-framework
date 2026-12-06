@@ -148,7 +148,7 @@ final class ContainerFactory
         }
 
         $base = $facadeBase === null ? AbstractFacade::class : $this->checkFacadeBase($facadeBase);
-        $classBase = $this->cacheClassBase($bootstrap, $projectRoot, $namespace, $sourceDirectory);
+        $classBase = $this->cacheClassBase($bootstrap, $base, $projectRoot, $namespace, $sourceDirectory);
         $cache = $this->cacheDirectory !== null ? new ConfigCache($this->cacheFile($classBase), $this->debug) : null;
         $container = $cache?->isFresh() === true
             ? $this->loadDumped($cache->getPath())
@@ -258,12 +258,6 @@ final class ContainerFactory
     }
 
     /**
-     * The path of the dumped container: one file per environment, debug flag,
-     * bootstrap (class and platform) and discovery scope, so a `dev` and a
-     * `prod` container, or two bootstraps sharing a cache directory, never
-     * share a file.
-     */
-    /**
      * @return class-string<AbstractFacade>
      *
      * @throws LogicException when the base is not a facade class whose slot is the base itself
@@ -312,6 +306,12 @@ final class ContainerFactory
         }
     }
 
+    /**
+     * The path of the dumped container: one file per environment, debug flag,
+     * bootstrap (class and platform), facade base and discovery scope, so a
+     * `dev` and a `prod` container, or two bootstraps sharing a cache
+     * directory, never share a file.
+     */
     private function cacheFile(string $classBase): string
     {
         return sprintf('%s/%s.php', rtrim((string) $this->cacheDirectory, '/'), $classBase);
@@ -442,14 +442,15 @@ final class ContainerFactory
 
     /**
      * The class name base of the dumped container: the environment, the debug
-     * flag and a hash of the bootstrap (class and platform) and the discovery
-     * scope (project root, namespace and source directory).
+     * flag and a hash of the bootstrap (class and platform), the facade base
+     * (the slot refusal runs only when the container compiles) and the
+     * discovery scope (project root, namespace and source directory).
      */
-    private function cacheClassBase(BootstrapInterface $bootstrap, ?string $projectRoot, ?string $namespace, string $sourceDirectory): string
+    private function cacheClassBase(BootstrapInterface $bootstrap, string $facadeBase, ?string $projectRoot, ?string $namespace, string $sourceDirectory): string
     {
         $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
         $root = $projectRoot === null ? '' : (realpath($projectRoot) ?: $projectRoot);
-        $scope = substr(hash('sha256', implode("\0", [$bootstrap::class, $bootstrap->platform(), $root, $namespace ?? '', trim($sourceDirectory, '/')])), 0, 16);
+        $scope = substr(hash('sha256', implode("\0", [$bootstrap::class, $bootstrap->platform(), $facadeBase, $root, $namespace ?? '', trim($sourceDirectory, '/')])), 0, 16);
 
         return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '') . '_' . $scope;
     }
