@@ -51,6 +51,7 @@ use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Http\Session\FlashShareListener;
 use Middag\Framework\Http\Session\HostSessionStorage;
+use Middag\Framework\Http\Session\MockSessionCookieListener;
 use Middag\Framework\Http\Session\RequestSessionListener;
 use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionCacheControlListener;
@@ -390,6 +391,12 @@ final readonly class HttpKernelFactory
 
         if (SessionTarget::Standalone === $target) {
             self::listener($container, 'middag.listener.save_session', SaveSessionListener::class, [new Reference(self::SESSION_ID)]);
+        }
+
+        // The mock storage sends no cookie: carry its id as Symfony's session
+        // listener does, so a test client sees the previous session.
+        if (true === ($options['mock_storage'] ?? false) || 'test' === $environment) {
+            self::listener($container, 'middag.listener.mock_session_cookie', MockSessionCookieListener::class, [new Reference(self::SESSION_ID)]);
         }
 
         // The gate: a session is bound, and the verifier port decides the token.

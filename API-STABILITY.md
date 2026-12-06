@@ -1131,6 +1131,15 @@ that reaches the kernel carries the session, so `$request->getSession()` works.
   without a word. `SessionTarget::Host` takes the host's
   `HostSessionStorage` (the option `host_storage` names its service) and builds
   a `HostSession` over it; a host without one fails loudly.
+- **Mock session cookie.** With the mock storage, `MockSessionCookieListener`
+  (`@internal`) carries the session between requests as Symfony's session
+  listener does for a storage that sends no cookie: on `kernel.request` (126)
+  the session cookie's value becomes the id of the session, and on
+  `kernel.response` (-1002, after the save) a session that holds data gets its
+  cookie (`MOCKSESSID`), and the cookie of a session left empty is cleared. A
+  test that replays the cookies of a response, as Symfony's test client does,
+  has `hasPreviousSession()` true, so the flash and the errors of a redirect
+  reach the next request (`tests/Runtime/StandaloneTestSessionTest`).
 - **Cookie hardening.** `SessionOptionsResolver` states `use_strict_mode=1`,
   `use_cookies=1`, `lazy_write=1`, `cookie_httponly=1`, `cache_expire=0` and
   `cache_limiter='0'` (not the empty string: with `''` Symfony's session
