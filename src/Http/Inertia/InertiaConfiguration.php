@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Inertia;
 
 use Closure;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -29,17 +30,23 @@ use Symfony\Component\HttpFoundation\Response;
  * null it is `"dev"`. The shared props are closures, resolved when a page is
  * built.
  *
+ * Every closure receives the current request, the main request the listener
+ * serves, as its last argument: `urlGenerator($route, $parameters, $request)`,
+ * `htmlBootstrap($page, $json, $attribute, $request)` and `sharedProp($request)`.
+ * A closure reads a service through its own `use` list, never through the
+ * container.
+ *
  * @api
  */
 final readonly class InertiaConfiguration
 {
-    /** @var array<string, Closure(): mixed> */
+    /** @var array<string, Closure(Request): mixed> */
     public array $sharedProps;
 
     /**
-     * @param null|Closure(string, array<string, mixed>): string           $urlGenerator
-     * @param null|Closure(array<string, mixed>, string, string): Response $htmlBootstrap
-     * @param array<array-key, mixed>                                      $sharedProps   a closure per prop name
+     * @param null|Closure(string, array<string, mixed>, Request): string           $urlGenerator
+     * @param null|Closure(array<string, mixed>, string, string, Request): Response $htmlBootstrap
+     * @param array<array-key, mixed>                                               $sharedProps   a `Closure(Request): mixed` per prop name
      *
      * @throws InvalidArgumentException when a shared prop is not a closure or has an empty key
      */

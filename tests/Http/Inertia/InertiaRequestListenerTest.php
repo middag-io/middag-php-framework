@@ -85,6 +85,38 @@ final class InertiaRequestListenerTest extends TestCase
     }
 
     #[Test]
+    public function everyClosureReceivesTheCurrentRequest(): void
+    {
+        $seen = [];
+        $configuration = new InertiaConfiguration(
+            urlGenerator: static function (string $route, array $parameters, Request $request) use (&$seen): string {
+                $seen['url'] = $request->getPathInfo();
+
+                return '/' . $route;
+            },
+            htmlBootstrap: static function (array $page, string $json, string $attribute, Request $request) use (&$seen): Response {
+                $seen['bootstrap'] = $request->getPathInfo();
+
+                return new Response($json);
+            },
+            sharedProps: ['path' => static fn (Request $request): string => $request->getPathInfo()],
+        );
+        $kernel = InertiaKernel::build($configuration, [
+            '/page' => static function (): InertiaResponse {
+                InertiaAdapter::redirect('dashboard');
+
+                return InertiaFactory::render('Page');
+            },
+        ]);
+
+        $response = $kernel->handle(Request::create('/page'));
+
+        self::assertSame('/page', $seen['url'] ?? null);
+        self::assertSame('/page', $seen['bootstrap'] ?? null);
+        self::assertStringContainsString('"path":"/page"', (string) $response->getContent());
+    }
+
+    #[Test]
     public function aSubRequestWritesNothing(): void
     {
         InertiaFactory::setAppId('serving');

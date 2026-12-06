@@ -17,6 +17,7 @@ use LogicException;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ViewEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -85,19 +86,25 @@ final class InertiaRequestListener
             InertiaVersionManager::setBundlePath($configuration->bundlePath);
         }
 
+        $request = $event->getRequest();
+
+        // Each closure of the configuration receives the request it serves as
+        // its last argument, as a controller argument receives it in Symfony.
         if ($configuration->urlGenerator instanceof Closure) {
-            InertiaAdapter::setUrlGenerator($configuration->urlGenerator);
+            $urlGenerator = $configuration->urlGenerator;
+            InertiaAdapter::setUrlGenerator(static fn (string $route, array $parameters): string => $urlGenerator($route, $parameters, $request));
         }
 
         if ($configuration->htmlBootstrap instanceof Closure) {
-            InertiaFactory::setHtmlBootstrap($configuration->htmlBootstrap);
+            $htmlBootstrap = $configuration->htmlBootstrap;
+            InertiaFactory::setHtmlBootstrap(static fn (array $page, string $json, string $attribute): Response => $htmlBootstrap($page, $json, $attribute, $request));
         }
 
         foreach ($configuration->sharedProps as $key => $value) {
-            InertiaManager::share($key, $value);
+            InertiaManager::share($key, static fn (): mixed => $value($request));
         }
 
-        $this->recorded = $event->getRequest();
+        $this->recorded = $request;
 
         if ($this->afterWrite instanceof Closure) {
             ($this->afterWrite)();

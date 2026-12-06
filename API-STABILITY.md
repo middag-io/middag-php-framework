@@ -1885,6 +1885,14 @@ section of the specification in its docblock:
 - An Inertia visit is never answered with JSON errors (`ExpectsJson`), and the
   validation failure of `#[Map*]` or a form is the flash and a 303 back, not a
   422 body.
+- Every closure of `InertiaConfiguration` receives the current request (the
+  main request `InertiaRequestListener` serves) as its last argument:
+  `urlGenerator(string $route, array $parameters, Request $request): string`,
+  `htmlBootstrap(array $page, string $json, string $attribute, Request $request): Response`
+  and each shared prop `fn (Request $request): mixed`. No closure receives the
+  container: a closure reads a service through its own `use` list. A closure
+  written for the earlier signatures, without the request, keeps working,
+  because PHP passes the extra argument to a closure that does not declare it.
 
 ## Form conditions
 
