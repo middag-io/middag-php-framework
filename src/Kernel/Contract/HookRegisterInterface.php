@@ -13,10 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel\Contract;
 
 /**
- * Contract for hook registration classes discovered by AbstractModule::registerHooks().
+ * Contract for the hooks of a module.
  *
- * Any class placed in a module's hook/ directory must implement this interface
- * so that the framework's auto-discovery mechanism can call register() at boot time.
+ * An implementation becomes a service through the discovery of the
+ * composition (FW-022), and autoconfiguration tags it `middag.hook_register`.
+ * At boot, the module that owns it calls register() through
+ * AbstractModule::registerHooks(): the enabled module with the deepest
+ * namespace that contains the class, once per boot. No directory is scanned.
  *
  * @api
  */
