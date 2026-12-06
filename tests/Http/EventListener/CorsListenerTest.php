@@ -26,6 +26,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 
@@ -224,7 +225,7 @@ final class CorsListenerTest extends TestCase
     #[Test]
     public function errorResponsesCarryTheHeadersToo(): void
     {
-        foreach (['/api/unauthorized' => 401, '/api/invalid' => 422, '/api/broken' => 500] as $path => $status) {
+        foreach (['/api/unauthorized' => 401, '/api/invalid' => 422, '/api/limited' => 429, '/api/broken' => 500] as $path => $status) {
             $response = $this->actual($this->builder(), $path);
 
             self::assertSame($status, $response->getStatusCode(), $path);
@@ -301,6 +302,12 @@ final class CorsListenerTest extends TestCase
             }
 
             #[Cors(origins: ['https://app.example.test'])]
+            public function limited(): never
+            {
+                throw new TooManyRequestsHttpException(30);
+            }
+
+            #[Cors(origins: ['https://app.example.test'])]
             public function broken(): never
             {
                 throw new RuntimeException('boom');
@@ -317,6 +324,7 @@ final class CorsListenerTest extends TestCase
             'wild' => ['/api/wild', ['GET']],
             'unauthorized' => ['/api/unauthorized', ['GET']],
             'invalid' => ['/api/invalid', ['GET']],
+            'limited' => ['/api/limited', ['GET']],
             'broken' => ['/api/broken', ['GET']],
         ] as $method => [$path, $methods]) {
             $builder->route($method, $path, 'placeholder', $methods);
