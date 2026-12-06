@@ -18,6 +18,8 @@ use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\DefaultEntityType;
 use ReflectionClass;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
+use Symfony\Component\DependencyInjection\Attribute\When;
+use Symfony\Component\DependencyInjection\Attribute\WhenNot;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -40,8 +42,11 @@ use Symfony\Component\DependencyInjection\Reference;
  * carries no tag: discovery leaves an abstract `container.excluded`
  * definition for it, and a class among those that carries both `#[Exclude]`
  * and `#[EntityType]` is registered too. Its reflection is tracked, so the
- * cached container is rebuilt when the class changes. Classes excluded by a
- * glob or by `#[When]`/`#[WhenNot]` stay out.
+ * cached container is rebuilt when the class changes. Abstract classes,
+ * classes inside a directory discovery excludes, and classes whose
+ * `#[When]`/`#[WhenNot]` leave out the current `kernel.environment` stay out.
+ * A single file excluded by name still leaves a definition, so `#[Exclude]`
+ * with `#[EntityType]` registers it.
  *
  * Two `#[EntityType]` classes with the same key fail the compile.
  *
@@ -104,7 +109,11 @@ final class EntityTypePass implements CompilerPassInterface
             $class = $definition->getClass() ?? $id;
             $reflection = $container->getReflectionClass($class, false);
 
-            if (!$reflection instanceof ReflectionClass || $reflection->getAttributes(Exclude::class) === []) {
+            if (!$reflection instanceof ReflectionClass || $reflection->isAbstract() || $reflection->getAttributes(Exclude::class) === []) {
+                continue;
+            }
+
+            if (!$this->activeIn($container, $reflection)) {
                 continue;
             }
 
@@ -136,5 +145,30 @@ final class EntityTypePass implements CompilerPassInterface
 
         $keys[$key] = $class;
         $registry->addMethodCall('register', [new Definition(DefaultEntityType::class, [$key, $class, $label])]);
+    }
+
+    /**
+     * @param ReflectionClass<object> $reflection
+     */
+    private function activeIn(ContainerBuilder $container, ReflectionClass $reflection): bool
+    {
+        if (!$container->hasParameter('kernel.environment')) {
+            return true;
+        }
+
+        $env = $container->getParameter('kernel.environment');
+        $when = $reflection->getAttributes(When::class);
+
+        if ($when !== [] && !\in_array($env, array_map(static fn ($a): string => $a->newInstance()->env, $when), true)) {
+            return false;
+        }
+
+        foreach ($reflection->getAttributes(WhenNot::class) as $attribute) {
+            if ($attribute->newInstance()->env === $env) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

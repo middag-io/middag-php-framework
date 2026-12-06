@@ -17,6 +17,7 @@ use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Runtime\Internal\EntityTypePass;
 use Middag\Framework\Tests\Runtime\Fixture\EntityTypePass\ExcludedModel;
+use Middag\Framework\Tests\Runtime\Fixture\EntityTypePass\ProdOnlyModel;
 use Middag\Framework\Tests\Runtime\Fixture\EntityTypePass\ServiceModel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -68,6 +69,19 @@ final class EntityTypePassTest extends TestCase
     }
 
     #[Test]
+    public function anAbstractExcludedModelStaysOut(): void
+    {
+        self::assertFalse($this->registry($this->compile())->has('abstract'));
+    }
+
+    #[Test]
+    public function anExcludedModelFollowsItsWhenAttribute(): void
+    {
+        self::assertFalse($this->registry($this->compile())->has('prodonly'));
+        self::assertSame(ProdOnlyModel::class, $this->registry($this->compile(env: 'prod'))->get('prodonly')->getEntityClass());
+    }
+
+    #[Test]
     public function twoClassesWithTheSameKeyFailTheCompile(): void
     {
         $this->expectException(LogicException::class);
@@ -94,9 +108,10 @@ final class EntityTypePassTest extends TestCase
      * `GlobExcludedModel` left out by a glob and the `Duplicate` directory
      * left out unless asked for.
      */
-    private function compile(bool $withDuplicate = false): ContainerBuilder
+    private function compile(bool $withDuplicate = false, string $env = 'dev'): ContainerBuilder
     {
         $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', $env);
         $container->register(EntityTypeRegistryInterface::class, EntityTypeRegistry::class)->setPublic(true);
         EntityTypePass::autoconfigure($container);
         $container->addCompilerPass(new EntityTypePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, EntityTypePass::PRIORITY);
