@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
+use Middag\Framework\Shared\Util\Environment;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -29,6 +30,12 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(StandaloneApp::class)]
 final class StandaloneTransportsTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        // create() reports the environment as the host hint; leave none behind.
+        Environment::reset();
+    }
+
     /**
      * @param array<string, string> $transports
      */

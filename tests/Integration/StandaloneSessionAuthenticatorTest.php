@@ -19,6 +19,7 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\StandaloneApp;
+use Middag\Framework\Shared\Util\Environment;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -50,6 +51,8 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
+        // create() reports the environment as the host hint; leave none behind.
+        Environment::reset();
     }
 
     #[Test]
