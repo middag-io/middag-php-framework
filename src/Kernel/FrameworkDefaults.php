@@ -48,6 +48,7 @@ use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -305,12 +306,13 @@ final class FrameworkDefaults
 
         if (!$container->has(InertiaRenderer::class)) {
             $container->register(InertiaRenderer::class, InertiaRenderer::class)
-                ->setArguments([new Reference(InertiaFieldMapper::class)]);
+                ->setArguments([new Reference(InertiaFieldMapper::class)])
+                ->addTag(RendererRegistry::TAG, ['priority' => 100]);
         }
 
         if (!$container->has(RendererRegistry::class)) {
             $container->register(RendererRegistry::class, RendererRegistry::class)
-                ->setArguments([[new Reference(InertiaRenderer::class)]]);
+                ->setArguments([new TaggedIteratorArgument(RendererRegistry::TAG)]);
         }
 
         if (!$container->has(FieldSchemaReader::class)) {

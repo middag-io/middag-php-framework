@@ -70,7 +70,7 @@ Difference between 7.4 and 8.1: 7.4 still evaluates an options array in the `Con
 |---|---|---|
 | The framework renderer implements ui's interface and reports `RenderTarget::Props` | tests/Form/Renderer/InertiaRendererTest | coded |
 | Registry resolves by target, the last renderer yielded for a target wins, a missing target throws | tests/Form/Renderer/RendererRegistryTest | coded |
-| The default registry holds the Inertia renderer, an existing `RendererRegistry` definition is not replaced, and a service tagged `middag.form_renderer` is added to it without redeclaring the registry | tests/Kernel/RendererRegistryWiringTest | planned |
+| The default registry holds the Inertia renderer, an existing `RendererRegistry` definition is not replaced, and a service tagged `middag.form_renderer` is added to it without redeclaring the registry | tests/Kernel/RendererRegistryWiringTest | coded |
 | One factory; constructor is private | tests/Form/FieldFactoryTest | coded |
 | Name validated at construction (snake_case, reserved names) | tests/Form/Field/AbstractFieldTest | coded |
 | Wire keys and condition vocabulary come from ui | tests/Form/Renderer/InertiaFieldMapperTest, tests/Form/Renderer/InertiaFieldMapperSchemaTest, tests/Form/Renderer/InertiaSchemaWireTest | coded |
