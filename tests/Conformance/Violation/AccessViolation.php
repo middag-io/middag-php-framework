@@ -18,7 +18,8 @@ use Middag\Framework\Tests\Conformance\StandaloneAccessPorts;
 use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
- * A host whose capability checker grants every requirement.
+ * A host whose capability checker grants every requirement, and that declares
+ * neither integer nor string user ids.
  *
  * @internal
  */
@@ -29,11 +30,21 @@ final class AccessViolation extends AccessConformanceTestCase implements Violate
 
     public static function brokenClauses(): array
     {
-        return ['anAuthenticatedCallerWithoutTheCapabilityIsDenied', 'everyRequirementMustBeGranted'];
+        return ['anAuthenticatedCallerWithoutTheCapabilityIsDenied', 'everyRequirementMustBeGranted', 'theIdKeepsItsTypeForAnIntegerAndForAUuid'];
     }
 
     protected function capabilityChecker(): CapabilityCheckerInterface
     {
         return new GrantsEverythingChecker();
+    }
+
+    protected function supportsIntegerIds(): bool
+    {
+        return false;
+    }
+
+    protected function supportsStringIds(): bool
+    {
+        return false;
     }
 }

@@ -2,7 +2,7 @@
 title: 'Standalone default composition: one final class, closed options, fixed listener order'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-05
+last-updated: 2026-12-06
 lang: en
 domains: [framework, runtime, security]
 deciders: [leadership]
@@ -337,6 +337,10 @@ final class ModuleLoader implements ModuleLoaderInterface
 - A pass that a module or the product registers to tag services for a framework pass uses a priority in the module window of FW-022, Product composition: 11 to 99 in `TYPE_BEFORE_OPTIMIZATION`. A pass outside the window is not seen by the framework's consumer passes.
 - A module that registers a compiler pass and an extension has both applied in the compiled container. Its routes, controllers and hooks come from the single discovery over its directory.
 
+## Amendment of 2026-12-06
+
+`ModuleLoaderInterface` moves from `@experimental` to `@api` (FW-024 retired the experimental tier). `ModuleLoader` keeps its promise, and its rows satisfy the interface's five required keys (`class`, `slug`, `group`, `priority`, `hidden`). A host loader may add keys of its own, which the framework neither reads nor passes on.
+
 ## Symfony/Laravel reference
 
 | Behaviour | Package (7.4 / 8.1) | 7.4 | 8.1 |
@@ -401,7 +405,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 - **The token is shared on an anonymous GET of a public route.** `CsrfTokenShareListener` shares the token, and `XsrfCookieListener` writes the cookie, for a visitor with no login, with or without an authenticator. Laravel's `PreventRequestForgery` adds its cookie to every reading response in the same way, so a form on a public page can post. The test `CsrfTokenShareListenerTest` fixes it.
 - **The `XSRF-TOKEN` cookie is not `HttpOnly`.** The front end must read it (FW-021). It still gets `Secure`, `SameSite` and `Path` from the cookie options.
 - **Module names keep the framework's own.** `AbstractModule` and `ModuleLoader`, not `Bundle` and `Kernel::registerBundles()`. FW-022 explains why. `ModuleLoader` takes a closed list because a standalone application has no module directory to scan.
-- **`ModuleLoader` is `@api`, `ModuleLoaderInterface` is `@experimental` (FW-024).** The class promises its constructor and `applyTo()`. The interface's row shape is not promised to other implementers yet.
+- **`ModuleLoader` is `@api`, and so is `ModuleLoaderInterface` since the amendment of 2026-12-06 (FW-024).** The class promises its constructor and `applyTo()`. Up to 2.0.0-rc.13 the interface was `@experimental` and its row shape was not promised to other implementers. The amendment promises five required keys and an open remainder.
 
 ## Tests that prove it
 
@@ -463,7 +467,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
   - it does not use `StandaloneApp`; nothing changes in how it boots;
   - `CorsListener` comes with the kernel factory, so `#[Cors]` behaves the same in Moodle;
   - it keeps its own route loader, which decorates the framework's loader; the single discovery point of this ADR is the standalone composition's;
-  - its module loader keeps implementing `ModuleLoaderInterface`, which stays `@experimental`.
+  - its module loader keeps implementing `ModuleLoaderInterface`, which is `@api` since the amendment of 2026-12-06: each row carries the five required keys, and extra keys stay its own.
 - **middag-io/wordpress:**
   - it does not use `StandaloneApp`;
   - the same `CorsListener` as Moodle;

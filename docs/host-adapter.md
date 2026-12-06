@@ -12,9 +12,12 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 |---|---|
 | A | Common port. Implement it; the standalone default and every adapter implement the same contract. A conformance test is required. |
 | B | Host-side port that no standalone default can cover (a host event bridge, a condition compiler, a host session storage). Implement it when the host has the concept. |
-| B1, E | `@experimental`. Public and documented, but the shape waits on a second implementation: it may change in a MINOR. Do not build a product on one. |
+| B1 | Host port whose second independent implementation is owed before 2.0.0. `@api`, full promise. |
+| E | Asymmetric between hosts (the kernel's module and service loaders). `@api`, full promise; the contract states only what every host shares. |
 | C | A service the standalone provides. The host already solves the matter: override it, or keep the default. |
 | D | A concept both hosts have and the framework has no port for (the router, host CSRF attributes, settings screens). Keep your own, labelled "host-specific". |
+
+The framework has no `@experimental` tier since 2.0.0-rc.14 (FW-024, amendment of 2026-12-06): every port above is `@api`.
 
 Every port has a working default in the framework, or is on the short list of ports the composition or the host binds (the authenticator with its capability checker, the CSRF token verifier, the host session storage, the class B ports and the module and service loaders). An adapter supplies implementations, never product wiring, and never imports proprietary code.
 
@@ -151,4 +154,4 @@ The router implements Symfony's `UrlGeneratorInterface`, so it also has `generat
 
 ## Checks the framework runs on itself
 
-The framework runs every kit class against its own defaults, or against a fixture where it has no default, and runs each one against a deliberately wrong host that it must reject: a kit that passes everything would prove nothing. A test also keeps the port matrix complete and the `@experimental` list closed.
+The framework runs every kit class against its own defaults, or against a fixture where it has no default, and runs each one against a deliberately wrong host that it must reject: a kit that passes everything would prove nothing. A test also keeps the port matrix complete, and another fails if an `@experimental` tag appears in `src/`.

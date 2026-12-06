@@ -27,7 +27,9 @@ use PHPUnit\Framework\Attributes\Test;
  * The kit calls {@see AccessGate::decide()}, the
  * same function the kernel listener calls. It adds, to the refusal and order
  * cases of its parents, the cases of the default, the opt-out, the missing
- * ports and the type of the user id.
+ * ports and the type of the user id. The type clause runs on the id types the
+ * host declares through {@see AccessConformanceFixture::supportsIntegerIds()} and
+ * {@see AccessConformanceFixture::supportsStringIds()}, both true by default.
  *
  * @api
  */
@@ -130,9 +132,20 @@ abstract class AccessConformanceTestCase extends AccessInvariantConformanceTestC
     #[Test]
     final public function theIdKeepsItsTypeForAnIntegerAndForAUuid(): void
     {
-        $uuid = '0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44';
+        $ids = [];
 
-        foreach ([42, $uuid, '42'] as $id) {
+        if ($this->supportsIntegerIds()) {
+            $ids[] = 42;
+        }
+
+        if ($this->supportsStringIds()) {
+            $ids[] = '0190d5b4-7a33-7c2e-9f3e-5b7d2c1a8e44';
+            $ids[] = '42';
+        }
+
+        $this->assertNotSame([], $ids, 'The host supports neither integer nor string user ids.');
+
+        foreach ($ids as $id) {
             $this->actAsUser($id);
             $authenticator = $this->authenticator();
 

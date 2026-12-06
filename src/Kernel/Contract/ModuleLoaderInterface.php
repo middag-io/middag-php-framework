@@ -15,36 +15,36 @@ namespace Middag\Framework\Kernel\Contract;
 /**
  * Contract for module loaders.
  *
- * Public and documented, but its shape waits on a second implementation: it may
- * change in an incompatible way in a MINOR release (see API-STABILITY.md,
- * "Experimental types").
+ * The framework ships `Kernel\Module\ModuleLoader` (FW-025); host products
+ * ship their own loaders.
  *
- * @experimental
+ * @api
  */
 interface ModuleLoaderInterface extends LoaderInterface
 {
     /**
      * Return all module definitions discovered by the loader.
      *
-     * The returned array MUST be normalized:
+     * Every row carries at least these five keys:
      *
-     * [
-     *   [
-     *      'class'    => string FQCN implementing ModuleInterface,
-     *      'slug'     => string identifier (directory name),
-     *      'group'    => string grouping category,
-     *      'priority' => int load order,
-     *      'hidden'   => bool
-     *   ],
-     *   ...
-     * ]
+     * - `class`: the FQCN of a class implementing {@see ModuleInterface};
+     * - `slug`: the module identifier (its directory name);
+     * - `group`: the grouping category;
+     * - `priority`: the load order;
+     * - `hidden`: whether the module is hidden.
+     *
+     * The shape is open: a row may carry more keys, which the framework neither
+     * reads nor promises to pass on. A MINOR never adds a required key (that is
+     * a MAJOR). The framework starts reading an extra key only by documenting
+     * it as optional, with a default for a row that lacks it.
      *
      * @return array<int, array{
-     *     class: string,
+     *     class: class-string<ModuleInterface>,
      *     slug: string,
      *     group: string,
      *     priority: int,
-     *     hidden: bool
+     *     hidden: bool,
+     *     ...
      * }>
      */
     public function getDefinitions(): array;

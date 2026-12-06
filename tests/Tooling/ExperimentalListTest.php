@@ -12,12 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Tooling;
 
-use Middag\Framework\Database\Contract\TransactionManagerInterface;
-use Middag\Framework\Kernel\Contract\ComponentNameResolverInterface;
-use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
-use Middag\Framework\Kernel\Contract\HostKernelInterface;
-use Middag\Framework\Kernel\Contract\ModuleLoaderInterface;
-use Middag\Framework\Kernel\Contract\ServiceLoaderInterface;
 use Middag\Framework\Tests\Tooling\Fixture\Stability\MarkedExperimental;
 use Middag\Framework\Tests\Tooling\Fixture\Stability\WithTwoMarks;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -25,52 +19,30 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The `@experimental` types are a closed list: the six types the port classes
- * name (class E and the ports with one implementation). A type enters or leaves
- * the list only together with an edit of this test, of `API-STABILITY.md` and of
- * the changelog.
+ * The framework has no experimental tier (FW-024, amendment of 2026-12-06):
+ * every decided type is `@api` or `@internal`. This guard fails when an
+ * `@experimental` tag appears in `src/` or a type is listed under
+ * "Experimental types" in `API-STABILITY.md`.
  *
  * @internal
  */
 #[CoversNothing]
 final class ExperimentalListTest extends TestCase
 {
-    private const array CLOSED_LIST = [
-        TransactionManagerInterface::class,
-        ComponentNameResolverInterface::class,
-        FacadeLoaderInterface::class,
-        HostKernelInterface::class,
-        ModuleLoaderInterface::class,
-        ServiceLoaderInterface::class,
-    ];
-
     #[Test]
-    public function theExperimentalTagsInSrcAreExactlyTheClosedList(): void
+    public function noTypeInSrcIsTaggedExperimental(): void
     {
         $scan = StabilityScanner::scan(dirname(__DIR__, 2) . '/src');
 
-        self::assertSame(self::CLOSED_LIST, $scan['experimental']);
+        self::assertSame([], $scan['experimental'], 'the experimental tier is retired: tag these types @api or @internal');
     }
 
     #[Test]
-    public function theListInApiStabilityIsExactlyTheClosedList(): void
-    {
-        $document = (string) file_get_contents(dirname(__DIR__, 2) . '/API-STABILITY.md');
-        $tagged = StabilityScanner::scan(dirname(__DIR__, 2) . '/src')['experimental'];
-
-        self::assertSame([], StabilityScanner::drift($tagged, StabilityScanner::listed($document, 'Experimental types')));
-        self::assertSame(self::CLOSED_LIST, StabilityScanner::listed($document, 'Experimental types'));
-    }
-
-    #[Test]
-    public function noTypeIsBothListedAsPublicAndAsExperimental(): void
+    public function apiStabilityListsNoExperimentalType(): void
     {
         $document = (string) file_get_contents(dirname(__DIR__, 2) . '/API-STABILITY.md');
 
-        self::assertSame([], array_values(array_intersect(
-            StabilityScanner::listed($document, 'The public surface'),
-            StabilityScanner::listed($document, 'Experimental types'),
-        )));
+        self::assertSame([], StabilityScanner::listed($document, 'Experimental types'));
     }
 
     #[Test]
@@ -79,11 +51,10 @@ final class ExperimentalListTest extends TestCase
         $scan = StabilityScanner::scan(dirname(__DIR__, 2) . '/src');
 
         self::assertSame([], $scan['multiple']);
-        self::assertSame([], array_values(array_intersect($scan['api'], $scan['experimental'])));
     }
 
     #[Test]
-    public function theScannerTellsExperimentalFromApiOnAFixture(): void
+    public function theScannerFindsAnExperimentalTagOnAFixture(): void
     {
         $scan = StabilityScanner::scan(__DIR__ . '/Fixture/Stability');
 

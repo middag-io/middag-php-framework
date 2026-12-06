@@ -27,11 +27,10 @@ use Throwable;
  * Host adapters (e.g. Moodle's delegated transactions, WordPress) implement
  * this against their own transaction API.
  *
- * Public and documented, but its shape waits on a second implementation: it may
- * change in an incompatible way in a MINOR release (see API-STABILITY.md,
- * "Experimental types").
+ * A host port (FW-024): the Moodle adapter implements it; the WordPress
+ * implementation is owed before 2.0.0.
  *
- * @experimental
+ * @api
  */
 interface TransactionManagerInterface
 {
@@ -39,6 +38,14 @@ interface TransactionManagerInterface
      * Execute a callback inside an atomic transaction boundary.
      *
      * The transaction rolls back and the exception propagates on any failure.
+     *
+     * Nesting: inside an open boundary (depth > 0) the call opens an inner
+     * boundary. On a failure it rethrows the same Throwable. Whether the inner
+     * work is undone on its own (a savepoint) or the enclosing transaction is
+     * doomed and can no longer commit is host-defined, and each adapter
+     * documents it. A portable caller treats an inner failure as fatal to the
+     * enclosing transaction and does not catch it to continue. On success the
+     * inner work commits with the outermost boundary, never before it.
      *
      * @template T
      *
@@ -53,11 +60,17 @@ interface TransactionManagerInterface
     /**
      * Execute a callback inside a transaction boundary, catching failures.
      *
-     * When the transaction is the outermost one, a failure is rolled back
-     * cleanly and the Throwable is returned instead of propagating. When the
-     * transaction is nested (an inner boundary the platform dooms), the
-     * Throwable is re-thrown to honor the platform's cascading-rollback
-     * constraint.
+     * Only the outermost boundary (depth 0) catches: on a failure it rolls the
+     * transaction back, and only after the rollback returns the Throwable
+     * instead of propagating it. Inside an open boundary (depth > 0) the call
+     * behaves as {@see executeAtomic()}: it rethrows the same Throwable, and
+     * whether the inner work is undone on its own or the enclosing transaction
+     * is doomed is host-defined.
+     *
+     * The operation must not return a Throwable. The boundary cannot tell a
+     * returned Throwable from a caught one: it commits the transaction and
+     * returns the value, so the caller reads a committed write as a failure.
+     * An operation that has a Throwable to report throws it.
      *
      * @template T
      *

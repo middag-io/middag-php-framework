@@ -31,9 +31,9 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 /**
  * The port matrix of API-STABILITY.md ("Ports") is complete and honest: every
  * interface under a `Contract` namespace and every Symfony contract that a
- * conformance kit covers has a row with a class, the types of class E and of the
- * one-ended class B are exactly the `@experimental` ones, and every other port
- * the framework owns is `@api`.
+ * conformance kit covers has a row with a class, and every port the framework
+ * owns is `@api`, whatever its class (the experimental tier is retired, FW-024,
+ * amendment of 2026-12-06).
  *
  * @internal
  */
@@ -76,30 +76,12 @@ final class PortMatrixTest extends TestCase
     }
 
     #[Test]
-    public function classEAndTheOneEndedClassBAreTheExperimentalTypesAndNothingElseIs(): void
-    {
-        $fromMatrix = [];
-
-        foreach ($this->matrix() as $type => $class) {
-            if (\in_array($class, ['E', 'B1'], true)) {
-                $fromMatrix[] = $type;
-            }
-        }
-
-        sort($fromMatrix);
-
-        $scan = StabilityScanner::scan(dirname(__DIR__, 2) . '/src');
-
-        self::assertSame($scan['experimental'], $fromMatrix);
-    }
-
-    #[Test]
-    public function everyOtherPortTheFrameworkOwnsIsApi(): void
+    public function everyPortTheFrameworkOwnsIsApi(): void
     {
         $scan = StabilityScanner::scan(dirname(__DIR__, 2) . '/src');
 
         foreach ($this->matrix() as $type => $class) {
-            if (!str_starts_with($type, 'Middag\Framework\\') || \in_array($class, ['E', 'B1', '-'], true)) {
+            if (!str_starts_with($type, 'Middag\Framework\\') || $class === '-') {
                 continue;
             }
 

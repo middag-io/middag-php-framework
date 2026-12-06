@@ -2,8 +2,8 @@
 <!--
   API reference published by the release workflow (xref job). phpDocumentor
   leaves out every symbol tagged @internal unless the visibility list names
-  `internal`, so the reference holds the public surface: the @api and
-  @experimental types. Do not add `internal` here.
+  `internal`, so the reference holds the public surface: the @api types.
+  Do not add `internal` here.
 -->
 <phpdocumentor
     configVersion="3"

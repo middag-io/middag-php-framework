@@ -75,6 +75,28 @@ abstract class AccessConformanceFixture extends TestCase
     abstract protected function actAsUser(int|string $id, array $grantedKeys = []): void;
 
     /**
+     * Whether the host's user ids are integers. The default is true. A host
+     * whose ids are only strings (a UUID store) overrides it to return false,
+     * and the kit then drives {@see self::actAsUser()} with string ids only.
+     */
+    protected function supportsIntegerIds(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Whether the host's user ids are strings, a UUID or a numeric string. The
+     * default is true. A host whose ids are only integers (a WordPress or Moodle
+     * user table) overrides it to return false, and the kit then drives
+     * {@see self::actAsUser()} with integer ids only. A host must support at
+     * least one of the two types.
+     */
+    protected function supportsStringIds(): bool
+    {
+        return true;
+    }
+
+    /**
      * A requirement for the capability `$key`, as the host reads one from `#[Auth]`.
      * It states no scope of its own.
      */

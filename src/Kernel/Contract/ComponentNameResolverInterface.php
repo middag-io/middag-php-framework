@@ -21,11 +21,10 @@ namespace Middag\Framework\Kernel\Contract;
  * {@see BootFailurePolicyInterface} implementation may use it to tell the classes
  * of the running component (native) from those of third-party modules.
  *
- * Public and documented, but its shape waits on a second implementation: it may
- * change in an incompatible way in a MINOR release (see API-STABILITY.md,
- * "Experimental types").
+ * A host port (FW-024): the Moodle adapter implements it; the WordPress
+ * implementation is owed before 2.0.0.
  *
- * @experimental
+ * @api
  */
 interface ComponentNameResolverInterface
 {

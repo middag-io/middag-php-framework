@@ -35,6 +35,11 @@ use RuntimeException;
  * that runs against the connection. The kit creates and drops one scratch table
  * through `dialect()->table()`.
  *
+ * The kit keeps the two names of that table apart: raw SQL uses the physical
+ * name `dialect()->table()` returns (a Moodle dialect returns `{name}`, a
+ * prefixing dialect returns `prefix_name`), and the query builder takes the
+ * logical name, because {@see QueryBuilder} maps it through the dialect itself.
+ *
  * @api
  */
 abstract class ConnectionDialectConformanceTestCase extends TestCase
@@ -112,7 +117,7 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         $table = $this->table();
         $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'same')");
 
-        $result = QueryBuilder::on($connection, $table)->updateOrInsert(['id' => 1], ['name' => 'same']);
+        $result = QueryBuilder::on($connection, self::TABLE)->updateOrInsert(['id' => 1], ['name' => 'same']);
 
         $this->assertTrue($result, 'An existing row that already holds the values is a success.');
         $this->assertSame(1, $this->rowCount(), 'No second row is inserted.');
@@ -319,6 +324,10 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         return $this->connection ?? throw new RuntimeException('The connection is created in setUp().');
     }
 
+    /**
+     * The physical name of the scratch table, for raw SQL only. The query
+     * builder takes the logical name, `self::TABLE`.
+     */
     private function table(): string
     {
         return $this->connection?->dialect()->table(self::TABLE) ?? self::TABLE;

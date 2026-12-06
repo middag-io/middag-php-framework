@@ -30,11 +30,27 @@ use Psr\Container\ContainerInterface;
  * (`Runtime\StandaloneApp`) does not implement it.
  * The contract pins the lifecycle a host kernel must satisfy.
  *
- * Public and documented, but its shape waits on a second implementation: it may
- * change in an incompatible way in a MINOR release (see API-STABILITY.md,
- * "Experimental types").
+ * Guaranteed by every implementation:
  *
- * @experimental
+ * - {@see init()} is idempotent: a second call in the same process boots
+ *   nothing again;
+ * - the adapter base keeps one kernel instance per `static::class`, so several
+ *   product kernels live in one process without sharing a container (FW-016).
+ *
+ * Host-defined, stated by each adapter in its own documentation:
+ *
+ * - whether {@see init()} throws on a boot failure, or records the failure and
+ *   returns;
+ * - what {@see container()} does before {@see init()}: boot lazily, or throw
+ *   (and which exception family);
+ * - when {@see handle()} may be called in the host's request cycle.
+ *
+ * A consumer that needs one of the host-defined behaviours reads the adapter's
+ * documentation, and does not rely on it through this interface.
+ *
+ * Both the Moodle and the WordPress adapters implement it (FW-024, host port).
+ *
+ * @api
  */
 interface HostKernelInterface
 {

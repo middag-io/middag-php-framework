@@ -107,6 +107,7 @@
     "league/flysystem": "FlysystemFilesystem — FilesystemInterface impl for cloud/abstract storage (^3.0)",
     "middag-io/moodle": "Moodle host adapter (^2.0)",
     "middag-io/wordpress": "WordPress host adapter (^2.0)",
+    "phpunit/phpunit": "Runs the conformance kits (the Conformance namespaces) in a host adapter's own test suite; never needed in production (^11.0)",
     "sentry/sentry": "SentryErrorReporter — ready-to-bind ErrorReporterInterface impl (^4.0)",
     "symfony/amqp-messenger": "AMQP/RabbitMQ async transport for the Messenger worker (^7.4 || ^8.1)",
     "symfony/doctrine-messenger": "Persistent DB-backed async transport for the Messenger worker (^7.4 || ^8.1)",
