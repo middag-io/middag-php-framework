@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Runtime;
 use LogicException;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
@@ -52,6 +53,7 @@ final class StandaloneModuleOwnershipTest extends TestCase
         (new Filesystem())->remove(self::APP . '/var');
         AlphaHooks::$calls = 0;
         InnerHooks::$calls = 0;
+
         CountedModule::$builds = 0;
     }
 
@@ -121,7 +123,7 @@ final class StandaloneModuleOwnershipTest extends TestCase
     }
 
     /**
-     * @param list<class-string<\Middag\Framework\Kernel\Module\AbstractModule>> $modules
+     * @param list<class-string<AbstractModule>> $modules
      */
     private function create(array $modules, bool $debug = true): StandaloneApp
     {
@@ -130,8 +132,8 @@ final class StandaloneModuleOwnershipTest extends TestCase
             debug: $debug,
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
-            trustedHosts: ['^localhost$'],
             environment: 'test',
+            trustedHosts: ['^localhost$'],
             modules: $modules,
         );
     }

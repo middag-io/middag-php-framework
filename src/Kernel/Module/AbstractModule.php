@@ -17,8 +17,8 @@ use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
-use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
@@ -150,7 +150,7 @@ abstract class AbstractModule implements ModuleInterface
         $modules = $this->enabledModules();
 
         foreach (array_keys($locator->getProvidedServices()) as $id) {
-            if (self::ownerOf($id, $modules) !== static::class) {
+            if ($this->ownerOf($id, $modules) !== static::class) {
                 continue;
             }
 
@@ -186,7 +186,7 @@ abstract class AbstractModule implements ModuleInterface
      *
      * @param list<string> $modules
      */
-    private static function ownerOf(string $class, array $modules): ?string
+    private function ownerOf(string $class, array $modules): ?string
     {
         $owner = null;
         $depth = -1;

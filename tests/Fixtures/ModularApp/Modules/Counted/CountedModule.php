@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Fixtures\ModularApp\Modules\Counted;
 
 use Middag\Framework\Kernel\Module\AbstractModule;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * @internal
@@ -23,7 +24,7 @@ final class CountedModule extends AbstractModule
 
     public static int $builds = 0;
 
-    public function build(\Symfony\Component\DependencyInjection\ContainerBuilder $container): void
+    public function build(ContainerBuilder $container): void
     {
         ++self::$builds;
     }

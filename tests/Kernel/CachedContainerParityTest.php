@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel;
 
+use LogicException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Session\SessionTarget;
@@ -33,7 +34,6 @@ use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\LoudGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
 use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedFacade;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -301,8 +301,8 @@ final class CachedContainerParityTest extends TestCase
         try {
             (new ContainerFactory(cacheDirectory: $directory))->build($bootstrap, facadeBase: SlottedFacade::class);
             self::fail('the warm boot with a facade base compiles and refuses the default slot');
-        } catch (LogicException $e) {
-            self::assertStringContainsString('[' . HookFacade::class . '] on the default slot', $e->getMessage());
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('[' . HookFacade::class . '] on the default slot', $logicException->getMessage());
         } finally {
             SlottedFacade::setFacadeContainer(null);
             (new Filesystem())->remove($directory);

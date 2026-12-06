@@ -137,7 +137,7 @@ final class ContainerFactoryLifecycleTest extends TestCase
         (new ContainerFactory())->build(
             $this->hookBootstrap(),
             projectRoot: __DIR__,
-            namespace: 'Middag\\Framework\\Tests\\Kernel\\Fixture\\ForeignSlot',
+            namespace: 'Middag\Framework\Tests\Kernel\Fixture\ForeignSlot',
             sourceDirectory: 'Fixture/ForeignSlot',
             facadeBase: SlottedFacade::class,
         );
@@ -198,7 +198,7 @@ final class ContainerFactoryLifecycleTest extends TestCase
             $refused->build(
                 $this->hookBootstrap(),
                 projectRoot: __DIR__,
-                namespace: 'Middag\\Framework\\Tests\\Kernel\\Fixture\\StraySlot',
+                namespace: 'Middag\Framework\Tests\Kernel\Fixture\StraySlot',
                 sourceDirectory: 'Fixture/StraySlot',
                 facadeBase: SlottedFacade::class,
             );

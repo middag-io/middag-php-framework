@@ -75,7 +75,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *
  * @internal
  */
-final class StandaloneBootstrap implements BootstrapInterface
+final readonly class StandaloneBootstrap implements BootstrapInterface
 {
     /** Prefix of the composition's own service ids. */
     public const string PREFIX = 'middag.standalone.';
@@ -98,18 +98,18 @@ final class StandaloneBootstrap implements BootstrapInterface
      * @param array<string, string> $transports transport name => DSN
      */
     public function __construct(
-        private readonly string $projectDir,
-        private readonly string $environment,
-        private readonly bool $debug,
-        private readonly bool $authenticated,
-        private readonly bool $injectedLogger,
-        private readonly ModuleLoader $moduleLoader,
-        private readonly array $parameters,
-        private readonly array $transports,
-        private readonly ?string $failureTransport,
-        private readonly bool $database,
-        private readonly ?Cors $cors,
-        private readonly bool $inertia,
+        private string $projectDir,
+        private string $environment,
+        private bool $debug,
+        private bool $authenticated,
+        private bool $injectedLogger,
+        private ModuleLoader $moduleLoader,
+        private array $parameters,
+        private array $transports,
+        private ?string $failureTransport,
+        private bool $database,
+        private ?Cors $cors,
+        private bool $inertia,
     ) {}
 
     public function configure(ContainerBuilder $builder): void
@@ -391,7 +391,7 @@ final class StandaloneBootstrap implements BootstrapInterface
         $owners = [];
 
         foreach ($this->moduleLoader->getDefinitions() as $row) {
-            $owners[$row['class']] = self::namespaceOf($row['class']);
+            $owners[$row['class']] = $this->namespaceOf($row['class']);
         }
 
         // A module class the discovery found but the list does not name owns
@@ -400,7 +400,7 @@ final class StandaloneBootstrap implements BootstrapInterface
             $class = $definition->getClass();
 
             if (null !== $class && !isset($owners[$class]) && class_exists($class) && is_subclass_of($class, AbstractModule::class)) {
-                $owners[$class] = self::namespaceOf($class);
+                $owners[$class] = $this->namespaceOf($class);
             }
         }
 
@@ -410,7 +410,7 @@ final class StandaloneBootstrap implements BootstrapInterface
 
         foreach ($builder->getDefinitions() as $id => $definition) {
             $class = $definition->getClass();
-            $owner = null === $class ? null : self::ownerOf($class, $owners);
+            $owner = null === $class ? null : $this->ownerOf($class, $owners);
 
             if (null !== $owner && !isset($enabled[$owner])) {
                 $builder->removeDefinition($id);
@@ -454,7 +454,7 @@ final class StandaloneBootstrap implements BootstrapInterface
     /**
      * @param array<string, string> $owners module class => namespace prefix
      */
-    private static function ownerOf(string $class, array $owners): ?string
+    private function ownerOf(string $class, array $owners): ?string
     {
         $owner = null;
         $depth = -1;
@@ -472,7 +472,7 @@ final class StandaloneBootstrap implements BootstrapInterface
     /**
      * The namespace of a class with its trailing separator.
      */
-    private static function namespaceOf(string $class): string
+    private function namespaceOf(string $class): string
     {
         $position = strrpos($class, '\\');
 

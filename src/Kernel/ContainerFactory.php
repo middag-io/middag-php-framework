@@ -130,10 +130,10 @@ final class ContainerFactory
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
      *
      * @throws MiddagLifecycleViolationException when the container is already built and reset() was not called
-     * @throws LogicException                     when the slot of the facade base is not the base itself, or, with a
-     *                                            facade base, when a facade class reaching the compile (`HookFacade`
-     *                                            without a subclass included) is on another slot: the default one or
-     *                                            another product's
+     * @throws LogicException                    when the slot of the facade base is not the base itself, or, with a
+     *                                           facade base, when a facade class reaching the compile (`HookFacade`
+     *                                           without a subclass included) is on another slot: the default one or
+     *                                           another product's
      */
     public function build(
         BootstrapInterface $bootstrap,
@@ -321,7 +321,7 @@ final class ContainerFactory
      * Compile the container, and dump it when there is a cache.
      *
      * @param class-string<AbstractFacade> $facadeBase
-     * @param array<string, null|string>  $syntheticDefinitions
+     * @param array<string, null|string>   $syntheticDefinitions
      */
     private function compile(
         ?ConfigCacheInterface $cache,
