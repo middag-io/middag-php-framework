@@ -14,8 +14,10 @@ namespace Middag\Framework\Tests\Runtime;
 
 use InvalidArgumentException;
 use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Kernel\Container\TestServiceContainerPass;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\RateLimitPolicy;
 use Middag\Framework\Runtime\StandaloneApp;
@@ -24,9 +26,14 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemPoolInterface;
+use Psr\Container\ContainerInterface;
 use Psr\Log\NullLogger;
+use ReflectionProperty;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\RateLimiter\Policy\SlidingWindow;
+use Symfony\Component\RateLimiter\Storage\CacheStorage;
 
 /**
  * The global rate limit of the standalone composition (FW-025, Rate limiter):
@@ -114,8 +121,9 @@ final class RateLimitPolicyTest extends TestCase
         self::assertSame(200, $app->handle(Request::create('http://localhost/'))->getStatusCode());
         self::assertSame(429, $app->handle(Request::create('http://localhost/'))->getStatusCode());
 
-        // Two intervals: the hit of the first window has fully left the sliding window.
-        usleep(2_100_000);
+        // Two intervals later, without waiting for them: the hit of the first
+        // window has fully left the sliding window.
+        $this->ageTheWindowOf($app, '127.0.0.1', 1, '1 second', 2.0);
 
         self::assertSame(200, $app->handle(Request::create('http://localhost/'))->getStatusCode());
     }
@@ -125,6 +133,30 @@ final class RateLimitPolicyTest extends TestCase
         $this->releaseSlots();
 
         return StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', logger: new NullLogger(), rateLimit: $policy);
+    }
+
+    /**
+     * Move the stored window of a client back by some seconds, as if they had
+     * elapsed: the Symfony limiter reads the time from `microtime()`, which
+     * no clock replaces, so the test ages what the limiter stored instead of
+     * sleeping.
+     */
+    private function ageTheWindowOf(StandaloneApp $app, string $client, int $limit, string $interval, float $seconds): void
+    {
+        $locator = $app->container()->get(TestServiceContainerPass::ID);
+        \assert($locator instanceof ContainerInterface);
+        $pool = $locator->get(StandaloneBootstrap::RATE_LIMITER_POOL_ID);
+        \assert($pool instanceof CacheItemPoolInterface);
+
+        $storage = new CacheStorage($pool);
+        $id = sprintf('middag_http_%d_%s-%s', $limit, substr(hash('xxh128', $interval), 0, 8), $client);
+        $window = $storage->fetch($id);
+        self::assertInstanceOf(SlidingWindow::class, $window, 'the limiter stored the window of the client');
+
+        $end = new ReflectionProperty(SlidingWindow::class, 'windowEndAt');
+        $end->setValue($window, (float) $end->getValue($window) - $seconds);
+
+        $storage->save($window);
     }
 
     private function releaseSlots(): void
