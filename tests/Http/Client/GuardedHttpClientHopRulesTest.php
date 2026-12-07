@@ -1,0 +1,345 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Http\Client;
+
+use Middag\Framework\Http\Client\DefaultDestinationGuard;
+use Middag\Framework\Http\Client\DestinationGuardInterface;
+use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface;
+use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
+
+/**
+ * FW-023: the rules of each hop that are not Symfony's or that Symfony leaves
+ * to the transport. A hop never leaves HTTPS for HTTP; the connected address
+ * of every hop is checked; a percent-encoded host is decoded before the guard,
+ * the pin and the transport see it; a SOCKS proxy that resolves locally keeps
+ * the pin; a proxy given as an IP literal passes the proxy policy before any
+ * request.
+ *
+ * @internal
+ */
+#[CoversClass(GuardedHttpClient::class)]
+#[CoversClass(DefaultDestinationGuard::class)]
+final class GuardedHttpClientHopRulesTest extends TestCase
+{
+    private const string PUBLIC_IP = '93.184.216.34';
+
+    /** @var list<array{string, array<string, mixed>}> */
+    private array $reached = [];
+
+    #[Test]
+    #[DataProvider('downgrades')]
+    public function aRedirectFromHttpsToHttpIsRefused(string $from, string $to): void
+    {
+        $client = $this->client([(string) parse_url($from, \PHP_URL_HOST) => $to]);
+
+        try {
+            $client->request('GET', $from)->getStatusCode();
+            self::fail('The downgrade was followed.');
+        } catch (TransportExceptionInterface $exception) {
+            self::assertStringContainsString('leaves HTTPS for HTTP', $exception->getMessage());
+            self::assertStringContainsString('"https://one.example" to "', $exception->getMessage());
+        }
+
+        self::assertCount(1, $this->reached, 'The HTTP hop was requested.');
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function downgrades(): iterable
+    {
+        yield 'to another host' => ['https://one.example/a', 'http://two.example/b'];
+
+        yield 'to the same host' => ['https://one.example/a', 'http://one.example/b'];
+
+        yield 'upper-case scheme' => ['https://one.example/a', 'HTTP://two.example/b'];
+    }
+
+    #[Test]
+    public function aDowngradeAfterAnUpgradeIsRefusedAtTheSecondHop(): void
+    {
+        $client = $this->client([
+            'one.example' => 'https://two.example/b',
+            'two.example' => 'http://three.example/c',
+        ]);
+
+        try {
+            $client->request('GET', 'http://one.example/a')->getStatusCode();
+            self::fail('The downgrade was followed.');
+        } catch (TransportExceptionInterface $exception) {
+            self::assertStringContainsString('"https://two.example" to "http://three.example"', $exception->getMessage());
+        }
+
+        self::assertSame(['http://one.example/a', 'https://two.example/b'], array_column($this->reached, 0));
+    }
+
+    #[Test]
+    public function theRefusalNamesOnlyTheOriginsNeverThePathOrTheQuery(): void
+    {
+        $client = $this->client(['one.example' => 'http://user:pw@two.example/b?token=s3cret']);
+
+        try {
+            $client->request('GET', 'https://one.example/a?key=s3cret')->getStatusCode();
+            self::fail('The downgrade was followed.');
+        } catch (TransportExceptionInterface $exception) {
+            self::assertStringNotContainsString('s3cret', $exception->getMessage());
+            self::assertStringNotContainsString('pw', $exception->getMessage());
+        }
+    }
+
+    #[Test]
+    public function anUpgradeAndAnHttpsHopAreFollowed(): void
+    {
+        $client = $this->client(['one.example' => 'https://two.example/b', 'two.example' => 'https://three.example/c']);
+
+        self::assertSame(200, $client->request('GET', 'http://one.example/a')->getStatusCode());
+        self::assertCount(3, $this->reached);
+    }
+
+    #[Test]
+    public function aMethodPreservingRedirectToAnotherOriginSendsTheBodyAgainAndDropsTheCredentials(): void
+    {
+        $client = $this->client(['one.example' => 'https://two.example/b'], 307);
+
+        $client->request('POST', 'https://one.example/a', ['body' => 'payload', 'headers' => ['Authorization' => 'Bearer s3cret', 'X-Api-Key' => 'k']])->getStatusCode();
+
+        self::assertCount(2, $this->reached);
+        self::assertSame('payload', $this->reached[1][1]['body']);
+        $headers = implode("\n", (array) $this->reached[1][1]['headers']);
+        self::assertStringNotContainsStringIgnoringCase('authorization:', $headers);
+        self::assertStringContainsStringIgnoringCase('x-api-key: k', $headers);
+    }
+
+    #[Test]
+    public function theConnectedAddressOfEveryHopIsCheckedEvenWhenItRepeats(): void
+    {
+        $guard = new ScriptedGuard(['one.example' => self::PUBLIC_IP, 'two.example' => self::PUBLIC_IP]);
+        $client = new GuardedHttpClient($this->inner(['one.example' => 'http://two.example/b'], 302, self::PUBLIC_IP), $guard);
+
+        $client->request('GET', 'http://one.example/a')->getContent();
+
+        self::assertSame([self::PUBLIC_IP, self::PUBLIC_IP], $guard->connected);
+    }
+
+    #[Test]
+    public function aPercentEncodedHostIsCheckedPinnedAndSentDecoded(): void
+    {
+        $guard = new ScriptedGuard(['public.example' => self::PUBLIC_IP]);
+        $client = new GuardedHttpClient($this->inner([]), $guard);
+
+        $client->request('GET', 'http://us%65r@PUBLIC.ex%61mple:8080/a%2Fb')->getStatusCode();
+
+        self::assertSame(['public.example'], $guard->pinned);
+        self::assertSame(self::PUBLIC_IP, $this->reached[0][1]['resolve']['public.example'] ?? null);
+        self::assertSame('public.example', parse_url($this->reached[0][0], \PHP_URL_HOST));
+        self::assertSame('8080', (string) parse_url($this->reached[0][0], \PHP_URL_PORT));
+        self::assertStringContainsString('/a%2Fb', $this->reached[0][0]);
+    }
+
+    #[Test]
+    public function aPercentEncodedRedirectHostIsCheckedDecoded(): void
+    {
+        $guard = new ScriptedGuard(['one.example' => self::PUBLIC_IP, 'localhost' => '127.0.0.1']);
+        $client = new GuardedHttpClient($this->inner(['one.example' => 'http://loc%61lhost/admin']), $guard);
+
+        $client->request('GET', 'http://one.example/')->getStatusCode();
+
+        self::assertSame(['one.example', 'localhost'], $guard->pinned);
+        self::assertSame('127.0.0.1', $this->reached[1][1]['resolve']['localhost'] ?? null);
+        self::assertSame('http://localhost/admin', $this->reached[1][0]);
+    }
+
+    #[Test]
+    public function aPercentEncodedHostThatDecodesToABlockedNameIsRefused(): void
+    {
+        $guard = new DefaultDestinationGuard(static fn (string $host): array => 'localhost' === $host ? ['127.0.0.1'] : [self::PUBLIC_IP]);
+        $client = new GuardedHttpClient($this->inner([]), $guard);
+
+        $this->expectException(TransportExceptionInterface::class);
+
+        try {
+            $client->request('GET', 'http://loc%61lhost/')->getStatusCode();
+        } finally {
+            self::assertSame([], $this->reached);
+        }
+    }
+
+    #[Test]
+    #[DataProvider('invalidEncodedHosts')]
+    public function aHostThatIsNotAValidNameOnceDecodedIsRefused(string $url): void
+    {
+        $client = new GuardedHttpClient($this->inner([]), new ScriptedGuard());
+
+        $this->expectException(TransportExceptionInterface::class);
+
+        try {
+            $client->request('GET', $url)->getStatusCode();
+        } finally {
+            self::assertSame([], $this->reached);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function invalidEncodedHosts(): iterable
+    {
+        yield 'slash' => ['http://a%2Fb.example/'];
+
+        yield 'at sign' => ['http://a%40b.example/'];
+
+        yield 'nul' => ['http://a%00b.example/'];
+
+        yield 'double encoding' => ['http://a%2561.example/'];
+
+        yield 'space' => ['http://a%20b.example/'];
+    }
+
+    #[Test]
+    #[DataProvider('proxySchemes')]
+    public function theResolvePinFollowsWhereTheProxyResolves(string $proxy, bool $pinned): void
+    {
+        $client = new GuardedHttpClient($this->inner([], 302, '10.0.0.9'), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+
+        $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+
+        self::assertSame($pinned ? ['public.example' => self::PUBLIC_IP] : [], $this->reached[0][1]['resolve'] ?? []);
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function proxySchemes(): iterable
+    {
+        yield 'socks5 resolves locally' => ['socks5://10.0.0.9:1080', true];
+
+        yield 'socks4 resolves locally' => ['socks4://10.0.0.9:1080', true];
+
+        yield 'socks5h resolves at the proxy' => ['socks5h://10.0.0.9:1080', false];
+
+        yield 'socks4a resolves at the proxy' => ['socks4a://10.0.0.9:1080', false];
+
+        yield 'http resolves at the proxy' => ['http://10.0.0.9:3128', false];
+
+        yield 'upper-case SOCKS5' => ['SOCKS5://10.0.0.9:1080', true];
+    }
+
+    #[Test]
+    #[DataProvider('refusedProxyLiterals')]
+    public function aProxyLiteralAtAnAddressNoProxyCanSitAtIsRefusedBeforeAnyRequest(string $proxy): void
+    {
+        $client = new GuardedHttpClient($this->inner([]), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+
+        $this->expectException(TransportExceptionInterface::class);
+
+        try {
+            $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+        } finally {
+            self::assertSame([], $this->reached);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function refusedProxyLiterals(): iterable
+    {
+        yield 'metadata' => ['http://169.254.169.254:3128'];
+
+        yield 'link-local' => ['http://169.254.10.1:3128'];
+
+        yield 'ipv6 link-local' => ['http://[fe80::1]:3128'];
+
+        yield 'ipv6 metadata' => ['http://[fd00:ec2::254]:3128'];
+
+        yield 'ipv4-mapped metadata' => ['http://[::ffff:169.254.169.254]:3128'];
+
+        yield 'unspecified' => ['socks5://0.0.0.0:1080'];
+    }
+
+    #[Test]
+    public function aPrivateOrLoopbackProxyLiteralIsAccepted(): void
+    {
+        foreach (['http://10.20.30.40:3128', 'http://127.0.0.1:3128', 'http://[fd12::1]:3128'] as $proxy) {
+            $this->reached = [];
+            $client = new GuardedHttpClient($this->inner([]), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+
+            self::assertSame(200, $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode(), $proxy);
+        }
+    }
+
+    #[Test]
+    public function aProxyLiteralGoesThroughResolveProxyOfTheGuard(): void
+    {
+        $guard = new class implements ProxyResolvingDestinationGuardInterface {
+            /** @var list<string> */
+            public array $proxies = [];
+
+            public function pin(string $host, string $url): string
+            {
+                return '93.184.216.34';
+            }
+
+            public function assertConnected(string $ip, string $url): void {}
+
+            public function resolveProxy(string $host): array
+            {
+                $this->proxies[] = $host;
+
+                return [$host];
+            }
+        };
+        $client = new GuardedHttpClient($this->inner([], 302, '10.0.0.9'), $guard);
+
+        $client->request('GET', 'http://public.example/', ['proxy' => 'http://10.0.0.9:3128'])->getContent();
+
+        self::assertContains('10.0.0.9', $guard->proxies);
+        self::assertInstanceOf(DestinationGuardInterface::class, $guard);
+    }
+
+    /**
+     * @param array<string, string> $redirects host => URL the request to that host is redirected to
+     */
+    private function client(array $redirects, int $code = 302): GuardedHttpClient
+    {
+        return new GuardedHttpClient($this->inner($redirects, $code), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+    }
+
+    /**
+     * @param array<string, string> $redirects
+     */
+    private function inner(array $redirects, int $code = 302, ?string $primaryIp = null): MockHttpClient
+    {
+        $this->reached = [];
+
+        return new MockHttpClient(function (string $method, string $url, array $options) use ($redirects, $code, $primaryIp): MockResponse {
+            $this->reached[] = [$url, $options];
+            $host = (string) parse_url($url, \PHP_URL_HOST);
+            $info = null !== $primaryIp ? ['primary_ip' => $primaryIp] : [];
+
+            if (isset($redirects[$host])) {
+                return new MockResponse('', ['http_code' => $code, 'redirect_url' => $redirects[$host]] + $info);
+            }
+
+            return new MockResponse('ok', $info);
+        });
+    }
+}

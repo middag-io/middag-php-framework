@@ -36,8 +36,17 @@ use Symfony\Contracts\Service\ResetInterface;
  * `max_redirects` 0 and the redirects are followed here, through
  * {@see AsyncContext::replaceRequest()}, so every hop passes the guard. The rules
  * are Symfony's: 303 turns any method into GET (HEAD stays HEAD), 301 and 302
- * turn POST into GET, the body and its headers go with the method, and
- * `Authorization` and `Cookie` do not leave the original scheme, host and port.
+ * turn POST into GET, the body and its headers go with the method (a 307 or
+ * 308 to another origin sends the body again), and `Authorization` and
+ * `Cookie` do not leave the original scheme, host and port; every other
+ * header follows, as in Symfony and the Fetch standard. One rule is not
+ * Symfony's: a hop from HTTPS to HTTP is refused with a `TransportException`,
+ * even to the same host.
+ *
+ * A host written with percent-encoding is decoded before the guard sees it,
+ * and the transport gets the decoded host, so the guard, the pin and the
+ * connection agree on one name; a host that is not a valid name once decoded
+ * is refused.
  *
  * Symfony's own redirect loop is not an extension point (`@internal` trait on
  * 8.x, inline in `NoPrivateNetworkHttpClient` on 7.x), so this is a copy of the
@@ -50,11 +59,14 @@ use Symfony\Contracts\Service\ResetInterface;
  * With a proxy active (the `proxy` option: factory default, `withOptions()` or
  * per request) the destination URL host is still checked by the guard on every
  * hop, so a private destination is refused whatever the proxy is. The `resolve`
- * pin does not apply, because the proxy resolves the destination, and the
- * connected address equal to the proxy's own is accepted; any other connected
- * address still goes through {@see DestinationGuardInterface::assertConnected()}.
- * The proxy's addresses come from the guard's own DNS seam
- * ({@see ProxyResolvingDestinationGuardInterface}) or from an IP literal.
+ * pin does not apply when the proxy resolves the destination (HTTP,
+ * `socks4a://`, `socks5h://`); it still applies to `socks4://` and `socks5://`,
+ * where the client resolves. The connected address equal to the proxy's own is
+ * accepted; any other connected address still goes through
+ * {@see DestinationGuardInterface::assertConnected()}. The proxy's addresses
+ * come from {@see ProxyResolvingDestinationGuardInterface::resolveProxy()},
+ * which a proxy given as an IP literal also passes, before any connection;
+ * with a guard that does not implement it, only an IP literal is accepted.
  *
  * @api
  */
@@ -108,7 +120,15 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         $redirectHeaders = parse_url($url['authority']);
         $redirectHeaders['scheme'] = $url['scheme'];
-        $host = $redirectHeaders['host'];
+        $host = self::normalizeHost($redirectHeaders['host'], implode('', $url));
+
+        if ($host !== $redirectHeaders['host']) {
+            // The transport gets the host the guard checked, not its percent-encoded form.
+            $at = strrpos($url['authority'], '@');
+            $url['authority'] = false === $at ? '//' . $host . substr($url['authority'], 2 + \strlen($redirectHeaders['host'])) : substr($url['authority'], 0, $at + 1) . $host . substr($url['authority'], $at + 1 + \strlen($redirectHeaders['host']));
+            $redirectHeaders['host'] = $host;
+        }
+
         $url = implode('', $url);
         $guard = $this->guard;
 
@@ -155,7 +175,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $noAuthOptions = $this->noAuthOptions;
         $redirectCount = 0;
 
-        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $noAuthOptions, $self, $bodyOffset, &$redirectCount): Generator {
+        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $noAuthOptions, $self, $bodyOffset, &$redirectCount, &$lastPrimaryIp): Generator {
             if (null !== $chunk->getError() || $chunk->isTimeout() || !$chunk->isFirst()) {
                 yield $chunk;
 
@@ -172,8 +192,17 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
                 return;
             }
 
+            // A hop never leaves HTTPS for HTTP, not even on the same host (FW-023, Deliberate exceptions).
+            $from = (string) $context->getInfo('url');
+
+            if ('https' === strtolower((string) parse_url($from, \PHP_URL_SCHEME)) && 'http' === strtolower((string) parse_url($url, \PHP_URL_SCHEME))) {
+                throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin($from), self::origin($url)));
+            }
+
+            [$url, $hopHost] = self::normalizeUrlHost($url);
+
             // Every hop passes the guard and pins the address it checked.
-            $self->pinDestination((string) parse_url($url, \PHP_URL_HOST), $url, $options);
+            $self->pinDestination($hopHost, $url, $options);
 
             // Do like curl and browsers: turn POST to GET on 301, 302 and 303.
             if (303 === $statusCode || 'POST' === $method && \in_array($statusCode, [301, 302], true)) {
@@ -191,12 +220,14 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             }
 
             // Authorization and Cookie MUST NOT follow, except within the initial scheme, host and port.
-            $hopHost = parse_url($url, \PHP_URL_HOST);
             $port = parse_url($url, \PHP_URL_PORT);
             $sameOrigin = parse_url($url, \PHP_URL_SCHEME) . ':' === $redirectHeaders['scheme'] && $redirectHeaders['host'] === $hopHost && ($redirectHeaders['port'] ?? null) === $port;
             $options['headers'] = $sameOrigin ? $redirectHeaders['with_auth'] : $redirectHeaders['no_auth'];
 
             $context->setInfo('redirect_count', ++$redirectCount);
+
+            // The next hop's connection is checked even when it reports the address of this one.
+            $lastPrimaryIp = '';
 
             // The decorated client must not add its default credentials either.
             $context->replaceRequest($method, $url, $sameOrigin ? $options : [
@@ -239,8 +270,14 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     {
         $bare = trim($host, '[]');
         $ip = $this->guard->pin($bare, $url);
+        $proxyHost = $this->proxyHost($options, $bare);
 
-        if (null !== $this->proxyHost($options, $bare)) {
+        if (null !== $proxyHost && false !== filter_var($proxyHost, \FILTER_VALIDATE_IP) && $this->guard instanceof ProxyResolvingDestinationGuardInterface) {
+            // A proxy given as an IP literal passes the guard's proxy policy before any connection.
+            $this->guard->resolveProxy($proxyHost);
+        }
+
+        if (null !== $proxyHost && !self::resolvesLocally($options['proxy'])) {
             // The proxy resolves the destination: the URL host was checked above, but there is nothing to pin.
             $options['resolve'] = [];
 
@@ -307,10 +344,10 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             return [];
         }
 
-        if (false !== filter_var($host, \FILTER_VALIDATE_IP)) {
-            $addresses = [$host];
-        } elseif ($this->guard instanceof ProxyResolvingDestinationGuardInterface) {
+        if ($this->guard instanceof ProxyResolvingDestinationGuardInterface) {
             $addresses = $this->guard->resolveProxy($host);
+        } elseif (false !== filter_var($host, \FILTER_VALIDATE_IP)) {
+            $addresses = [$host];
         } else {
             return [];
         }
@@ -336,6 +373,86 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $binary = @inet_pton(trim($ip, '[]'));
 
         return false !== $binary && \in_array($binary, $proxyAddresses, true);
+    }
+
+    /**
+     * Whether the proxy URL names a SOCKS proxy that leaves name resolution to
+     * the client (`socks4://`, `socks5://`): the destination is then resolved
+     * here, so the pin still applies. `socks4a://`, `socks5h://` and HTTP
+     * proxies resolve the destination themselves.
+     */
+    private static function resolvesLocally(mixed $proxy): bool
+    {
+        if (!\is_string($proxy)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) strstr($proxy, '://', true));
+
+        return 'socks4' === $scheme || 'socks5' === $scheme;
+    }
+
+    /**
+     * The host of a URL with its percent-encoding decoded and lower-cased, as
+     * the transport resolves it. A host that holds anything but letters,
+     * digits, dots, hyphens and underscores once decoded (an IPv6 literal
+     * aside, which holds no percent sign) is refused.
+     *
+     * @throws TransportException
+     */
+    private static function normalizeHost(string $host, string $url): string
+    {
+        if (!str_contains($host, '%')) {
+            return $host;
+        }
+
+        $decoded = strtolower(rawurldecode($host));
+
+        if (1 !== preg_match('/^[a-z0-9._-]+$/', $decoded)) {
+            throw new TransportException(\sprintf('The host of "%s" is not a valid host name once its percent-encoding is decoded.', self::origin($url)));
+        }
+
+        return $decoded;
+    }
+
+    /**
+     * A redirect target with its host normalized by {@see self::normalizeHost()}.
+     *
+     * @return array{string, string} the URL and its host
+     *
+     * @throws TransportException
+     */
+    private static function normalizeUrlHost(string $url): array
+    {
+        $host = (string) parse_url($url, \PHP_URL_HOST);
+        $normalized = self::normalizeHost($host, $url);
+
+        if ($normalized === $host) {
+            return [$url, $host];
+        }
+
+        $start = strpos($url, '//');
+        $end = strcspn($url, '/?#', false === $start ? 0 : $start + 2) + (false === $start ? 0 : $start + 2);
+        $authority = substr($url, 0, $end);
+        $at = strrpos($authority, '@');
+        $offset = false === $at ? (false === $start ? 0 : $start + 2) : $at + 1;
+
+        return [substr($url, 0, $offset) . $normalized . substr($url, $offset + \strlen($host)), $normalized];
+    }
+
+    /**
+     * The scheme, host and port of a URL, for a message: never its path,
+     * query or credentials.
+     */
+    private static function origin(string $url): string
+    {
+        $parts = parse_url($url);
+
+        if (false === $parts) {
+            return '';
+        }
+
+        return ($parts['scheme'] ?? '') . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
     }
 
     private function bypassesProxy(mixed $noProxy, string $destinationHost): bool

@@ -33,11 +33,13 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * and the inner client is never called; the address that was checked is passed
  * as `$options['resolve'][$host]` on the first request and on every redirect
  * hop; a second DNS answer that is private is never used; a redirect to a
- * private host throws; `Authorization` and `Cookie` do not follow a redirect
- * to another origin.
+ * private host throws; a redirect from HTTPS to HTTP throws; a
+ * percent-encoded host is checked decoded; `Authorization` and `Cookie` do
+ * not follow a redirect to another origin.
  *
  * A host whose client can sit behind a proxy supplies
- * {@see self::createProxiedClient()} too; the kit then asserts the proxy rule.
+ * {@see self::createProxiedClient()} too; the kit then asserts the proxy rule
+ * and that a proxy given as a link-local or metadata IP literal is refused.
  *
  * @api
  */
@@ -178,6 +180,27 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function aRedirectFromHttpsToHttpThrows(): void
+    {
+        foreach (['another host' => 'http://other.example/next', 'the same host' => 'http://origin.example/next'] as $label => $target) {
+            $client = $this->decorated(['origin.example' => self::PUBLIC_IP, 'other.example' => '93.184.216.35'], ['origin.example' => $target]);
+
+            $this->assertRefused(static fn (): int => $client->request('GET', 'https://origin.example/')->getStatusCode(), 'https to http, ' . $label);
+            $this->assertCount(1, $this->reached, $label . ': the HTTP hop was requested.');
+        }
+    }
+
+    #[Test]
+    final public function aPercentEncodedHostIsCheckedDecoded(): void
+    {
+        $this->reset();
+        $client = $this->decorated(['blocked.example' => '127.0.0.1']);
+
+        $this->assertRefused(static fn (): int => $client->request('GET', 'http://blocked.ex%61mple/')->getStatusCode(), 'percent-encoded host');
+        $this->assertSame([], $this->reached, 'The inner client was called.');
+    }
+
+    #[Test]
     final public function authorizationAndCookieDoNotFollowARedirectToAnotherOrigin(): void
     {
         $client = $this->decorated(
@@ -210,6 +233,21 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
 
         $this->assertSame(200, $client->request('GET', 'http://via-proxy.example/')->getStatusCode());
         $this->assertCount(1, $this->reached);
+    }
+
+    #[Test]
+    final public function aProxyGivenAsALinkLocalOrMetadataLiteralIsRefused(): void
+    {
+        foreach (['169.254.169.254', '169.254.10.1'] as $proxyIp) {
+            $this->reset();
+            $client = $this->createProxiedClient($this->inner([], $proxyIp), fn (string $host): string => self::PUBLIC_IP, $proxyIp);
+
+            if (!$client instanceof HttpClientInterface) {
+                $this->markTestSkipped('The host has no proxy concept.');
+            }
+
+            $this->assertRefused(static fn (): int => $client->request('GET', 'http://via-proxy.example/')->getStatusCode(), $proxyIp);
+        }
     }
 
     /**
