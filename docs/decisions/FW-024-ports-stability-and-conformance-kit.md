@@ -265,6 +265,8 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | User context kit | `tests/Conformance/UserContextResolverDefaultsTest` | coded |
 | Maintenance gate kit | `tests/Conformance/MaintenanceGateDefaultsTest` | coded |
 | Hookfile loader kit | `tests/Conformance/HookfileLoaderDefaultsTest` | coded |
+| Failed-module registry kit (`has()` and the shape of `all()`) | `tests/Conformance/FailedModuleRegistryDefaultsTest` | coded |
+| Loader failure policy kit (an isolated failure skips the rest of its module and no other; a failure not isolated propagates) | `tests/Conformance/LoaderFailurePolicyDefaultsTest` | coded |
 | Host component context kit | `tests/Conformance/HostComponentContextDefaultsTest` | coded |
 | Bootstrap kit | `tests/Conformance/BootstrapDefaultsTest` | coded |
 | Host receiver kit | `tests/Conformance/HostReceiverDefaultsTest` | coded |
@@ -273,7 +275,10 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 
 ## Consumer impact
 
+- **The proprietary core:** extends the failed-module registry kit and the loader failure policy kit on its host registry and its distribution-tier policy, next to its own tests.
+
 - **middag-io/moodle:**
+  - extends the failed-module registry kit on `Runtime\Kernel`, its registry of failed modules;
   - labels its own ports by the same classes. Its `RouterInterface` keeps `register()` with the `$methods` argument and an empty list meaning any method (not GET), `generateUrl()` that throws, implements `UrlGeneratorInterface`, and makes `getContext()` return a non-null `RequestContext`;
   - adds one `final` subclass per kit piece it implements: session storage, CSRF verifier (sesskey), access, mail transport, HTTP decorator with its guard and a resolver seam, MUC cache adapter, translator, emitter, connection and dialect, config, filesystem, version tracker, user context, maintenance gate, hookfile loader, host component context, bootstrap, host receiver, host task failure, router;
 - **middag-io/wordpress:**
