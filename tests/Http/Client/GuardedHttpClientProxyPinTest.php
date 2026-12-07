@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Client;
 
+use Middag\Framework\Http\Client\DestinationGuardInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -116,7 +117,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
             $proxies[] = $options['proxy'] ?? null;
 
             return str_contains($url, 'first.example')
-                ? new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: http://second.example/']])
+                ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://second.example/', 'response_headers' => ['Location: http://second.example/']])
                 : new MockResponse('ok');
         });
         $guard = $this->guard(['10.0.0.9']);
@@ -152,6 +153,70 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         }
     }
 
+    #[Test]
+    public function aStarAmongOtherNoProxyEntriesKeepsTheProxyPinnedAsCurlDoes(): void
+    {
+        $guard = $this->guard(['10.0.0.9']);
+
+        self::assertSame('http://10.0.0.9:3128', $this->sentProxy($guard, 'http://proxy.example:3128', 'localhost, *'));
+        self::assertSame(['proxy.example'], $guard->lookups);
+    }
+
+    #[Test]
+    public function aStarAsTheWholeNoProxyListBypassesTheProxy(): void
+    {
+        $guard = $this->guard(['10.0.0.9']);
+
+        self::assertSame('http://proxy.example:3128', $this->sentProxy($guard, 'http://proxy.example:3128', ' * '));
+        self::assertSame([], $guard->lookups);
+    }
+
+    #[Test]
+    public function aRedirectFromADirectHopToAProxiedOneAcceptsThePinnedProxyOnConnect(): void
+    {
+        // The first hop bypasses the proxy, the redirect goes through it: the
+        // connection the redirect makes is the pinned proxy's, not a destination.
+        $inner = new MockHttpClient(static fn (string $method, string $url): MockResponse => str_contains($url, 'direct.example')
+            ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://public.example/', 'primary_ip' => '93.184.216.34'])
+            : new MockResponse('ok', ['primary_ip' => '10.0.0.9']));
+        $guard = $this->guard(['10.0.0.9'], connectedIsRefused: false);
+
+        $content = (new GuardedHttpClient($inner, $guard))->request('GET', 'http://direct.example/', ['proxy' => 'http://proxy.example:3128', 'no_proxy' => 'direct.example'])->getContent();
+
+        self::assertSame('ok', $content);
+        self::assertSame(['proxy.example'], $guard->lookups, 'resolved once, when the redirect first used the proxy');
+        self::assertSame(['93.184.216.34'], $guard->connected, 'only the direct hop is checked as a destination');
+    }
+
+    #[Test]
+    public function aProxyNameIsRefusedWithAGuardThatCannotResolveAProxy(): void
+    {
+        $sent = 0;
+        $inner = new MockHttpClient(static function () use (&$sent): MockResponse {
+            ++$sent;
+
+            return new MockResponse('ok');
+        });
+        $guard = new class implements DestinationGuardInterface {
+            public function pin(string $host, string $url): string
+            {
+                return '93.184.216.34';
+            }
+
+            public function assertConnected(string $ip, string $url): void {}
+        };
+
+        try {
+            (new GuardedHttpClient($inner, $guard))->request('GET', 'http://public.example/', ['proxy' => 'http://proxy.example:3128']);
+            self::fail('A proxy name needs a guard that resolves it.');
+        } catch (TransportExceptionInterface $transportException) {
+            self::assertStringContainsString('proxy.example', $transportException->getMessage());
+        }
+
+        self::assertSame(0, $sent);
+        self::assertSame('ok', (new GuardedHttpClient($inner, $guard))->request('GET', 'http://public.example/', ['proxy' => 'http://10.0.0.9:3128'])->getContent(), 'an IP literal is accepted');
+    }
+
     private function sentProxy(ProxyResolvingDestinationGuardInterface $guard, string $proxy, ?string $noProxy = null): ?string
     {
         $sent = null;
@@ -170,16 +235,16 @@ final class GuardedHttpClientProxyPinTest extends TestCase
     /**
      * @param list<string> $answers the addresses of any proxy name
      */
-    private function guard(array $answers): object
+    private function guard(array $answers, bool $connectedIsRefused = true): object
     {
-        return new class($answers) implements ProxyResolvingDestinationGuardInterface {
+        return new class($answers, $connectedIsRefused) implements ProxyResolvingDestinationGuardInterface {
             /** @var list<string> the proxy names looked up */
             public array $lookups = [];
 
             /**
              * @param list<string> $answers
              */
-            public function __construct(private readonly array $answers) {}
+            public function __construct(private readonly array $answers, private readonly bool $connectedIsRefused) {}
 
             public function pin(string $host, string $url): string
             {
@@ -192,6 +257,10 @@ final class GuardedHttpClientProxyPinTest extends TestCase
             public function assertConnected(string $ip, string $url): void
             {
                 $this->connected[] = $ip;
+
+                if (!$this->connectedIsRefused) {
+                    return;
+                }
 
                 throw new TransportException(\sprintf('The connected address "%s" is blocked.', $ip));
             }

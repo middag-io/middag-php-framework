@@ -69,15 +69,17 @@ use Symfony\Contracts\Service\ResetInterface;
  * accepted; any other connected address still goes through
  * {@see DestinationGuardInterface::assertConnected()}. The proxy's addresses
  * come from {@see ProxyResolvingDestinationGuardInterface::resolveProxy()},
- * called on every hop before the request is handed to the transport, for an
- * IP literal and for a name. A proxy given by name reaches the transport as
+ * called once per request, on the first hop that uses the proxy and before
+ * the request is handed to the transport, for an IP literal and for a name;
+ * later hops reuse the pinned proxy. A proxy given by name reaches the transport as
  * the first address the guard accepted for it (scheme, credentials and port
  * kept), so the transport never resolves the name itself and a name rebound
  * after the check cannot carry the request, nor its `Proxy-Authorization`, to
  * a refused address; a name the guard gives no address for is refused before
  * any request. An `https://` proxy keeps its name, because its certificate is
  * verified against it. With a guard that does not implement the interface,
- * only an IP literal is accepted.
+ * only an IP literal is accepted: a proxy given by name is refused before any
+ * request.
  *
  * @api
  */
@@ -150,8 +152,8 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         $this->pinDestination($host, $url, $options, $pinnedProxy);
 
-        // With a proxy the transport reports the proxy's address as the connected one; the
-        // proxy's addresses are resolved again whenever the connected address changes, not once per request.
+        // With a proxy the transport reports the proxy's address as the connected one:
+        // the address pinned for the proxy is accepted for it, anything else is checked.
         $proxyOptions = array_intersect_key($options, ['proxy' => true, 'no_proxy' => true]);
         $self = $this;
         $onProgress = $options['on_progress'] ?? null;
@@ -162,7 +164,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $self, $proxyOptions, &$lastPrimaryIp, &$pinnedProxy): void {
             if (!\in_array($info['primary_ip'] ?? '', ['', $lastPrimaryIp], true)) {
-                if (!self::isProxyAddress($info['primary_ip'], $self->connectedProxyAddresses($proxyOptions, (string) parse_url($info['url'] ?? '', \PHP_URL_HOST), $pinnedProxy))) {
+                if (!self::isProxyAddress($info['primary_ip'], $self->connectedProxyAddresses(null === $pinnedProxy ? $proxyOptions : ['proxy' => $pinnedProxy['proxy']] + $proxyOptions, (string) parse_url($info['url'] ?? '', \PHP_URL_HOST), $pinnedProxy))) {
                     $guard->assertConnected($info['primary_ip'], $info['url']);
                 }
 
@@ -300,6 +302,10 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             throw new TransportException(\sprintf('The proxy host "%s" is an ambiguous numeric address and is refused.', $proxyHost));
         }
 
+        if (null !== $proxyHost && !$this->guard instanceof ProxyResolvingDestinationGuardInterface && false === filter_var($proxyHost, \FILTER_VALIDATE_IP)) {
+            throw new TransportException(\sprintf('The proxy host "%s" is a name, and the destination guard cannot resolve a proxy: give the proxy as an IP address or use a guard that implements %s.', $proxyHost, ProxyResolvingDestinationGuardInterface::class));
+        }
+
         if (null !== $proxyHost && $this->guard instanceof ProxyResolvingDestinationGuardInterface && (null === $pinnedProxy || $pinnedProxy['proxy'] !== $options['proxy'])) {
             // The proxy passes the guard's proxy policy before any connection: an IP
             // literal as it is, a name by the addresses the guard resolves for it.
@@ -434,9 +440,10 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
      * The host of the proxy in effect for this request (the factory default, a
      * `withOptions()` call or the request's own option), or null without one.
      *
-     * The `no_proxy` option is honoured the way the transport does: a destination
-     * it names (`*`, a host, or a domain suffix) is connected to directly, so it is
-     * pinned like any other.
+     * The `no_proxy` option is honoured the way curl reads it: a destination it
+     * names (a host or a domain suffix, or every host when the whole list is
+     * `*`) is connected to directly, so it is pinned like any other. A `*` among
+     * other entries matches no host.
      *
      * @param array<string, mixed> $options
      */
@@ -586,15 +593,17 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             return false;
         }
 
+        // As curl reads it: `*` bypasses the proxy only as the whole list. A
+        // `*` among other entries matches no host, so the proxy stays pinned.
+        if ('*' === trim($noProxy)) {
+            return true;
+        }
+
         $destination = strtolower(trim($destinationHost, '[].'));
 
         foreach (explode(',', $noProxy) as $entry) {
+            // A `*` here matches no host name.
             $entry = strtolower(trim($entry));
-
-            if ('*' === $entry) {
-                return true;
-            }
-
             $entry = ltrim($entry, '.');
 
             if ('' !== $entry && ($destination === $entry || str_ends_with($destination, '.' . $entry))) {

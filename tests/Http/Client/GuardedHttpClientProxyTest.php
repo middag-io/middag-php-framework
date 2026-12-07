@@ -220,7 +220,7 @@ final class GuardedHttpClientProxyTest extends TestCase
             // expected
         }
 
-        self::assertSame(1, $proxyLookups, 'The proxy name passes the guard once per hop, before the transport connects.');
+        self::assertSame(1, $proxyLookups, 'The proxy name passes the guard once per request, before the transport connects.');
     }
 
     private function proxyUrl(): string
