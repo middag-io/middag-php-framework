@@ -28,6 +28,11 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * lifecycle, whose order is fixed: gate, then route middleware, then
  * arguments. An adapter listener goes below it and runs after the gate.
  *
+ * The namespace is matched with its separator, so `Middag\FrameworkX\` is
+ * foreign. A class a component declares inside `Middag\Framework\` passes:
+ * the component's code is trusted (FW-020, Threat model), and the pass guards
+ * against configuration errors, not against the component.
+ *
  * The pass does not read tags. It reads the `addListener` method calls that
  * `RegisterListenersPass` wrote on the `event_dispatcher` definition, which
  * already carry the resolved event name (a listener typed on `ControllerEvent`

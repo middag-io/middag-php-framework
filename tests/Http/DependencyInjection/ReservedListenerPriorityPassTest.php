@@ -129,6 +129,19 @@ namespace Middag\Framework\Tests\Http\DependencyInjection {
         }
 
         #[Test]
+        public function aListenerInANeighbouringNamespaceIsForeign(): void
+        {
+            $container = $this->container();
+            $container->register('neighbour.listener', \Middag\FrameworkX\NeighbourControllerListener::class)
+                ->addTag('kernel.event_listener', ['event' => KernelEvents::CONTROLLER, 'method' => 'onController', 'priority' => 100]);
+
+            $this->expectException(LogicException::class);
+            $this->expectExceptionMessage('"neighbour.listener"');
+
+            $container->compile();
+        }
+
+        #[Test]
         public function aListenerWithNoServiceIdAtAReservedPriorityFails(): void
         {
             $container = new ContainerBuilder();
@@ -204,6 +217,21 @@ namespace AdapterFixture {
             return [KernelEvents::CONTROLLER => ['onController', 90]];
         }
 
+        public function onController(ControllerEvent $event): void {}
+    }
+}
+
+// A namespace that only starts with the same letters as the framework's: the
+// pass matches `Middag\Framework\` with its separator, so this one is foreign.
+
+namespace Middag\FrameworkX {
+    use Symfony\Component\HttpKernel\Event\ControllerEvent;
+
+    /**
+     * @internal
+     */
+    final class NeighbourControllerListener
+    {
         public function onController(ControllerEvent $event): void {}
     }
 }
