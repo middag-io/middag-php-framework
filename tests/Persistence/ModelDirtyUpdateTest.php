@@ -14,8 +14,10 @@ namespace Middag\Framework\Tests\Persistence;
 
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
 use Middag\Framework\Tests\Persistence\Fixture\GadgetDatabase;
+use Middag\Framework\Tests\Persistence\Query\Fixture\ExhaustiveMatchConnection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -125,5 +127,16 @@ final class ModelDirtyUpdateTest extends TestCase
 
         self::assertFalse($gadget->isDirty());
         self::assertSame('a', $gadget->name);
+    }
+
+    #[Test]
+    public function anAdapterThatDoesNotKnowUpdateLimitReadsAsUnsupported(): void
+    {
+        $this->adapter->execute("UPDATE gadgets SET name = 'twin' WHERE id IN (1, 2)");
+        $connection = new ExhaustiveMatchConnection($this->adapter);
+
+        self::assertTrue(QueryBuilder::on($connection, 'gadgets')->updateOrInsert(['name' => 'twin'], ['tenant' => 7]));
+
+        self::assertSame(2, (int) $this->adapter->fetch('SELECT COUNT(*) AS n FROM gadgets WHERE tenant = 7')['n'], 'without the claim every matching row is updated');
     }
 }
