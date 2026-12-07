@@ -24,7 +24,18 @@ namespace Middag\Framework\Bus\Contract;
 interface UserContextResolverInterface
 {
     /**
-     * Get the current authenticated user's ID, or null if not authenticated.
+     * The id of the user who asked for the work in hand, or null when no user
+     * asked for it: an anonymous caller, and also a CLI command, a cron or a
+     * scheduler run, even while the process holds an authenticated user (a
+     * host's cron user, an open session). The bus stamps this answer on what
+     * it sends, and a host runs the message as that user; null runs it with
+     * no user, never as the system or an administrator (FW-008).
+     *
+     * An adapter may throw to refuse the work, for example while a user acts
+     * as another one; the exception propagates and nothing is sent. Any code
+     * that asks the resolver outside the bus handles both answers: null and
+     * the exception.
+     *
      * An adapter whose ids are integers may narrow the return type to `?int`.
      */
     public function getCurrentUserId(): int|string|null;

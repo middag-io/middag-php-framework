@@ -14,6 +14,7 @@ namespace Middag\Framework\Runtime\Internal;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use LogicException;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
@@ -62,12 +63,15 @@ use ReflectionClass;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\DependencyInjection\AddConsoleCommandPass;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Cookie;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
 use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\Messenger\Command\SetupTransportsCommand;
@@ -543,6 +547,16 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             SignatureVerifierInterface::class => (new Definition(HmacSignatureVerifier::class))
                 ->setArgument('$clock', new Reference(ClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)),
         ];
+
+        // With an authenticator, the bus asks the session who is acting
+        // (FW-008, "Who stamps the user context"); without one, the null
+        // resolver of FrameworkDefaults stays.
+        if ($this->authenticated) {
+            $defaults[UserContextResolverInterface::class] = new Definition(StandaloneUserContextResolver::class, [
+                new Reference(RequestStack::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new ServiceClosureArgument(new Reference(AuthenticatorInterface::class)),
+            ]);
+        }
 
         foreach ($defaults as $port => $definition) {
             if (!$builder->has($port)) {

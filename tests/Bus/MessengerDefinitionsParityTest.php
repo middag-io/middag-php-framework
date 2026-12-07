@@ -137,12 +137,14 @@ final class MessengerDefinitionsParityTest extends TestCase
     ];
 
     /**
-     * What the framework adds to FrameworkBundle's ids: the profiling
-     * middleware, and the `doctrine://` factory over the container's DBAL
+     * What the framework adds to FrameworkBundle's ids: the profiling and
+     * user-context middleware, and the `doctrine://` factory over the container's DBAL
      * connection when the packages are installed.
      */
     private const array OWN = [
         'messenger.middleware.middag_profiling',
+        'messenger.middleware.middag_user_context',
+        'messenger.middleware.middag_user_context_frame',
         'messenger.transport.doctrine.factory',
     ];
 

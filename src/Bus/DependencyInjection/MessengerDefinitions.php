@@ -14,13 +14,18 @@ namespace Middag\Framework\Bus\DependencyInjection;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
+use Middag\Framework\Bus\Middleware\UserContextFrame;
+use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
+use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -209,6 +214,19 @@ final class MessengerDefinitions
         // The framework's own: records the message class and the handling duration.
         $container->register('messenger.middleware.middag_profiling', ProfilingMiddleware::class)
             ->setArguments([new Reference(ProfileCollectorInterface::class)]);
+
+        // The framework's own: stamps the user context on the sending side.
+        // UserContextMiddlewarePass puts it on the buses or removes it.
+        $container->register(UserContextMiddlewarePass::FRAME_ID, UserContextFrame::class);
+        // The resolver is a closure: a received envelope never builds it.
+        $container->register(UserContextMiddlewarePass::MIDDLEWARE_ID, UserContextMiddleware::class)
+            ->setArguments([
+                new ServiceClosureArgument(new Reference(UserContextResolverInterface::class)),
+                new Reference(self::SENDERS_LOCATOR),
+                new Reference(UserContextMiddlewarePass::FRAME_ID),
+            ]);
+        $container->register(UserContextMiddlewarePass::FRAME_MIDDLEWARE_ID, UserContextFrameMiddleware::class)
+            ->setArguments([new Reference(UserContextMiddlewarePass::FRAME_ID)]);
     }
 
     private static function registerLocators(ContainerBuilder $container): void

@@ -12,7 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus;
 
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\Middleware\UserContextFrame;
+use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
+use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Handler\HandlersLocatorInterface;
 use Symfony\Component\Messenger\MessageBus;
@@ -40,6 +44,12 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocatorInterface;
  * handled inline. With senders it receives `$dispatcher`, so the send events
  * reach the shared dispatcher as they do under FrameworkBundle.
  *
+ * With senders and a `$userContext` resolver, the user-context middleware of
+ * the container stack sits right before `DispatchAfterCurrentBusMiddleware`
+ * and stamps the user on the sending side, and its frame half right after it
+ * (FW-008). The bus has its own frame:
+ * a handler of it that dispatches on another plain bus does not inherit.
+ *
  * @api
  */
 final readonly class MessageBusFactory
@@ -48,21 +58,34 @@ final readonly class MessageBusFactory
     public const string BUS_NAME = 'messenger.bus.default';
 
     /**
-     * @param iterable<MiddlewareInterface> $middleware added between `failed_message_processing_middleware` and `send_message`, where an adapter's middleware sits in a container
+     * @param iterable<MiddlewareInterface> $middleware  added between `failed_message_processing_middleware` and `send_message`, where an adapter's middleware sits in a container
+     * @param ?UserContextResolverInterface $userContext who is acting; with senders, the user-context middleware stamps it on what is sent
      */
     public function create(
         HandlersLocatorInterface $handlers,
         ?SendersLocatorInterface $senders = null,
         ?EventDispatcherInterface $dispatcher = null,
         iterable $middleware = [],
+        ?UserContextResolverInterface $userContext = null,
     ): MessageBus {
         $stack = [
             new AddDefaultStampsMiddleware(),
             new AddBusNameStampMiddleware(self::BUS_NAME),
             new RejectRedeliveredMessageMiddleware(),
-            new DispatchAfterCurrentBusMiddleware(),
-            new FailedMessageProcessingMiddleware(),
         ];
+
+        $frame = $userContext instanceof UserContextResolverInterface && $senders instanceof SendersLocatorInterface ? new UserContextFrame() : null;
+
+        if ($frame instanceof UserContextFrame) {
+            $stack[] = new UserContextMiddleware($userContext, $senders, $frame);
+        }
+
+        $stack[] = new DispatchAfterCurrentBusMiddleware();
+
+        if ($frame instanceof UserContextFrame) {
+            $stack[] = new UserContextFrameMiddleware($frame);
+        }
+        $stack[] = new FailedMessageProcessingMiddleware();
 
         foreach ($middleware as $mw) {
             $stack[] = $mw;

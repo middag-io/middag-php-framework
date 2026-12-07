@@ -14,6 +14,8 @@ namespace Middag\Framework\Tests\Bus;
 
 use DateTimeImmutable;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
+use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
@@ -24,14 +26,17 @@ use Middag\Framework\Tests\Bus\Fixture\Recurring\AsyncRecurringCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\HourlyCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\NightlyCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\RecurringHandler;
+use Middag\Framework\Tests\Bus\Fixture\UserContext\SettableUserContextResolver;
 use Middag\Framework\Tests\Bus\Support\RecurringContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Scheduler\Generator\MessageContext;
@@ -169,6 +174,41 @@ final class RecurringCommandTest extends TestCase
         self::assertEquals([new AsyncRecurringCommand()], $messages);
     }
 
+    #[Test]
+    public function aScheduledRedispatchIsSentWithNoUserEvenWhenTheProcessHasOne(): void
+    {
+        $container = RecurringContainer::build(
+            [AsyncRecurringCommand::class],
+            '2026-12-04 10:00:00',
+            options: new MessengerOptions(
+                transports: ['async' => new TransportOptions('in-memory://'), 'failed' => new TransportOptions('in-memory://')],
+                failureTransport: 'failed',
+            ),
+            customize: static function (ContainerBuilder $container): void {
+                // The process user (a CLI, a cron user) is not who asked for the work.
+                $container->register(UserContextResolverInterface::class, SettableUserContextResolver::class)
+                    ->setProperty('userId', 7);
+            },
+        );
+        $clock = $container->get(ClockInterface::class);
+        $transport = $container->get('messenger.transport.scheduler_queued');
+        $bus = $container->get('messenger.bus.default');
+
+        $this->dispatchDue($transport, $bus, received: true);
+        $clock->modify('2026-12-04 10:01:01');
+        $this->dispatchDue($transport, $bus, received: true);
+
+        $sent = $container->get('messenger.transport.async');
+        self::assertInstanceOf(InMemoryTransport::class, $sent);
+        self::assertCount(1, $sent->getSent());
+        // Up to Symfony 8.1 the redispatch handler dispatches the message
+        // again inside the received frame, so it inherits null. From 8.2 the
+        // scheduler yields the message with a RedispatchStamp, and the received
+        // envelope is sent as it is, never stamped. No user either way, and
+        // never the process user.
+        self::assertNull($sent->getSent()[0]->last(UserContextStamp::class)?->getUserId(), 'the scheduler message arrives received with no stamp, so its redispatch runs with no user');
+    }
+
     /**
      * @return list<string> what the handlers recorded
      */
@@ -185,13 +225,14 @@ final class RecurringCommandTest extends TestCase
      *
      * @return list<string> what the handlers recorded
      */
-    private function dispatchDue(ReceiverInterface $transport, MessageBusInterface $bus): array
+    private function dispatchDue(ReceiverInterface $transport, MessageBusInterface $bus, bool $received = false): array
     {
         HandlerLog::reset();
 
         foreach ($transport->get() as $envelope) {
             self::assertInstanceOf(Envelope::class, $envelope);
-            $bus->dispatch($envelope);
+            // A Worker adds the ReceivedStamp of the transport it read from.
+            $bus->dispatch($received ? $envelope->with(new ReceivedStamp('scheduler_queued')) : $envelope);
         }
 
         return HandlerLog::$calls;

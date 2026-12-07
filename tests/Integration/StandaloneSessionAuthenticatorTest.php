@@ -41,6 +41,14 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
 {
     private const string APP = __DIR__ . '/../Fixtures/SessionAuthApp';
 
+    /**
+     * The cookies the responses set, sent back on the next request as a
+     * browser does: the authenticator reads no session a request does not name.
+     *
+     * @var array<string, string>
+     */
+    private array $jar = [];
+
     public static function setUpBeforeClass(): void
     {
         (new Filesystem())->remove(self::APP . '/var');
@@ -58,7 +66,7 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
     #[Test]
     public function aProtectedRouteIs401WithoutALogin(): void
     {
-        $response = $this->app()->handle(Request::create('/me', server: ['HTTP_ACCEPT' => 'application/json']));
+        $response = $this->send($this->app(), Request::create('/me', server: ['HTTP_ACCEPT' => 'application/json']));
 
         self::assertSame(401, $response->getStatusCode());
     }
@@ -76,7 +84,7 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
         self::assertNotSame('', $body['before'], 'the login ran on the started session of the request');
         self::assertNotSame($body['before'], $body['after'], 'the login migrates the session');
 
-        $me = $app->handle($this->request('GET', '/me'));
+        $me = $this->send($app, $this->request('GET', '/me'));
         self::assertSame(200, $me->getStatusCode(), (string) $me->getContent());
         self::assertSame(['id' => 7], json_decode((string) $me->getContent(), true, 512, \JSON_THROW_ON_ERROR));
     }
@@ -130,13 +138,12 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
     }
 
     /**
-     * A first visit: the XSRF token the response hands out. The test storage
-     * keeps the session in the one session service of the composition, so the
-     * requests of one application share it without a cookie.
+     * A first visit: the XSRF token the response hands out. The session cookie
+     * goes into the jar, so the next requests of the test name the session.
      */
     private function visit(StandaloneApp $app): string
     {
-        $token = $this->cookie($app->handle($this->request('GET', '/')), 'XSRF-TOKEN');
+        $token = $this->cookie($this->send($app, $this->request('GET', '/')), 'XSRF-TOKEN');
         self::assertNotNull($token, 'the visit shares a token');
 
         return $token;
@@ -147,12 +154,23 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
         $request = $this->request('POST', $path);
         $request->headers->set('X-XSRF-TOKEN', $token);
 
-        return $app->handle($request);
+        return $this->send($app, $request);
     }
 
     private function request(string $method, string $path): Request
     {
-        return Request::create($path, $method, server: ['HTTP_ACCEPT' => 'application/json']);
+        return Request::create($path, $method, cookies: $this->jar, server: ['HTTP_ACCEPT' => 'application/json']);
+    }
+
+    private function send(StandaloneApp $app, Request $request): Response
+    {
+        $response = $app->handle($request);
+
+        foreach ($response->headers->getCookies() as $cookie) {
+            $this->jar[$cookie->getName()] = (string) $cookie->getValue();
+        }
+
+        return $response;
     }
 
     private function cookie(Response $response, string $name): ?string

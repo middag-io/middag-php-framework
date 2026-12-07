@@ -63,6 +63,7 @@ final class AccessDecisionSingleSourceTest extends TestCase
         'Http/Security/Conformance/AccessConformanceTestCase.php',
         'Http/Security/Conformance/UnknownCapabilityDeniesConformanceTestCase.php',
         'Runtime/Internal/StandaloneBootstrap.php',
+        'Runtime/Internal/StandaloneUserContextResolver.php',
         'Runtime/StandaloneApp.php',
     ];
 

@@ -21,6 +21,11 @@ use PHPUnit\Framework\TestCase;
  * is acting through its own {@see UserContextResolverInterface} extends this
  * class and supplies a resolver plus a way to change the acting user.
  *
+ * Work no user asked for (a CLI command, a cron or scheduler run) has no user,
+ * even while the process holds an authenticated one: `actAsSystemWork()` puts
+ * the host in that state after a user acted, and the resolver must answer null
+ * (FW-008, "Who stamps the user context").
+ *
  * `supportsStringIds()` answers for the host: false for a host whose user ids
  * are integers, which then proves the integer path with a large id instead of
  * a string one. It never skips a clause.
@@ -75,6 +80,18 @@ abstract class UserContextResolverConformanceTestCase extends TestCase
         $this->assertSame(8, $resolver->getCurrentUserId());
     }
 
+    #[Test]
+    final public function systemWorkHasNoUserEvenWithAUserInTheProcess(): void
+    {
+        $resolver = $this->createResolver();
+
+        $this->actAsUser(42);
+        $this->assertSame(42, $resolver->getCurrentUserId());
+
+        $this->actAsSystemWork();
+        $this->assertNull($resolver->getCurrentUserId(), 'work no user asked for runs with no user');
+    }
+
     abstract protected function createResolver(): UserContextResolverInterface;
 
     /**
@@ -86,6 +103,14 @@ abstract class UserContextResolverConformanceTestCase extends TestCase
      * Make the host act as this user.
      */
     abstract protected function actAsUser(int|string $id): void;
+
+    /**
+     * Make the host run work that no user asked for, as a CLI command, a cron
+     * or a scheduler run does, while the user of the last `actAsUser()` stays
+     * authenticated in the process where the host keeps one (Moodle's cron
+     * user, a session still open).
+     */
+    abstract protected function actAsSystemWork(): void;
 
     /**
      * True when the host's user ids may be strings (a UUID).
