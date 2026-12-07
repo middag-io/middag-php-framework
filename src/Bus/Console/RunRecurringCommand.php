@@ -23,7 +23,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 
 /**
- * `middag:recurring:run <command>`: builds one `#[RecurringCommand]` from its
+ * `middag:recurring:run <recurring>`: builds one `#[RecurringCommand]` from its
  * catalog entry and handles it now, in this process, as Moodle's
  * `scheduled_task.php --execute` runs a task (FW-008, Scheduler). The command
  * is named by its class, or by its short class name when that is unique in
@@ -38,6 +38,9 @@ final class RunRecurringCommand extends Command
 {
     public const string NAME = 'middag:recurring:run';
 
+    /** The argument that names the recurring command. */
+    public const string ARGUMENT = 'recurring';
+
     /** The transport name of the `ReceivedStamp`. */
     public const string RECEIVED_FROM = 'middag.recurring_run';
 
@@ -50,12 +53,13 @@ final class RunRecurringCommand extends Command
 
     protected function configure(): void
     {
-        $this->addArgument('command', InputArgument::REQUIRED, 'The class of the recurring command, or its short class name');
+        // Not "command": the console application reserves that argument for the command name.
+        $this->addArgument(self::ARGUMENT, InputArgument::REQUIRED, 'The class of the recurring command, or its short class name');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $name = (string) $input->getArgument('command');
+        $name = (string) $input->getArgument(self::ARGUMENT);
         $matches = $this->find($name);
 
         if ([] === $matches) {

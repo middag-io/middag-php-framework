@@ -227,7 +227,7 @@ final readonly class WorkerRunOptions
 ### Console commands of the worker and the scheduler
 
 - `messenger:consume` is `Middag\Framework\Bus\Console\ConsumeMessagesCommand` (`@api`), Symfony's command with one more option, `--stop-when-empty`: the run adds `StopWorkerWhenIdleListener` for its duration, so the worker stops as soon as a round finds nothing to handle and one call drains the receivers. Every other option and argument is Symfony's. `MessengerConsoleCommands` registers it under FrameworkBundle's id.
-- `middag:recurring:run <command>` is `Middag\Framework\Bus\Console\RunRecurringCommand` (`@api`). It builds one `#[RecurringCommand]` from its catalog entry, named by its class or by a short class name that is unique in the catalog, and dispatches it with a `ReceivedStamp`, so it is handled in this process and never sent to a transport, as Moodle's `scheduled_task.php --execute` runs a task. The schedule and the scheduler's state do not change. `RecurringCommandPass` registers it (`RecurringCommandPass::RUN_COMMAND_ID`) when the builder has a `MessageBusInterface` and no service of that id.
+- `middag:recurring:run <recurring>` is `Middag\Framework\Bus\Console\RunRecurringCommand` (`@api`). It builds one `#[RecurringCommand]` from its catalog entry, named by its class or by a short class name that is unique in the catalog, and dispatches it with a `ReceivedStamp`, so it is handled in this process and never sent to a transport, as Moodle's `scheduled_task.php --execute` runs a task. The schedule and the scheduler's state do not change. `RecurringCommandPass` registers it (`RecurringCommandPass::RUN_COMMAND_ID`) when the builder has a `MessageBusInterface` and no service of that id.
 
 ### Compile-time readers for adapters
 

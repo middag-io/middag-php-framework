@@ -31,6 +31,8 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use stdClass;
 use Symfony\Component\Console\Command\LazyCommand;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
@@ -140,5 +142,26 @@ final class StandaloneTransportsTest extends TestCase
         $consume = $consume instanceof LazyCommand ? $consume->getCommand() : $consume;
         self::assertInstanceOf(ConsumeMessagesCommand::class, $consume);
         self::assertTrue($consume->getDefinition()->hasOption(ConsumeMessagesCommand::STOP_WHEN_EMPTY));
+    }
+
+    #[Test]
+    public function theRecurringRunNamesItsCommandThroughTheConsoleApplication(): void
+    {
+        $app = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+        );
+        $console = $app->console();
+        $console->setAutoExit(false);
+
+        $output = new BufferedOutput();
+
+        $status = $console->run(new ArrayInput(['command' => RunRecurringCommand::NAME, RunRecurringCommand::ARGUMENT => 'Missing']), $output);
+
+        self::assertSame(1, $status);
+        self::assertStringContainsString('No recurring command "Missing"', $output->fetch());
     }
 }

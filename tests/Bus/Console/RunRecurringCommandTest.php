@@ -47,7 +47,7 @@ final class RunRecurringCommandTest extends TestCase
             new RecurringCommandDeclaration(ArgumentCommand::class, 'default', RecurrenceKind::Frequency, frequency: 60, arguments: ['name' => 'nightly', 'limit' => 2]),
         ]);
 
-        self::assertSame(Command::SUCCESS, $tester->execute(['command' => ArgumentCommand::class]));
+        self::assertSame(Command::SUCCESS, $tester->execute(['recurring' => ArgumentCommand::class]));
         self::assertCount(1, $this->dispatched);
         self::assertInstanceOf(ArgumentCommand::class, $this->dispatched[0]->getMessage());
         self::assertEquals(new ArgumentCommand(name: 'nightly', limit: 2), $this->dispatched[0]->getMessage());
@@ -62,7 +62,7 @@ final class RunRecurringCommandTest extends TestCase
             new RecurringCommandDeclaration(HourlyCommand::class, 'default', RecurrenceKind::Frequency, frequency: 3600),
         ]);
 
-        self::assertSame(Command::SUCCESS, $tester->execute(['command' => 'nightlycommand']));
+        self::assertSame(Command::SUCCESS, $tester->execute(['recurring' => 'nightlycommand']));
         self::assertInstanceOf(NightlyCommand::class, $this->dispatched[0]->getMessage());
     }
 
@@ -71,7 +71,7 @@ final class RunRecurringCommandTest extends TestCase
     {
         $tester = $this->tester([new RecurringCommandDeclaration(HourlyCommand::class, 'default', RecurrenceKind::Frequency, frequency: 3600)]);
 
-        self::assertSame(Command::FAILURE, $tester->execute(['command' => 'Missing']));
+        self::assertSame(Command::FAILURE, $tester->execute(['recurring' => 'Missing']));
         self::assertStringContainsString(HourlyCommand::class, $tester->getDisplay());
         self::assertSame([], $this->dispatched);
     }
@@ -85,7 +85,7 @@ final class RunRecurringCommandTest extends TestCase
             new RecurringCommandDeclaration(Fixture\NightlyCommand::class, 'default', RecurrenceKind::Cron, cron: '0 5 * * *'),
         ]);
 
-        self::assertSame(Command::FAILURE, $tester->execute(['command' => 'NightlyCommand']));
+        self::assertSame(Command::FAILURE, $tester->execute(['recurring' => 'NightlyCommand']));
         self::assertStringContainsString('more than one', $tester->getDisplay());
         self::assertSame([], $this->dispatched);
     }

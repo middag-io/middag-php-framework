@@ -1251,7 +1251,7 @@ form.
   transport, as Symfony's messenger configuration does. A failure transport
   that names no transport is refused at `create()`.
 - `messenger:consume` is `Bus\Console\ConsumeMessagesCommand`, Symfony's
-  command with `--stop-when-empty`. `middag:recurring:run <command>`
+  command with `--stop-when-empty`. `middag:recurring:run <recurring>`
   (`Bus\Console\RunRecurringCommand`) handles one `#[RecurringCommand]` now,
   in the process.
 - Compile-time readers for an adapter's compiler pass:
