@@ -16,10 +16,10 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAOrder;
-use Middag\Framework\Tests\Persistence\Fixture\ProductBModel;
-use Middag\Framework\Tests\Persistence\Fixture\ProductBOrder;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAOrder;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentBModel;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentBOrder;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversTrait;
@@ -31,7 +31,7 @@ use stdClass;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
- * FW-016: the Model keeps its static state per product slot (the class that
+ * FW-016: the Model keeps its static state per component slot (the class that
  * uses OwnsModelSlot), and an occupied slot is replaced with a warning, never
  * an exception.
  *
@@ -65,28 +65,28 @@ final class ModelSlotTest extends TestCase
         $a = $this->connection();
         $b = $this->connection();
 
-        ProductAModel::setConnection($a);
-        ProductBModel::setConnection($b);
+        ComponentAModel::setConnection($a);
+        ComponentBModel::setConnection($b);
         $containerA = $this->createStub(ContainerInterface::class);
-        ProductAModel::setCastResolver($containerA);
+        ComponentAModel::setCastResolver($containerA);
 
-        self::assertSame($a, (new ProductAOrder())->resolveConnection());
-        self::assertSame($b, (new ProductBOrder())->resolveConnection());
+        self::assertSame($a, (new ComponentAOrder())->resolveConnection());
+        self::assertSame($b, (new ComponentBOrder())->resolveConnection());
         self::assertNull(Model::getConnectionResolver(), 'the default slot is untouched');
-        self::assertSame($containerA, $this->member(ProductAModel::class, 'castResolver'));
-        self::assertNull($this->member(ProductBModel::class, 'castResolver'));
+        self::assertSame($containerA, $this->member(ComponentAModel::class, 'castResolver'));
+        self::assertNull($this->member(ComponentBModel::class, 'castResolver'));
         self::assertNull($this->member(Model::class, 'castResolver'));
     }
 
     #[Test]
     public function scopesAndListenersStayPerSlot(): void
     {
-        $this->setMember(ProductAModel::class, 'globalScopes', ['A' => ['tenant' => 'x']]);
-        $this->setMember(ProductAModel::class, 'listeners', ['A' => [['creating', 'strlen']]]);
+        $this->setMember(ComponentAModel::class, 'globalScopes', ['A' => ['tenant' => 'x']]);
+        $this->setMember(ComponentAModel::class, 'listeners', ['A' => [['creating', 'strlen']]]);
 
         foreach (['globalScopes', 'listeners'] as $name) {
-            self::assertNotSame([], $this->member(ProductAModel::class, $name));
-            self::assertSame([], $this->member(ProductBModel::class, $name));
+            self::assertNotSame([], $this->member(ComponentAModel::class, $name));
+            self::assertSame([], $this->member(ComponentBModel::class, $name));
             self::assertSame([], $this->member(Model::class, $name));
         }
     }
@@ -94,10 +94,10 @@ final class ModelSlotTest extends TestCase
     #[Test]
     public function counterIsPerSlot(): void
     {
-        $this->setMember(ProductAModel::class, 'mutedEvents', 2);
+        $this->setMember(ComponentAModel::class, 'mutedEvents', 2);
 
-        self::assertSame(2, $this->member(ProductAModel::class, 'mutedEvents'));
-        self::assertSame(0, $this->member(ProductBModel::class, 'mutedEvents'));
+        self::assertSame(2, $this->member(ComponentAModel::class, 'mutedEvents'));
+        self::assertSame(0, $this->member(ComponentBModel::class, 'mutedEvents'));
         self::assertSame(0, $this->member(Model::class, 'mutedEvents'));
     }
 
@@ -105,24 +105,24 @@ final class ModelSlotTest extends TestCase
     public function aSubclassSharesTheStorageOfItsBase(): void
     {
         $dispatcher = new EventDispatcher();
-        ProductAModel::setEventDispatcher($dispatcher);
+        ComponentAModel::setEventDispatcher($dispatcher);
 
-        self::assertSame($dispatcher, ProductAOrder::getEventDispatcher());
-        self::assertNull(ProductBOrder::getEventDispatcher());
+        self::assertSame($dispatcher, ComponentAOrder::getEventDispatcher());
+        self::assertNull(ComponentBOrder::getEventDispatcher());
         self::assertNull(Model::getEventDispatcher());
     }
 
     #[Test]
     public function resetSlotClearsEveryMember(): void
     {
-        $this->fill(ProductAModel::class);
-        $this->fill(ProductBModel::class);
+        $this->fill(ComponentAModel::class);
+        $this->fill(ComponentBModel::class);
 
-        ProductAModel::resetSlot();
+        ComponentAModel::resetSlot();
 
         foreach (['resolver' => null, 'castResolver' => null, 'castInstances' => [], 'dispatcher' => null, 'globalScopes' => [], 'listeners' => [], 'mutedEvents' => 0] as $name => $empty) {
-            self::assertSame($empty, $this->member(ProductAModel::class, $name), $name);
-            self::assertNotSame($empty, $this->member(ProductBModel::class, $name), $name . ' of the other slot');
+            self::assertSame($empty, $this->member(ComponentAModel::class, $name), $name);
+            self::assertNotSame($empty, $this->member(ComponentBModel::class, $name), $name . ' of the other slot');
         }
     }
 
@@ -132,27 +132,27 @@ final class ModelSlotTest extends TestCase
         $first = $this->connection();
         $second = $this->connection();
 
-        ProductAModel::setConnection($first);
+        ComponentAModel::setConnection($first);
         self::assertSame('', $this->log());
 
-        ProductAModel::setConnection($second);
-        self::assertSame($second, (new ProductAOrder())->resolveConnection());
+        ComponentAModel::setConnection($second);
+        self::assertSame($second, (new ComponentAOrder())->resolveConnection());
         self::assertStringContainsString('warning', $this->log());
-        self::assertStringContainsString(ProductAModel::class, $this->log());
+        self::assertStringContainsString(ComponentAModel::class, $this->log());
         self::assertStringContainsString('connection resolver', $this->log());
 
         $containerOne = $this->createStub(ContainerInterface::class);
         $containerTwo = $this->createStub(ContainerInterface::class);
-        ProductAModel::setCastResolver($containerOne);
-        ProductAModel::setCastResolver($containerTwo);
-        self::assertSame($containerTwo, $this->member(ProductAModel::class, 'castResolver'));
+        ComponentAModel::setCastResolver($containerOne);
+        ComponentAModel::setCastResolver($containerTwo);
+        self::assertSame($containerTwo, $this->member(ComponentAModel::class, 'castResolver'));
         self::assertStringContainsString('cast container', $this->log());
 
         $dispatcherOne = new EventDispatcher();
         $dispatcherTwo = new EventDispatcher();
-        ProductAModel::setEventDispatcher($dispatcherOne);
-        ProductAModel::setEventDispatcher($dispatcherTwo);
-        self::assertSame($dispatcherTwo, ProductAModel::getEventDispatcher());
+        ComponentAModel::setEventDispatcher($dispatcherOne);
+        ComponentAModel::setEventDispatcher($dispatcherTwo);
+        self::assertSame($dispatcherTwo, ComponentAModel::getEventDispatcher());
         self::assertStringContainsString('event dispatcher', $this->log());
     }
 
@@ -163,15 +163,15 @@ final class ModelSlotTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $dispatcher = new EventDispatcher();
 
-        ProductAModel::setConnection($connection);
-        ProductAModel::setConnection($connection);
-        ProductAModel::setCastResolver($container);
-        ProductAModel::setCastResolver($container);
-        ProductAModel::setCastResolver(null);
-        ProductAModel::setEventDispatcher($dispatcher);
-        ProductAModel::setEventDispatcher($dispatcher);
-        ProductAModel::unsetEventDispatcher();
-        ProductAModel::setConnectionResolver(null);
+        ComponentAModel::setConnection($connection);
+        ComponentAModel::setConnection($connection);
+        ComponentAModel::setCastResolver($container);
+        ComponentAModel::setCastResolver($container);
+        ComponentAModel::setCastResolver(null);
+        ComponentAModel::setEventDispatcher($dispatcher);
+        ComponentAModel::setEventDispatcher($dispatcher);
+        ComponentAModel::unsetEventDispatcher();
+        ComponentAModel::setConnectionResolver(null);
 
         self::assertSame('', $this->log());
     }
@@ -179,8 +179,8 @@ final class ModelSlotTest extends TestCase
     private function resetAll(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
-        ProductBModel::resetSlot();
+        ComponentAModel::resetSlot();
+        ComponentBModel::resetSlot();
     }
 
     private function connection(): ConnectionAdapterInterface

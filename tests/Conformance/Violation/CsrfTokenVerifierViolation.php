@@ -30,7 +30,7 @@ final class CsrfTokenVerifierViolation extends CsrfTokenVerifierConformanceTestC
 
     public static function brokenClauses(): array
     {
-        return ['aMissingTokenIsRefused', 'anEmptyTokenIsRefused'];
+        return ['aMissingTokenIsRefused', 'anEmptyTokenIsRefused', 'aCookieSessionKeepsTheStatelessHookClosed', 'anAmbientCredentialKeepsAStatelessRequestOnTheOriginCheck', 'aValidCredentialOfAnotherUserWithTheVictimsCookieIsRefused'];
     }
 
     protected function verifier(): CsrfTokenVerifierInterface

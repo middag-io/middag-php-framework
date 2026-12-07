@@ -64,6 +64,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
     {
         return match ($feature) {
             Capability::Transactions, Capability::Streaming => true,
+            Capability::UpdateLimit => $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql',
             default => false,
         };
     }

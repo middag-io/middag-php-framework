@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Runtime;
 
+use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
@@ -23,7 +24,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\LazyCommand;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\Messenger\Command\ConsumeMessagesCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesRemoveCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesRetryCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesShowCommand;

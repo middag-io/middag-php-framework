@@ -28,7 +28,7 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * One product's compiled HTTP kernel with an optional Inertia configuration
+ * One component's compiled HTTP kernel with an optional Inertia configuration
  * and routes given as closures.
  *
  * @internal

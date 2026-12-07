@@ -49,8 +49,10 @@ use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use ReflectionClass;
 use ReflectionMethod;
+use ReflectionObject;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as ListenerDispatcher;
 use Throwable;
+use UnitEnum;
 
 /**
  * Vanilla Eloquent-like Active Record base (OSS).
@@ -159,6 +161,14 @@ abstract class Model implements JsonSerializable
 
     /** @var array<string, mixed> */
     protected array $attributes = [];
+
+    /**
+     * The attributes as last read from or written to the database: the base
+     * of {@see self::getDirty()}, as Laravel's `$original`.
+     *
+     * @var array<string, mixed>
+     */
+    protected array $original = [];
 
     /** @var array<string, mixed> */
     protected array $relations = [];
@@ -928,6 +938,55 @@ abstract class Model implements JsonSerializable
         return $this->exists;
     }
 
+    /**
+     * The attributes changed since the model was read or last saved, with
+     * their current values. A value is unchanged when its stored form equals
+     * the original's (`5` and `'5'` are equal), as Laravel's `getDirty()`.
+     *
+     * @return array<string, mixed>
+     */
+    public function getDirty(): array
+    {
+        $dirty = [];
+
+        foreach ($this->attributes as $key => $value) {
+            if (!array_key_exists($key, $this->original) || !$this->originalIsEquivalent($key, $value)) {
+                $dirty[$key] = $value;
+            }
+        }
+
+        return $dirty;
+    }
+
+    /**
+     * Whether any attribute, or the given one, changed since the model was
+     * read or last saved.
+     */
+    public function isDirty(?string $key = null): bool
+    {
+        $dirty = $this->getDirty();
+
+        return null === $key ? [] !== $dirty : array_key_exists($key, $dirty);
+    }
+
+    /**
+     * The original value of `$key`, or every original attribute with no key.
+     */
+    public function getOriginal(?string $key = null): mixed
+    {
+        return null === $key ? $this->original : ($this->original[$key] ?? null);
+    }
+
+    /**
+     * Make the current attributes the original ones.
+     */
+    public function syncOriginal(): static
+    {
+        $this->original = self::detached($this->attributes);
+
+        return $this;
+    }
+
     // ========================================================================
     // HYDRATION
     // ========================================================================
@@ -941,6 +1000,7 @@ abstract class Model implements JsonSerializable
     {
         $model = new static(); // @phpstan-ignore-line — runtime class of $this is concrete
         $model->attributes = $attributes;
+        $model->original = self::detached($attributes);
         $model->exists = true;
 
         return $model;
@@ -1051,6 +1111,7 @@ abstract class Model implements JsonSerializable
 
         if ($fresh instanceof Model) {
             $this->attributes = $fresh->getAttributes();
+            $this->syncOriginal();
         }
 
         return $this;
@@ -1330,18 +1391,29 @@ abstract class Model implements JsonSerializable
         }
 
         $this->exists = true;
+        $this->syncOriginal();
 
         return true;
     }
 
+    /**
+     * Write the dirty attributes only, as Eloquent does: a copy read before
+     * another process wrote the row does not put the columns it never changed
+     * back. With nothing dirty no SQL runs and the timestamp is not touched.
+     */
     protected function performUpdate(): bool
     {
+        if (!$this->isDirty()) {
+            return true;
+        }
+
         if ($this->timestamps) {
             $this->attributes[$this->getUpdatedAtColumn()] = $this->freshTimestamp();
         }
 
         $key = $this->requireKey();
         $this->newModelQuery()->where($this->primaryKey, $key)->update($this->attributesForUpdate());
+        $this->syncOriginal();
 
         return true;
     }
@@ -1365,7 +1437,7 @@ abstract class Model implements JsonSerializable
      */
     protected function attributesForUpdate(): array
     {
-        $attributes = $this->attributes;
+        $attributes = $this->getDirty();
         unset($attributes[$this->primaryKey]);
 
         return $this->castAttributesForStorage($attributes);
@@ -1577,6 +1649,53 @@ abstract class Model implements JsonSerializable
         }
 
         return [];
+    }
+
+    /**
+     * `$attributes` with every object cloned, so a mutable value changed in
+     * place after the read or the save (a `DateTime`) still reads as dirty.
+     *
+     * @param array<string, mixed> $attributes
+     *
+     * @return array<string, mixed>
+     */
+    private static function detached(array $attributes): array
+    {
+        foreach ($attributes as $key => $value) {
+            // An enum is immutable and cannot be cloned, nor can an object whose class forbids it.
+            if (\is_object($value) && !$value instanceof UnitEnum && (new ReflectionObject($value))->isCloneable()) {
+                $attributes[$key] = clone $value;
+            }
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Whether `$value` stores as the original value of `$key`: the same
+     * value, or the same stored form (a cast value and its column, an integer
+     * and its numeric string).
+     */
+    private function originalIsEquivalent(string $key, mixed $value): bool
+    {
+        $original = $this->original[$key];
+
+        if ($value === $original) {
+            return true;
+        }
+
+        if (null === $value || null === $original) {
+            return false;
+        }
+
+        $current = $this->castAttributeForStorage($key, $value);
+        $stored = $this->castAttributeForStorage($key, $original);
+
+        if (\is_scalar($current) && \is_scalar($stored)) {
+            return (string) $current === (string) $stored;
+        }
+
+        return $current == $stored;
     }
 
     /**

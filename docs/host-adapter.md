@@ -110,6 +110,17 @@ A service that nothing injects is removed by the compile and is not in the locat
 
 The worker factory is a host entry: `middag.worker_factory` (`WorkerServices::FACTORY_ID`) is tagged, so a host cron or CLI script reads it by id to run the consumer. It is guarded: a host that registers its own id keeps it. See [The worker](worker.md).
 
+## Container parameters
+
+The framework reads these `middag.*` parameters when the container compiles. An adapter that builds its own `ContainerBuilder` sets the ones it needs before the compile:
+
+| Parameter | What it sets |
+|---|---|
+| `middag.access_default` | The `AccessDefault` of the composition, which must agree with the authenticator (FW-020). |
+| `middag.auth_challenge` | The `WWW-Authenticate` scheme of a JSON 401 (`Session` by default). |
+| `middag.session.attributes_key`, `middag.session.flash_key`, `middag.session.errors_key`, `middag.session.csrf_namespace` | The plugin's own session keys (FW-021). |
+| `middag.facade_base` | The component's facade base (`FacadeSwapPass::FACADE_BASE_PARAMETER`). `FacadeSwapPass` then refuses at the compile every facade class on another slot, the default one or another component's. The value must be an existing class that extends `AbstractFacade` and returns itself from `facadeSlot()`, or the build is refused with a message. `ContainerFactory::build()` sets it from its `$facadeBase`; the host that builds its own builder sets the parameter. Without it, no slot is checked. |
+
 ## Host hooks in the HTTP layer
 
 ### Requests without a host session

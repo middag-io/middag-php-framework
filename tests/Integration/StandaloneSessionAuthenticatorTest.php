@@ -32,7 +32,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * `SessionAuthenticator::class` as the authenticator option: the composition
  * registers it as a service wired with its own session and CSRF token storage,
- * so a product logs in through it with no extra wiring.
+ * so a component logs in through it with no extra wiring.
  *
  * @internal
  */

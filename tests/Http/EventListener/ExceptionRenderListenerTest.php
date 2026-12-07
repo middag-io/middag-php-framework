@@ -184,13 +184,13 @@ final class ExceptionRenderListenerTest extends TestCase
     public function theErrorsKeyOfTheCompositionIsUsed(): void
     {
         $session = new Session(new MockArraySessionStorage());
-        $listener = new ExceptionRenderListener($this->recordingRenderer(), false, null, 'product_errors');
+        $listener = new ExceptionRenderListener($this->recordingRenderer(), false, null, 'component_errors');
         $request = Request::create('/form', 'POST', server: ['HTTP_REFERER' => 'http://localhost/form']);
         $request->setSession($session);
 
         $listener($this->event(new MiddagValidationException('Invalid', ['email' => 'Required']), $request));
 
-        self::assertTrue($session->has('product_errors'));
+        self::assertTrue($session->has('component_errors'));
         self::assertFalse($session->has(FlashedErrors::DEFAULT_KEY));
     }
 

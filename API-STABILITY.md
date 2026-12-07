@@ -133,12 +133,16 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\DependencyInjection\BusOptions`
 - `Middag\Framework\Bus\DependencyInjection\MessageRoutingPass`
 - `Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration`
+- `Middag\Framework\Bus\Console\ConsumeMessagesCommand`
+- `Middag\Framework\Bus\Console\RunRecurringCommand`
 - `Middag\Framework\Bus\DependencyInjection\MessengerConfigurator`
 - `Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands`
 - `Middag\Framework\Bus\DependencyInjection\MessengerDefinitions`
 - `Middag\Framework\Bus\DependencyInjection\MessengerOptions`
 - `Middag\Framework\Bus\DependencyInjection\MessengerServices`
+- `Middag\Framework\Bus\DependencyInjection\MessengerTopology`
 - `Middag\Framework\Bus\DependencyInjection\RecurringCommandPass`
+- `Middag\Framework\Bus\DependencyInjection\TransportDeclaration`
 - `Middag\Framework\Bus\DependencyInjection\TransportOptions`
 - `Middag\Framework\Bus\MessageBusFactory`
 - `Middag\Framework\Bus\Middleware\ProfilingMiddleware`
@@ -1222,10 +1226,62 @@ form.
   the attributes: existing rows are updated and a missing one inserted, and it
   returns `true` in both cases. The update's count never decides the result,
   so a row that already holds the values is a success on MySQL-family drivers
-  too. It differs from Laravel in two ways: it updates every row that matches
-  the attributes (Laravel limits the update to one row), and it returns `true`
-  for an identical row (Laravel returns the update's result, `false` there on
-  MySQL-family drivers).
+  too. The update is limited to one row, as Laravel's, where the connection
+  supports `Capability::UpdateLimit` (MySQL and MariaDB); elsewhere it updates
+  every row that matches the attributes. It returns `true` for an identical
+  row (Laravel returns the update's result, `false` there on MySQL-family
+  drivers).
+- `Database\Enum\Capability::UpdateLimit`: the engine accepts a limit on an
+  `UPDATE`. `PdoConnectionAdapter` claims it on the `mysql` driver, and the
+  query builder's `update()` honours a `limit()` only on a connection that
+  claims it: on PostgreSQL and SQLite, `update()` after `limit(n)` ignores
+  the limit and updates every matching row. The case is new in an open enum: an adapter that does not know it
+  answers `false`, and the connection kit checks that a claim changes one row.
+  `ConnectionAdapterInterface::supports()` must be total: it ends its
+  `match` with `default => false` and never throws for a case added later; the
+  kit's `supportsAnswersForEveryCapabilityAndNeverOverClaims` asserts it.
+- `Model::save()` on an existing model writes only the attributes that
+  changed since it was read or last saved, as Eloquent does; a save with
+  nothing changed runs no SQL and does not touch `updated_at`. A copy read
+  before another writer changed the row no longer puts back the columns it
+  never changed. New public methods: `getDirty()`, `isDirty(?string $key)`,
+  `getOriginal(?string $key)` and `syncOriginal()`. A subclass that assigned
+  `$attributes` directly and relied on every column being written calls
+  `syncOriginal()` only after a write, or marks the column dirty by assigning
+  it.
+- `StandaloneApp::create(transports:)` takes, for each name, a DSN or a
+  `Bus\DependencyInjection\TransportOptions`, which carries the transport
+  options, the serializer, the retry strategy and a per-transport failure
+  transport, as Symfony's messenger configuration does. A failure transport
+  that names no transport is refused at `create()`.
+- `messenger:consume` is `Bus\Console\ConsumeMessagesCommand`, Symfony's
+  command with `--stop-when-empty`. `middag:recurring:run <recurring>`
+  (`Bus\Console\RunRecurringCommand`) handles one `#[RecurringCommand]` now,
+  in the process.
+- Compile-time readers for an adapter's compiler pass:
+  `Bus\DependencyInjection\MessengerTopology::fromContainer()` returns
+  `list<TransportDeclaration>`, and
+  `RecurringCommandCatalog::declarationsFrom()` returns the declarations once
+  `RecurringCommandPass` (priority 10 in `TYPE_BEFORE_OPTIMIZATION`) has run,
+  and throws a `LogicException` when called before it.
+  The build parameter `.middag.messenger.transports` (removed before the
+  container is dumped, so a DSN never reaches `getParameter()` at runtime) and
+  the arguments of the
+  catalog definition are internal.
+- The standalone `EntityTypePass` leaves out an interface, an enum or a trait
+  that carries `#[Exclude]` and `#[EntityType]`, and refuses a class with both
+  `#[When]` and `#[WhenNot]`, as Symfony refuses it on a service.
+- The test-services locator leaves out hidden ids, those that start with
+  `.`. FW-022 records why its semantics are those of Symfony's
+  `test.private_services_locator`.
+- `AccessRequirements` has no default CSRF token id: the constructor takes
+  `$csrfExempt` and `$csrfTokenId`, and `undeclared()` and `optOut()` take the
+  id. A caller that builds requirements by hand passes
+  `AccessRequirementReader::defaultCsrfTokenId()`.
+- `composer.json` declares conflict floors for the optional packages whose
+  versions an `@api` type depends on: `doctrine/dbal <4.4.5`,
+  `sentry/sentry <4.0` and the Symfony messenger transports, `symfony/lock`
+  and `symfony/expression-language` outside `^7.4 || ^8.1`.
 - Break of this release candidate: in the standalone composition, two
   `#[EntityType]` classes that declare the same key fail the container
   compile; before, the last one silently replaced the first. Rename one key.
@@ -1647,7 +1703,7 @@ removed, or when this table stops pointing to it.
 | A declaration whose port is missing fails the boot | `tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest::theBootThrowsAndNamesTheRouteAndTheClass` |
 | Access is decided before the middleware, the resolver and the action | `tests/Http/KernelListenerOrderTest::gateThenMiddlewareThenArguments` |
 | An unsafe request with a session needs a valid CSRF token | `tests/Integration/CsrfWithoutAuthenticatorTest::aPostWithoutATokenGets403CsrfTokenMismatch` |
-| The session cookie is HttpOnly, SameSite=Lax and Secure over HTTPS | `tests/Http/Session/SymfonySessionIntegrationTest::theCookieIsHttpOnlyAndLaxAndNotSecureOverHttp` |
+| The session cookie is HttpOnly, SameSite=Lax and Secure over HTTPS | `tests/Http/Session/SymfonySessionIntegrationTest::theCookieIsSecureWhenTlsEndsAtPhp` |
 | The XSRF-TOKEN cookie is Secure on a secure request | `tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme` |
 | Login regenerates the session id and the CSRF tokens | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens` |
 | Logout invalidates the session | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens` |
@@ -2332,10 +2388,20 @@ slot.
   plugin's facade base: `build()` binds and `reset()` clears that slot, never
   the default one. With a base, a facade class that reaches the compile on
   another slot, the default one (`HookFacade` without a subclass included) or
-  another plugin's, is refused with a `LogicException` before the compile
-  that names both slots, and a base whose slot is not the base itself (one
-  that inherits another plugin's slot included) is refused too. Null is the
-  default slot, for the standalone runtime only.
+  another plugin's, is refused with a `LogicException` at the compile that
+  names both slots, and a base whose slot is not the base itself (one that
+  inherits another plugin's slot included) is refused too. Null is the
+  default slot, for the standalone runtime only. With a base, `build()` sets
+  the parameter `middag.facade_base`, and `FacadeSwapPass` makes the slot
+  check.
+- `FacadeSwapPass::FACADE_BASE_PARAMETER` (`middag.facade_base`) names the
+  plugin's facade base. When the parameter is set, `FacadeSwapPass` refuses
+  at the compile, with a `LogicException` that names both slots, every
+  facade class given to it whose slot is not that base. The value must be an
+  existing class that extends `AbstractFacade` and whose `facadeSlot()`
+  returns the class itself; any other value is refused at the compile with a
+  `LogicException` that names the parameter. The host that builds its own
+  builder sets the parameter. Without it, no slot is checked.
 - `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true): array`
   binds `HookManager` to `HookManagerInterface` for every host when the id
   is not already bound (FW-007), and omits `HookFacade` when

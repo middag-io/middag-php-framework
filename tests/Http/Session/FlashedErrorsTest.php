@@ -128,11 +128,11 @@ final class FlashedErrorsTest extends TestCase
     public function theKeyIsConfigurable(): void
     {
         $session = $this->session();
-        (new FlashedErrors($session, 'product_errors'))->flash(new FormErrors(['a' => 'b']));
+        (new FlashedErrors($session, 'component_errors'))->flash(new FormErrors(['a' => 'b']));
 
-        $this->assertTrue($session->has('product_errors'));
+        $this->assertTrue($session->has('component_errors'));
         $this->assertFalse($session->has(FlashedErrors::DEFAULT_KEY));
-        $this->assertSame('{"a":"b"}', json_encode((new FlashedErrors($session, 'product_errors'))->pull(), \JSON_THROW_ON_ERROR));
+        $this->assertSame('{"a":"b"}', json_encode((new FlashedErrors($session, 'component_errors'))->pull(), \JSON_THROW_ON_ERROR));
     }
 
     private function session(): Session

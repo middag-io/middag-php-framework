@@ -71,7 +71,7 @@ final class AccessGateTest extends TestCase
         $gate = new AccessGate(new StubAuthenticator(false), $checker, AccessDefault::RequireLogin);
 
         self::assertSame(AccessOutcome::LoginRequired, $gate->decide($this->declared('a:view'), Request::create('/', 'POST')));
-        self::assertSame(AccessOutcome::LoginRequired, $gate->decide(AccessRequirements::undeclared(), Request::create('/')));
+        self::assertSame(AccessOutcome::LoginRequired, $gate->decide(AccessRequirements::undeclared('middag'), Request::create('/')));
         self::assertSame([], $checker->asked, 'the capability checker is never reached by an anonymous caller');
     }
 
@@ -118,7 +118,7 @@ final class AccessGateTest extends TestCase
     #[DataProvider('theDefaultOnlyDecidesWhatNothingDeclared')]
     public function theDefaultDecidesOnlyWhatNothingDeclared(AccessDefault $default, bool $loggedIn, AccessSource $source, AccessOutcome $expected): void
     {
-        $requirements = AccessSource::OptOut === $source ? AccessRequirements::optOut() : AccessRequirements::undeclared();
+        $requirements = AccessSource::OptOut === $source ? AccessRequirements::optOut('middag') : AccessRequirements::undeclared('middag');
         // The default agrees with the authenticator: Public means none is bound.
         $gate = new AccessGate(AccessDefault::Public === $default ? null : new StubAuthenticator($loggedIn), null, $default);
 
@@ -209,7 +209,7 @@ final class AccessGateTest extends TestCase
         $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, null, $verifier);
 
         $gate->decide($this->declared('a:view')->withCsrf(false, 'delete_user'), Request::create('/', 'POST'));
-        $gate->decide(AccessRequirements::undeclared(), Request::create('/', 'POST'));
+        $gate->decide(AccessRequirements::undeclared('middag'), Request::create('/', 'POST'));
 
         self::assertSame(['delete_user', 'middag'], $verifier->checked);
     }
@@ -220,9 +220,9 @@ final class AccessGateTest extends TestCase
         $post = Request::create('/hook', 'POST');
         $gate = new AccessGate(new StubAuthenticator(false), null, AccessDefault::RequireLogin, null, new StubCsrfVerifier(false));
 
-        self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::optOut(), $post), 'public does not mean exempt');
-        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::optOut()->withCsrf(true, 'middag'), $post), 'only #[Csrf(disabled: true)] exempts');
-        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::optOut(), Request::create('/hook', 'GET')), 'a safe request needs no token');
+        self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::optOut('middag'), $post), 'public does not mean exempt');
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::optOut('middag')->withCsrf(true, 'middag'), $post), 'only #[Csrf(disabled: true)] exempts');
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::optOut('middag'), Request::create('/hook', 'GET')), 'a safe request needs no token');
     }
 
     #[Test]
@@ -240,12 +240,12 @@ final class AccessGateTest extends TestCase
         $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, $logger);
 
         foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
-            self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::undeclared(), Request::create('/', $method)), $method);
+            self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::undeclared('middag'), Request::create('/', $method)), $method);
         }
 
         self::assertSame(['critical', 'critical', 'critical', 'critical'], $logger->levels);
-        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared(), Request::create('/', 'GET')), 'a safe method still passes');
-        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared()->withCsrf(true, 'middag'), Request::create('/', 'POST')), 'an opted-out route too');
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared('middag'), Request::create('/', 'GET')), 'a safe method still passes');
+        self::assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared('middag')->withCsrf(true, 'middag'), Request::create('/', 'POST')), 'an opted-out route too');
     }
 
     #[Test]
@@ -264,7 +264,7 @@ final class AccessGateTest extends TestCase
         };
         $gate = new AccessGate(new StubAuthenticator(true), new StubCapabilityChecker(), AccessDefault::RequireLogin, null, $verifier);
 
-        self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::undeclared(), Request::create('/', 'POST')));
+        self::assertSame(AccessOutcome::CsrfRejected, $gate->decide(AccessRequirements::undeclared('middag'), Request::create('/', 'POST')));
     }
 
     #[Test]
@@ -286,14 +286,14 @@ final class AccessGateTest extends TestCase
         self::assertTrue($withSession->appliesCsrf());
         self::assertFalse($neither->appliesCsrf());
 
-        self::assertSame(AccessOutcome::CsrfRejected, $withAuthenticator->decide(AccessRequirements::undeclared(), $post));
-        self::assertSame(AccessOutcome::CsrfRejected, $withSession->decide(AccessRequirements::undeclared(), $post), 'a session alone is enough');
-        self::assertSame(AccessOutcome::Granted, $neither->decide(AccessRequirements::undeclared(), $post), 'no authenticator and no session: no CSRF step');
+        self::assertSame(AccessOutcome::CsrfRejected, $withAuthenticator->decide(AccessRequirements::undeclared('middag'), $post));
+        self::assertSame(AccessOutcome::CsrfRejected, $withSession->decide(AccessRequirements::undeclared('middag'), $post), 'a session alone is enough');
+        self::assertSame(AccessOutcome::Granted, $neither->decide(AccessRequirements::undeclared('middag'), $post), 'no authenticator and no session: no CSRF step');
     }
 
     private function declared(string ...$keys): AccessRequirements
     {
-        return new AccessRequirements(true, array_map(CapabilityRequirement::from(...), $keys), AccessSource::Declared);
+        return new AccessRequirements(true, array_map(CapabilityRequirement::from(...), $keys), AccessSource::Declared, false, 'middag');
     }
 
     private function authenticatorThatThrows(): AuthenticatorInterface

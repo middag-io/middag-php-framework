@@ -29,7 +29,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * One slot per facade base: two kernels bound to two slots do not collide, and
- * a product moves HookFacade into its own slot.
+ * a component moves HookFacade into its own slot.
  *
  * @internal
  */
@@ -51,27 +51,27 @@ final class FacadeSlotTest extends TestCase
     public function twoSlotsResolveFromTheirOwnContainers(): void
     {
         [$default, $defaultHooks] = $this->kernel();
-        [$product, $productHooks] = $this->kernel();
+        [$component, $componentHooks] = $this->kernel();
         AbstractFacade::setFacadeContainer($default);
-        ProductFacade::setFacadeContainer($product);
+        ComponentFacade::setFacadeContainer($component);
 
         self::assertSame($defaultHooks, HookFacade::getFacadeRoot());
-        self::assertSame($productHooks, ProductHookFacade::getFacadeRoot());
+        self::assertSame($componentHooks, ComponentHookFacade::getFacadeRoot());
     }
 
     #[Test]
     public function aSwapInOneSlotDoesNotReachTheOther(): void
     {
         [$default, $defaultHooks] = $this->kernel();
-        [$product] = $this->kernel();
+        [$component] = $this->kernel();
         AbstractFacade::setFacadeContainer($default);
-        ProductFacade::setFacadeContainer($product);
+        ComponentFacade::setFacadeContainer($component);
 
         $fake = new HookManager();
-        ProductHookFacade::swap($fake);
+        ComponentHookFacade::swap($fake);
 
-        self::assertSame($fake, ProductHookFacade::getFacadeRoot());
-        self::assertSame($fake, $product->get(HookManagerInterface::class));
+        self::assertSame($fake, ComponentHookFacade::getFacadeRoot());
+        self::assertSame($fake, $component->get(HookManagerInterface::class));
         self::assertSame($defaultHooks, HookFacade::getFacadeRoot());
         self::assertSame($defaultHooks, $default->get(HookManagerInterface::class));
     }
@@ -80,18 +80,18 @@ final class FacadeSlotTest extends TestCase
     public function clearResolvedInstancesClearsOnlyItsSlot(): void
     {
         [$default] = $this->kernel();
-        [$product] = $this->kernel();
+        [$component] = $this->kernel();
         AbstractFacade::setFacadeContainer($default);
-        ProductFacade::setFacadeContainer($product);
+        ComponentFacade::setFacadeContainer($component);
 
         $defaultFake = new HookManager();
-        $productFake = new HookManager();
+        $componentFake = new HookManager();
         HookFacade::swap($defaultFake);
-        ProductHookFacade::swap($productFake);
+        ComponentHookFacade::swap($componentFake);
 
-        ProductFacade::clearResolvedInstances();
+        ComponentFacade::clearResolvedInstances();
 
-        self::assertNotSame($productFake, ProductHookFacade::getFacadeRoot());
+        self::assertNotSame($componentFake, ComponentHookFacade::getFacadeRoot());
         self::assertSame($defaultFake, HookFacade::getFacadeRoot());
         self::assertSame($defaultFake, $default->get(HookManagerInterface::class));
     }
@@ -121,10 +121,10 @@ final class FacadeSlotTest extends TestCase
         self::assertInstanceOf(TestLogger::class, $previousLogger);
         self::assertInstanceOf(TestLogger::class, $newLogger);
 
-        ProductFacade::setFacadeContainer($first);
-        ProductFacade::setFacadeContainer($second);
+        ComponentFacade::setFacadeContainer($first);
+        ComponentFacade::setFacadeContainer($second);
 
-        $expected = [['warning', ['slot' => ProductFacade::class, 'container' => $second::class, 'previous' => $first::class]]];
+        $expected = [['warning', ['slot' => ComponentFacade::class, 'container' => $second::class, 'previous' => $first::class]]];
         self::assertSame($expected, $newLogger->records);
         self::assertSame($expected, $previousLogger->records);
     }
@@ -133,8 +133,8 @@ final class FacadeSlotTest extends TestCase
     public function slotOfReadsTheDeclaredSlot(): void
     {
         self::assertSame(AbstractFacade::class, AbstractFacade::slotOf(HookFacade::class));
-        self::assertSame(ProductFacade::class, AbstractFacade::slotOf(ProductFacade::class));
-        self::assertSame(ProductFacade::class, AbstractFacade::slotOf(ProductHookFacade::class));
+        self::assertSame(ComponentFacade::class, AbstractFacade::slotOf(ComponentFacade::class));
+        self::assertSame(ComponentFacade::class, AbstractFacade::slotOf(ComponentHookFacade::class));
 
         $this->expectException(InvalidArgumentException::class);
         AbstractFacade::slotOf(self::class);
@@ -242,7 +242,7 @@ final class FacadeSlotTest extends TestCase
 
     private function resetSlots(): void
     {
-        foreach ([AbstractFacade::class, ProductFacade::class] as $slot) {
+        foreach ([AbstractFacade::class, ComponentFacade::class] as $slot) {
             $slot::clearResolvedInstances();
             $slot::setFacadeContainer(null);
         }
@@ -252,22 +252,22 @@ final class FacadeSlotTest extends TestCase
 /**
  * @internal
  */
-abstract class ProductFacade extends AbstractFacade
+abstract class ComponentFacade extends AbstractFacade
 {
     protected static function facadeSlot(): string
     {
-        return ProductFacade::class;
+        return ComponentFacade::class;
     }
 }
 
 /**
  * @internal
  */
-final class ProductHookFacade extends HookFacade
+final class ComponentHookFacade extends HookFacade
 {
     protected static function facadeSlot(): string
     {
-        return ProductFacade::class;
+        return ComponentFacade::class;
     }
 }
 

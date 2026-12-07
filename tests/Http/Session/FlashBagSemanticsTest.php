@@ -106,9 +106,9 @@ final class FlashBagSemanticsTest extends TestCase
     public function theErrorsKeyIsAnOption(): void
     {
         $session = $this->session();
-        (new FlashedErrors($session, 'product_errors'))->flash(new FormErrors(['title' => 'Required']));
+        (new FlashedErrors($session, 'component_errors'))->flash(new FormErrors(['title' => 'Required']));
 
-        $this->share($this->requestWithCookie($session), 'product_errors');
+        $this->share($this->requestWithCookie($session), 'component_errors');
 
         $this->assertSame('{"title":"Required"}', json_encode(InertiaManager::getShared()['errors'], \JSON_THROW_ON_ERROR));
     }

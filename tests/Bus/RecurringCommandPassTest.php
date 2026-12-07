@@ -20,6 +20,7 @@ use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Tests\Bus\Fixture\HandlerLog;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\ArgumentCommand;
+use Middag\Framework\Tests\Bus\Fixture\Recurring\ComponentScheduleProvider;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\HashedCronCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\HashedCronNotStringableCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\InvalidCronCommand;
@@ -28,9 +29,8 @@ use Middag\Framework\Tests\Bus\Fixture\Recurring\MissingArgumentCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\MixedScheduleCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\MixedScheduleTask;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\NightlyCommand;
-use Middag\Framework\Tests\Bus\Fixture\Recurring\NightlyProductCommand;
+use Middag\Framework\Tests\Bus\Fixture\Recurring\NightlyComponentCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\NonScalarArgumentCommand;
-use Middag\Framework\Tests\Bus\Fixture\Recurring\ProductScheduleProvider;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\RecurringHandler;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\TwoSchedulesCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\UnknownArgumentCommand;
@@ -214,18 +214,18 @@ final class RecurringCommandPassTest extends TestCase
     }
 
     #[Test]
-    public function aProductProviderOfTheSameNameIsDecoratedNotReplaced(): void
+    public function aComponentProviderOfTheSameNameIsDecoratedNotReplaced(): void
     {
         $container = RecurringContainer::bare(
-            [ProductScheduleProvider::class, NightlyProductCommand::class],
-            [ProductScheduleProvider::class],
+            [ComponentScheduleProvider::class, NightlyComponentCommand::class],
+            [ComponentScheduleProvider::class],
         );
         $container->compile();
 
-        $schedule = $container->get(ProductScheduleProvider::class)->getSchedule();
+        $schedule = $container->get(ComponentScheduleProvider::class)->getSchedule();
 
         self::assertInstanceOf(Schedule::class, $schedule);
-        self::assertCount(2, $schedule->getRecurringMessages(), 'the product message and the declared command');
+        self::assertCount(2, $schedule->getRecurringMessages(), 'the component message and the declared command');
     }
 
     #[Test]

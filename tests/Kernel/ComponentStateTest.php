@@ -175,6 +175,45 @@ final class ComponentStateTest extends TestCase
     }
 
     #[Test]
+    public function aDefaultPoolWithoutAnIdentityFallsBackAndIsReportedOncePerProcess(): void
+    {
+        $logger = $this->logger();
+
+        $pool = CacheBindings::createComponentFilesystemAdapter($this->directory, null, null, $logger);
+        CacheBindings::createComponentFilesystemAdapter($this->directory, null, null, $logger);
+        (new AccessRequirementReader(null, null, $logger))->defaultCsrfTokenId();
+
+        self::assertInstanceOf(FilesystemAdapter::class, $pool);
+        self::assertCount(1, $logger->records, 'the pool and the reader share the once-per-process warning');
+        self::assertStringContainsString('default cache pool', $logger->records[0][1]);
+        self::assertStringContainsString('CSRF token id', $logger->records[0][1]);
+    }
+
+    #[Test]
+    public function aDefaultPoolWithAnIdentityWarnsNothing(): void
+    {
+        $logger = $this->logger();
+
+        CacheBindings::createComponentFilesystemAdapter($this->directory, new FixtureHostComponentContext('acme_shop'), null, $logger);
+        CacheBindings::createComponentFilesystemAdapter($this->directory, null, 'acme_shop', $logger);
+
+        self::assertSame([], $logger->records);
+    }
+
+    #[Test]
+    public function aHostCompositionWithoutAComponentReportsTheFallbackFromTheCachePool(): void
+    {
+        $container = $this->compose(null);
+
+        self::assertInstanceOf(FilesystemAdapter::class, $container->get(CacheBindings::SERVICE_ID));
+
+        // Only the pool was built, and it spent the once-per-process warning.
+        $logger = $this->logger();
+        ComponentIdentity::warnFallbackOnce($logger, 'middag');
+        self::assertSame([], $logger->records);
+    }
+
+    #[Test]
     public function aReaderBuiltByHandWarnsNothing(): void
     {
         self::assertSame(Csrf::DEFAULT_ID, (new AccessRequirementReader())->defaultCsrfTokenId());

@@ -37,7 +37,7 @@ final class SecurityDefaultsTest extends TestCase
         'A declaration whose port is missing fails the boot' => 'tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest::theBootThrowsAndNamesTheRouteAndTheClass',
         'Access is decided before the middleware, the resolver and the action' => 'tests/Http/KernelListenerOrderTest::gateThenMiddlewareThenArguments',
         'An unsafe request with a session needs a valid CSRF token' => 'tests/Integration/CsrfWithoutAuthenticatorTest::aPostWithoutATokenGets403CsrfTokenMismatch',
-        'The session cookie is HttpOnly, SameSite=Lax and Secure over HTTPS' => 'tests/Http/Session/SymfonySessionIntegrationTest::theCookieIsHttpOnlyAndLaxAndNotSecureOverHttp',
+        'The session cookie is HttpOnly, SameSite=Lax and Secure over HTTPS' => 'tests/Http/Session/SymfonySessionIntegrationTest::theCookieIsSecureWhenTlsEndsAtPhp',
         'The XSRF-TOKEN cookie is Secure on a secure request' => 'tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme',
         'Login regenerates the session id and the CSRF tokens' => 'tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens',
         'Logout invalidates the session' => 'tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens',

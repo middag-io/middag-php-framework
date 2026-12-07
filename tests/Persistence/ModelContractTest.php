@@ -70,6 +70,55 @@ final class ModelContractTest extends TestCase
     }
 
     #[Test]
+    #[ProvesMethod(Model::class, 'getDirty')]
+    public function getDirtyListsTheAttributesChangedSinceTheRead(): void
+    {
+        $gadget = Gadget::findOrFail(1);
+        $gadget->name = 'x';
+        $gadget->tenant = (int) $gadget->getOriginal('tenant');
+
+        self::assertSame(['name' => 'x'], $gadget->getDirty());
+    }
+
+    #[Test]
+    #[ProvesMethod(Model::class, 'isDirty')]
+    public function isDirtyAnswersForTheModelOrOneAttribute(): void
+    {
+        $gadget = Gadget::findOrFail(1);
+        self::assertFalse($gadget->isDirty());
+
+        $gadget->name = 'x';
+
+        self::assertTrue($gadget->isDirty());
+        self::assertTrue($gadget->isDirty('name'));
+        self::assertFalse($gadget->isDirty('tenant'));
+    }
+
+    #[Test]
+    #[ProvesMethod(Model::class, 'getOriginal')]
+    public function getOriginalReturnsTheReadValues(): void
+    {
+        $gadget = Gadget::findOrFail(1);
+        $gadget->name = 'x';
+
+        self::assertSame('a', $gadget->getOriginal('name'));
+        self::assertSame('a', $gadget->getOriginal()['name']);
+        self::assertNull($gadget->getOriginal('missing'));
+    }
+
+    #[Test]
+    #[ProvesMethod(Model::class, 'syncOriginal')]
+    public function syncOriginalMakesTheCurrentAttributesTheOriginal(): void
+    {
+        $gadget = Gadget::findOrFail(1);
+        $gadget->name = 'x';
+
+        self::assertSame($gadget, $gadget->syncOriginal());
+        self::assertFalse($gadget->isDirty());
+        self::assertSame('x', $gadget->getOriginal('name'));
+    }
+
+    #[Test]
     #[ProvesMethod(Model::class, '__get')]
     public function getReadsAttributesAndLazyRelations(): void
     {

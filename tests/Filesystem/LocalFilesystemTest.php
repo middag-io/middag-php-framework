@@ -112,9 +112,19 @@ final class LocalFilesystemTest extends TestCase
 
     public function testTraversalOutsideRootIsBlockedOnRead(): void
     {
-        $this->expectException(MiddagInfrastructureException::class);
+        // A file that exists next to the root, so only the root check can refuse the read.
+        $outside = $this->root . '-outside';
+        mkdir($outside);
+        file_put_contents($outside . '/secret.txt', 'secret');
 
-        $this->fs->read('../../etc/hosts');
+        try {
+            $this->fs->read('../' . basename($outside) . '/secret.txt');
+            self::fail('The read left the root.');
+        } catch (MiddagInfrastructureException $middagInfrastructureException) {
+            self::assertStringContainsString('escapes the filesystem root', $middagInfrastructureException->getMessage());
+        } finally {
+            $this->removeTree($outside);
+        }
     }
 
     public function testNullByteInPathIsRejected(): void

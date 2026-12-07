@@ -86,7 +86,7 @@ final class CsrfServicesTest extends TestCase
     public function aHostPassesItsKeysAsParametersWithoutChangingAClass(): void
     {
         $container = new ContainerBuilder();
-        $container->setParameter(CsrfServices::NAMESPACE_PARAMETER, 'product_csrf');
+        $container->setParameter(CsrfServices::NAMESPACE_PARAMETER, 'component_csrf');
         $container->setParameter(CsrfServices::COOKIE_PATH_PARAMETER, '/app');
         $container->setParameter(CsrfServices::COOKIE_SAMESITE_PARAMETER, 'strict');
         $container->setParameter(CsrfServices::COOKIE_DOMAIN_PARAMETER, 'example.test');
@@ -104,7 +104,7 @@ final class CsrfServicesTest extends TestCase
         $storage = $container->get(CsrfServices::STORAGE_ID);
         self::assertInstanceOf(SessionCsrfTokenStorage::class, $storage);
         $storage->setToken('middag', 'v');
-        self::assertSame('v', $session->get('product_csrf/middag'));
+        self::assertSame('v', $session->get('component_csrf/middag'));
         self::assertInstanceOf(XsrfCookieListener::class, $container->get('middag.listener.xsrf_cookie'));
         self::assertSame(['/app', 'strict', 'example.test', true], $container->getDefinition('middag.listener.xsrf_cookie')->getArguments());
     }

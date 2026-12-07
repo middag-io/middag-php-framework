@@ -248,6 +248,7 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | Every kit class fails against a deliberately wrong fixture | `tests/Conformance/KitDetectsViolationsTest` | coded |
 | Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | coded |
 | CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | coded |
+| CSRF verifier kit, the stateless hook's contract: a request that rides the cookie session never opens the hook, and a stateless request with an ambient credential stays on the origin check (`aCookieSessionKeepsTheStatelessHookClosed`, `anAmbientCredentialKeepsAStatelessRequestOnTheOriginCheck`); a host with a hook returns a request from `statelessRequest()` and overrides `withCookieSession()` | `tests/Conformance/CsrfTokenVerifierStatelessHookTest` | coded |
 | Access kit | `tests/Conformance/AccessDefaultsTest` | coded |
 | The access-order kit drives the kernel `createKernel()` returns, and a host kernel without the access listener fails its order clauses | `tests/Conformance/AccessInvariantHostKernelTest` | coded |
 | Mail transport kit | `tests/Conformance/MailTransportDefaultsTest` | coded |

@@ -22,6 +22,7 @@ use Middag\Framework\Tests\Bus\Serializer\Fixture\GadgetMessage;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\GadgetStamp;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\SerializerProbe;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\UndecodableRowDouble;
+use Middag\Framework\Tests\Bus\Serializer\Fixture\UnserializeProbe;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -108,6 +109,14 @@ final class CommandSerializerSecurityTest extends TestCase
     #[DataProvider('malformedClassNames')]
     public function aTypeHeaderThatIsNotAClassNameNeverReachesTheAutoloader(string $type): void
     {
+        // Warm the decode path first: the first refusal of a process loads the
+        // exception classes, which the probe would otherwise record. The
+        // assertion is about names taken from the row, in any test order.
+        try {
+            $this->serializer->decode(['headers' => ['type' => 'not a class'], 'body' => '{}']);
+        } catch (MessageDecodingFailedException) {
+        }
+
         $seen = [];
         $probe = static function (string $class) use (&$seen): void {
             $seen[] = $class;
@@ -209,7 +218,12 @@ final class CommandSerializerSecurityTest extends TestCase
     #[Test]
     public function aPhpSerializedBodyOrStampIsNeverUnserialized(): void
     {
-        $object = serialize(new GadgetMessage());
+        $object = serialize(new UnserializeProbe());
+        SerializerProbe::reset();
+
+        // The probe is live: a real unserialize() of the row would record it.
+        unserialize($object);
+        self::assertSame(['unserialize:' . UnserializeProbe::class], SerializerProbe::$events);
         SerializerProbe::reset();
 
         foreach ([

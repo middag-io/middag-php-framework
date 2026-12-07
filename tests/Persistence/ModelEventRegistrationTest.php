@@ -15,10 +15,10 @@ namespace Middag\Framework\Tests\Persistence;
 use LogicException;
 use Middag\Framework\Persistence\Event\Creating;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAOrder;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
 use Middag\Framework\Tests\Persistence\Fixture\GadgetDatabase;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAOrder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -36,18 +36,18 @@ final class ModelEventRegistrationTest extends TestCase
     protected function setUp(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
+        ComponentAModel::resetSlot();
         $adapter = GadgetDatabase::create();
         Model::setConnection($adapter);
-        ProductAModel::setConnection($adapter);
+        ComponentAModel::setConnection($adapter);
         Model::setEventDispatcher(new EventDispatcher());
-        ProductAModel::setEventDispatcher(new EventDispatcher());
+        ComponentAModel::setEventDispatcher(new EventDispatcher());
     }
 
     protected function tearDown(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
+        ComponentAModel::resetSlot();
     }
 
     #[Test]
@@ -68,31 +68,31 @@ final class ModelEventRegistrationTest extends TestCase
     public function aHelperOnAnAbstractBaseNeverRuns(): void
     {
         $ran = false;
-        ProductAModel::creating(static function () use (&$ran): void {
+        ComponentAModel::creating(static function () use (&$ran): void {
             $ran = true;
         });
 
-        $order = new ProductAOrder();
+        $order = new ComponentAOrder();
         $order->setAttribute('name', 'o');
         self::assertTrue($order->save());
         self::assertFalse($ran);
     }
 
     #[Test]
-    public function aListenerOnTheEventClassHearsEveryModelOfTheProduct(): void
+    public function aListenerOnTheEventClassHearsEveryModelOfTheComponent(): void
     {
         $seen = [];
-        ProductAModel::getEventDispatcher()->addListener(Creating::class, static function (Creating $e) use (&$seen): void {
-            if ($e->model instanceof ProductAModel) {
+        ComponentAModel::getEventDispatcher()->addListener(Creating::class, static function (Creating $e) use (&$seen): void {
+            if ($e->model instanceof ComponentAModel) {
                 $seen[] = $e->model::class;
             }
         });
 
-        $order = new ProductAOrder();
+        $order = new ComponentAOrder();
         $order->setAttribute('name', 'o');
         $order->save();
 
-        self::assertSame([ProductAOrder::class], $seen);
+        self::assertSame([ComponentAOrder::class], $seen);
     }
 
     #[Test]

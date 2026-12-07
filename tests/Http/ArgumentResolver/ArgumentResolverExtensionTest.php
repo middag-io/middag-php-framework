@@ -26,10 +26,10 @@ use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 
 /**
- * A product adds an argument resolver by implementing `ValueResolverInterface`
+ * A component adds an argument resolver by implementing `ValueResolverInterface`
  * (autoconfigured to the tag `controller.argument_value_resolver`, priority 0)
  * or by an explicit tag with its own priority (FW-019). The chain is ordered by
- * priority, so a product decides whether it runs before or after the framework
+ * priority, so a component decides whether it runs before or after the framework
  * resolver for the same class-typed argument.
  *
  * @internal
@@ -60,7 +60,7 @@ final class ArgumentResolverExtensionTest extends TestCase
 
         $arguments = $harness->argumentResolver()->getArguments(new Request(), static fn (Greeter $greeter): Response => new Response());
 
-        self::assertSame(TaggedGreeterResolver::$greeter, $arguments[0], 'the product resolver won over the service');
+        self::assertSame(TaggedGreeterResolver::$greeter, $arguments[0], 'the component resolver won over the service');
     }
 
     #[Test]
@@ -74,12 +74,12 @@ final class ArgumentResolverExtensionTest extends TestCase
 
         $resolvers = array_map(static fn (object $resolver): string => $resolver::class, $this->resolvers($harness));
 
-        $product = array_search(TaggedGreeterResolver::class, $resolvers, true);
+        $component = array_search(TaggedGreeterResolver::class, $resolvers, true);
         $service = array_search(ServiceValueResolver::class, $resolvers, true);
 
-        self::assertIsInt($product);
+        self::assertIsInt($component);
         self::assertIsInt($service);
-        self::assertGreaterThan($service, $product, 'priority -60 is below the service resolver (-50)');
+        self::assertGreaterThan($service, $component, 'priority -60 is below the service resolver (-50)');
     }
 
     #[Test]
@@ -96,7 +96,7 @@ final class ArgumentResolverExtensionTest extends TestCase
     }
 
     #[Test]
-    public function twoProductResolversAreOrderedByPriority(): void
+    public function twoComponentResolversAreOrderedByPriority(): void
     {
         LateGreeterResolver::$greeter = null;
         $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {

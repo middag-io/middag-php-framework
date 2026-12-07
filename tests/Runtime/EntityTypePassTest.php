@@ -82,6 +82,24 @@ final class EntityTypePassTest extends TestCase
     }
 
     #[Test]
+    public function anInterfaceOrAnEnumWithTheAttributesStaysOut(): void
+    {
+        $registry = $this->registry($this->compile());
+
+        self::assertFalse($registry->has('iface'));
+        self::assertFalse($registry->has('enum'));
+    }
+
+    #[Test]
+    public function aModelWithBothWhenAndWhenNotFailsTheCompile(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('cannot have both #[When] and #[WhenNot]');
+
+        $this->compile(withConflicting: true);
+    }
+
+    #[Test]
     public function twoClassesWithTheSameKeyFailTheCompile(): void
     {
         $this->expectException(LogicException::class);
@@ -108,7 +126,7 @@ final class EntityTypePassTest extends TestCase
      * `GlobExcludedModel` left out by a glob and the `Duplicate` directory
      * left out unless asked for.
      */
-    private function compile(bool $withDuplicate = false, string $env = 'dev'): ContainerBuilder
+    private function compile(bool $withDuplicate = false, string $env = 'dev', bool $withConflicting = false): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', $env);
@@ -120,6 +138,10 @@ final class EntityTypePassTest extends TestCase
 
         if (!$withDuplicate) {
             $exclude[] = self::FIXTURES . '/Duplicate';
+        }
+
+        if (!$withConflicting) {
+            $exclude[] = self::FIXTURES . '/Conflicting';
         }
 
         (new PhpFileLoader($container, new FileLocator(self::FIXTURES)))->registerClasses(

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Security\Conformance;
 
+use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -85,6 +86,6 @@ abstract class UnknownCapabilityDeniesConformanceTestCase extends AccessConforma
 
     final protected function declared(CapabilityRequirement ...$requirements): AccessRequirements
     {
-        return new AccessRequirements(true, array_values($requirements), AccessSource::Declared);
+        return new AccessRequirements(true, array_values($requirements), AccessSource::Declared, false, Csrf::DEFAULT_ID);
     }
 }

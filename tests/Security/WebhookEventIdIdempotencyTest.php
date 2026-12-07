@@ -23,7 +23,7 @@ use Symfony\Contracts\Cache\CacheInterface;
 /**
  * FW-023: the documented event-id recipe for providers without a timestamp. It
  * is best effort, not a lock: the guarantee that holds is a unique key in the
- * product's database.
+ * component's database.
  *
  * @internal
  */

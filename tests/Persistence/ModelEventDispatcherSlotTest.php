@@ -14,10 +14,10 @@ namespace Middag\Framework\Tests\Persistence;
 
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAOrder;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentBOrder;
 use Middag\Framework\Tests\Persistence\Fixture\Product;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAOrder;
-use Middag\Framework\Tests\Persistence\Fixture\ProductBOrder;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -39,20 +39,20 @@ final class ModelEventDispatcherSlotTest extends TestCase
     protected function setUp(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
+        ComponentAModel::resetSlot();
     }
 
     protected function tearDown(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
+        ComponentAModel::resetSlot();
     }
 
     #[Test]
     public function withNoDispatcherTheSlotIsEmpty(): void
     {
         self::assertNull(Model::getEventDispatcher());
-        self::assertNull(ProductAOrder::getEventDispatcher());
+        self::assertNull(ComponentAOrder::getEventDispatcher());
     }
 
     #[Test]
@@ -60,44 +60,44 @@ final class ModelEventDispatcherSlotTest extends TestCase
     {
         $dispatcher = new EventDispatcher();
 
-        ProductAModel::setEventDispatcher($dispatcher);
-        self::assertSame($dispatcher, ProductAModel::getEventDispatcher());
-        self::assertSame($dispatcher, ProductAOrder::getEventDispatcher());
-        self::assertNull(ProductBOrder::getEventDispatcher(), 'another slot is untouched');
+        ComponentAModel::setEventDispatcher($dispatcher);
+        self::assertSame($dispatcher, ComponentAModel::getEventDispatcher());
+        self::assertSame($dispatcher, ComponentAOrder::getEventDispatcher());
+        self::assertNull(ComponentBOrder::getEventDispatcher(), 'another slot is untouched');
 
-        ProductAModel::unsetEventDispatcher();
-        self::assertNull(ProductAModel::getEventDispatcher());
+        ComponentAModel::unsetEventDispatcher();
+        self::assertNull(ComponentAModel::getEventDispatcher());
     }
 
     #[Test]
     public function unsetLeavesTheOtherMembersAlone(): void
     {
         $connection = new PdoConnectionAdapter(new PDO('sqlite::memory:'));
-        ProductAModel::setConnection($connection);
-        ProductAModel::setEventDispatcher(new EventDispatcher());
+        ComponentAModel::setConnection($connection);
+        ComponentAModel::setEventDispatcher(new EventDispatcher());
 
-        ProductAModel::unsetEventDispatcher();
+        ComponentAModel::unsetEventDispatcher();
 
-        self::assertSame($connection, (new ProductAOrder())->resolveConnection());
+        self::assertSame($connection, (new ComponentAOrder())->resolveConnection());
     }
 
     #[Test]
     public function resetSlotClearsAllSevenMembers(): void
     {
-        ProductAModel::setConnection(new PdoConnectionAdapter(new PDO('sqlite::memory:')));
-        ProductAModel::setCastResolver($this->createStub(ContainerInterface::class));
-        ProductAModel::setEventDispatcher(new EventDispatcher());
+        ComponentAModel::setConnection(new PdoConnectionAdapter(new PDO('sqlite::memory:')));
+        ComponentAModel::setCastResolver($this->createStub(ContainerInterface::class));
+        ComponentAModel::setEventDispatcher(new EventDispatcher());
         $this->set('castInstances', ['X' => new stdClass()]);
         $this->set('globalScopes', ['A' => ['s' => 1]]);
         $this->set('listeners', ['A' => [['creating', 'strlen']]]);
         $this->set('mutedEvents', 1);
 
-        ProductAModel::resetSlot();
+        ComponentAModel::resetSlot();
 
-        self::assertNull(ProductAModel::getConnectionResolver());
-        self::assertNull(ProductAModel::getEventDispatcher());
+        self::assertNull(ComponentAModel::getConnectionResolver());
+        self::assertNull(ComponentAModel::getEventDispatcher());
         foreach (['castResolver' => null, 'castInstances' => [], 'globalScopes' => [], 'listeners' => [], 'mutedEvents' => 0] as $name => $empty) {
-            self::assertSame($empty, (new ReflectionProperty(ProductAModel::class, $name))->getValue(), $name);
+            self::assertSame($empty, (new ReflectionProperty(ComponentAModel::class, $name))->getValue(), $name);
         }
     }
 
@@ -107,26 +107,26 @@ final class ModelEventDispatcherSlotTest extends TestCase
         $this->set('castInstances', ['X' => new stdClass()]);
         $container = $this->createStub(ContainerInterface::class);
 
-        ProductAModel::setCastResolver($container);
-        self::assertSame([], (new ReflectionProperty(ProductAModel::class, 'castInstances'))->getValue());
+        ComponentAModel::setCastResolver($container);
+        self::assertSame([], (new ReflectionProperty(ComponentAModel::class, 'castInstances'))->getValue());
 
         $this->set('castInstances', ['X' => new stdClass()]);
-        ProductAModel::setCastResolver(null);
-        self::assertSame([], (new ReflectionProperty(ProductAModel::class, 'castInstances'))->getValue());
+        ComponentAModel::setCastResolver(null);
+        self::assertSame([], (new ReflectionProperty(ComponentAModel::class, 'castInstances'))->getValue());
     }
 
     #[Test]
-    public function theDefaultSlotWorksWithoutAProductBase(): void
+    public function theDefaultSlotWorksWithoutAComponentBase(): void
     {
         $dispatcher = new EventDispatcher();
         Model::setEventDispatcher($dispatcher);
 
         self::assertSame($dispatcher, Product::getEventDispatcher());
-        self::assertNull(ProductAOrder::getEventDispatcher());
+        self::assertNull(ComponentAOrder::getEventDispatcher());
     }
 
     private function set(string $name, mixed $value): void
     {
-        (new ReflectionProperty(ProductAModel::class, $name))->setValue(null, $value);
+        (new ReflectionProperty(ComponentAModel::class, $name))->setValue(null, $value);
     }
 }

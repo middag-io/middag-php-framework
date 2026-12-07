@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Security;
 
 use InvalidArgumentException;
-use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 
 /**
@@ -27,15 +26,26 @@ use Middag\Framework\Http\Auth\CapabilityRequirement;
 final readonly class AccessRequirements
 {
     /**
+     * The CSRF token id has no default: a caller that builds the requirements
+     * by hand passes the component's id (the reader's
+     * {@see AccessRequirementReader::defaultCsrfTokenId()}), so a request it
+     * answers checks the same token as a matched route of the component.
+     *
      * @param list<CapabilityRequirement> $requirements every one must be granted (AND)
+     *
+     * @throws InvalidArgumentException when the token id is empty, or the access is inconsistent
      */
     public function __construct(
         public bool $login,
         public array $requirements,
         public AccessSource $source,
-        public bool $csrfExempt = false,
-        public string $csrfTokenId = Csrf::DEFAULT_ID,
+        public bool $csrfExempt,
+        public string $csrfTokenId,
     ) {
+        if ('' === $csrfTokenId) {
+            throw new InvalidArgumentException("The CSRF token id is empty; pass the component's id.");
+        }
+
         if (AccessSource::Declared !== $source && ($login || [] !== $requirements)) {
             throw new InvalidArgumentException('Only declared access carries a login flag or capability requirements.');
         }
@@ -53,14 +63,20 @@ final readonly class AccessRequirements
         return new self($this->login, $this->requirements, $this->source, $exempt, $tokenId);
     }
 
-    public static function undeclared(): self
+    /**
+     * An action that declares no access, checking the CSRF token of `$csrfTokenId`.
+     */
+    public static function undeclared(string $csrfTokenId): self
     {
-        return new self(false, [], AccessSource::Undeclared);
+        return new self(false, [], AccessSource::Undeclared, false, $csrfTokenId);
     }
 
-    public static function optOut(): self
+    /**
+     * A public action (`#[Auth(login: false)]`), checking the CSRF token of `$csrfTokenId`.
+     */
+    public static function optOut(string $csrfTokenId): self
     {
-        return new self(false, [], AccessSource::OptOut);
+        return new self(false, [], AccessSource::OptOut, false, $csrfTokenId);
     }
 
     /**

@@ -61,6 +61,15 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
     public const string INNER_PREFIX = '.middag.facade.inner.';
 
     /**
+     * The container parameter that names the component's facade base. When it is
+     * set, every facade class given to the pass must be on that base's slot,
+     * and the build refuses one on the default slot or on another component's.
+     * `ContainerFactory::build()` sets it from its `$facadeBase`; the host that
+     * builds its own container sets it. Without it the pass checks no slot.
+     */
+    public const string FACADE_BASE_PARAMETER = 'middag.facade_base';
+
+    /**
      * @param list<class-string<FacadeInterface>> $facades
      */
     public function __construct(
@@ -82,6 +91,10 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
 
     public function process(ContainerBuilder $container): void
     {
+        if ($container->hasParameter(self::FACADE_BASE_PARAMETER)) {
+            $this->refuseForeignSlots($this->facadeBase($container->getParameter(self::FACADE_BASE_PARAMETER)));
+        }
+
         $ids = [];
 
         foreach ($this->facades as $facade) {
@@ -150,5 +163,56 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
         $container->register(self::REGISTRY_ID, FacadeSwapRegistry::class)
             ->setArguments([$accessors])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+    }
+
+    /**
+     * The facade base the parameter names, checked.
+     *
+     * @return class-string<AbstractFacade>
+     *
+     * @throws LogicException when the value is not an existing facade class whose slot is the class itself
+     */
+    private function facadeBase(mixed $value): string
+    {
+        if (!\is_string($value) || !is_a($value, AbstractFacade::class, true) || AbstractFacade::slotOf($value) !== $value) {
+            throw new LogicException(\sprintf(
+                'The parameter "%s" must name an existing class that extends %s and declares its own facadeSlot(), which returns the class itself; it is %s.',
+                self::FACADE_BASE_PARAMETER,
+                AbstractFacade::class,
+                \is_string($value) ? '[' . $value . ']' : get_debug_type($value),
+            ));
+        }
+
+        return $value;
+    }
+
+    /**
+     * Refuse every facade class whose slot is not the component's facade base:
+     * the default slot or another component's.
+     *
+     * @param class-string<AbstractFacade> $facadeBase
+     *
+     * @throws LogicException naming the component's facade base, the class and the slot of the class
+     */
+    private function refuseForeignSlots(string $facadeBase): void
+    {
+        foreach ($this->facades as $class) {
+            $slot = AbstractFacade::slotOf($class);
+
+            if ($slot === $facadeBase) {
+                continue;
+            }
+
+            throw new LogicException(\sprintf(
+                "The component with the facade base [%s] has the facade [%s] on %s, not on the component's slot [%s]; declare it in the component's slot%s.",
+                $facadeBase,
+                $class,
+                $slot === AbstractFacade::class
+                    ? 'the default slot ' . AbstractFacade::class . ', which is for the standalone runtime only'
+                    : 'the slot [' . $slot . ']',
+                $facadeBase,
+                $class === HookFacade::class ? ' with a subclass of ' . HookFacade::class : '',
+            ));
+        }
     }
 }

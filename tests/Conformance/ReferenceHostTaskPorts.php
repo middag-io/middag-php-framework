@@ -14,7 +14,7 @@ namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 use Middag\Framework\Tests\Fixture\HostQueue\FailableInMemoryTransport;
-use Middag\Framework\Tests\Fixture\HostQueue\HostProduct;
+use Middag\Framework\Tests\Fixture\HostQueue\HostPlugin;
 use Middag\Framework\Tests\Fixture\HostQueue\HostTask;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
@@ -22,13 +22,13 @@ use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 
 /**
  * The reference host task of the framework (`tests/Fixture/HostQueue`) as the
- * hooks of the task kit: one Worker per envelope, the product booted through
+ * hooks of the task kit: one Worker per envelope, the plugin booted through
  * the framework's own definitions, no rethrow except a failed retry or failure
  * send and a failed boot.
  */
 trait ReferenceHostTaskPorts
 {
-    private ?HostProduct $product = null;
+    private ?HostPlugin $plugin = null;
 
     private ?HostTask $task = null;
 
@@ -53,8 +53,8 @@ trait ReferenceHostTaskPorts
     protected function runTaskWithFailingBoot(Envelope $envelope): void
     {
         $this->failingBootTask ??= new HostTask(
-            static function (): HostProduct {
-                throw new RuntimeException('the product cannot boot');
+            static function (): HostPlugin {
+                throw new RuntimeException('the plugin cannot boot');
             },
             $this->fallbackLogger,
         );
@@ -64,23 +64,23 @@ trait ReferenceHostTaskPorts
 
     protected function hostQueue(): array
     {
-        return $this->product()->queue()->envelopes();
+        return $this->plugin()->queue()->envelopes();
     }
 
     protected function failureTransport(): FailableInMemoryTransport
     {
-        return $this->product()->failureTransport();
+        return $this->plugin()->failureTransport();
     }
 
     protected function retryStrategy(): RetryStrategyInterface
     {
-        return $this->product()->retryStrategy();
+        return $this->plugin()->retryStrategy();
     }
 
     protected function failQueueWrites(): void
     {
-        $this->product()->queue()->failSends = true;
-        $this->product()->failureTransport()->failSends = true;
+        $this->plugin()->queue()->failSends = true;
+        $this->plugin()->failureTransport()->failSends = true;
     }
 
     protected function originalWasSettled(): bool
@@ -93,13 +93,13 @@ trait ReferenceHostTaskPorts
         return $this->fallbackLogger->messages('critical');
     }
 
-    private function product(): HostProduct
+    private function plugin(): HostPlugin
     {
-        return $this->product ??= HostProduct::boot();
+        return $this->plugin ??= HostPlugin::boot();
     }
 
     private function task(): HostTask
     {
-        return $this->task ??= new HostTask(fn (): HostProduct => $this->product(), $this->fallbackLogger);
+        return $this->task ??= new HostTask(fn (): HostPlugin => $this->plugin(), $this->fallbackLogger);
     }
 }

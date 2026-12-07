@@ -149,10 +149,10 @@ final class GuaranteesPassTest extends TestCase
     public function httpClientAndLoggerChains(): void
     {
         $decorated = $this->compose(static function (ContainerBuilder $container): void {
-            $container->register('product.http_client', TraceableHttpClient::class)
+            $container->register('component.http_client', TraceableHttpClient::class)
                 ->setDecoratedService(HttpClientInterface::class)
                 ->setArguments([new Reference('.inner')]);
-            $container->register('product.logger', LoggerDecorator::class)
+            $container->register('component.logger', LoggerDecorator::class)
                 ->setDecoratedService(LoggerInterface::class)
                 ->setArguments([new Reference('.inner')]);
         });
@@ -163,7 +163,7 @@ final class GuaranteesPassTest extends TestCase
                 $container->register(HttpClientInterface::class, HttpClientInterface::class)->setFactory([HttpClient::class, 'create']);
             },
             'a decorator that drops the guarded client' => static function (ContainerBuilder $container): void {
-                $container->register('product.http_client', TraceableHttpClient::class)
+                $container->register('component.http_client', TraceableHttpClient::class)
                     ->setDecoratedService(HttpClientInterface::class)
                     ->setArguments([(new Definition(HttpClientInterface::class))->setFactory([HttpClient::class, 'create'])]);
             },

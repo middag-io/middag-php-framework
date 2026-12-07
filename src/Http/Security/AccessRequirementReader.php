@@ -155,7 +155,7 @@ final readonly class AccessRequirementReader
                 $auth = $attribute->newInstance();
 
                 if (!$auth->login && $this->path->declaredInBody($declaration, $class)) {
-                    return AccessRequirements::optOut();
+                    return AccessRequirements::optOut($this->defaultCsrfId);
                 }
 
                 $methodProtects = $methodProtects || $auth->login;
@@ -165,7 +165,7 @@ final readonly class AccessRequirementReader
         if (!$methodProtects) {
             foreach ($class->getAttributes(Auth::class) as $attribute) {
                 if (!$attribute->newInstance()->login) {
-                    return AccessRequirements::optOut();
+                    return AccessRequirements::optOut($this->defaultCsrfId);
                 }
             }
         }
@@ -180,7 +180,7 @@ final readonly class AccessRequirementReader
             }
         }
 
-        return [] === $protecting ? AccessRequirements::undeclared() : $this->join($protecting);
+        return [] === $protecting ? AccessRequirements::undeclared($this->defaultCsrfId) : $this->join($protecting);
     }
 
     /**
@@ -197,13 +197,13 @@ final readonly class AccessRequirementReader
 
         foreach ($attributes as $attribute) {
             if (!$attribute->newInstance()->login) {
-                return AccessRequirements::optOut();
+                return AccessRequirements::optOut($this->defaultCsrfId);
             }
 
             $protecting[] = $attribute;
         }
 
-        return [] === $protecting ? AccessRequirements::undeclared() : $this->join($protecting);
+        return [] === $protecting ? AccessRequirements::undeclared($this->defaultCsrfId) : $this->join($protecting);
     }
 
     /**
@@ -264,7 +264,7 @@ final readonly class AccessRequirementReader
             }
         }
 
-        return new AccessRequirements(true, array_values($requirements), AccessSource::Declared);
+        return new AccessRequirements(true, array_values($requirements), AccessSource::Declared, false, $this->defaultCsrfId);
     }
 
     private function identity(CapabilityRequirement $requirement): string

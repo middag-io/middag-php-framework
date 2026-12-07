@@ -18,10 +18,10 @@ use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Persistence\Event\Created;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentBModel;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
 use Middag\Framework\Tests\Persistence\Fixture\GadgetDatabase;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
-use Middag\Framework\Tests\Persistence\Fixture\ProductBModel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +30,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as ComponentDispatcher;
 
 /**
- * FW-016: the kernel sets the Model event dispatcher of the product slot to
+ * FW-016: the kernel sets the Model event dispatcher of the component slot to
  * the container's dispatcher after the compile and before modules boot.
  *
  * @internal
@@ -41,15 +41,15 @@ final class ModelEventDispatcherWiringTest extends TestCase
     protected function setUp(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
-        ProductBModel::resetSlot();
+        ComponentAModel::resetSlot();
+        ComponentBModel::resetSlot();
     }
 
     protected function tearDown(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
-        ProductBModel::resetSlot();
+        ComponentAModel::resetSlot();
+        ComponentBModel::resetSlot();
     }
 
     #[Test]
@@ -94,34 +94,34 @@ final class ModelEventDispatcherWiringTest extends TestCase
     }
 
     #[Test]
-    public function twoProductSlotsKeepTheirOwnDispatcher(): void
+    public function twoComponentSlotsKeepTheirOwnDispatcher(): void
     {
-        $a = new ContainerFactory(modelSlot: ProductAModel::class);
-        $b = new ContainerFactory(modelSlot: ProductBModel::class);
+        $a = new ContainerFactory(modelSlot: ComponentAModel::class);
+        $b = new ContainerFactory(modelSlot: ComponentBModel::class);
         $containerA = $a->build($this->bootstrap());
         $containerB = $b->build($this->bootstrap());
 
-        self::assertSame($containerA->get(EventDispatcherRegistrar::SERVICE_ID), ProductAModel::getEventDispatcher());
-        self::assertSame($containerB->get(EventDispatcherRegistrar::SERVICE_ID), ProductBModel::getEventDispatcher());
-        self::assertNotSame(ProductAModel::getEventDispatcher(), ProductBModel::getEventDispatcher());
+        self::assertSame($containerA->get(EventDispatcherRegistrar::SERVICE_ID), ComponentAModel::getEventDispatcher());
+        self::assertSame($containerB->get(EventDispatcherRegistrar::SERVICE_ID), ComponentBModel::getEventDispatcher());
+        self::assertNotSame(ComponentAModel::getEventDispatcher(), ComponentBModel::getEventDispatcher());
         self::assertNotInstanceOf(EventDispatcherInterface::class, Model::getEventDispatcher());
     }
 
     #[Test]
     public function resetReleasesTheSlotOfItsOwnContainerOnly(): void
     {
-        $factory = new ContainerFactory(modelSlot: ProductAModel::class);
+        $factory = new ContainerFactory(modelSlot: ComponentAModel::class);
         $factory->build($this->bootstrap());
         $factory->reset();
 
-        self::assertNotInstanceOf(EventDispatcherInterface::class, ProductAModel::getEventDispatcher());
+        self::assertNotInstanceOf(EventDispatcherInterface::class, ComponentAModel::getEventDispatcher());
 
         $other = $this->createStub(EventDispatcherInterface::class);
         $factory->build($this->bootstrap());
-        ProductAModel::setEventDispatcher($other);
+        ComponentAModel::setEventDispatcher($other);
         $factory->reset();
 
-        self::assertSame($other, ProductAModel::getEventDispatcher());
+        self::assertSame($other, ComponentAModel::getEventDispatcher());
     }
 
     private function bootstrap(): BootstrapInterface

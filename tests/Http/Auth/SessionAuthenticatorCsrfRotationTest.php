@@ -169,7 +169,7 @@ final class SessionAuthenticatorCsrfRotationTest extends TestCase
 
     /**
      * The real kernel composed through `CsrfServices` over one session, with
-     * actions that call the authenticator the way a product login does.
+     * actions that call the authenticator the way a component login does.
      *
      * @return array{0: HttpKernelInterface|KernelHarness, 1: Session}
      */

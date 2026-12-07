@@ -31,7 +31,7 @@ use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * A module composes on the product's builder (FW-022, Product composition):
+ * A module composes on the component's builder (FW-022, Component composition):
  * its extension loads with no configuration and its compiler pass runs, before
  * the compile and in the same builder; a pass that tags services for a
  * framework consumer pass uses the window 11 to 99.
