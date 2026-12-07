@@ -2332,10 +2332,20 @@ slot.
   plugin's facade base: `build()` binds and `reset()` clears that slot, never
   the default one. With a base, a facade class that reaches the compile on
   another slot, the default one (`HookFacade` without a subclass included) or
-  another plugin's, is refused with a `LogicException` before the compile
-  that names both slots, and a base whose slot is not the base itself (one
-  that inherits another plugin's slot included) is refused too. Null is the
-  default slot, for the standalone runtime only.
+  another plugin's, is refused with a `LogicException` at the compile that
+  names both slots, and a base whose slot is not the base itself (one that
+  inherits another plugin's slot included) is refused too. Null is the
+  default slot, for the standalone runtime only. With a base, `build()` sets
+  the parameter `middag.facade_base`, and `FacadeSwapPass` makes the slot
+  check.
+- `FacadeSwapPass::FACADE_BASE_PARAMETER` (`middag.facade_base`) names the
+  plugin's facade base. When the parameter is set, `FacadeSwapPass` refuses
+  at the compile, with a `LogicException` that names both slots, every
+  facade class given to it whose slot is not that base. The value must be an
+  existing class that extends `AbstractFacade` and whose `facadeSlot()`
+  returns the class itself; any other value is refused at the compile with a
+  `LogicException` that names the parameter. The host that builds its own
+  builder sets the parameter. Without it, no slot is checked.
 - `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true): array`
   binds `HookManager` to `HookManagerInterface` for every host when the id
   is not already bound (FW-007), and omits `HookFacade` when

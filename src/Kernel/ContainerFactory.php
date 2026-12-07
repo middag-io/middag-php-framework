@@ -23,6 +23,7 @@ use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
@@ -277,36 +278,6 @@ final class ContainerFactory
     }
 
     /**
-     * Refuse, in a composition with its own facade base, every facade class
-     * whose slot is not that base: the default slot or another plugin's.
-     *
-     * @param list<class-string> $facades
-     *
-     * @throws LogicException naming the plugin's facade base, the class and the slot of the class
-     */
-    private function refuseForeignSlots(string $facadeBase, array $facades): void
-    {
-        foreach ($facades as $class) {
-            $slot = AbstractFacade::slotOf($class);
-
-            if ($slot === $facadeBase) {
-                continue;
-            }
-
-            throw new LogicException(sprintf(
-                "The plugin with the facade base [%s] has the facade [%s] on %s, not on the plugin's slot [%s]; declare it in the plugin's slot%s.",
-                $facadeBase,
-                $class,
-                $slot === AbstractFacade::class
-                    ? 'the default slot ' . AbstractFacade::class . ', which is for the standalone runtime only'
-                    : 'the slot [' . $slot . ']',
-                $facadeBase,
-                $class === HookFacade::class ? ' with a subclass of ' . HookFacade::class : '',
-            ));
-        }
-    }
-
-    /**
      * The path of the dumped container: one file per environment, debug flag,
      * bootstrap (class and platform), facade base and discovery scope, so a
      * `dev` and a `prod` container, or two bootstraps sharing a cache
@@ -374,7 +345,8 @@ final class ContainerFactory
         $facades = [...$facades, ...FrameworkDefaults::register($container, $facades, $facadeBase === AbstractFacade::class)];
 
         if ($facadeBase !== AbstractFacade::class) {
-            $this->refuseForeignSlots($facadeBase, $facades);
+            // FacadeSwapPass refuses, at the compile, a facade on another slot.
+            $container->setParameter(FacadeSwapPass::FACADE_BASE_PARAMETER, $facadeBase);
         }
 
         KernelPasses::register($container, $facades);
