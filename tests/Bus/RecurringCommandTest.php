@@ -201,9 +201,12 @@ final class RecurringCommandTest extends TestCase
         $sent = $container->get('messenger.transport.async');
         self::assertInstanceOf(InMemoryTransport::class, $sent);
         self::assertCount(1, $sent->getSent());
-        $stamp = $sent->getSent()[0]->last(UserContextStamp::class);
-        self::assertInstanceOf(UserContextStamp::class, $stamp);
-        self::assertNull($stamp->getUserId(), 'the scheduler message arrives received with no stamp, so its redispatch inherits null');
+        // Up to Symfony 8.1 the redispatch handler dispatches the message
+        // again inside the received frame, so it inherits null. From 8.2 the
+        // scheduler yields the message with a RedispatchStamp, and the received
+        // envelope is sent as it is, never stamped. No user either way, and
+        // never the process user.
+        self::assertNull($sent->getSent()[0]->last(UserContextStamp::class)?->getUserId(), 'the scheduler message arrives received with no stamp, so its redispatch runs with no user');
     }
 
     /**

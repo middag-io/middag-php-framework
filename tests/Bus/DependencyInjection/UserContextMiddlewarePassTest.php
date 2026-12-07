@@ -30,6 +30,7 @@ use Middag\Framework\Observability\ProfileCollector;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\BatchItem;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\BatchItemHandler;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\InlineMessage;
+use Middag\Framework\Tests\Bus\Fixture\UserContext\QueueReceiver;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\SentMessage;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\SettableUserContextResolver;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\UserContextHandlers;
@@ -153,14 +154,13 @@ final class UserContextMiddlewarePassTest extends TestCase
     {
         foreach ([false => [2, 2], true => [1, 2]] as $stampEachItem => $expected) {
             $container = $this->container([BatchItemHandler::class]);
-            $inbox = $container->get('messenger.transport.inbox');
-            self::assertInstanceOf(InMemoryTransport::class, $inbox);
-
-            foreach ([1, 2] as $userId) {
-                $inbox->send(new Envelope(new BatchItem($userId, (bool) $stampEachItem), [new UserContextStamp($userId)]));
-            }
+            $inbox = new QueueReceiver(...array_map(
+                static fn (int $userId): Envelope => new Envelope(new BatchItem($userId, (bool) $stampEachItem), [new UserContextStamp($userId)]),
+                [1, 2],
+            ));
 
             BusContainer::drain($container, ['inbox' => $inbox]);
+            self::assertCount(2, $inbox->acked, 'each item is handled once and acknowledged');
 
             $users = array_map(static fn (Envelope $envelope): int|string|null => $envelope->last(UserContextStamp::class)?->getUserId(), $this->transport($container)->getSent());
             self::assertSame($expected, $users, $stampEachItem ? 'stamped per item' : 'the flush runs in the frame of the item that filled the batch: both follow-ups take its user');
