@@ -78,8 +78,8 @@ final class StandaloneEnvironmentTest extends TestCase
         try {
             $this->create($environment, $debug);
             self::fail('The divergence was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertStringContainsString('make them agree', $exception->getMessage());
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            self::assertStringContainsString('make them agree', $invalidArgumentException->getMessage());
         }
 
         // The refused composition leaves no host hint behind.

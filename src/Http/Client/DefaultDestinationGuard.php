@@ -122,7 +122,7 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
         }
 
         foreach ($addresses as $ip) {
-            if (!self::isAllowedProxyAddress($ip)) {
+            if (!$this->isAllowedProxyAddress($ip)) {
                 throw new TransportException(\sprintf('The proxy host "%s" is at a link-local, metadata, multicast or unspecified address and is refused.', $host));
             }
         }
@@ -169,7 +169,7 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
      * with an IPv4 address embedded in an IPv6 one (IPv4-mapped, NAT64)
      * checked as that IPv4 address.
      */
-    private static function isAllowedProxyAddress(string $ip): bool
+    private function isAllowedProxyAddress(string $ip): bool
     {
         $packed = @inet_pton($ip);
 

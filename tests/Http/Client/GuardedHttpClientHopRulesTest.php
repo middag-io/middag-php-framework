@@ -53,9 +53,9 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         try {
             $client->request('GET', $from)->getStatusCode();
             self::fail('The downgrade was followed.');
-        } catch (TransportExceptionInterface $exception) {
-            self::assertStringContainsString('leaves HTTPS for HTTP', $exception->getMessage());
-            self::assertStringContainsString('"https://one.example" to "', $exception->getMessage());
+        } catch (TransportExceptionInterface $transportException) {
+            self::assertStringContainsString('leaves HTTPS for HTTP', $transportException->getMessage());
+            self::assertStringContainsString('"https://one.example" to "', $transportException->getMessage());
         }
 
         self::assertCount(1, $this->reached, 'The HTTP hop was requested.');
@@ -84,8 +84,8 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         try {
             $client->request('GET', 'http://one.example/a')->getStatusCode();
             self::fail('The downgrade was followed.');
-        } catch (TransportExceptionInterface $exception) {
-            self::assertStringContainsString('"https://two.example" to "http://three.example"', $exception->getMessage());
+        } catch (TransportExceptionInterface $transportException) {
+            self::assertStringContainsString('"https://two.example" to "http://three.example"', $transportException->getMessage());
         }
 
         self::assertSame(['http://one.example/a', 'https://two.example/b'], array_column($this->reached, 0));
@@ -99,9 +99,9 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         try {
             $client->request('GET', 'https://one.example/a?key=s3cret')->getStatusCode();
             self::fail('The downgrade was followed.');
-        } catch (TransportExceptionInterface $exception) {
-            self::assertStringNotContainsString('s3cret', $exception->getMessage());
-            self::assertStringNotContainsString('pw', $exception->getMessage());
+        } catch (TransportExceptionInterface $transportException) {
+            self::assertStringNotContainsString('s3cret', $transportException->getMessage());
+            self::assertStringNotContainsString('pw', $transportException->getMessage());
         }
     }
 

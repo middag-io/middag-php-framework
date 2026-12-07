@@ -134,6 +134,7 @@ final class CsrfStatelessHookTest extends TestCase
     {
         $verifier = new StatelessProbeVerifier(true);
         $verifier->useHostSession($this->storage(false));
+
         $request = $this->crossOrigin();
         $request->headers->add($headers);
         $request->server->add($server);
@@ -156,6 +157,7 @@ final class CsrfStatelessHookTest extends TestCase
     {
         $verifier = new StatelessProbeVerifier(true);
         $verifier->useHostSession($this->storage(false));
+
         $request = $this->post();
         $request->headers->set('Origin', 'https://app.example');
         $request->headers->add($headers);
@@ -186,6 +188,7 @@ final class CsrfStatelessHookTest extends TestCase
     {
         $verifier = new StatelessProbeVerifier(true);
         $verifier->useHostSession($this->storage(false));
+
         $request = $this->crossOrigin();
         $request->headers->set('Authorization', 'Bearer basic-looking-token');
 

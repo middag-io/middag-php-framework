@@ -277,7 +277,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             $this->guard->resolveProxy($proxyHost);
         }
 
-        if (null !== $proxyHost && !self::resolvesLocally($options['proxy'])) {
+        if (null !== $proxyHost && !$this->resolvesLocally($options['proxy'])) {
             // The proxy resolves the destination: the URL host was checked above, but there is nothing to pin.
             $options['resolve'] = [];
 
@@ -381,7 +381,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
      * here, so the pin still applies. `socks4a://`, `socks5h://` and HTTP
      * proxies resolve the destination themselves.
      */
-    private static function resolvesLocally(mixed $proxy): bool
+    private function resolvesLocally(mixed $proxy): bool
     {
         if (!\is_string($proxy)) {
             return false;

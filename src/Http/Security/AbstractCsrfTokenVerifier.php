@@ -90,7 +90,7 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
         $stateless = !$this->cookieSessionAuthenticated();
         // HTTP Basic is a credential the browser keeps and sends by itself:
         // with it, the origin check always runs before the hook.
-        $basic = self::carriesBasicCredentials($request);
+        $basic = $this->carriesBasicCredentials($request);
 
         if ($stateless && !$basic && null !== ($answer = $this->statelessRequestIsValid($request, $tokenId))) {
             return $answer;
@@ -174,7 +174,7 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
      * header with the `Basic` scheme (any case, surrounding spaces ignored), or
      * the `PHP_AUTH_USER` the server filled in when it took the header away.
      */
-    private static function carriesBasicCredentials(Request $request): bool
+    private function carriesBasicCredentials(Request $request): bool
     {
         $authorization = $request->headers->get('Authorization');
 

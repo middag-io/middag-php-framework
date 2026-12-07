@@ -23,6 +23,7 @@ use Middag\Framework\Tests\Conformance\Fixture\FixtureHostComponentContext;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -91,6 +92,7 @@ final class ComponentStateTest extends TestCase
     }
 
     #[Test]
+    #[DoesNotPerformAssertions]
     public function aNameWithNoLetterOrDigitIsRefused(): void
     {
         foreach (['/', '--', '...', ''] as $name) {
@@ -98,7 +100,6 @@ final class ComponentStateTest extends TestCase
                 ComponentIdentity::normalize($name);
                 self::fail('"' . $name . '" was accepted.');
             } catch (InvalidArgumentException) {
-                $this->addToAssertionCount(1);
             }
         }
     }
@@ -153,8 +154,9 @@ final class ComponentStateTest extends TestCase
 
         $itemOne = $poolOne->getItem('shared_key');
         $itemOne->set('one');
+
         $poolOne->save($itemOne);
-        self::assertFalse($poolTwo->getItem('shared_key')->isHit(), 'the second component reads the first one\'s entry');
+        self::assertFalse($poolTwo->getItem('shared_key')->isHit(), "the second component reads the first one's entry");
     }
 
     #[Test]
