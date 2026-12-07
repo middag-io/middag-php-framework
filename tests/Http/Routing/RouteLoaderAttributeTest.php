@@ -22,11 +22,16 @@ use Middag\Framework\Tests\Http\Fixture\AttributeRouting\GroupedController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\HostGroupController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\InvokableController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\ListRequirementsController;
+use Middag\Framework\Tests\Http\Fixture\AttributeRouting\MergingGroupController;
 use Middag\Framework\Tests\Http\Fixture\AttributeRouting\RouteArgumentsController;
 use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Routing\Exception\MethodNotAllowedException;
+use Symfony\Component\Routing\Exception\ResourceNotFoundException;
+use Symfony\Component\Routing\Matcher\UrlMatcher;
+use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -198,6 +203,79 @@ final class RouteLoaderAttributeTest extends TestCase
     }
 
     #[Test]
+    public function aClassRouteGivesThePathAndNamePrefixToARouteWithoutAName(): void
+    {
+        $routes = $this->load(MergingGroupController::class);
+
+        $this->assertSame('/shop/items/{id}/{slug}', $routes->get('shop.item')?->getPath());
+        $unnamed = $routes->get('shop.middag_framework_tests_http_fixture_attributerouting_merginggroupcontroller_list');
+        $this->assertNotNull($unnamed, 'an unnamed method route takes the class name prefix before its generated name');
+        $this->assertSame('/shop/list', $unnamed->getPath());
+    }
+
+    #[Test]
+    public function classAndMethodMethodsAreMergedAndAClassOnlyRouteKeepsTheClassMethods(): void
+    {
+        $this->assertSame(['GET', 'POST'], $this->route(MergingGroupController::class, 'shop.item')->getMethods());
+        $this->assertSame(['GET'], $this->unnamedList()->getMethods());
+    }
+
+    #[Test]
+    public function classAndMethodSchemesAreMerged(): void
+    {
+        $this->assertSame(['https', 'http'], $this->route(MergingGroupController::class, 'shop.item')->getSchemes());
+        $this->assertSame(['https'], $this->unnamedList()->getSchemes());
+    }
+
+    #[Test]
+    public function requirementsAreMergedKeyByKeyAndTheMethodWinsForTheSameKey(): void
+    {
+        $this->assertSame(
+            ['id' => '[0-9a-f]+', 'slug' => '[a-z]+'],
+            $this->route(MergingGroupController::class, 'shop.item')->getRequirements(),
+        );
+    }
+
+    #[Test]
+    public function defaultsAreMergedKeyByKeyAndTheMethodWinsForTheSameKey(): void
+    {
+        $item = $this->route(MergingGroupController::class, 'shop.item');
+
+        $this->assertSame('xml', $item->getDefault('format'));
+        $this->assertSame(1, $item->getDefault('page'), 'a class default the method does not set is kept');
+        $this->assertSame([MergingGroupController::class, 'item'], $item->getDefault('_controller'));
+    }
+
+    #[Test]
+    public function optionsAreMergedKeyByKeyAndTheMethodWinsForTheSameKey(): void
+    {
+        $item = $this->route(MergingGroupController::class, 'shop.item');
+
+        $this->assertSame('shop', $item->getOption('group'));
+        $this->assertSame(2, $item->getOption('weight'));
+    }
+
+    #[Test]
+    public function theMergedRouteMatchesOnlyWithTheMergedMethodsAndRequirements(): void
+    {
+        $routes = $this->load(MergingGroupController::class);
+        $matcher = static fn (string $method): UrlMatcher => new UrlMatcher($routes, new RequestContext(method: $method, scheme: 'https'));
+
+        $this->assertSame('shop.item', $matcher('POST')->match('/shop/items/ab12/books')['_route']);
+        $this->assertSame('shop.item', $matcher('GET')->match('/shop/items/ab12/books')['_route']);
+
+        try {
+            $matcher('DELETE')->match('/shop/items/ab12/books');
+            $this->fail('a method neither the class nor the method declares is refused');
+        } catch (MethodNotAllowedException $methodNotAllowedException) {
+            $this->assertSame(['GET', 'POST'], $methodNotAllowedException->getAllowedMethods());
+        }
+
+        $this->expectException(ResourceNotFoundException::class);
+        $matcher('GET')->match('/shop/items/ab12/Books'); // the class requirement on slug still applies
+    }
+
+    #[Test]
     public function anInvokableClassWithAClassRouteTargetsInvoke(): void
     {
         $routes = $this->load(InvokableController::class);
@@ -230,9 +308,6 @@ final class RouteLoaderAttributeTest extends TestCase
         $this->assertNotNull($routes->get('invoke'));
     }
 
-    /**
-     * @param class-string $className
-     */
     #[Test]
     public function aConditionWithoutTheExpressionLanguageFailsWhenTheRouteLoads(): void
     {
@@ -256,6 +331,11 @@ final class RouteLoaderAttributeTest extends TestCase
         $routes = (new AttributeRouteControllerLoader(null, false))->load(GroupedController::class);
 
         $this->assertSame(['api.index', 'api.item'], array_keys($routes->all()));
+    }
+
+    private function unnamedList(): Route
+    {
+        return $this->route(MergingGroupController::class, 'shop.middag_framework_tests_http_fixture_attributerouting_merginggroupcontroller_list');
     }
 
     private function route(string $className, string $name): Route

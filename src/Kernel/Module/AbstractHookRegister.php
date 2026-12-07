@@ -35,7 +35,11 @@ use Middag\Framework\Kernel\Contract\HookRegisterInterface;
  *       }
  *   }
  *
- * @internal
+ * register() calls registerActions() then registerFilters(), each with the
+ * same hook manager; both are empty by default, so a register overrides only
+ * what it needs. A register that needs another order overrides register().
+ *
+ * @api
  */
 abstract class AbstractHookRegister implements HookRegisterInterface
 {
