@@ -67,7 +67,7 @@ The clauses below run in a host adapter, so their tests live in each adapter's r
 
 ## Consumer impact
 
-- **middag-io/wordpress:** its shortcode layer sanitizes handler output with `wp_kses_post()` and skips it for a handler marked `#[TrustedOutput]`. Its own test (planned) registers one marked and one unmarked handler and asserts both outcomes.
-- **middag-io/moodle:** if the adapter offers a text-macro layer, it applies the host's output cleaning by default and skips it for a marked handler, with the same two-handler test (planned). If it offers none, nothing changes.
+- **middag-io/wordpress:** its shortcode layer sanitizes handler output with `wp_kses_post()` and skips it for a handler marked `#[TrustedOutput]`. Its tests register marked and unmarked handlers and assert both outcomes: `ShortcodeSupportTest::aHandlerOutputIsSanitizedWithKsesPost`, `aHandlerMarkedTrustedOutputIsNotSanitized` (a closure and a method) and `aMethodHandlerWithoutTheAttributeIsSanitized`.
+- **middag-io/moodle:** the adapter offers no text-macro layer, so nothing changes. A layer added later applies the host's output cleaning by default and skips it for a marked handler, with the same two-handler test.
 - **Demo:** has no handler that emits trusted markup.
 - **Boilerplates:** show an unmarked handler by default. The marker appears only in a documented example where the handler escapes its own input.
