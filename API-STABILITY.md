@@ -1571,11 +1571,27 @@ and every redirect hop, pins the address it checked, and refuses a connection
 to another address: loopback, private, link-local and metadata addresses are
 refused, as literals, in IPv6-mapped, decimal or octal forms, or by name. The
 one opt-out is `allowPrivateNetwork: true` on that call. A host client uses the
-host's own protection through `DestinationGuardInterface`. Tests:
+host's own protection through `DestinationGuardInterface`. A redirect hop from
+HTTPS to HTTP is refused with a `TransportException`, even to the same host,
+and there is no option to allow it: a client that needs HTTP calls the HTTP URL
+itself. A host written with percent-encoding is checked, pinned and connected
+to in its decoded form. A proxy given as an IP literal passes the guard's proxy
+policy before any request; the default refuses a proxy at a link-local, metadata,
+multicast or unspecified address, and accepts a private or loopback one.
+
+On a redirect to another origin (another scheme, host or port, whatever the
+status), `Authorization` and `Cookie` are dropped, as in Symfony; every other
+header follows to the new destination, as in Symfony and the Fetch standard,
+and a 307 or 308 sends the body again. A secret carried in another header, such
+as `X-Api-Key` or an HMAC signature header, therefore reaches the destination
+the server redirects to. A caller that must not send it there passes
+`max_redirects: 0` and follows the redirect itself, after checking the
+`Location`. Tests:
 `tests/Http/Client/HttpClientSsrfTest` (over real HTTP),
 `tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest`,
 `tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest`,
-`tests/Http/Client/GuardedHttpClientProxyTest` and the kit
+`tests/Http/Client/GuardedHttpClientProxyTest`,
+`tests/Http/Client/GuardedHttpClientHopRulesTest` and the kit
 `tests/Conformance/HttpClientDecoratorDefaultsTest` (FW-023, "HTTP client").
 
 **#15. The resolver, the middleware and the action do not run before login and
