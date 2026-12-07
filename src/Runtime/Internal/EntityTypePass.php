@@ -43,8 +43,10 @@ use Symfony\Component\DependencyInjection\Reference;
  * definition for it, and a class among those that carries both `#[Exclude]`
  * and `#[EntityType]` is registered too. Its reflection is tracked, so the
  * cached container is rebuilt when the class changes. Abstract classes,
- * classes inside a directory discovery excludes, and classes whose
- * `#[When]`/`#[WhenNot]` leave out the current `kernel.environment` stay out.
+ * interfaces, enums and traits, classes inside a directory discovery
+ * excludes, and classes whose `#[When]`/`#[WhenNot]` leave out the current
+ * `kernel.environment` stay out; a class with both `#[When]` and `#[WhenNot]`
+ * fails the compile, as Symfony refuses it on a service.
  * A single file excluded by name still leaves a definition, so `#[Exclude]`
  * with `#[EntityType]` registers it.
  *
@@ -109,7 +111,7 @@ final class EntityTypePass implements CompilerPassInterface
             $class = $definition->getClass() ?? $id;
             $reflection = $container->getReflectionClass($class, false);
 
-            if (!$reflection instanceof ReflectionClass || $reflection->isAbstract() || $reflection->getAttributes(Exclude::class) === []) {
+            if (!$reflection instanceof ReflectionClass || !$this->isModelClass($reflection) || $reflection->getAttributes(Exclude::class) === []) {
                 continue;
             }
 
@@ -148,16 +150,38 @@ final class EntityTypePass implements CompilerPassInterface
     }
 
     /**
+     * Whether the class can be a model: a concrete class, never an interface,
+     * an enum, a trait or an abstract class.
+     *
      * @param ReflectionClass<object> $reflection
+     */
+    private function isModelClass(ReflectionClass $reflection): bool
+    {
+        return !$reflection->isInterface() && !$reflection->isEnum() && !$reflection->isTrait() && !$reflection->isAbstract();
+    }
+
+    /**
+     * Whether the class is active in the composition's `kernel.environment`,
+     * the value discovery reads too: the standalone composition refuses a
+     * process environment that disagrees with it (FW-025).
+     *
+     * @param ReflectionClass<object> $reflection
+     *
+     * @throws LogicException when the class carries both `#[When]` and `#[WhenNot]`, as Symfony refuses on a service
      */
     private function activeIn(ContainerBuilder $container, ReflectionClass $reflection): bool
     {
+        $when = $reflection->getAttributes(When::class);
+
+        if ($when !== [] && $reflection->getAttributes(WhenNot::class) !== []) {
+            throw new LogicException(\sprintf('The "%s" class cannot have both #[When] and #[WhenNot] attributes.', $reflection->getName()));
+        }
+
         if (!$container->hasParameter('kernel.environment')) {
             return true;
         }
 
         $env = $container->getParameter('kernel.environment');
-        $when = $reflection->getAttributes(When::class);
 
         if ($when !== [] && !\in_array($env, array_map(static fn ($a): string => $a->newInstance()->env, $when), true)) {
             return false;
