@@ -917,12 +917,12 @@ final class InertiaResponseTest extends TestCase
             self::assertStringContainsString('"page"', $logicException->getMessage());
         }
 
-        self::assertSame(0, $identityReads, "the guest never read the serving product's shared props");
+        self::assertSame(0, $identityReads, "the guest never read the serving plugin's shared props");
         self::assertArrayHasKey('identity', InertiaManager::getShared());
     }
 
     #[Test]
-    public function anInertiaResponseInARequestOfNoProductThrows(): void
+    public function anInertiaResponseInARequestOfNoPluginThrows(): void
     {
         $kernel = InertiaKernel::build(null, [
             '/page' => static fn (Request $request): InertiaResponse => InertiaFactory::render('Page', [], $request),

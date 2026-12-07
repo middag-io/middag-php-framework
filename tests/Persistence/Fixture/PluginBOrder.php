@@ -15,7 +15,7 @@ namespace Middag\Framework\Tests\Persistence\Fixture;
 /**
  * @internal
  */
-final class ProductAOrder extends ProductAModel
+final class PluginBOrder extends PluginBModel
 {
     protected string $table = 'orders';
 }

@@ -20,8 +20,8 @@ use Middag\Framework\Persistence\Event\Created;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
 use Middag\Framework\Tests\Persistence\Fixture\GadgetDatabase;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
-use Middag\Framework\Tests\Persistence\Fixture\ProductBModel;
+use Middag\Framework\Tests\Persistence\Fixture\PluginAModel;
+use Middag\Framework\Tests\Persistence\Fixture\PluginBModel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +30,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as ComponentDispatcher;
 
 /**
- * FW-016: the kernel sets the Model event dispatcher of the product slot to
+ * FW-016: the kernel sets the Model event dispatcher of the plugin slot to
  * the container's dispatcher after the compile and before modules boot.
  *
  * @internal
@@ -41,15 +41,15 @@ final class ModelEventDispatcherWiringTest extends TestCase
     protected function setUp(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
-        ProductBModel::resetSlot();
+        PluginAModel::resetSlot();
+        PluginBModel::resetSlot();
     }
 
     protected function tearDown(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
-        ProductBModel::resetSlot();
+        PluginAModel::resetSlot();
+        PluginBModel::resetSlot();
     }
 
     #[Test]
@@ -94,34 +94,34 @@ final class ModelEventDispatcherWiringTest extends TestCase
     }
 
     #[Test]
-    public function twoProductSlotsKeepTheirOwnDispatcher(): void
+    public function twoPluginSlotsKeepTheirOwnDispatcher(): void
     {
-        $a = new ContainerFactory(modelSlot: ProductAModel::class);
-        $b = new ContainerFactory(modelSlot: ProductBModel::class);
+        $a = new ContainerFactory(modelSlot: PluginAModel::class);
+        $b = new ContainerFactory(modelSlot: PluginBModel::class);
         $containerA = $a->build($this->bootstrap());
         $containerB = $b->build($this->bootstrap());
 
-        self::assertSame($containerA->get(EventDispatcherRegistrar::SERVICE_ID), ProductAModel::getEventDispatcher());
-        self::assertSame($containerB->get(EventDispatcherRegistrar::SERVICE_ID), ProductBModel::getEventDispatcher());
-        self::assertNotSame(ProductAModel::getEventDispatcher(), ProductBModel::getEventDispatcher());
+        self::assertSame($containerA->get(EventDispatcherRegistrar::SERVICE_ID), PluginAModel::getEventDispatcher());
+        self::assertSame($containerB->get(EventDispatcherRegistrar::SERVICE_ID), PluginBModel::getEventDispatcher());
+        self::assertNotSame(PluginAModel::getEventDispatcher(), PluginBModel::getEventDispatcher());
         self::assertNotInstanceOf(EventDispatcherInterface::class, Model::getEventDispatcher());
     }
 
     #[Test]
     public function resetReleasesTheSlotOfItsOwnContainerOnly(): void
     {
-        $factory = new ContainerFactory(modelSlot: ProductAModel::class);
+        $factory = new ContainerFactory(modelSlot: PluginAModel::class);
         $factory->build($this->bootstrap());
         $factory->reset();
 
-        self::assertNotInstanceOf(EventDispatcherInterface::class, ProductAModel::getEventDispatcher());
+        self::assertNotInstanceOf(EventDispatcherInterface::class, PluginAModel::getEventDispatcher());
 
         $other = $this->createStub(EventDispatcherInterface::class);
         $factory->build($this->bootstrap());
-        ProductAModel::setEventDispatcher($other);
+        PluginAModel::setEventDispatcher($other);
         $factory->reset();
 
-        self::assertSame($other, ProductAModel::getEventDispatcher());
+        self::assertSame($other, PluginAModel::getEventDispatcher());
     }
 
     private function bootstrap(): BootstrapInterface

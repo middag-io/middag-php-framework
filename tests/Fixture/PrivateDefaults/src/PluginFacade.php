@@ -15,13 +15,13 @@ namespace Middag\Framework\Tests\Fixture\PrivateDefaults\src;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
- * A product facade over the private greeting.
+ * A plugin facade over the private greeting.
  *
  * @method static string greet()
  *
  * @internal
  */
-final class ProductFacade extends AbstractFacade
+final class PluginFacade extends AbstractFacade
 {
     public static function getFacadeAccessor(): string
     {

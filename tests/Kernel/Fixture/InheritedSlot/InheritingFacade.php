@@ -12,11 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Kernel\Fixture\InheritedSlot;
 
-use Middag\Framework\Tests\Kernel\Fixture\SlottedProduct\SlottedFacade;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedPlugin\SlottedFacade;
 
 /**
- * A facade base that extends another product's base without declaring its
- * own slot: it inherits that product's slot.
+ * A facade base that extends another plugin's base without declaring its
+ * own slot: it inherits that plugin's slot.
  *
  * @internal
  */

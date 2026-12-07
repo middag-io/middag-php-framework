@@ -77,7 +77,7 @@ final class InertiaRequestListenerTest extends TestCase
         $kernel->handle(Request::create('/page'));
 
         self::assertSame('v-a', $seen['version']);
-        self::assertSame('product-a', $seen['appId']);
+        self::assertSame('plugin-a', $seen['appId']);
         self::assertTrue($seen['bootstrap']);
         self::assertSame('/a/dashboard', $seen['url']);
         self::assertContains('identity', $seen['shared']);
@@ -130,9 +130,9 @@ final class InertiaRequestListenerTest extends TestCase
     }
 
     #[Test]
-    public function aFieldTheProductDoesNotSetIsNotInherited(): void
+    public function aFieldThePluginDoesNotSetIsNotInherited(): void
     {
-        // Another product wrote every field before this one.
+        // Another plugin wrote every field before this one.
         InertiaVersionManager::setVersion('other');
         InertiaFactory::setAppId('other');
         InertiaFactory::setHtmlBootstrap(static fn (): Response => new Response('other'));
@@ -245,7 +245,7 @@ final class InertiaRequestListenerTest extends TestCase
     }
 
     /**
-     * Product A: its configuration and one provider of the shared prop `identity`.
+     * Plugin A: its configuration and one provider of the shared prop `identity`.
      *
      * @param array<string, Closure> $routes
      */
@@ -259,8 +259,8 @@ final class InertiaRequestListenerTest extends TestCase
         return new InertiaConfiguration(
             version: 'v-a',
             urlGenerator: static fn (string $route): string => '/a/' . $route,
-            htmlBootstrap: static fn (array $page): Response => new Response('<div id="product-a"></div>'),
-            appId: 'product-a',
+            htmlBootstrap: static fn (array $page): Response => new Response('<div id="plugin-a"></div>'),
+            appId: 'plugin-a',
         );
     }
 

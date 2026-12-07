@@ -10,19 +10,19 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Fixture\TwoProducts;
+namespace Middag\Framework\Tests\Kernel\Fixture\TwoPlugins;
 
 use Middag\Framework\Kernel\Facade\HookFacade;
 
 /**
- * The hook facade of product B, in the product slot.
+ * The hook facade of plugin A, in the plugin slot.
  *
  * @internal
  */
-final class ProductBHookFacade extends HookFacade
+final class PluginAHookFacade extends HookFacade
 {
     protected static function facadeSlot(): string
     {
-        return ProductBFacade::class;
+        return PluginAFacade::class;
     }
 }

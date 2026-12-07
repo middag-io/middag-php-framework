@@ -16,12 +16,12 @@ use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Contract\CommandInterface;
 
 /**
- * Joins the schedule `product`, which a product provider already owns.
+ * Joins the schedule `plugin`, which a plugin provider already owns.
  *
  * @internal
  */
-#[RecurringCommand(every: 30, schedule: 'product')]
-final class NightlyProductCommand implements CommandInterface
+#[RecurringCommand(every: 30, schedule: 'plugin')]
+final class NightlyPluginCommand implements CommandInterface
 {
     use PayloadlessCommand;
 }

@@ -18,7 +18,7 @@ use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 
 /**
- * A product resolver for the extension tests.
+ * A plugin resolver for the extension tests.
  */
 final class GreeterValueResolver implements ValueResolverInterface
 {

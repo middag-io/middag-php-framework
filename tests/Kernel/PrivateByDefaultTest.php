@@ -32,10 +32,10 @@ use Middag\Framework\Tests\Fixture\PrivateDefaults\src\AnonymousAuthenticator;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\Greeting;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\GreetingInterface;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\PingHandler;
+use Middag\Framework\Tests\Fixture\PrivateDefaults\src\PluginFacade;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ProbeController;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ProbeHooks;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ProbeModule;
-use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ProductFacade;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\StampMiddleware;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -199,7 +199,7 @@ final class PrivateByDefaultTest extends TestCase
     }
 
     #[Test]
-    public function theHookFacadeAndAProductFacadeWorkInTheStandaloneComposition(): void
+    public function theHookFacadeAndAPluginFacadeWorkInTheStandaloneComposition(): void
     {
         $this->container();
         $calls = [];
@@ -211,7 +211,7 @@ final class PrivateByDefaultTest extends TestCase
 
         self::assertTrue(HookFacade::hasAction('private.defaults'));
         self::assertSame(['fired'], $calls);
-        self::assertSame('real', ProductFacade::greet());
+        self::assertSame('real', PluginFacade::greet());
     }
 
     #[Test]
@@ -225,9 +225,9 @@ final class PrivateByDefaultTest extends TestCase
             }
         };
 
-        ProductFacade::swap($fake);
+        PluginFacade::swap($fake);
 
-        self::assertSame('fake', ProductFacade::greet(), 'facade');
+        self::assertSame('fake', PluginFacade::greet(), 'facade');
         self::assertSame($fake, $container->get(GreetingInterface::class), 'access by the accessor id');
         self::assertSame('fake', $this->send($container, '/greet')->getContent(), 'action argument');
     }

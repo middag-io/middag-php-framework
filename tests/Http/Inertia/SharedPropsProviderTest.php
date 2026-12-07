@@ -35,7 +35,7 @@ use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
- * Shared props come only from tagged provider services of the product's own
+ * Shared props come only from tagged provider services of the plugin's own
  * container, through the single writer {@see InertiaRequestListener}.
  *
  * @internal

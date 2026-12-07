@@ -10,16 +10,16 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Fixture\SlottedProduct;
+namespace Middag\Framework\Tests\Kernel\Fixture\TwoPlugins;
 
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
- * The facade base of a product: its own slot.
+ * The facade base of plugin B: its own slot.
  *
  * @internal
  */
-abstract class SlottedFacade extends AbstractFacade
+abstract class PluginBFacade extends AbstractFacade
 {
     protected static function facadeSlot(): string
     {

@@ -21,28 +21,28 @@ use Throwable;
 
 /**
  * The host task base (FW-008, Host contract, part 3), as a Moodle adhoc task
- * or an Action Scheduler action has it: boot the product, run a Worker over a
+ * or an Action Scheduler action has it: boot the plugin, run a Worker over a
  * receiver that yields the task's envelope once, and never rethrow, except
  * what the Worker itself lets through when the retry or failure send fails
  * (the original is then not settled and the host redelivers the task) and a
- * product that cannot boot.
+ * plugin that cannot boot.
  *
  * A failed boot is remembered for the life of the object, so later tasks of
- * the product rethrow it without booting again and the `critical` line goes to
+ * the plugin rethrow it without booting again and the `critical` line goes to
  * the fallback logger once.
  *
  * @internal
  */
 final class HostTask
 {
-    private ?HostProduct $product = null;
+    private ?HostPlugin $plugin = null;
 
     private ?Throwable $bootFailure = null;
 
     private ?SingleEnvelopeReceiver $lastReceiver = null;
 
     /**
-     * @param Closure():HostProduct $boot
+     * @param Closure():HostPlugin $boot
      */
     public function __construct(
         private readonly Closure $boot,
@@ -51,18 +51,18 @@ final class HostTask
 
     public function run(string $taskId, Envelope $envelope): void
     {
-        $product = $this->product($taskId);
+        $plugin = $this->plugin($taskId);
         $receiver = new SingleEnvelopeReceiver($envelope);
         $this->lastReceiver = $receiver;
 
         try {
-            $product->workerFactory()->run(
-                [HostProduct::TRANSPORT => $receiver],
+            $plugin->workerFactory()->run(
+                [HostPlugin::TRANSPORT => $receiver],
                 new WorkerRunOptions(timeLimit: 30, stopWhenIdle: true, sleepMicroseconds: 0),
             );
         } catch (Throwable $throwable) {
             // The retry or failure send failed: the original stays unacknowledged.
-            $product->logger()->critical(sprintf(
+            $plugin->logger()->critical(sprintf(
                 'Task %s: %s failed and could not be sent for retry or to the failure transport (transport message id %s): %s',
                 $taskId,
                 $envelope->getMessage()::class,
@@ -79,21 +79,21 @@ final class HostTask
         return $this->lastReceiver?->settled() ?? false;
     }
 
-    private function product(string $taskId): HostProduct
+    private function plugin(string $taskId): HostPlugin
     {
         if ($this->bootFailure instanceof Throwable) {
             throw $this->bootFailure;
         }
 
-        if ($this->product instanceof HostProduct) {
-            return $this->product;
+        if ($this->plugin instanceof HostPlugin) {
+            return $this->plugin;
         }
 
         try {
-            return $this->product = ($this->boot)();
+            return $this->plugin = ($this->boot)();
         } catch (Throwable $throwable) {
             $this->bootFailure = $throwable;
-            $this->fallbackLogger->critical(sprintf('Task %s: the product cannot boot: %s', $taskId, $throwable::class));
+            $this->fallbackLogger->critical(sprintf('Task %s: the plugin cannot boot: %s', $taskId, $throwable::class));
 
             throw $throwable;
         }

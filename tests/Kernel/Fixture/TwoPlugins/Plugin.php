@@ -10,7 +10,7 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Fixture\TwoProducts;
+namespace Middag\Framework\Tests\Kernel\Fixture\TwoPlugins;
 
 use Closure;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
@@ -30,18 +30,18 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
- * One product booted the way a host adapter boots it: its own container and
+ * One plugin booted the way a host adapter boots it: its own container and
  * kernel, its own facade slot, Model slot and component context, and its own
  * Inertia configuration.
  *
  * @internal
  */
-final readonly class Product
+final readonly class Plugin
 {
     /**
-     * @param class-string<AbstractFacade> $facade     the product facade base (its slot)
-     * @param class-string<AbstractFacade> $hookFacade the product hook facade
-     * @param class-string<Model>          $model      the product Model base
+     * @param class-string<AbstractFacade> $facade     the plugin facade base (its slot)
+     * @param class-string<AbstractFacade> $hookFacade the plugin hook facade
+     * @param class-string<Model>          $model      the plugin Model base
      */
     private function __construct(
         public string $name,
@@ -62,20 +62,20 @@ final readonly class Product
         $kernel = InertiaKernel::build(
             new InertiaConfiguration(
                 version: 'v-' . $name,
-                appId: 'product-' . $name,
+                appId: 'plugin-' . $name,
             ),
             $routes + ['/callback' => static fn (): Response => new Response($name)],
             static function (ContainerBuilder $container) use ($name): void {
-                // Each product shares its own identity through its own provider,
+                // Each plugin shares its own identity through its own provider,
                 // and one prop only it shares, through a second provider.
-                $container->register('product.identity_props', FixedSharedProps::class)
+                $container->register('plugin.identity_props', FixedSharedProps::class)
                     ->setArguments([['identity' => 'user-of-' . $name]])
                     ->setAutoconfigured(true);
-                $container->register('product.own_props', FixedSharedProps::class)
+                $container->register('plugin.own_props', FixedSharedProps::class)
                     ->setArguments([['only-' . $name => $name]])
                     ->setAutoconfigured(true);
                 $container->register(HookManagerInterface::class, HookManager::class)->setPublic(true)->addTag('middag.facade_accessor');
-                $container->register(HostComponentContextInterface::class, ProductContext::class)->setArguments([$name])->setPublic(true);
+                $container->register(HostComponentContextInterface::class, PluginContext::class)->setArguments([$name])->setPublic(true);
 
                 $class = MessengerDefinitions::servicesResetterClass();
 

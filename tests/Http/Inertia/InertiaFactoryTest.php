@@ -40,7 +40,7 @@ final class InertiaFactoryTest extends TestCase
             /** @return array<string, mixed> */
             public function jsonSerialize(): array
             {
-                return ['version' => '2', 'shell' => 'product', 'marker' => 'PAGE'];
+                return ['version' => '2', 'shell' => 'plugin', 'marker' => 'PAGE'];
             }
         };
 
@@ -74,7 +74,7 @@ final class InertiaFactoryTest extends TestCase
         // Default: Inertia's conventional mount id, so a generic host needs no config.
         $this->assertSame('app', InertiaFactory::getAppId());
 
-        // A product composition root overrides it; the generic default shell then
+        // A plugin composition root overrides it; the generic default shell then
         // emits a matching mount div + Inertia v3 page-data <script data-page>.
         InertiaFactory::setAppId('middag-app');
 

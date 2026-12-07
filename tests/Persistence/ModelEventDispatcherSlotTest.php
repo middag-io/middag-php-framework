@@ -14,10 +14,10 @@ namespace Middag\Framework\Tests\Persistence;
 
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Tests\Persistence\Fixture\PluginAModel;
+use Middag\Framework\Tests\Persistence\Fixture\PluginAOrder;
+use Middag\Framework\Tests\Persistence\Fixture\PluginBOrder;
 use Middag\Framework\Tests\Persistence\Fixture\Product;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAModel;
-use Middag\Framework\Tests\Persistence\Fixture\ProductAOrder;
-use Middag\Framework\Tests\Persistence\Fixture\ProductBOrder;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -39,20 +39,20 @@ final class ModelEventDispatcherSlotTest extends TestCase
     protected function setUp(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
+        PluginAModel::resetSlot();
     }
 
     protected function tearDown(): void
     {
         Model::resetSlot();
-        ProductAModel::resetSlot();
+        PluginAModel::resetSlot();
     }
 
     #[Test]
     public function withNoDispatcherTheSlotIsEmpty(): void
     {
         self::assertNull(Model::getEventDispatcher());
-        self::assertNull(ProductAOrder::getEventDispatcher());
+        self::assertNull(PluginAOrder::getEventDispatcher());
     }
 
     #[Test]
@@ -60,44 +60,44 @@ final class ModelEventDispatcherSlotTest extends TestCase
     {
         $dispatcher = new EventDispatcher();
 
-        ProductAModel::setEventDispatcher($dispatcher);
-        self::assertSame($dispatcher, ProductAModel::getEventDispatcher());
-        self::assertSame($dispatcher, ProductAOrder::getEventDispatcher());
-        self::assertNull(ProductBOrder::getEventDispatcher(), 'another slot is untouched');
+        PluginAModel::setEventDispatcher($dispatcher);
+        self::assertSame($dispatcher, PluginAModel::getEventDispatcher());
+        self::assertSame($dispatcher, PluginAOrder::getEventDispatcher());
+        self::assertNull(PluginBOrder::getEventDispatcher(), 'another slot is untouched');
 
-        ProductAModel::unsetEventDispatcher();
-        self::assertNull(ProductAModel::getEventDispatcher());
+        PluginAModel::unsetEventDispatcher();
+        self::assertNull(PluginAModel::getEventDispatcher());
     }
 
     #[Test]
     public function unsetLeavesTheOtherMembersAlone(): void
     {
         $connection = new PdoConnectionAdapter(new PDO('sqlite::memory:'));
-        ProductAModel::setConnection($connection);
-        ProductAModel::setEventDispatcher(new EventDispatcher());
+        PluginAModel::setConnection($connection);
+        PluginAModel::setEventDispatcher(new EventDispatcher());
 
-        ProductAModel::unsetEventDispatcher();
+        PluginAModel::unsetEventDispatcher();
 
-        self::assertSame($connection, (new ProductAOrder())->resolveConnection());
+        self::assertSame($connection, (new PluginAOrder())->resolveConnection());
     }
 
     #[Test]
     public function resetSlotClearsAllSevenMembers(): void
     {
-        ProductAModel::setConnection(new PdoConnectionAdapter(new PDO('sqlite::memory:')));
-        ProductAModel::setCastResolver($this->createStub(ContainerInterface::class));
-        ProductAModel::setEventDispatcher(new EventDispatcher());
+        PluginAModel::setConnection(new PdoConnectionAdapter(new PDO('sqlite::memory:')));
+        PluginAModel::setCastResolver($this->createStub(ContainerInterface::class));
+        PluginAModel::setEventDispatcher(new EventDispatcher());
         $this->set('castInstances', ['X' => new stdClass()]);
         $this->set('globalScopes', ['A' => ['s' => 1]]);
         $this->set('listeners', ['A' => [['creating', 'strlen']]]);
         $this->set('mutedEvents', 1);
 
-        ProductAModel::resetSlot();
+        PluginAModel::resetSlot();
 
-        self::assertNull(ProductAModel::getConnectionResolver());
-        self::assertNull(ProductAModel::getEventDispatcher());
+        self::assertNull(PluginAModel::getConnectionResolver());
+        self::assertNull(PluginAModel::getEventDispatcher());
         foreach (['castResolver' => null, 'castInstances' => [], 'globalScopes' => [], 'listeners' => [], 'mutedEvents' => 0] as $name => $empty) {
-            self::assertSame($empty, (new ReflectionProperty(ProductAModel::class, $name))->getValue(), $name);
+            self::assertSame($empty, (new ReflectionProperty(PluginAModel::class, $name))->getValue(), $name);
         }
     }
 
@@ -107,26 +107,26 @@ final class ModelEventDispatcherSlotTest extends TestCase
         $this->set('castInstances', ['X' => new stdClass()]);
         $container = $this->createStub(ContainerInterface::class);
 
-        ProductAModel::setCastResolver($container);
-        self::assertSame([], (new ReflectionProperty(ProductAModel::class, 'castInstances'))->getValue());
+        PluginAModel::setCastResolver($container);
+        self::assertSame([], (new ReflectionProperty(PluginAModel::class, 'castInstances'))->getValue());
 
         $this->set('castInstances', ['X' => new stdClass()]);
-        ProductAModel::setCastResolver(null);
-        self::assertSame([], (new ReflectionProperty(ProductAModel::class, 'castInstances'))->getValue());
+        PluginAModel::setCastResolver(null);
+        self::assertSame([], (new ReflectionProperty(PluginAModel::class, 'castInstances'))->getValue());
     }
 
     #[Test]
-    public function theDefaultSlotWorksWithoutAProductBase(): void
+    public function theDefaultSlotWorksWithoutAPluginBase(): void
     {
         $dispatcher = new EventDispatcher();
         Model::setEventDispatcher($dispatcher);
 
         self::assertSame($dispatcher, Product::getEventDispatcher());
-        self::assertNull(ProductAOrder::getEventDispatcher());
+        self::assertNull(PluginAOrder::getEventDispatcher());
     }
 
     private function set(string $name, mixed $value): void
     {
-        (new ReflectionProperty(ProductAModel::class, $name))->setValue(null, $value);
+        (new ReflectionProperty(PluginAModel::class, $name))->setValue(null, $value);
     }
 }

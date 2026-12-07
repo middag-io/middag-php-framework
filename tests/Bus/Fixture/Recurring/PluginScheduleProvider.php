@@ -19,12 +19,12 @@ use Symfony\Component\Scheduler\Schedule;
 use Symfony\Component\Scheduler\ScheduleProviderInterface;
 
 /**
- * A product's own provider for the schedule `product`.
+ * A plugin's own provider for the schedule `plugin`.
  *
  * @internal
  */
-#[AsSchedule('product')]
-final class ProductScheduleProvider implements ScheduleProviderInterface
+#[AsSchedule('plugin')]
+final class PluginScheduleProvider implements ScheduleProviderInterface
 {
     public function getSchedule(): Schedule
     {

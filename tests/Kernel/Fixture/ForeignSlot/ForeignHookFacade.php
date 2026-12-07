@@ -13,10 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Kernel\Fixture\ForeignSlot;
 
 use Middag\Framework\Kernel\Facade\HookFacade;
-use Middag\Framework\Tests\Kernel\Fixture\TwoProducts\ProductAFacade;
+use Middag\Framework\Tests\Kernel\Fixture\TwoPlugins\PluginAFacade;
 
 /**
- * A hook facade on the slot of another product.
+ * A hook facade on the slot of another plugin.
  *
  * @internal
  */
@@ -24,6 +24,6 @@ final class ForeignHookFacade extends HookFacade
 {
     protected static function facadeSlot(): string
     {
-        return ProductAFacade::class;
+        return PluginAFacade::class;
     }
 }

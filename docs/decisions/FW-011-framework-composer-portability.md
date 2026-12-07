@@ -75,7 +75,7 @@ Difference between 7.4 and 8.1: the floor is the same (`^2.5|^3`). Symfony 8.x n
 | Zero violations, no allowlist | `composer check:portability` in CI (`composer check`) | coded |
 | `@api` is exactly what `API-STABILITY.md` lists, so the surface a component relies on is the one the framework promises | tests/Tooling/ApiStabilityListTest | coded |
 | Constraints sit at the real floor: `symfony/deprecation-contracts` accepts `^2.5` while `src/` never calls `trigger_deprecation()` | tests/Tooling/ComposerConstraintFloorTest | coded |
-| Every plugin on a site checks its library versions against the metadata of every registered vendor directory, in either boot order (FW-016) | `tests/Kernel/Version/LibraryVersionGuardTest` (`aProductThatBootedFirstStillReportsTheMix`, `aProductThatBootedSecondReportsTheMix`) | coded |
+| Every plugin on a site checks its library versions against the metadata of every registered vendor directory, in either boot order (FW-016) | `tests/Kernel/Version/LibraryVersionGuardTest` (`aPluginThatBootedFirstStillReportsTheMix`, `aPluginThatBootedSecondReportsTheMix`) | coded |
 
 ## Consumer impact
 

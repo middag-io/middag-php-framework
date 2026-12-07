@@ -28,14 +28,14 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 
 /**
- * The product a host task boots, built the way an adapter does it (FW-008, Host
+ * The plugin a host task boots, built the way an adapter does it (FW-008, Host
  * contract): the messenger definitions, the host queue registered as
  * `messenger.transport.host` before the configuration so the configurator keeps
  * it, a failure transport, the handler, the worker factory, the shared passes.
  *
  * @internal
  */
-final readonly class HostProduct
+final readonly class HostPlugin
 {
     public const string TRANSPORT = 'host';
 

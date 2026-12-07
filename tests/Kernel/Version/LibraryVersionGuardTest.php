@@ -140,7 +140,7 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     #[Test]
-    public function aProductThatBootedFirstStillReportsTheMix(): void
+    public function aPluginThatBootedFirstStillReportsTheMix(): void
     {
         $a = $this->vendor('a', ['middag-io/framework' => $this->pkg('2.1.0.0')]);
         $b = $this->vendor('b', ['middag-io/framework' => $this->pkg('2.0.0.0')], 'acme/b');
@@ -151,7 +151,7 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     #[Test]
-    public function aProductThatBootedSecondReportsTheMix(): void
+    public function aPluginThatBootedSecondReportsTheMix(): void
     {
         $a = $this->vendor('a', ['middag-io/framework' => $this->pkg('2.1.0.0')], 'acme/a');
         $b = $this->vendor('b', ['middag-io/framework' => $this->pkg('2.0.0.0')]);
@@ -193,7 +193,7 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     #[Test]
-    public function theOtherProductNeedNotCallTheGuard(): void
+    public function theOtherPluginNeedNotCallTheGuard(): void
     {
         $this->mixedPair();
         $guard = $this->guard();
@@ -332,7 +332,7 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     #[Test]
-    public function theLowerProductReportsAnErrorToo(): void
+    public function theLowerComponentReportsAnErrorToo(): void
     {
         $this->mixedPair();
 
@@ -462,7 +462,7 @@ final class LibraryVersionGuardTest extends TestCase
     }
 
     #[Test]
-    public function aProductWithoutItsOwnSetIsUnverifiable(): void
+    public function aPluginWithoutItsOwnSetIsUnverifiable(): void
     {
         $own = $this->root . '/own/vendor';
         mkdir($own, 0o777, true);

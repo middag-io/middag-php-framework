@@ -150,9 +150,9 @@ final class SessionCookieOptionsTest extends TestCase
         ini_set('session.cookie_httponly', '0');
         ini_set('session.cookie_secure', '0');
 
-        $this->create(true, new SessionCookieOptions(name: 'PRODUCTSESS', lifetime: 3600, path: '/app', domain: 'example.test', secure: true, sameSite: 'strict'));
+        $this->create(true, new SessionCookieOptions(name: 'PLUGINSESS', lifetime: 3600, path: '/app', domain: 'example.test', secure: true, sameSite: 'strict'));
 
-        self::assertSame('PRODUCTSESS', \ini_get('session.name'));
+        self::assertSame('PLUGINSESS', \ini_get('session.name'));
         self::assertSame('3600', \ini_get('session.cookie_lifetime'));
         self::assertSame('/app', \ini_get('session.cookie_path'));
         self::assertSame('example.test', \ini_get('session.cookie_domain'));

@@ -132,10 +132,10 @@ final class DoctrineTransportFactoryTest extends TestCase
     {
         $dbal = $this->connection();
 
-        $this->transport('doctrine://default?table_name=product_queue')->send(new Envelope(new RecordCommand('x')));
+        $this->transport('doctrine://default?table_name=plugin_queue')->send(new Envelope(new RecordCommand('x')));
 
         $tables = $this->tables($dbal);
-        self::assertContains('product_queue', $tables);
+        self::assertContains('plugin_queue', $tables);
         self::assertNotContains(DoctrineTransportFactory::DEFAULT_TABLE, $tables);
     }
 

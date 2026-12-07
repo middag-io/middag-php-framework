@@ -25,9 +25,9 @@ use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * The bag storage keys of the session (FW-021): a host, where the products
+ * The bag storage keys of the session (FW-021): a host, where the plugins
  * share the user's session, builds the attribute and flash bags with keys of
- * the product, so one product never consumes another's flash, flashed errors or
+ * the plugin, so one plugin never consumes another's flash, flashed errors or
  * target path; the standalone keeps Symfony's keys.
  *
  * @internal
@@ -36,7 +36,7 @@ use Symfony\Component\Routing\RouteCollection;
 final class SessionBagKeysTest extends TestCase
 {
     #[Test]
-    public function aHostSessionUsesTheProductBagKeys(): void
+    public function aHostSessionUsesThePluginBagKeys(): void
     {
         $storage = new ArrayHostSessionStorage(save: true);
         $session = $this->session(SessionTarget::Host, [
