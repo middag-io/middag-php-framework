@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.0-rc.20](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.19...v2.0.0-rc.20) (2026-12-07)
+
+
+### Features
+
+* name the XSRF cookie through the session cookie options ([41eb2a4](https://github.com/middag-io/middag-php-framework/commit/41eb2a430427a3b03ffd23c5d087a5659b328c51))
+
+
+### Bug Fixes
+
+* **deps:** resolve stable dependencies unless a constraint asks for a pre-release ([f54cd52](https://github.com/middag-io/middag-php-framework/commit/f54cd52d754518981f59446b92b45a51f3625f02))
+
 ## [2.0.0-rc.19](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.18...v2.0.0-rc.19) (2026-12-07)
 
 
