@@ -191,7 +191,7 @@ Security headers run at -200: after Symfony's `ErrorListener::removeCspHeader` (
 final readonly class SessionCookieOptions
 {
     public function __construct(
-        public string $name = 'MIDDAGSESSID',
+        public ?string $name = null,   // null: '<application id>_session'
         public int $lifetime = 0,
         public string $path = '/',
         public ?string $domain = null,

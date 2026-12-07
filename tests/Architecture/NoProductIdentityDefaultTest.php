@@ -26,8 +26,8 @@ use SplFileInfo;
  * (the problem type prefix and the `middag:*` console namespace).
  *
  * The literals in {@see self::PENDING} are not on the list and are not
- * accepted: FW-015 records them as open. The product state names are the
- * first mandatory item of the next release candidate.
+ * accepted: FW-015 records them as open, or as the fallback of a container
+ * that knows no component identity.
  *
  * @internal
  */
@@ -54,10 +54,9 @@ final class NoProductIdentityDefaultTest extends TestCase
      * @var array<string, list<string>>
      */
     private const array PENDING = [
-        // Product state: derive from the product identity (next release candidate).
-        'Runtime/SessionCookieOptions.php' => ['MIDDAGSESSID'],
+        // The value of last resort of a container that knows no component identity (FW-015, Component state).
         'Http/Attribute/Csrf.php' => ['middag'],
-        'Cache/CacheBindings.php' => ['middag', '/middag-cache'],
+        'Cache/CacheBindings.php' => ['middag'],
         // Framework-named literals not decided on 2026-12-06 (FW-015, Open).
         'Runtime/StandaloneApp.php' => ['middag'],
         'Kernel/ContainerFactory.php' => ['MiddagContainer'],
@@ -111,7 +110,7 @@ final class NoProductIdentityDefaultTest extends TestCase
             }
         }
 
-        self::markTestIncomplete('Open in FW-015: the session cookie, the default CSRF token id and the cache namespace derive from the product identity in the next release candidate; the other pending literals keep their values until a later FW-015 decision.');
+        self::markTestIncomplete('Open in FW-015: the framework-named literals keep their values until a later FW-015 decision; the fallback of a container without component identity stays.');
     }
 
     /**

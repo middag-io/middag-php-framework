@@ -109,7 +109,7 @@ final readonly class AccessRequirements
         public array $requirements,               // list<CapabilityRequirement>, with declaration scopes
         public AccessSource $source,              // Declared | OptOut | Undeclared
         public bool $csrfExempt = false,          // from #[Csrf(disabled: true)] (FW-021)
-        public string $csrfTokenId = 'middag',    // from #[Csrf(id: ...)] (FW-021)
+        public string $csrfTokenId = Csrf::DEFAULT_ID,    // from #[Csrf(id: ...)], else the component's default id (FW-021)
     ) {}
 }
 ```

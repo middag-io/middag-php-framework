@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Cache;
 
 use InvalidArgumentException;
+use Middag\Framework\Kernel\ComponentIdentity;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Psr\SimpleCache\CacheInterface as Psr16CacheInterface;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -20,6 +22,7 @@ use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Cache\Adapter\ProxyAdapter;
 use Symfony\Component\Cache\Psr16Cache;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Contracts\Cache\CacheInterface as CacheContract;
@@ -35,8 +38,10 @@ use function sys_get_temp_dir;
  * ({@see CacheContract}, with stampede protection).
  *
  * A host or component binds its own `cache.app` before {@see self::register()};
- * the framework only fills what is missing. The standalone default is a
- * {@see FilesystemAdapter} that survives across requests; the `test`
+ * the framework only fills what is missing. The default is a
+ * {@see FilesystemAdapter} that survives across requests, whose namespace and
+ * fallback directory carry the component's id (FW-015, Component state): the
+ * host component name, or the application id of the standalone composition; the `test`
  * environment binds {@see ArrayAdapter} so tests never write to disk. The
  * in-memory adapter is never the dev or prod default.
  *
@@ -50,11 +55,11 @@ final class CacheBindings
     /** Service id of the {@see ProxyAdapter} wrapped around a pool without Contracts support. */
     public const string PROXY_SERVICE_ID = 'cache.app.contracts';
 
-    /** Default namespace of the standalone adapter; an application overrides it by binding `cache.app`. */
-    public const string DEFAULT_NAMESPACE = 'middag';
-
     /** The environment that binds the in-memory adapter. */
     public const string TEST_ENVIRONMENT = 'test';
+
+    /** The namespace of last resort, for a container that knows no component identity. */
+    private const string FALLBACK_ID = 'middag';
 
     /**
      * Register `cache.app` (when the host did not), the AdapterInterface and
@@ -66,7 +71,7 @@ final class CacheBindings
     public static function register(ContainerBuilder $container, ?string $cacheDirectory = null, string $environment = 'prod'): void
     {
         if (!$container->has(self::SERVICE_ID)) {
-            $container->setDefinition(self::SERVICE_ID, self::defaultPool($cacheDirectory, $environment));
+            $container->setDefinition(self::SERVICE_ID, self::componentPool($container, $cacheDirectory, $environment));
         }
 
         if (!$container->has(AdapterInterface::class)) {
@@ -84,11 +89,11 @@ final class CacheBindings
     }
 
     /**
-     * The standalone default pool: a filesystem adapter, or an array adapter in
-     * the `test` environment. The standalone composition passes its own
-     * directory and a namespace seeded by the project directory.
+     * A filesystem pool in `$namespace`, or an array adapter in the `test`
+     * environment. The standalone composition passes its own directory and a
+     * namespace that starts with the application id.
      */
-    public static function defaultPool(?string $cacheDirectory, string $environment = 'prod', string $namespace = self::DEFAULT_NAMESPACE): Definition
+    public static function defaultPool(?string $cacheDirectory, string $environment, string $namespace): Definition
     {
         if (self::TEST_ENVIRONMENT === $environment) {
             return new Definition(ArrayAdapter::class);
@@ -100,12 +105,13 @@ final class CacheBindings
     }
 
     /**
-     * The directory of the standalone pool.
+     * The directory of the pool: `<dir>/pools/app`, or without a cache
+     * directory `<temp>/<component id>-cache` (`middag-cache` without an id).
      */
-    public static function poolDirectory(?string $cacheDirectory): string
+    public static function poolDirectory(?string $cacheDirectory, ?string $componentId = null): string
     {
         if (null === $cacheDirectory || '' === $cacheDirectory) {
-            return sys_get_temp_dir() . '/middag-cache';
+            return sys_get_temp_dir() . '/' . ($componentId ?? self::FALLBACK_ID) . '-cache';
         }
 
         return rtrim($cacheDirectory, '/\\') . '/pools/app';
@@ -119,13 +125,42 @@ final class CacheBindings
      *
      * @throws InvalidArgumentException when the directory is empty
      */
-    public static function createFilesystemAdapter(string $directory, string $namespace = self::DEFAULT_NAMESPACE, int $defaultLifetime = 0): FilesystemAdapter
+    public static function createFilesystemAdapter(string $directory, string $namespace, int $defaultLifetime = 0): FilesystemAdapter
     {
         if ('' === $directory) {
             throw new InvalidArgumentException('The cache directory is empty; the framework does not fall back to an in-memory cache.');
         }
 
         return new FilesystemAdapter($namespace, $defaultLifetime, $directory);
+    }
+
+    /**
+     * The default pool of a container that binds none: its namespace and its
+     * fallback directory carry the component's id, read when the pool is
+     * built.
+     *
+     * @internal the factory of the default pool
+     */
+    public static function createComponentFilesystemAdapter(?string $cacheDirectory, ?HostComponentContextInterface $component, ?string $applicationId): FilesystemAdapter
+    {
+        $id = ComponentIdentity::resolve($component, $applicationId);
+
+        return self::createFilesystemAdapter(self::poolDirectory($cacheDirectory, $id), $id ?? self::FALLBACK_ID);
+    }
+
+    private static function componentPool(ContainerBuilder $container, ?string $cacheDirectory, string $environment): Definition
+    {
+        if (self::TEST_ENVIRONMENT === $environment) {
+            return new Definition(ArrayAdapter::class);
+        }
+
+        return (new Definition(FilesystemAdapter::class))
+            ->setFactory([self::class, 'createComponentFilesystemAdapter'])
+            ->setArguments([
+                $cacheDirectory,
+                $container->has(HostComponentContextInterface::class) ? new Reference(HostComponentContextInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE) : null,
+                $container->hasParameter(ComponentIdentity::PARAMETER) ? '%' . ComponentIdentity::PARAMETER . '%' : null,
+            ]);
     }
 
     /**

@@ -23,6 +23,7 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
@@ -155,6 +156,8 @@ final class StandaloneApp
         self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
         self::checkCookie($debug, $cookie);
         self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
+        $applicationId = self::applicationId($projectDir);
+        $cookie = self::cookie($cookie, $applicationId);
 
         $moduleLoader = new ModuleLoader($modules);
         $moduleLoader->load();
@@ -174,6 +177,7 @@ final class StandaloneApp
             CsrfServices::COOKIE_SECURE_PARAMETER => $cookie->secure,
             // A literal % in the path is escaped, so the container reads it as written.
             StandaloneBootstrap::STORAGE_DIRECTORY_PARAMETER => str_replace('%', '%%', $storageDirectory),
+            ComponentIdentity::PARAMETER => $applicationId,
         ];
 
         $bootstrap = new StandaloneBootstrap(
@@ -330,6 +334,40 @@ final class StandaloneApp
         }
 
         return $real;
+    }
+
+    /**
+     * The application id: the `name` of the project's `composer.json`,
+     * normalized by {@see ComponentIdentity::normalize()} (FW-015, Component
+     * state). It names the session cookie, the cache pools and the default
+     * CSRF token id.
+     *
+     * @throws InvalidArgumentException when the file or its `name` is missing, or the name leaves no id
+     */
+    private static function applicationId(string $projectDir): string
+    {
+        $file = $projectDir . '/composer.json';
+        $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $name = \is_array($data) ? ($data['name'] ?? null) : null;
+
+        if (!\is_string($name) || '' === trim($name)) {
+            throw new InvalidArgumentException(sprintf('The "composer.json" of the "projectDir" option "%s" has no "name": the application id comes from it.', $projectDir));
+        }
+
+        return ComponentIdentity::normalize($name);
+    }
+
+    /**
+     * The cookie options with the name derived from the application id when
+     * none was given.
+     */
+    private static function cookie(SessionCookieOptions $cookie, string $applicationId): SessionCookieOptions
+    {
+        if (null !== $cookie->name) {
+            return $cookie;
+        }
+
+        return new SessionCookieOptions($applicationId . '_session', $cookie->lifetime, $cookie->path, $cookie->domain, $cookie->secure, $cookie->sameSite);
     }
 
     /**
@@ -561,7 +599,7 @@ final class StandaloneApp
             return;
         }
 
-        ini_set('session.name', $cookie->name);
+        ini_set('session.name', (string) $cookie->name);
         ini_set('session.cookie_lifetime', (string) $cookie->lifetime);
         ini_set('session.cookie_path', $cookie->path);
         ini_set('session.cookie_domain', $cookie->domain ?? '');

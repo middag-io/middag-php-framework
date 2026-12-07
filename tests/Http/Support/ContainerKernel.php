@@ -18,6 +18,8 @@ use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\Psr15\Psr15RequestHandler;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Tests\Conformance\Fixture\FixtureHostComponentContext;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -67,6 +69,7 @@ final readonly class ContainerKernel
         array $instances = [],
         ?ContainerBuilder $container = null,
         bool $accessBootCheck = true,
+        bool $withComponent = true,
     ): self {
         $routes ??= new RouteCollection();
         $context = new RequestContext();
@@ -88,6 +91,12 @@ final readonly class ContainerKernel
                 $definition->addTag('container.service_subscriber')
                     ->addMethodCall('setContainer', [new Reference(ContainerInterface::class)]);
             }
+        }
+
+        // A real composition knows its component (FW-015, Component state).
+        if ($withComponent && !$container->has(HostComponentContextInterface::class)) {
+            $container->register(HostComponentContextInterface::class, FixtureHostComponentContext::class)
+                ->setArguments(['local_kernel_test', '1', \dirname(__DIR__, 3)]);
         }
 
         foreach ($services as $service) {

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Runtime;
 
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\RateLimitPolicy;
@@ -72,6 +73,7 @@ final class StandaloneCacheSeedTest extends TestCase
                 StandaloneBootstrap::PREFIX . 'cookie' => (new SessionCookieOptions())->toArray(),
                 StandaloneBootstrap::PREFIX . 'security_headers' => (new SecurityHeaders())->toArray(),
                 StandaloneBootstrap::PREFIX . 'rate_limit' => (new RateLimitPolicy())->toArray(),
+                ComponentIdentity::PARAMETER => 'example_app',
             ],
             [],
             null,

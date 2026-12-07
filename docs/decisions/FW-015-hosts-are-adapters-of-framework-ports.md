@@ -118,10 +118,12 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 | Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | coded |
 | Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | coded |
 | A string literal of `src/` names the framework only through the closed list; the open items below are listed by file and fail the test when they change | `tests/Architecture/NoProductIdentityDefaultTest` | coded |
+| The component id is the host component name, then the application id, normalized to `[a-z0-9_]`; two components in one process get their own default CSRF token id and cache pool namespace in one cache directory; a container without a component falls back to `middag` and reports it once | `tests/Kernel/ComponentStateTest` | coded |
+| The standalone application id comes from the `composer.json` name, names the session cookie unless one is given, prefixes the cache pools and is the default CSRF token id; a project without a name is refused | `tests/Runtime/StandaloneIdentityTest` | coded |
 
 **Open.** The scan of the string literals of `src/` still finds framework-named literals outside the closed list. The decision of 2026-12-06 kept the error type prefix `urn:middag:error:` and the console command prefix `middag:` on the closed list and settled the component state below; the rest stay as they are until a later decision:
 
-- **Component state, first mandatory item of the next release candidate.** The session cookie `MIDDAGSESSID`, the default CSRF token id `middag` (`Csrf::DEFAULT_ID`) and the cache namespace `middag` (with the pool directory `middag-cache`) must derive from the plugin identity (component name or app name), overridable by the option, with a test that two plugins in one process do not collide. They are wire or storage values a host and a client already read, so the change is not small and does not land in this release candidate.
+- **Component state, settled.** The defaults that two components must not share derive from the component's id (`Middag\Framework\Kernel\ComponentIdentity`): the host component name from `HostComponentContextInterface`, or in the standalone composition the application id from the `name` of the project's `composer.json` (`create()` refuses a project without one), normalized to lower case with every character outside `[a-z0-9_]` replaced by `_`. The standalone session cookie is `<id>_session` unless `SessionCookieOptions::$name` is given; the default CSRF token id is the id (FW-021); the default cache pool's namespace and fallback directory carry it (FW-023). `middag` remains only as the value of last resort of a container that knows no component, reported once per process. The `XSRF-TOKEN` cookie name stays: it is the name the axios and Angular clients read.
 - **Framework wire and internal defaults, not decided on 2026-12-06.** The console application name `middag`, the dumped container class `MiddagContainer`, the package prefix `middag-io/` of the version guard, the framework namespace prefix of the reserved listener priority pass, the rate limiter id `middag_http_`, the target path session key `_middag.target_path` and the conformance kit table `middag_kit_items`. They keep their current values; renaming each or adding it to the closed list waits on a later decision of this ADR.
 
 ## Consumer impact
@@ -129,13 +131,16 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 - **middag-io/moodle:**
   - implements the class A ports it has a host answer for, and the host ports of class B, through the Symfony contracts where the table above names one (mail transport, translator, cache adapter, HTTP decorator, session storage);
   - injects plugin identity through `HostComponentContextInterface`, one per plugin, and never reads `HostContext`; a `lib.php` callback takes it from its plugin's kernel;
-  - sets no plugin name in any default.
+  - sets no plugin name in any default;
+  - behaviour change: a route without a CSRF token id checks the plugin's component name as its id; with the sesskey, which ignores the id, nothing else changes.
 - **middag-io/wordpress:**
   - the same, with one `HostComponentContextInterface` per plugin, never the process-wide slot;
-  - its adapter defaults carry no plugin prefix.
+  - its adapter defaults carry no plugin prefix;
+  - behaviour change: a route without a CSRF token id checks a nonce whose action is the plugin's own id, no longer `middag`, so a nonce issued before the upgrade for the old action stops validating once.
 - **Demo:**
   - `domain/` depends on ports and Symfony contracts only;
-  - each target binds its own adapter, and the standalone target binds none.
+  - each target binds its own adapter, and the standalone target binds none;
+  - behaviour change: the standalone session cookie is `<application id>_session` instead of `MIDDAGSESSID`, so the sessions open at the upgrade are lost once, and a token issued for the old default CSRF id `middag` stops validating.
 - **Boilerplates:**
   - bind identity from the plugin's own constants in the composition root;
   - a default that names the plugin is the plugin's to set, in its own code.

@@ -224,7 +224,7 @@ abstract class AccessInvariantConformanceTestCase extends UnknownCapabilityDenie
         ValueResolverInterface $resolver,
     ): HttpKernelInterface {
         $dispatcher = new EventDispatcher();
-        $dispatcher->addListener(KernelEvents::CONTROLLER, new RouteAccessListener($gate, new AccessRequirementReader(), $this->authenticator()), 128);
+        $dispatcher->addListener(KernelEvents::CONTROLLER, new RouteAccessListener($gate, new AccessRequirementReader(applicationId: 'conformance_kit'), $this->authenticator()), 128);
         $dispatcher->addListener(KernelEvents::CONTROLLER, $middleware, 64);
 
         return new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver(null, [$resolver]));

@@ -35,11 +35,11 @@ use PHPUnit\Framework\TestCase;
 final class CsrfTest extends TestCase
 {
     #[Test]
-    public function theDefaultsAreTheDefaultIdAndNoOptOut(): void
+    public function theDefaultsAreTheComponentIdAndNoOptOut(): void
     {
         $csrf = new Csrf();
 
-        self::assertSame('middag', $csrf->id);
+        self::assertNull($csrf->id, 'no id means the component default id');
         self::assertFalse($csrf->disabled);
     }
 

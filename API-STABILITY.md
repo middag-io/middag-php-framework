@@ -1018,7 +1018,7 @@ StandaloneApp::create(
 | `authenticator` | required | An `AuthenticatorInterface` instance; the class-string of a concrete one (`SessionAuthenticator::class`), registered as a private, autowired service with the composition's session and CSRF token storage; or `NoAuthenticator::None`. Any other string fails. |
 | `accessDefault` | required | `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`; any other pair fails. |
 | `environment` | `dev` with debug, else `prod` | `dev`, `test`, `prod` or an alias; an unknown value fails, and so does a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment. |
-| `cookie` | `new SessionCookieOptions()` | Session cookie name, lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
+| `cookie` | `new SessionCookieOptions()` | Session cookie name (null, the default, is `<application id>_session`), lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
 | `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
 | `trustedProxies`, `trustedHeaders` | none, Symfony's header set | IPs, CIDR ranges or `PRIVATE_SUBNETS`; `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` and `::/0` fail. |
 | `trustedHosts` | none | Host regexes; required when `debug` is false. |
@@ -1248,7 +1248,7 @@ form.
 
 - `CorsListener`: `GLOBAL_POLICY_ID` and an optional fifth argument
   `?Cors $global = null`.
-- `CacheBindings::defaultPool(?string $cacheDirectory, string $environment = 'prod', string $namespace = self::DEFAULT_NAMESPACE)`.
+- `CacheBindings::defaultPool(?string $cacheDirectory, string $environment, string $namespace)`.
 - `DefaultExceptionRenderer::__construct(?bool $debug = null, ?ValidationErrorSerializer $serializer = null, ?ViolationKeyMap $keyMap = null)`.
 - `AbstractFacade::slotOf()`, `ContainerFactory::build(..., ?string $facadeBase = null)`
   and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true)`.

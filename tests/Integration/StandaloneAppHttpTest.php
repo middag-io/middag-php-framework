@@ -57,7 +57,7 @@ final class StandaloneAppHttpTest extends TestCase
         self::assertSame('csrf_token_mismatch', json_decode($post['body'], true, 512, \JSON_THROW_ON_ERROR)['error']);
 
         $session = $this->request('secure', 'GET', '/session');
-        $cookie = $this->cookie($session, 'MIDDAGSESSID');
+        $cookie = $this->cookie($session, 'example_app_session');
         self::assertNotNull($cookie, 'the session cookie is sent');
         self::assertMatchesRegularExpression('/;\s*HttpOnly/i', $cookie);
         self::assertMatchesRegularExpression('/;\s*SameSite=lax/i', $cookie);
@@ -130,7 +130,7 @@ final class StandaloneAppHttpTest extends TestCase
     {
         $response = $this->request('samesite-none', 'GET', '/session', ['X-Forwarded-Proto: https']);
 
-        $session = $this->cookie($response, 'MIDDAGSESSID');
+        $session = $this->cookie($response, 'example_app_session');
         self::assertNotNull($session, 'the session cookie is sent');
         self::assertMatchesRegularExpression('/;\s*SameSite=none/i', $session);
         self::assertMatchesRegularExpression('/;\s*secure/i', $session);
@@ -146,7 +146,7 @@ final class StandaloneAppHttpTest extends TestCase
     {
         $response = $this->request('strict-cookie', 'GET', '/session');
 
-        $session = $this->cookie($response, 'MIDDAGSESSID');
+        $session = $this->cookie($response, 'example_app_session');
         self::assertNotNull($session, 'the session cookie is sent');
         self::assertMatchesRegularExpression('/;\s*domain=example\.test/i', $session);
         self::assertMatchesRegularExpression('/;\s*secure/i', $session, 'secure: true forces Secure on plain http');

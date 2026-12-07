@@ -46,11 +46,11 @@ final class CacheAdapterDefaultsTest extends CacheAdapterConformanceTestCase
     {
         $this->directory ??= sys_get_temp_dir() . '/middag-cache-conformance-' . uniqid('', true);
 
-        return CacheBindings::createFilesystemAdapter(CacheBindings::poolDirectory($this->directory));
+        return CacheBindings::createFilesystemAdapter(CacheBindings::poolDirectory($this->directory), 'conformance');
     }
 
     protected function createMisconfigured(): Closure
     {
-        return static fn (): FilesystemAdapter => CacheBindings::createFilesystemAdapter('');
+        return static fn (): FilesystemAdapter => CacheBindings::createFilesystemAdapter('', 'conformance');
     }
 }

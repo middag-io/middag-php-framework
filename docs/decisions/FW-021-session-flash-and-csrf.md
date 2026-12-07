@@ -166,7 +166,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
   final readonly class Csrf
   {
       public function __construct(
-          public string $id = 'middag',
+          public ?string $id = null,   // null: the component's default id
           public bool $disabled = false,
       ) {}
   }
@@ -174,6 +174,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
 
   - `#[Csrf(disabled: true)]` is the opt-out for a route (`csrfExempt` in `AccessRequirements`) (a webhook, a bearer-token API). It follows the path rule of `#[Auth(login: false)]` (FW-020): it counts only in the body of the concrete controller class (on the class, or on a method that class itself declares) or on the closure itself. An opt-out on an ancestor, in a trait or on an inherited method is ignored, so descendants keep their check. `middag:routes:access` shows the state in its `csrf` column and `--strict` lists the exempt routes.
   - `#[Csrf(id: 'delete_user')]` makes the route check the token of that id. The client gets it from a prop the controller shares from the verifier, and sends it in `_token`.
+  - Without an id, the route checks the component's default id (FW-015, Component state): the host component name from `HostComponentContextInterface`, which both adapters bind, or in the standalone composition the application id from the `name` of the project's `composer.json`, both normalized to `[a-z0-9_]`. Two plugins on one site therefore never accept each other's default token (on WordPress, each plugin's nonce action is its own). `AccessRequirementReader` resolves the id once, when it is built; `Csrf::DEFAULT_ID` (`middag`) is used only by a container that knows no component, and the first such container of a process logs a warning through PHP's error log. Uniqueness comes from the host: a Moodle component and a WordPress plugin slug are already unique on a site, so two names that normalize to the same id (`Acme-Shop`, `acme_shop`) cannot both be installed.
   - On hosts, the id does not change the check when the host verifier has one value.
 - **Same-origin check.** `Middag\Framework\Http\Security\RequestOriginChecker::check(Request): ?bool` follows the private `isValidOrigin()` of `SameOriginCsrfTokenManager`:
   - `Sec-Fetch-Site` present: `true` only for `same-origin`; anything else (`same-site`, `cross-site`, `none`) is `false`;

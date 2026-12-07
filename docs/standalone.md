@@ -84,7 +84,7 @@ Discovery registers every class of `src/` as an autowired service (except `Entit
 
 Without a line of configuration:
 
-- a session (`MIDDAGSESSID`, always `HttpOnly`, `SameSite=Lax`, `Secure` when the request is secure);
+- a session (cookie `<application id>_session`, the id coming from the `name` of your `composer.json`; always `HttpOnly`, `SameSite=Lax`, `Secure` when the request is secure);
 - CSRF on every unsafe method (POST, PUT, PATCH, DELETE): a request without a valid token is a 403 with `csrf_token_mismatch`, with or without login;
 - `X-Content-Type-Options: nosniff`, `Content-Security-Policy: frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy`, plus HSTS on a secure request outside debug;
 - a rate limit of 120 requests per minute per client IP, answered with 429 and `Retry-After`;
