@@ -40,7 +40,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 #[CoversNothing]
 final class PortMatrixTest extends TestCase
 {
-    private const array CLASSES = ['A', 'B', 'B1', 'C', 'D', 'E', '-'];
+    private const array CLASSES = ['A', 'B', 'C', 'D', 'E', '-'];
 
     /** Symfony contracts and framework types outside a `Contract` namespace that the ports table names. */
     private const array NAMED_PORTS = [
@@ -93,7 +93,7 @@ final class PortMatrixTest extends TestCase
     public function aTypeAppearsInTheMatrixOnce(): void
     {
         $document = (string) file_get_contents(dirname(__DIR__, 2) . '/API-STABILITY.md');
-        preg_match_all('/^\| `([^`]+)` \| (?:A|B1|B|C|D|E|-) \|/m', $this->portsSection($document), $matches);
+        preg_match_all('/^\| `([^`]+)` \| (?:A|B|C|D|E|-) \|/m', $this->portsSection($document), $matches);
 
         self::assertSame(array_values(array_unique($matches[1])), $matches[1]);
     }
@@ -104,7 +104,7 @@ final class PortMatrixTest extends TestCase
     private function matrix(): array
     {
         $document = (string) file_get_contents(dirname(__DIR__, 2) . '/API-STABILITY.md');
-        preg_match_all('/^\| `([^`]+)` \| (A|B1|B|C|D|E|-) \|/m', $this->portsSection($document), $matches);
+        preg_match_all('/^\| `([^`]+)` \| (A|B|C|D|E|-) \|/m', $this->portsSection($document), $matches);
 
         $matrix = array_combine($matches[1], $matches[2]);
         ksort($matrix);

@@ -27,8 +27,7 @@ use Throwable;
  * Host adapters (e.g. Moodle's delegated transactions, WordPress) implement
  * this against their own transaction API.
  *
- * A host port (FW-024): the Moodle adapter implements it; the WordPress
- * implementation is owed before 2.0.0.
+ * A host port (FW-024): the Moodle and WordPress adapters implement it.
  *
  * @api
  */
