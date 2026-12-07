@@ -24,8 +24,9 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
 /**
  * FW-023: with a proxy active the destination URL host is still checked, the
- * `resolve` pin does not apply (the proxy resolves) and the connected address
- * equal to the proxy's own is accepted. A proxy never makes a private
+ * `resolve` pin does not apply (the proxy resolves), a proxy name is connected
+ * to at the address the guard checked before the request, and the connected
+ * address equal to that one is accepted. A proxy never makes a private
  * destination reachable. A local server stands in as the proxy (plain HTTP
  * destinations are sent to it in absolute form).
  *
@@ -137,7 +138,7 @@ final class GuardedHttpClientProxyTest extends TestCase
     }
 
     #[Test]
-    public function theProxyAddressesAreResolvedWhenTheConnectionIsMadeAndAreFresh(): void
+    public function aProxyNameIsReachedThroughTheAddressOfTheGuardSeam(): void
     {
         $calls = 0;
         $guard = new DefaultDestinationGuard(static function (string $host) use (&$calls): array {
@@ -151,29 +152,49 @@ final class GuardedHttpClientProxyTest extends TestCase
         });
         $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://localhost:' . $this->proxy->port()]);
 
-        // The connected loopback address is the proxy's only when the seam names it at the time of the connection.
+        // The transport connects to the address the seam gave for the proxy name, never to its own lookup.
         self::assertSame(200, $client->request('GET', 'http://public.example/ok')->getStatusCode());
         self::assertGreaterThanOrEqual(1, $calls);
     }
 
     #[Test]
-    public function aProxyThatNoLongerResolvesToTheConnectedAddressIsRefusedFailClosed(): void
+    public function aProxyNameIsConnectedToAtTheAddressTheGuardCheckedEvenWhenItIsReboundLater(): void
     {
-        // The seam now says the proxy is elsewhere: the connection to the loopback is not the proxy's and is checked as a destination.
-        $guard = new DefaultDestinationGuard(static fn (string $host): array => 'localhost' === $host ? ['93.184.216.34'] : ['93.184.216.35']);
-        $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://localhost:' . $this->proxy->port()]);
+        // The name has no DNS record: only the guard's answer can reach the
+        // proxy. The first answer passes the proxy policy; every later answer
+        // is the cloud metadata address. The transport must connect to the
+        // first, never resolve the name itself or ask again.
+        $proxyLookups = 0;
+        $guard = new DefaultDestinationGuard(static function (string $host) use (&$proxyLookups): array {
+            if ('proxy.invalid' === $host) {
+                return 1 === ++$proxyLookups ? ['127.0.0.1'] : ['169.254.169.254'];
+            }
+
+            return ['93.184.216.34'];
+        });
+        $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://user:secret@proxy.invalid:' . $this->proxy->port()]);
+
+        self::assertSame(200, $client->request('GET', 'http://public.example/ok')->getStatusCode());
+        self::assertCount(1, $this->proxy->requests(), 'the request reached the proxy at the checked address');
+        self::assertSame(1, $proxyLookups, 'the proxy name is resolved once, before the connection');
+    }
+
+    #[Test]
+    public function aProxyNameThatResolvesToAnAddressNoProxyCanSitAtIsRefusedBeforeAnyConnection(): void
+    {
+        $guard = new DefaultDestinationGuard(static fn (string $host): array => 'proxy.invalid' === $host ? ['169.254.169.254'] : ['93.184.216.34']);
+        $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://proxy.invalid:' . $this->proxy->port()]);
 
         try {
-            $client->request('GET', 'http://public.example/ok')->getStatusCode();
-            self::fail("The connection to an address that is not the proxy's must be refused.");
-        } catch (TransportExceptionInterface $transportException) {
-            self::assertStringContainsString('blocked', $transportException->getMessage());
+            $client->request('GET', 'http://public.example/ok');
+            self::fail('A proxy name that resolves to the metadata address must be refused.');
+        } catch (TransportExceptionInterface) {
             self::assertSame([], $this->proxy->requests());
         }
     }
 
     #[Test]
-    public function theProxyIsNotResolvedWhenNoConnectionIsMade(): void
+    public function theProxyNameIsResolvedBeforeTheConnectionEvenWhenNoneIsMade(): void
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         $name = stream_socket_get_name($socket, false);
@@ -184,6 +205,8 @@ final class GuardedHttpClientProxyTest extends TestCase
         $guard = new DefaultDestinationGuard(static function (string $host) use (&$proxyLookups): array {
             if ('localhost' === $host) {
                 ++$proxyLookups;
+
+                return ['127.0.0.1'];
             }
 
             return ['93.184.216.34'];
@@ -197,7 +220,7 @@ final class GuardedHttpClientProxyTest extends TestCase
             // expected
         }
 
-        self::assertSame(0, $proxyLookups, 'The proxy addresses are resolved when a connection is made (each hop), not eagerly per request.');
+        self::assertSame(1, $proxyLookups, 'The proxy name passes the guard once per hop, before the transport connects.');
     }
 
     private function proxyUrl(): string

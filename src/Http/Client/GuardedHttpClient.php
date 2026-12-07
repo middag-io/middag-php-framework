@@ -69,8 +69,15 @@ use Symfony\Contracts\Service\ResetInterface;
  * accepted; any other connected address still goes through
  * {@see DestinationGuardInterface::assertConnected()}. The proxy's addresses
  * come from {@see ProxyResolvingDestinationGuardInterface::resolveProxy()},
- * which a proxy given as an IP literal also passes, before any connection;
- * with a guard that does not implement it, only an IP literal is accepted.
+ * called on every hop before the request is handed to the transport, for an
+ * IP literal and for a name. A proxy given by name reaches the transport as
+ * the first address the guard accepted for it (scheme, credentials and port
+ * kept), so the transport never resolves the name itself and a name rebound
+ * after the check cannot carry the request, nor its `Proxy-Authorization`, to
+ * a refused address; a name the guard gives no address for is refused before
+ * any request. An `https://` proxy keeps its name, because its certificate is
+ * verified against it. With a guard that does not implement the interface,
+ * only an IP literal is accepted.
  *
  * @api
  */
@@ -136,7 +143,12 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $url = implode('', $url);
         $guard = $this->guard;
 
-        $this->pinDestination($host, $url, $options);
+        // The proxy this request connects through, pinned on the first hop
+        // that uses it: its URL as handed to the transport and the binary
+        // addresses the connection to it may report.
+        $pinnedProxy = null;
+
+        $this->pinDestination($host, $url, $options, $pinnedProxy);
 
         // With a proxy the transport reports the proxy's address as the connected one; the
         // proxy's addresses are resolved again whenever the connected address changes, not once per request.
@@ -148,9 +160,9 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         // the callback rather than as a function-static variable.
         $lastPrimaryIp = '';
 
-        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $self, $proxyOptions, &$lastPrimaryIp): void {
+        $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $self, $proxyOptions, &$lastPrimaryIp, &$pinnedProxy): void {
             if (!\in_array($info['primary_ip'] ?? '', ['', $lastPrimaryIp], true)) {
-                if (!self::isProxyAddress($info['primary_ip'], $self->proxyAddresses($proxyOptions, (string) parse_url($info['url'] ?? '', \PHP_URL_HOST)))) {
+                if (!self::isProxyAddress($info['primary_ip'], $self->connectedProxyAddresses($proxyOptions, (string) parse_url($info['url'] ?? '', \PHP_URL_HOST), $pinnedProxy))) {
                     $guard->assertConnected($info['primary_ip'], $info['url']);
                 }
 
@@ -179,7 +191,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $noAuthOptions = $this->noAuthOptions;
         $redirectCount = 0;
 
-        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $noAuthOptions, $self, $bodyOffset, &$redirectCount, &$lastPrimaryIp): Generator {
+        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $noAuthOptions, $self, $bodyOffset, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
             if (null !== $chunk->getError() || $chunk->isTimeout() || !$chunk->isFirst()) {
                 yield $chunk;
 
@@ -206,7 +218,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             [$url, $hopHost] = self::normalizeUrlHost($url);
 
             // Every hop passes the guard and pins the address it checked.
-            $self->pinDestination($hopHost, $url, $options);
+            $self->pinDestination($hopHost, $url, $options, $pinnedProxy);
 
             // Do like curl and browsers: turn POST to GET on 301, 302 and 303.
             if (303 === $statusCode || 'POST' === $method && \in_array($statusCode, [301, 302], true)) {
@@ -266,11 +278,18 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
      * Asks the guard for the address of this hop and pins it. Only the checked
      * address is ever passed on: a `resolve` entry of the caller is replaced.
      *
-     * @param array<string, mixed> $options
+     * A proxy passes the guard's proxy policy on the first hop that uses it,
+     * before any connection, and is pinned: a proxy given by name is handed to
+     * the transport as the address the guard accepted. Later hops through the
+     * same proxy reuse that pin and do not ask the guard again, so the guard
+     * only ever sees the proxy as it was configured.
+     *
+     * @param array<string, mixed>                               $options
+     * @param null|array{proxy: string, addresses: list<string>} $pinnedProxy the proxy pinned by an earlier hop of this request, updated here
      *
      * @internal called from the redirect loop
      */
-    public function pinDestination(string $host, string $url, array &$options): void
+    public function pinDestination(string $host, string $url, array &$options, ?array &$pinnedProxy = null): void
     {
         $bare = trim($host, '[]');
         $ip = $this->guard->pin($bare, $url);
@@ -281,9 +300,12 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             throw new TransportException(\sprintf('The proxy host "%s" is an ambiguous numeric address and is refused.', $proxyHost));
         }
 
-        if (null !== $proxyHost && false !== filter_var($proxyHost, \FILTER_VALIDATE_IP) && $this->guard instanceof ProxyResolvingDestinationGuardInterface) {
-            // A proxy given as an IP literal passes the guard's proxy policy before any connection.
-            $this->guard->resolveProxy($proxyHost);
+        if (null !== $proxyHost && $this->guard instanceof ProxyResolvingDestinationGuardInterface && (null === $pinnedProxy || $pinnedProxy['proxy'] !== $options['proxy'])) {
+            // The proxy passes the guard's proxy policy before any connection: an IP
+            // literal as it is, a name by the addresses the guard resolves for it.
+            [$options['proxy'], $connectable] = $this->pinProxy((string) $options['proxy'], $proxyHost, $this->guard->resolveProxy($proxyHost));
+            $pinnedProxy = ['proxy' => $options['proxy'], 'addresses' => $this->packed($connectable)];
+            $proxyHost = $this->proxyHost($options, $bare);
         }
 
         if (null !== $proxyHost && false === filter_var($ip, \FILTER_VALIDATE_IP)) {
@@ -316,6 +338,96 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         }
 
         $options['resolve'] = [strtolower($bare) => $ip];
+    }
+
+    /**
+     * The binary addresses the connection to the proxy of this destination may
+     * report: none when the destination bypasses the proxy, the pinned ones
+     * when a hop pinned the proxy, otherwise those the guard resolves now.
+     *
+     * @param array<string, mixed>                               $options
+     * @param null|array{proxy: string, addresses: list<string>} $pinnedProxy
+     *
+     * @return list<string>
+     *
+     * @internal called from the progress callback
+     */
+    public function connectedProxyAddresses(array $options, string $destinationHost, ?array $pinnedProxy): array
+    {
+        if (null === $this->proxyHost($options, $destinationHost)) {
+            return [];
+        }
+
+        return null !== $pinnedProxy && $pinnedProxy['proxy'] === $options['proxy'] ? $pinnedProxy['addresses'] : $this->proxyAddresses($options, $destinationHost);
+    }
+
+    /**
+     * The proxy URL with its host name replaced by the first address the guard
+     * resolved and accepted for it, so the transport connects to that address
+     * and never resolves the name again: a name rebound between the check and
+     * the connection cannot send the request, nor its `Proxy-Authorization`,
+     * to an address the guard refuses. An `https://` proxy keeps its name,
+     * because its certificate is verified against that name; the connected
+     * address is still checked when the connection is made.
+     *
+     * A proxy given as an IP literal is returned as it is.
+     *
+     * @param list<string> $addresses the answer of {@see ProxyResolvingDestinationGuardInterface::resolveProxy()}
+     *
+     * @return array{string, list<string>} the proxy URL for the transport and the addresses the connection to it may report
+     *
+     * @throws TransportException when the guard gave no address for the proxy
+     */
+    private function pinProxy(string $proxy, string $proxyHost, array $addresses): array
+    {
+        $url = str_contains($proxy, '://') ? $proxy : 'http://' . $proxy;
+
+        if (false !== filter_var($proxyHost, \FILTER_VALIDATE_IP) || 'https' === strtolower((string) parse_url($url, \PHP_URL_SCHEME))) {
+            return [$proxy, $addresses];
+        }
+
+        $address = null;
+
+        foreach ($addresses as $candidate) {
+            if (false !== filter_var($candidate, \FILTER_VALIDATE_IP)) {
+                $address = $candidate;
+
+                break;
+            }
+        }
+
+        if (null === $address) {
+            throw new TransportException(\sprintf('The destination guard gave no address for the proxy host "%s", so the connection to the proxy cannot be pinned.', $proxyHost));
+        }
+
+        $literal = false !== filter_var($address, \FILTER_VALIDATE_IP, \FILTER_FLAG_IPV6) ? '[' . $address . ']' : $address;
+        $start = (int) strpos($url, '//') + 2;
+        $authorityEnd = $start + strcspn($url, '/?#', $start);
+        $at = strrpos(substr($url, $start, $authorityEnd - $start), '@');
+        $hostStart = false === $at ? $start : $start + $at + 1;
+        $hostLength = '[' === ($url[$hostStart] ?? '') ? (int) strpos($url, ']', $hostStart) + 1 - $hostStart : strcspn($url, ':', $hostStart, $authorityEnd - $hostStart);
+
+        return [substr($url, 0, $hostStart) . $literal . substr($url, $hostStart + $hostLength), [$address]];
+    }
+
+    /**
+     * @param list<string> $addresses printable addresses
+     *
+     * @return list<string> the valid ones in binary form
+     */
+    private function packed(array $addresses): array
+    {
+        $packed = [];
+
+        foreach ($addresses as $address) {
+            $binary = @inet_pton(trim($address, '[]'));
+
+            if (false !== $binary) {
+                $packed[] = $binary;
+            }
+        }
+
+        return $packed;
     }
 
     /**
