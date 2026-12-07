@@ -74,6 +74,29 @@ final class SessionAuthenticatorNoStartTest extends TestCase
     }
 
     #[Test]
+    public function aSubRequestReadsTheSessionTheMainRequestNames(): void
+    {
+        $stack = new RequestStack();
+        [$session, $authenticator] = $this->authenticator($stack);
+        $stack->push(Request::create('/', cookies: [$session->getName() => 'an-id']));
+        $stack->push(Request::create('/_fragment'));
+
+        self::assertSame(9, $authenticator->id(), 'a sub-request carries no cookie of its own: the main request names the session');
+    }
+
+    #[Test]
+    public function aSubRequestWithTheCookieDoesNotNameTheSessionOfAMainRequestWithout(): void
+    {
+        $stack = new RequestStack();
+        [$session, $authenticator] = $this->authenticator($stack);
+        $stack->push(Request::create('/api/stateless', 'POST'));
+        $stack->push(Request::create('/_fragment', cookies: [$session->getName() => 'an-id']));
+
+        self::assertNull($authenticator->id());
+        self::assertFalse($session->isStarted());
+    }
+
+    #[Test]
     public function onlyTheCookieOfThisSessionCounts(): void
     {
         $stack = new RequestStack();
