@@ -181,6 +181,17 @@ final class SessionCookieOptionsTest extends TestCase
     }
 
     #[Test]
+    public function anXsrfCookieNamedAsTheDerivedSessionCookieIsRefusedAtCreate(): void
+    {
+        // The fixture's application id is example_app, so the session cookie
+        // the composition derives is example_app_session.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('session cookie name');
+
+        $this->create(true, new SessionCookieOptions(xsrfCookieName: 'example_app_session'));
+    }
+
+    #[Test]
     public function twoApplicationsOnOneOriginNameTheirXsrfCookies(): void
     {
         $container = $this->create(true, new SessionCookieOptions(xsrfCookieName: 'BILLING-XSRF-TOKEN'))->container();
