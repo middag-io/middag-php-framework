@@ -78,7 +78,7 @@ The floor is zero violations on both, with no allowlist.
 
 ## Amendment of 2026-12-06
 
-FW-024 retired the experimental tier: every framework port is `@api`. A host port whose second independent implementation is still owed (the WordPress `TransactionManagerInterface` and `ComponentNameResolverInterface`) must get it before 2.0.0, with a named test in the implementing package. The rule of this record does not change: a host enters only through adapters that implement framework ports.
+FW-024 retired the experimental tier: every framework port is `@api`. Every host port has its second independent implementation, with a named test in the implementing package. The rule of this record does not change: a host enters only through adapters that implement framework ports.
 
 ## Symfony/Laravel reference
 

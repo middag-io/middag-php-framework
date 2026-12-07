@@ -544,7 +544,7 @@ to. They follow the same versioning rules as the rest of the `@api` surface.
 |---|---|
 | `Middag\Framework\Kernel\Contract\HostComponentContextInterface` | Neutral runtime context a host exposes to the adapters (component name, asset version, base path); the bridge between adapters, received by injection. `HostContext` is only a slot where the bootstrap may also store it, and no library reads that slot. |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | Public OSS seam for synchronous, in-process broadcast of named host events. Adapters implement it over the host's native eventing. |
-| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. Host port: the Moodle adapter implements it; the WordPress implementation is owed before 2.0.0. |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | Resolves the native component identifier (Moodle frankenstyle / WordPress plugin slug) that owns the running boot cycle. Host port: the Moodle and WordPress adapters implement it. |
 
 ### Ports without an open-source implementation
 
@@ -558,16 +558,16 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core, whose host implementation and its tests prove the contract; that proof is private, and no open-source implementation ships |
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
-| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter; the WordPress implementation is owed before 2.0.0 |
+| `Kernel\Contract\ComponentNameResolverInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
-| `Database\Contract\TransactionManagerInterface` | The Moodle adapter; the WordPress implementation is owed before 2.0.0 |
+| `Database\Contract\TransactionManagerInterface` | The Moodle and WordPress adapters |
 | `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
 
 ## Experimental types
 
 None (FW-024, amendment of 2026-12-06): every decided type is `@api` or `@internal`, and the conformance kit classes are `@api`.
 
-A host port reaches `@api` before its second independent implementation exists only when that implementation is owed before 2.0.0, together with a named test in the implementing package (FW-024). Owed today: the WordPress adapter's implementations of `TransactionManagerInterface` and `ComponentNameResolverInterface`. `ModuleLoaderInterface`, `ServiceLoaderInterface` and `LoaderFailurePolicyInterface` are `@api` with the proprietary core as their host implementation; the framework ships `ModuleLoader` and no open-source implementation of the other two, whose proof is the core's private test suite.
+Every host port has two independent implementations, each with a named test in the implementing package (FW-024). `ModuleLoaderInterface`, `ServiceLoaderInterface` and `LoaderFailurePolicyInterface` are `@api` with the proprietary core as their host implementation; the framework ships `ModuleLoader` and no open-source implementation of the other two, whose proof is the core's private test suite.
 
 ## Ports
 
@@ -577,7 +577,6 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 |---|---|---|
 | A | Common ports. The standalone default and both adapters implement the same contract. | `@api`, full promise. A conformance test is required. |
 | B | Host-side ports with no standalone default by nature, implemented by at least two independent parties. | `@api`, full promise, label "host port". |
-| B1 | The same ports while the second independent implementation is owed before 2.0.0. | `@api`, full promise, label "host port". |
 | C | Services the standalone provides. The host already solves the matter and may override. | `@api`, full promise. |
 | D | Concepts both adapters have and the framework has no port for. | `@api` of the adapter that owns it, label "host-specific". No portability promise. |
 | E | Asymmetric between hosts, or one implementation and no second compatible user. | `@api`, full promise; the contract states only what every host shares. |
@@ -605,14 +604,14 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator) |
 | `Symfony\Contracts\Translation\TranslatorInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator` |
 | `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface` | B | `@api`, host port | none: without a bound policy the access gate keeps its own login and target path (host port) |
 | `Middag\Framework\Http\Session\HostSessionStorage` | B | `@api`, host port | none: the standalone uses Symfony native storage (host port) |
 | `Middag\Framework\Kernel\Contract\FacadeLoaderInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Kernel\Contract\HostEventBridgeInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Kernel\Contract\HostKernelInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Persistence\Contract\ConditionCompilerInterface` | B | `@api`, host port | none (host port) |
-| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B1 | `@api`, host port; WordPress implementation owed before 2.0.0 | none (host port) |
-| `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface` | B1 | `@api`, host port; WordPress implementation owed before 2.0.0 | none (host port) |
 | `Middag\Framework\Bus\Schedule\RecurringCommandCatalog` | C | `@api`, full promise | the catalog built by the recurring-command pass |
 | `Middag\Framework\Logging\Contract\ActorResolverInterface` | C | `@api`, full promise | `Logging\NullActorResolver` |
 | `Middag\Framework\Logging\Contract\OriginResolverInterface` | C | `@api`, full promise | `Logging\NullOriginResolver` |
@@ -805,8 +804,8 @@ fallback for the old form.
   is undone on its own (a savepoint) or the enclosing transaction is doomed
   is host-defined, so a portable caller treats an inner failure as fatal to
   the enclosing transaction. Only the outermost `executeGraceful()` returns
-  the Throwable, after the rollback. An operation must not return a Throwable. The Moodle adapter
-  implements it; the WordPress implementation is owed before 2.0.0.
+  the Throwable, after the rollback. An operation must not return a Throwable. The Moodle and
+  WordPress adapters implement it.
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
   Through `RecordConnectionInterface` it now states that the table and every
   record or condition key are untrusted: an adapter that writes them into

@@ -12,7 +12,6 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 |---|---|
 | A | Common port. Implement it; the standalone default and every adapter implement the same contract. A conformance test is required. |
 | B | Host-side port that no standalone default can cover (a host event bridge, a condition compiler, a host session storage). Implement it when the host has the concept. |
-| B1 | Host port whose second independent implementation is owed before 2.0.0. `@api`, full promise. |
 | E | Asymmetric between hosts (the kernel's module and service loaders). `@api`, full promise; the contract states only what every host shares. |
 | C | A service the standalone provides. The host already solves the matter: override it, or keep the default. |
 | D | A concept both hosts have and the framework has no port for (the router, host CSRF attributes, settings screens). Keep your own, labelled "host-specific". |

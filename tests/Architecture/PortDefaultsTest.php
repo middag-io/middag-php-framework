@@ -32,8 +32,8 @@ use PHPUnit\Framework\TestCase;
 final class PortDefaultsTest extends TestCase
 {
     /**
-     * The class A ports bound by the composition or the host. Class B, B1 and
-     * E ports (`HostSessionStorage` and `ServiceLoaderInterface` among them)
+     * The class A ports bound by the composition or the host. Class B and E
+     * ports (`HostSessionStorage` and `ServiceLoaderInterface` among them)
      * need a host by nature.
      */
     private const array CLOSED_LIST = [
@@ -120,7 +120,7 @@ final class PortDefaultsTest extends TestCase
         $end = strpos($document, "\n## ", $start + 1);
         $section = substr($document, $start, false === $end ? null : $end - $start);
 
-        preg_match_all('/^\| `([^`]+)` \| (A|B1|B|C|D|E|-) \|[^|]*\|(.*)\|\s*$/m', $section, $rows, PREG_SET_ORDER);
+        preg_match_all('/^\| `([^`]+)` \| (A|B|C|D|E|-) \|[^|]*\|(.*)\|\s*$/m', $section, $rows, PREG_SET_ORDER);
         self::assertNotSame([], $rows, 'no row found under "## Ports": the parse is broken');
 
         $matrix = [];
