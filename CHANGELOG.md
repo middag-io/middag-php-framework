@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.22](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.21...v2.0.0-rc.22) (2026-12-07)
+
+
+### Bug Fixes
+
+* a stale-version reload goes to the URL the browser is on ([c96a816](https://github.com/middag-io/middag-php-framework/commit/c96a816339f5fca917995d05123f823c8d2f275b))
+
 ## [2.0.0-rc.21](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.20...v2.0.0-rc.21) (2026-12-07)
 
 
