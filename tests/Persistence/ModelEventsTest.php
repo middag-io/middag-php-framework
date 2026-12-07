@@ -171,6 +171,45 @@ final class ModelEventsTest extends TestCase
     }
 
     #[Test]
+    public function updatingWithCancelPreventsTheUpdateAndSkipsUpdatedAndSaved(): void
+    {
+        $this->dispatcher->addListener(Updating::class, static function (Updating $event): void {
+            $event->cancel();
+        }, 10);
+        $laterRan = false;
+        $this->dispatcher->addListener(Updating::class, static function () use (&$laterRan): void {
+            $laterRan = true;
+        }, -10);
+
+        $gadget = Gadget::find(1);
+        self::assertNotNull($gadget);
+        $this->log = [];
+        $gadget->name = 'changed';
+
+        self::assertFalse($gadget->save());
+        self::assertSame('a', Gadget::find(1)?->name, 'the row keeps its value');
+        self::assertFalse($laterRan, 'propagation stops at a cancelled event');
+        // The logging listener runs after the cancelling one, so the sequence ends at Saving.
+        self::assertSame(['Saving'], array_values(array_filter($this->log, static fn (string $e): bool => $e !== 'Retrieved')));
+    }
+
+    #[Test]
+    public function updatingReturningFalsePreventsTheUpdate(): void
+    {
+        Gadget::updating(static fn (): bool => false);
+
+        $gadget = Gadget::find(2);
+        self::assertNotNull($gadget);
+        $this->log = [];
+        $gadget->name = 'changed';
+
+        self::assertFalse($gadget->save());
+        self::assertSame('b', Gadget::find(2)?->name);
+        self::assertNotContains('Updated', $this->log);
+        self::assertNotContains('Saved', $this->log);
+    }
+
+    #[Test]
     public function aListenerReturningFalseOnAnEdEventIsIgnored(): void
     {
         Gadget::created(static fn (): bool => false);
