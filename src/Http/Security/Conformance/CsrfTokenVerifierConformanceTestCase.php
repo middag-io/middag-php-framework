@@ -19,6 +19,7 @@ use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use ReflectionProperty;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -192,6 +193,19 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function aVerifierWithAHookProvesItsContract(): void
+    {
+        if (!$this->hasStatelessHook()) {
+            $this->assertNull($this->statelessRequest(), 'statelessRequest() returns a request, but the verifier has no stateless hook');
+
+            return;
+        }
+
+        $this->assertInstanceOf(Request::class, $this->statelessRequest(), 'the verifier overrides statelessRequestIsValid(): statelessRequest() must return a request its hook accepts, so the kit proves the hook');
+        $this->assertInstanceOf(Request::class, $this->statelessRequestOfAnotherUser(), 'the verifier overrides statelessRequestIsValid(): statelessRequestOfAnotherUser() must return a request with a valid credential of another user');
+    }
+
+    #[Test]
     final public function aCookieSessionKeepsTheStatelessHookClosed(): void
     {
         $request = $this->statelessRequest();
@@ -207,6 +221,26 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
         $this->withCookieSession($request);
 
         $this->assertFalse($this->verifier()->isRequestValid($this->crossOrigin($request), Csrf::DEFAULT_ID), 'a cross-origin request that rides the cookie session reached the hook');
+    }
+
+    #[Test]
+    final public function aValidCredentialOfAnotherUserWithTheVictimsCookieIsRefused(): void
+    {
+        $request = $this->statelessRequestOfAnotherUser();
+
+        if (!$request instanceof Request) {
+            $this->assertFalse($this->verifier()->isRequestValid($this->request('POST'), Csrf::DEFAULT_ID), 'a POST without a token');
+
+            return;
+        }
+
+        $this->withCookieSession($request);
+
+        // Same origin and no CSRF token: only the hook could accept it, and
+        // the request would then act as the cookie's user with another user's
+        // credential.
+        $this->assertFalse($this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID), "the hook accepted another user's credential on a request that rides the victim's cookie session");
+        $this->assertFalse($this->verifier()->isRequestValid($this->crossOrigin(clone $request), Csrf::DEFAULT_ID));
     }
 
     #[Test]
@@ -269,10 +303,25 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
     }
 
     /**
+     * A same-origin request with a valid stateless credential of another user
+     * than the one {@see self::withCookieSession()} signs in, or null when the
+     * verifier has no stateless hook. The kit puts the victim's cookie session
+     * on it and expects the refusal: a hook that answered `true` would let the
+     * request act as the cookie's user. Required with a hook.
+     */
+    protected function statelessRequestOfAnotherUser(): ?Request
+    {
+        return null;
+    }
+
+    /**
      * Puts the browser's cookie session on `$request`, as a browser that holds
      * the user's session cookie sends it, so the host considers the request
-     * authenticated by that cookie. Required when
-     * {@see self::statelessRequest()} returns a request.
+     * authenticated by that cookie. Set the host's real session cookie (and
+     * whatever the host reads it from, such as `$_COOKIE`) and boot the host's
+     * session from it, as a request of a signed-in browser does; never set a
+     * flag of the storage directly, which would prove the fixture and not the
+     * host. Required when {@see self::statelessRequest()} returns a request.
      */
     protected function withCookieSession(Request $request): void
     {
@@ -285,6 +334,21 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
     protected function request(string $method): Request
     {
         return Request::create('https://app.example.test/resource', $method);
+    }
+
+    /**
+     * Whether the verifier overrides the stateless hook of
+     * {@see AbstractCsrfTokenVerifier}.
+     */
+    private function hasStatelessHook(): bool
+    {
+        $verifier = $this->verifier();
+
+        if (!$verifier instanceof AbstractCsrfTokenVerifier) {
+            return false;
+        }
+
+        return AbstractCsrfTokenVerifier::class !== (new ReflectionMethod($verifier, 'statelessRequestIsValid'))->getDeclaringClass()->getName();
     }
 
     /**

@@ -29,6 +29,12 @@ final class CsrfTokenVerifierStatelessHookTest extends CsrfTokenVerifierConforma
 {
     private ?BearerHookCsrfVerifier $verifier = null;
 
+    protected function tearDown(): void
+    {
+        unset($_COOKIE[BearerHookCsrfVerifier::SESSION_COOKIE]);
+        parent::tearDown();
+    }
+
     protected function verifier(): CsrfTokenVerifierInterface
     {
         return $this->verifier ??= new BearerHookCsrfVerifier();
@@ -52,10 +58,16 @@ final class CsrfTokenVerifierStatelessHookTest extends CsrfTokenVerifierConforma
         return $request;
     }
 
+    protected function statelessRequestOfAnotherUser(): Request
+    {
+        $request = $this->request('POST');
+        $request->headers->set('Authorization', 'Bearer mallory-bearer');
+
+        return $request;
+    }
+
     protected function withCookieSession(Request $request): void
     {
-        $verifier = $this->verifier();
-        \assert($verifier instanceof BearerHookCsrfVerifier);
-        $verifier->rideCookieSession($request);
+        BearerHookCsrfVerifier::sendSessionCookie($request, 'alice');
     }
 }

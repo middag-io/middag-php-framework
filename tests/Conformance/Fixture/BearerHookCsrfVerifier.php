@@ -13,15 +13,14 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Fixture;
 
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
-use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
  * A host verifier with a stateless hook, as a REST endpoint has: a request
- * with the bearer token `good-bearer` is accepted without a CSRF token. The
- * host's session storage says a cookie session is open once the browser's
- * session cookie is on a request ({@see self::rideCookieSession()}). Each
- * instance is one session, with its own CSRF token.
+ * with a bearer token of a known user is accepted without a CSRF token. The
+ * host's session storage reads the browser's session cookie, as a host does,
+ * so a request that carries it rides the cookie session and the hook never
+ * sees it. Each instance is one session, with its own CSRF token.
  *
  * @internal
  */
@@ -29,25 +28,29 @@ final class BearerHookCsrfVerifier extends AbstractCsrfTokenVerifier
 {
     public const string SESSION_COOKIE = 'host_session';
 
-    public readonly ArrayHostSessionStorage $storage;
+    /** bearer token => user id */
+    public const array TOKENS = ['good-bearer' => 'alice', 'mallory-bearer' => 'mallory'];
+
+    public readonly CookieHostSessionStorage $storage;
 
     private readonly string $token;
 
     public function __construct()
     {
         $this->token = bin2hex(random_bytes(16));
-        $this->storage = new ArrayHostSessionStorage();
-        $this->storage->active = false;
+        $this->storage = new CookieHostSessionStorage(self::SESSION_COOKIE);
         $this->useHostSession($this->storage);
     }
 
     /**
-     * The browser sends the session cookie, and the host sees its session open.
+     * The browser sends the session cookie of `$userId`: on the request and,
+     * as PHP fills it from the same header, in `$_COOKIE`, which the host's
+     * storage reads.
      */
-    public function rideCookieSession(Request $request): void
+    public static function sendSessionCookie(Request $request, string $userId): void
     {
-        $request->cookies->set(self::SESSION_COOKIE, 'victim');
-        $this->storage->active = true;
+        $request->cookies->set(self::SESSION_COOKIE, $userId);
+        $_COOKIE[self::SESSION_COOKIE] = $userId;
     }
 
     public function getToken(Request $request, string $tokenId): string
@@ -57,7 +60,16 @@ final class BearerHookCsrfVerifier extends AbstractCsrfTokenVerifier
 
     protected function statelessRequestIsValid(Request $request, string $tokenId): ?bool
     {
-        return 'Bearer good-bearer' === $request->headers->get('Authorization') ? true : null;
+        $header = (string) $request->headers->get('Authorization');
+
+        if (1 !== preg_match('/^Bearer (\S+)$/', $header, $match) || !isset(self::TOKENS[$match[1]])) {
+            return null;
+        }
+
+        // True only when the bearer is what authenticates the request: the
+        // hook is never asked while a cookie session is open (the storage reads
+        // the cookie), so the token's user is the request's user.
+        return true;
     }
 
     protected function isTokenValid(Request $request, string $tokenId, string $value): bool
