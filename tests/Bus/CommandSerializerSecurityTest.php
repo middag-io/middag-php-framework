@@ -22,6 +22,7 @@ use Middag\Framework\Tests\Bus\Serializer\Fixture\GadgetMessage;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\GadgetStamp;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\SerializerProbe;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\UndecodableRowDouble;
+use Middag\Framework\Tests\Bus\Serializer\Fixture\UnserializeProbe;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -209,7 +210,12 @@ final class CommandSerializerSecurityTest extends TestCase
     #[Test]
     public function aPhpSerializedBodyOrStampIsNeverUnserialized(): void
     {
-        $object = serialize(new GadgetMessage());
+        $object = serialize(new UnserializeProbe());
+        SerializerProbe::reset();
+
+        // The probe is live: a real unserialize() of the row would record it.
+        unserialize($object);
+        self::assertSame(['unserialize:' . UnserializeProbe::class], SerializerProbe::$events);
         SerializerProbe::reset();
 
         foreach ([
