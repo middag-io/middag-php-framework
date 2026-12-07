@@ -21,6 +21,7 @@ use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
+use Middag\Framework\Tests\Http\Inertia\Support\HostRoutedRequest;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -125,10 +126,27 @@ final class InertiaResponseTest extends TestCase
         $response = (new InertiaResponse('Dashboard', [], $request))->toResponse();
 
         self::assertSame(409, $response->getStatusCode());
-        self::assertSame($request->getUri(), $response->headers->get('X-Inertia-Location'));
+        self::assertSame('http://localhost/dashboard', $response->headers->get('X-Inertia-Location'));
         self::assertSame('X-Inertia', $response->headers->get('Vary'));
         // Every Inertia response carries the version header, the 409 included.
         self::assertSame('v2', $response->headers->get('X-Inertia-Version'));
+    }
+
+    #[Test]
+    public function aStaleVersionOnAHostRoutedRequestReloadsTheBrowsersUrl(): void
+    {
+        // A host routes /tickets/new from its own URL (an admin page with the
+        // route in the query): the page's url and the 409 both name that URL.
+        $request = HostRoutedRequest::create('/tickets/new', '/wp-admin/admin.php?page=helpdesk&route=%2Ftickets%2Fnew&step=2', [
+            'HTTP_X_INERTIA' => 'true',
+            'HTTP_X_INERTIA_VERSION' => 'v1',
+        ]);
+        self::assertSame('/tickets/new', $request->getPathInfo());
+
+        $response = (new InertiaResponse('Dashboard', [], $request))->toResponse();
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('http://localhost/wp-admin/admin.php?page=helpdesk&route=%2Ftickets%2Fnew&step=2', $response->headers->get('X-Inertia-Location'));
     }
 
     #[Test]

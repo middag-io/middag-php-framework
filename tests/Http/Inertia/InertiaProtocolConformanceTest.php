@@ -19,6 +19,7 @@ use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
+use Middag\Framework\Tests\Http\Inertia\Support\HostRoutedRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -119,6 +120,21 @@ final class InertiaProtocolConformanceTest extends TestCase
         self::assertSame('http://localhost/users', $response->headers->get('X-Inertia-Location'));
         self::assertContains('X-Inertia', $response->getVary());
         self::assertSame('', $response->getContent());
+    }
+
+    /** Spec "Asset versioning": on a request a host routed, the 409 reloads the URL the browser is on, not the route's path. */
+    #[Test]
+    public function aStaleVersionOnAHostRoutedRequestReloadsTheBrowsersUrl(): void
+    {
+        $builder = (new KernelBuilder())->route('users', '/users', static fn (): Response => new Response('x'));
+        $listener = new InertiaResponseListener();
+        $builder->dispatcher->addListener(KernelEvents::RESPONSE, $listener->upgradeRedirect(...), 20);
+        $request = HostRoutedRequest::create('/users', '/admin.php?page=helpdesk&route=%2Fusers', ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'old']);
+
+        $response = $builder->build()->handle($request, HttpKernelInterface::MAIN_REQUEST, true);
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('http://localhost/admin.php?page=helpdesk&route=%2Fusers', $response->headers->get('X-Inertia-Location'));
     }
 
     /** Spec "Asset versioning": the check is for GET visits only, and only for a client that sent a version. */

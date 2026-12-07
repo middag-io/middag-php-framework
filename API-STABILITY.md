@@ -2123,7 +2123,8 @@ section of the specification in its docblock:
   `upgradeRedirect` (priority 20) turns a 301 or 302 into a 303 after `PUT`,
   `PATCH` or `DELETE` on an Inertia request, and `addVary` (-20) adds
   `Vary: X-Inertia` to every response. A `409` with `X-Inertia-Location` answers
-  a `GET` whose `X-Inertia-Version` is stale. The access gate answers an
+  a `GET` whose `X-Inertia-Version` is stale; the location is the URL the
+  browser is on (scheme, host and request URI), as the page's `url` is. The access gate answers an
   unauthenticated Inertia visit with that 409 to the login path.
 - A page is built only on `kernel.view` by `InertiaRequestListener::onView`
   of the plugin's own kernel, for the main request it recorded.

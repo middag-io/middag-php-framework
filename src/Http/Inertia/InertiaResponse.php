@@ -158,7 +158,10 @@ final class InertiaResponse
                 && $this->request->headers->has('X-Inertia-Version')
                 && $this->request->headers->get('X-Inertia-Version') !== $page['version']
             ) {
-                return new Response('', 409, ['X-Inertia-Location' => $this->request->getUri()] + $inertiaHeaders);
+                // The URL the browser is on, the same source as the page's
+                // `url`: a host that routes a request (an admin page, a plugin
+                // entry script) keeps its own URL there, not the route's path.
+                return new Response('', 409, ['X-Inertia-Location' => $this->request->getSchemeAndHttpHost() . $this->request->getRequestUri()] + $inertiaHeaders);
             }
 
             if ($this->isPartial()) {

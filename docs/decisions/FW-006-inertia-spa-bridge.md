@@ -32,7 +32,7 @@ SPA screens need a server-side implementation of a client protocol: global data,
 - The protocol is followed as published. The framework implements:
   - detection by the `X-Inertia` header (a malformed value such as `0` or an empty string counts as a plain visit and never routes to JSON);
   - an HTML document for a first visit and a JSON page object for an Inertia visit, both with `Vary: X-Inertia` and `X-Inertia-Version`;
-  - a `409` with `X-Inertia-Location` for a GET whose asset version is stale, and for `InertiaAdapter::location()`;
+  - a `409` with `X-Inertia-Location` for a GET whose asset version is stale, and for `InertiaAdapter::location()`. The stale-version location is the URL the browser is on, scheme and host followed by the request URI, the same source as the page's `url`: on a request a host routed (an admin page with the route in its query, a plugin entry script) it is the host's URL, not the route's path;
   - partial reloads by `X-Inertia-Partial-Component`, `X-Inertia-Partial-Data` and `X-Inertia-Partial-Except`;
   - optional, deferred (grouped, with an optional rescue) and merge props (`X-Inertia-Reset` honoured);
   - `303 See Other` for a redirect to another Inertia page after `PUT`, `PATCH` or `DELETE` (`InertiaAdapter::redirect()` always sends 303).
