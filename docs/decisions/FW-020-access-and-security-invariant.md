@@ -108,11 +108,16 @@ final readonly class AccessRequirements
         public bool $login,                       // after the join
         public array $requirements,               // list<CapabilityRequirement>, with declaration scopes
         public AccessSource $source,              // Declared | OptOut | Undeclared
-        public bool $csrfExempt = false,          // from #[Csrf(disabled: true)] (FW-021)
-        public string $csrfTokenId = Csrf::DEFAULT_ID,    // from #[Csrf(id: ...)], else the component's default id (FW-021)
+        public bool $csrfExempt,                  // from #[Csrf(disabled: true)] (FW-021)
+        public string $csrfTokenId,               // from #[Csrf(id: ...)], else the component's default id (FW-021); never empty
     ) {}
+
+    public static function undeclared(string $csrfTokenId): self;
+    public static function optOut(string $csrfTokenId): self;
 }
 ```
+
+- The CSRF token id has no default. A caller that builds requirements by hand, such as an adapter answering a request no route matched, passes the component's id from `AccessRequirementReader::defaultCsrfTokenId()`. A fixed default made such a request check another token than the component's matched routes, so a refusal (403) against a miss (404) told which routes exist.
 
 - Any callable the route resolves is read: a controller action, an invokable, a first-class callable, `Closure::fromCallable()` and an anonymous closure. A callable of a controller action is read as that action. A first-class callable or `Closure::fromCallable()` of a static action is read through the class it was called on (`getClosureCalledClass()`), so an action a child class inherits reads that child's declarations, exactly as the array form `[Child::class, 'action']` does. An anonymous closure is read from its own attributes only, so it requires login under the default and is made public with `#[Auth(login: false)]` on the closure. A handler that is not a controller is read the same way: nothing is forwarded to a controller, so no handler class needs an interface to be gated.
 - The reader also reads `#[Csrf]` (FW-021) into `csrfExempt` and `csrfTokenId`. The token id is read class first, method last, and the method wins. `#[Csrf(disabled: true)]` follows the path rule of `#[Auth(login: false)]`: it counts only in the body of the concrete controller class, on the class or on a method that class itself declares, or on the closure itself. An opt-out on an ancestor, in a trait or on an inherited method is ignored, so a descendant keeps its check.

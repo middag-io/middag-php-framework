@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Security\Conformance;
 
+use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
@@ -51,7 +52,7 @@ abstract class AccessConformanceTestCase extends AccessInvariantConformanceTestC
         $this->assertFalse($this->authenticator()->check(), 'a guest is not an authenticated user');
         $this->assertNull($this->authenticator()->id());
         $this->assertSame(AccessOutcome::LoginRequired, $this->decide($this->declared($this->requirement('known.capability'))));
-        $this->assertSame(AccessOutcome::LoginRequired, $this->decide(AccessRequirements::undeclared()));
+        $this->assertSame(AccessOutcome::LoginRequired, $this->decide(AccessRequirements::undeclared(Csrf::DEFAULT_ID)));
     }
 
     #[Test]
@@ -84,10 +85,10 @@ abstract class AccessConformanceTestCase extends AccessInvariantConformanceTestC
     final public function anUndeclaredRouteRequiresLoginWithAnAuthenticator(): void
     {
         $this->actAsAnonymous();
-        $this->assertSame(AccessOutcome::LoginRequired, $this->decide(AccessRequirements::undeclared()));
+        $this->assertSame(AccessOutcome::LoginRequired, $this->decide(AccessRequirements::undeclared(Csrf::DEFAULT_ID)));
 
         $this->actAsUser(1);
-        $this->assertSame(AccessOutcome::Granted, $this->decide(AccessRequirements::undeclared()));
+        $this->assertSame(AccessOutcome::Granted, $this->decide(AccessRequirements::undeclared(Csrf::DEFAULT_ID)));
     }
 
     #[Test]
@@ -95,7 +96,7 @@ abstract class AccessConformanceTestCase extends AccessInvariantConformanceTestC
     {
         $gate = $this->createGate();
 
-        $this->assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared(), $this->request('GET')));
+        $this->assertSame(AccessOutcome::Granted, $gate->decide(AccessRequirements::undeclared(Csrf::DEFAULT_ID), $this->request('GET')));
     }
 
     #[Test]
@@ -103,7 +104,7 @@ abstract class AccessConformanceTestCase extends AccessInvariantConformanceTestC
     {
         $this->actAsAnonymous();
 
-        $this->assertSame(AccessOutcome::Granted, $this->decide(AccessRequirements::optOut()));
+        $this->assertSame(AccessOutcome::Granted, $this->decide(AccessRequirements::optOut(Csrf::DEFAULT_ID)));
     }
 
     #[Test]
