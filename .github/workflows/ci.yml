@@ -204,9 +204,10 @@ jobs:
   # dependencies and are allowed on purpose:
   # - PHPUnit\Framework: the conformance kit (a require-dev and a suggest;
   #   the kit loads only when a host test extends it).
-  # - Doctrine\DBAL: the optional schema adapters and the standalone secrets
-  #   store (require-dev and suggest).
-  # - League\Flysystem: the optional Flysystem filesystem adapter.
+  # - Doctrine\DBAL: the optional schema adapters, the standalone secrets
+  #   store and the Doctrine Messenger transport (require-dev and suggest).
+  # - League\Flysystem: the @internal Flysystem filesystem adapter (a
+  #   require-dev, not offered in suggest).
   # - Sentry: the optional Sentry error reporter.
   # - Symfony\Component\ExpressionLanguage: route conditions and #[Cache]
   #   expressions, used only after a class_exists() guard.
@@ -444,11 +445,13 @@ jobs:
 
   # One stable check name for the branch rules: it fails if any job above
   # failed or was cancelled, so the rules do not list each PHP version of the
-  # matrix. A skipped job does not fail it.
+  # matrix. A skipped job does not fail it: the database matrix is skipped
+  # when its gate decides it does not run, and fails this check when it runs
+  # and fails.
   ci-required:
     name: CI required
     if: always()
-    needs: [composer-audit, php-library-check, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, php-library-bc-check, php-oss-purity-check, readme-hello-world]
+    needs: [composer-audit, php-library-check, php-library-check-highest, php-library-check-highest-81, php-library-check-lowest, php-library-bc-check, php-oss-purity-check, readme-hello-world, db-matrix-gate, db-matrix]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
