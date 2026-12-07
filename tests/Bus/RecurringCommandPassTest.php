@@ -253,6 +253,26 @@ final class RecurringCommandPassTest extends TestCase
         self::assertFalse($catalog->hasCron());
     }
 
+    #[Test]
+    public function registerAddsThePassOnceAndIsRegisteredTellsBeforeFromAfter(): void
+    {
+        $container = new ContainerBuilder();
+
+        self::assertFalse(RecurringCommandPass::isRegistered($container), 'a fresh builder has no pass');
+
+        RecurringCommandPass::register($container);
+        self::assertTrue(RecurringCommandPass::isRegistered($container));
+
+        RecurringCommandPass::register($container);
+
+        $passes = array_filter(
+            $container->getCompiler()->getPassConfig()->getBeforeOptimizationPasses(),
+            static fn (CompilerPassInterface $pass): bool => $pass instanceof RecurringCommandPass,
+        );
+        self::assertCount(1, $passes, 'a second register() adds no second pass');
+        self::assertArrayHasKey(RecurringCommand::class, $container->getAttributeAutoconfigurators(), 'the attribute is autoconfigured');
+    }
+
     /**
      * @param list<class-string> $classes
      */
