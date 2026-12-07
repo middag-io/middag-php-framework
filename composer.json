@@ -103,6 +103,13 @@
     "symfony/stopwatch": "^7.4 || ^8.1"
   },
   "conflict": {
+    "doctrine/dbal": "<4.4.5",
+    "sentry/sentry": "<4.0",
+    "symfony/amqp-messenger": "<7.4 || >=8.0,<8.1",
+    "symfony/doctrine-messenger": "<7.4 || >=8.0,<8.1",
+    "symfony/expression-language": "<7.4 || >=8.0,<8.1",
+    "symfony/lock": "<7.4 || >=8.0,<8.1",
+    "symfony/redis-messenger": "<7.4 || >=8.0,<8.1",
     "webmozart/assert": "<1.11"
   },
   "suggest": {
