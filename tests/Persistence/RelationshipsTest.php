@@ -77,6 +77,36 @@ final class RelationshipsTest extends TestCase
         self::assertSame([], (new Book())->topics->all());
     }
 
+    public function testTheRelationQueryIsConstrainedToItsParent(): void
+    {
+        // As Eloquent's relation query: the rows of this parent only, never the
+        // whole related table.
+        self::assertSame(['Analytical', 'Notes'], $this->titles(Writer::findOrFail(1)->books()->getQuery()->orderBy('id')->get()->all()));
+        self::assertSame(['Kernel'], $this->titles(Writer::findOrFail(2)->books()->getQuery()->get()->all()));
+        self::assertSame('Mathematician', Writer::findOrFail(1)->bio()->getQuery()->first()?->getAttribute('summary'));
+        self::assertNull(Writer::findOrFail(2)->bio()->getQuery()->first(), 'Linus has no bio: the query reads none of the others');
+        self::assertSame('Linus', Book::findOrFail(3)->writer()->getQuery()->first()?->getAttribute('name'));
+        self::assertSame(['OS'], array_map(static fn (Model $topic): mixed => $topic->getAttribute('label'), Book::findOrFail(3)->topics()->getQuery()->get()->all()));
+        self::assertSame(2, Book::findOrFail(1)->topics()->getQuery()->get()->count());
+    }
+
+    public function testTheRelationQueryOfAParentWithoutKeyReadsNoRow(): void
+    {
+        self::assertSame(0, (new Writer())->books()->getQuery()->get()->count());
+        self::assertNull((new Writer())->bio()->getQuery()->first());
+        self::assertNull((new Book())->writer()->getQuery()->first());
+        self::assertSame(0, (new Book())->topics()->getQuery()->get()->count());
+    }
+
+    public function testEachRelationQueryIsFreshAndLeavesTheRelationAsItWas(): void
+    {
+        $relation = Writer::findOrFail(1)->books();
+        $relation->getQuery()->where('title', 'Notes');
+
+        self::assertCount(2, $relation->getQuery()->get(), 'a clause added to one query stays there');
+        self::assertCount(2, $relation->getResults());
+    }
+
     public function testHasManyLazy(): void
     {
         $writer = Writer::findOrFail(1);
@@ -188,5 +218,15 @@ final class RelationshipsTest extends TestCase
         $books = $writer->getRelation('books');
         self::assertInstanceOf(Collection::class, $books);
         self::assertCount(2, $books);
+    }
+
+    /**
+     * @param array<int, Model> $books
+     *
+     * @return list<mixed>
+     */
+    private function titles(array $books): array
+    {
+        return array_values(array_map(static fn (Model $book): mixed => $book->getAttribute('title'), $books));
     }
 }

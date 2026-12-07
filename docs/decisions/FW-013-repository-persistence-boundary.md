@@ -159,6 +159,7 @@ interface Scope { public function apply(ModelQuery $query, Model $model): void; 
 - **An update writes the dirty attributes only.** `performUpdate()` sends the attributes whose stored form differs from the original, the values read by `newFromBuilder()` or written by the last save, as Eloquent's `getDirty()`. A stale copy therefore does not revert the columns another writer changed after it was read, and a save with nothing dirty runs no SQL and leaves `updated_at` alone. `getDirty()`, `isDirty()`, `getOriginal()` and `syncOriginal()` are public, with Laravel's names.
 - **Instance persistence never applies scopes.** `save()`, `delete()`, `performUpdate()`, `fresh()` and `refresh()` use `newModelQuery()` or `newQueryWithoutScopes()` and filter by the primary key. A model that was loaded with `withoutGlobalScopes()` (an administrator reading another tenant's row, say) must be savable, deletable and refreshable. Under a scoped query its `UPDATE` would match zero rows and report success. The insert path goes through a bare builder and has no scope.
 - **Scopes reach the relations.** Relation queries and eager-load queries come from the related model's `newQuery()`, so that model's scopes apply.
+- **A relation query is its parent's.** `Relation::getQuery()` answers a fresh query for the related rows of the relation's parent, constrained to that parent as Eloquent's `addConstraints()` does: `$post->comments()->getQuery()` reads that post's comments only, and a parent without its key gets a query that reads no row. Each call answers a new query, so a clause added to one stays there. `getResults()` runs the same constrained query. Eager loading keeps constraining the relation's own query to the batch of parents.
 
 ### Local scopes
 
@@ -322,11 +323,13 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 | Raw builder returns `list<array>` | `tests/Persistence/Query/QueryBuilderTest` | coded |
 | `where(col, null)` is `IS NULL` and `where(col, '<>', null)` is `IS NOT NULL`, as Laravel's query builder; `!=` is an alias of `<>` | `tests/Persistence/Query/QueryBuilderNullComparisonTest` | coded |
 | `find()` eager-loads `with()` and `$with`; `Collection::contains()` matches models by key; a relation resolves the same twice | `tests/Persistence/FindCollectionRelationsTest` | coded |
+| `getQuery()` of each relation (has many, has one, belongs to, belongs to many) reads its parent's rows only, a parent without its key reads none, and each call is a fresh query | `tests/Persistence/RelationshipsTest` | coded |
 | Date casts serialize as strings in `toArray()`, JSON, `jsonResponse()` and Inertia props; `fill()` skips integer keys; `withoutEvents()` never leaves a negative mute counter | `tests/Persistence/ModelSerializationFixesTest`, `tests/Http/Serializer/ModelDateSerializationTest` | coded |
 | `save()` writes only the dirty attributes: two copies that change different columns keep both writes, a clean save writes nothing and keeps `updated_at`; `updateOrInsert()` changes one row where the connection claims `Capability::UpdateLimit` | `tests/Persistence/ModelDirtyUpdateTest`, `tests/Persistence/ModelTimestampCastsTest` (`aSaveWithNothingDirtyKeepsTheUpdatedAtColumn`), `tests/Database/Matrix/ModelWriteMatrixTest` | coded |
 
 ## Consumer impact
 
+- **All consumers:** a relation's `getQuery()` now reads its parent's rows only. Code that read the whole related table through it (and filtered by hand, or did not) gets the parent's rows; code that needs every row asks the related model's `query()`.
 - **middag-io/moodle:**
   - its Moodle connection adapter stays the only code that talks to DML; nothing in the adapter changes for the builder;
   - each plugin declares `PluginModel` with `OwnsModelSlot`, and its kernel sets the connection, the cast container, the Model event dispatcher and the scopes on that class at bootstrap, so two plugins on one site do not share them;
