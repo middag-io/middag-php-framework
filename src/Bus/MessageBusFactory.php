@@ -15,6 +15,7 @@ namespace Middag\Framework\Bus;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
+use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Handler\HandlersLocatorInterface;
@@ -45,7 +46,8 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocatorInterface;
  *
  * With senders and a `$userContext` resolver, the user-context middleware of
  * the container stack sits right before `DispatchAfterCurrentBusMiddleware`
- * and stamps the user on the sending side (FW-008). The bus has its own frame:
+ * and stamps the user on the sending side, and its frame half right after it
+ * (FW-008). The bus has its own frame:
  * a handler of it that dispatches on another plain bus does not inherit.
  *
  * @api
@@ -72,11 +74,17 @@ final readonly class MessageBusFactory
             new RejectRedeliveredMessageMiddleware(),
         ];
 
-        if ($userContext instanceof UserContextResolverInterface && $senders instanceof SendersLocatorInterface) {
-            $stack[] = new UserContextMiddleware($userContext, $senders, new UserContextFrame());
+        $frame = $userContext instanceof UserContextResolverInterface && $senders instanceof SendersLocatorInterface ? new UserContextFrame() : null;
+
+        if ($frame instanceof UserContextFrame) {
+            $stack[] = new UserContextMiddleware($userContext, $senders, $frame);
         }
 
         $stack[] = new DispatchAfterCurrentBusMiddleware();
+
+        if ($frame instanceof UserContextFrame) {
+            $stack[] = new UserContextFrameMiddleware($frame);
+        }
         $stack[] = new FailedMessageProcessingMiddleware();
 
         foreach ($middleware as $mw) {

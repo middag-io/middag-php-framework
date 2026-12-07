@@ -26,7 +26,6 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
-use Middag\Framework\Http\Auth\SessionUserContextResolver;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
@@ -64,12 +63,15 @@ use ReflectionClass;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\DependencyInjection\AddConsoleCommandPass;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Cookie;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
 use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\Messenger\Command\SetupTransportsCommand;
@@ -550,7 +552,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // (FW-008, "Who stamps the user context"); without one, the null
         // resolver of FrameworkDefaults stays.
         if ($this->authenticated) {
-            $defaults[UserContextResolverInterface::class] = new Definition(SessionUserContextResolver::class, [new Reference(AuthenticatorInterface::class)]);
+            $defaults[UserContextResolverInterface::class] = new Definition(StandaloneUserContextResolver::class, [
+                new Reference(RequestStack::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new ServiceClosureArgument(new Reference(AuthenticatorInterface::class)),
+            ]);
         }
 
         foreach ($defaults as $port => $definition) {

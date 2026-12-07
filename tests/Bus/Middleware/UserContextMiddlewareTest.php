@@ -16,6 +16,7 @@ use Closure;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
+use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\InlineMessage;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\SentMessage;
@@ -32,6 +33,8 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Middleware\DispatchAfterCurrentBusMiddleware;
+use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
+use Symfony\Component\Messenger\Middleware\StackInterface;
 use Symfony\Component\Messenger\Stamp\DispatchAfterCurrentBusStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
@@ -48,6 +51,7 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 #[CoversClass(UserContextMiddleware::class)]
 #[CoversClass(MessageBusFactory::class)]
 #[CoversClass(UserContextFrame::class)]
+#[CoversClass(UserContextFrameMiddleware::class)]
 final class UserContextMiddlewareTest extends TestCase
 {
     private InMemoryTransport $transport;
@@ -91,6 +95,7 @@ final class UserContextMiddlewareTest extends TestCase
 
         self::assertIsInt($position);
         self::assertSame(DispatchAfterCurrentBusMiddleware::class, $stack[$position + 1]);
+        self::assertSame(UserContextFrameMiddleware::class, $stack[$position + 2]);
     }
 
     #[Test]
@@ -290,6 +295,78 @@ final class UserContextMiddlewareTest extends TestCase
         $this->bus->dispatch(new SentMessage('after'));
 
         self::assertSame([7], $this->sentUserIds(), 'the frame of the failed handling leaked into the next dispatch');
+    }
+
+    #[Test]
+    public function aDeferredInProcessDispatchWithAnExplicitNullKeepsItInsideARequest(): void
+    {
+        // A request of user 7 defers system work stamped null; that work sends.
+        $this->bus->dispatch(new InlineMessage(fn (): Envelope => $this->bus->dispatch(
+            new InlineMessage(fn (): Envelope => $this->bus->dispatch(new SentMessage('nested'))),
+            [new UserContextStamp(null), new DispatchAfterCurrentBusStamp()],
+        )));
+
+        self::assertSame([null], $this->sentUserIds(), 'the request user leaked into deferred system work');
+    }
+
+    #[Test]
+    public function aDeferredInProcessDispatchWithAnExplicitUserKeepsItInsideAReceivedHandling(): void
+    {
+        $received = new SentMessage('received', fn (): Envelope => $this->bus->dispatch(
+            new InlineMessage(fn (): Envelope => $this->bus->dispatch(new SentMessage('nested'))),
+            [new UserContextStamp(99), new DispatchAfterCurrentBusStamp()],
+        ));
+
+        $this->bus->dispatch($received, [new ReceivedStamp('async'), new UserContextStamp(42)]);
+
+        self::assertSame([99], $this->sentUserIds());
+    }
+
+    #[Test]
+    public function aDeferredInProcessDispatchWithoutAStampKeepsTheFrameOfItsDispatcher(): void
+    {
+        // Explicit null on the outer sync dispatch: its deferred unstamped
+        // follow-up is handled after that handling, and still inherits null.
+        $this->bus->dispatch(new InlineMessage(fn (): Envelope => $this->bus->dispatch(
+            new InlineMessage(fn (): Envelope => $this->bus->dispatch(new SentMessage('nested'))),
+            [new DispatchAfterCurrentBusStamp()],
+        )), [new UserContextStamp(null)]);
+
+        self::assertSame([null], $this->sentUserIds());
+        self::assertSame(0, $this->resolver->calls);
+    }
+
+    #[Test]
+    public function aResolverGivenAsAClosureIsBuiltOnlyWhenASendAsksIt(): void
+    {
+        $built = 0;
+        $middleware = new UserContextMiddleware(
+            function () use (&$built): SettableUserContextResolver {
+                ++$built;
+
+                return $this->resolver;
+            },
+            new SendersLocator([SentMessage::class => ['async']], new ServiceLocator(['async' => fn (): InMemoryTransport => $this->transport])),
+            new UserContextFrame(),
+        );
+        $end = new class implements StackInterface, MiddlewareInterface {
+            public function next(): MiddlewareInterface
+            {
+                return $this;
+            }
+
+            public function handle(Envelope $envelope, StackInterface $stack): Envelope
+            {
+                return $envelope;
+            }
+        };
+
+        $middleware->handle(new Envelope(new SentMessage(), [new ReceivedStamp('async')]), $end);
+        self::assertSame(0, $built, 'a received envelope does not build the resolver');
+
+        $sent = $middleware->handle(new Envelope(new SentMessage()), $end);
+        self::assertSame(1, $built);
+        self::assertSame(7, $sent->last(UserContextStamp::class)?->getUserId());
     }
 
     /**

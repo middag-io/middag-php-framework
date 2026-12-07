@@ -19,7 +19,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * Puts the user-context middleware on every bus, right before
- * `dispatch_after_current_bus`, when a {@see UserContextResolverInterface}
+ * `dispatch_after_current_bus`, and its frame half right after it, when a
+ * {@see UserContextResolverInterface}
  * other than {@see NullUserContextResolver} is bound at compile time, and
  * removes it otherwise (FW-008, "Who stamps the user context").
  *
@@ -40,11 +41,15 @@ final class UserContextMiddlewarePass implements CompilerPassInterface
 
     public const string MIDDLEWARE_ID = 'messenger.middleware.' . self::MIDDLEWARE;
 
+    public const string FRAME_MIDDLEWARE = 'middag_user_context_frame';
+
+    public const string FRAME_MIDDLEWARE_ID = 'messenger.middleware.' . self::FRAME_MIDDLEWARE;
+
     public const string FRAME_ID = 'middag.bus.user_context_frame';
 
     public function process(ContainerBuilder $container): void
     {
-        $enabled = $container->hasDefinition(self::MIDDLEWARE_ID) && $this->hasResolver($container);
+        $enabled = $container->hasDefinition(self::MIDDLEWARE_ID) && $container->hasDefinition(self::FRAME_MIDDLEWARE_ID) && $this->hasResolver($container);
 
         foreach (array_keys($container->findTaggedServiceIds('messenger.bus')) as $busId) {
             $parameter = $busId . '.middleware';
@@ -61,19 +66,48 @@ final class UserContextMiddlewarePass implements CompilerPassInterface
 
             $middleware = array_values(array_filter(
                 $middleware,
-                static fn (mixed $entry): bool => !is_array($entry) || ($entry['id'] ?? null) !== self::MIDDLEWARE,
+                static fn (mixed $entry): bool => !is_array($entry) || !in_array($entry['id'] ?? null, [self::MIDDLEWARE, self::FRAME_MIDDLEWARE], true),
             ));
 
             if ($enabled) {
-                array_splice($middleware, $this->position($middleware), 0, [['id' => self::MIDDLEWARE]]);
+                $middleware = $this->insert($middleware);
             }
 
             $container->setParameter($parameter, $middleware);
         }
 
-        if (!$enabled && $container->hasDefinition(self::MIDDLEWARE_ID)) {
-            $container->removeDefinition(self::MIDDLEWARE_ID);
+        if (!$enabled) {
+            foreach ([self::MIDDLEWARE_ID, self::FRAME_MIDDLEWARE_ID] as $id) {
+                if ($container->hasDefinition($id)) {
+                    $container->removeDefinition($id);
+                }
+            }
         }
+    }
+
+    /**
+     * The stamping half right before `dispatch_after_current_bus` and the
+     * frame half right after it, where a deferred envelope is handled; in a
+     * stack without it, the two together where {@see self::position()} says.
+     *
+     * @param list<mixed> $middleware
+     *
+     * @return list<mixed>
+     */
+    private function insert(array $middleware): array
+    {
+        $position = $this->position($middleware);
+        $next = $middleware[$position] ?? null;
+
+        if (is_array($next) && 'dispatch_after_current_bus' === ($next['id'] ?? null)) {
+            array_splice($middleware, $position, 1, [['id' => self::MIDDLEWARE], $next, ['id' => self::FRAME_MIDDLEWARE]]);
+
+            return $middleware;
+        }
+
+        array_splice($middleware, $position, 0, [['id' => self::MIDDLEWARE], ['id' => self::FRAME_MIDDLEWARE]]);
+
+        return $middleware;
     }
 
     private function hasResolver(ContainerBuilder $container): bool

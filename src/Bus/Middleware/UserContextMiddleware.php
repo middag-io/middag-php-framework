@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Middleware;
 
+use Closure;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Symfony\Component\Messenger\Envelope;
@@ -28,17 +29,25 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocatorInterface;
  *
  * 1. A received envelope is never stamped; its stamp, or null, opens a frame.
  * 2. An explicit stamp is kept, `UserContextStamp(null)` included, and opens a frame.
+ *    {@see UserContextFrameMiddleware}, right after `dispatch_after_current_bus`,
+ *    opens the same frame again where a deferred envelope is actually handled.
  * 3. An envelope no sender takes is not stamped, and the resolver is not called.
  * 4. Inside a frame, a sent envelope gets the frame's user id.
  * 5. Otherwise it gets the resolver's answer; an exception of the resolver
  *    propagates and nothing is sent.
  *
+ * The resolver may be given as a closure that returns it, so it is built only
+ * when rule 5 asks it: a received envelope never builds it.
+ *
  * @internal
  */
 final readonly class UserContextMiddleware implements MiddlewareInterface
 {
+    /**
+     * @param Closure(): UserContextResolverInterface|UserContextResolverInterface $resolver
+     */
     public function __construct(
-        private UserContextResolverInterface $resolver,
+        private Closure|UserContextResolverInterface $resolver,
         private SendersLocatorInterface $senders,
         private UserContextFrame $frame,
     ) {}
@@ -55,9 +64,14 @@ final readonly class UserContextMiddleware implements MiddlewareInterface
             return $stack->next()->handle($envelope, $stack);
         }
 
-        $userId = $this->frame->isOpen() ? $this->frame->current() : $this->resolver->getCurrentUserId();
+        $userId = $this->frame->isOpen() ? $this->frame->current() : $this->resolver()->getCurrentUserId();
 
         return $stack->next()->handle($envelope->with(new UserContextStamp($userId)), $stack);
+    }
+
+    private function resolver(): UserContextResolverInterface
+    {
+        return $this->resolver instanceof Closure ? ($this->resolver)() : $this->resolver;
     }
 
     private function inFrame(int|string|null $userId, Envelope $envelope, StackInterface $stack): Envelope

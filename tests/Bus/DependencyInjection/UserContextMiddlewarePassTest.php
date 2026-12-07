@@ -22,6 +22,7 @@ use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
+use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
@@ -59,6 +60,7 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 #[CoversClass(UserContextMiddlewarePass::class)]
 #[CoversClass(MessengerDefinitions::class)]
 #[CoversClass(UserContextFrame::class)]
+#[CoversClass(UserContextFrameMiddleware::class)]
 final class UserContextMiddlewarePassTest extends TestCase
 {
     #[Test]
@@ -89,6 +91,7 @@ final class UserContextMiddlewarePassTest extends TestCase
 
         self::assertIsInt($position);
         self::assertSame(DispatchAfterCurrentBusMiddleware::class, $stack[$position + 1]);
+        self::assertSame(UserContextFrameMiddleware::class, $stack[$position + 2]);
     }
 
     #[Test]
@@ -172,18 +175,19 @@ final class UserContextMiddlewarePassTest extends TestCase
         (new UserContextMiddlewarePass())->process($container);
         (new UserContextMiddlewarePass())->process($container);
 
-        self::assertSame(['add_bus_name_stamp_middleware', 'middag_user_context', 'dispatch_after_current_bus'], array_column($container->getParameter('messenger.bus.raw.middleware'), 'id'));
+        self::assertSame(['add_bus_name_stamp_middleware', 'middag_user_context', 'dispatch_after_current_bus', 'middag_user_context_frame'], array_column($container->getParameter('messenger.bus.raw.middleware'), 'id'));
     }
 
     #[Test]
     public function withoutAResolverThePassRemovesTheEntryAndTheDefinition(): void
     {
-        $container = $this->rawBus([['id' => 'add_bus_name_stamp_middleware'], ['id' => 'middag_user_context'], 'not-an-entry', ['id' => 'dispatch_after_current_bus']], resolver: false);
+        $container = $this->rawBus([['id' => 'add_bus_name_stamp_middleware'], ['id' => 'middag_user_context'], 'not-an-entry', ['id' => 'dispatch_after_current_bus'], ['id' => 'middag_user_context_frame']], resolver: false);
 
         (new UserContextMiddlewarePass())->process($container);
 
         self::assertSame([['id' => 'add_bus_name_stamp_middleware'], 'not-an-entry', ['id' => 'dispatch_after_current_bus']], $container->getParameter('messenger.bus.raw.middleware'));
         self::assertFalse($container->hasDefinition(UserContextMiddlewarePass::MIDDLEWARE_ID));
+        self::assertFalse($container->hasDefinition(UserContextMiddlewarePass::FRAME_MIDDLEWARE_ID));
         self::assertTrue($container->hasDefinition(UserContextMiddlewarePass::FRAME_ID), 'the frame stays; unused, it leaves at the compile');
     }
 
@@ -207,9 +211,33 @@ final class UserContextMiddlewarePassTest extends TestCase
      */
     public static function stacksWithoutDispatchAfterCurrentBus(): iterable
     {
-        yield 'after the bus name stamp' => [[['id' => 'add_default_stamps_middleware'], ['id' => 'add_bus_name_stamp_middleware'], ['id' => 'send_message']], ['add_default_stamps_middleware', 'add_bus_name_stamp_middleware', 'middag_user_context', 'send_message']];
+        yield 'after the bus name stamp' => [[['id' => 'add_default_stamps_middleware'], ['id' => 'add_bus_name_stamp_middleware'], ['id' => 'send_message']], ['add_default_stamps_middleware', 'add_bus_name_stamp_middleware', 'middag_user_context', 'middag_user_context_frame', 'send_message']];
 
-        yield 'first, with neither' => [[['id' => 'send_message'], ['id' => 'handle_message']], ['middag_user_context', 'send_message', 'handle_message']];
+        yield 'first, with neither' => [[['id' => 'send_message'], ['id' => 'handle_message']], ['middag_user_context', 'middag_user_context_frame', 'send_message', 'handle_message']];
+    }
+
+    #[Test]
+    #[DataProvider('halves')]
+    public function withOneHalfRemovedNeitherHalfJoinsTheStack(string $removed): void
+    {
+        $container = $this->rawBus([['id' => 'dispatch_after_current_bus']], resolver: true);
+        $container->removeDefinition($removed);
+
+        (new UserContextMiddlewarePass())->process($container);
+
+        self::assertSame(['dispatch_after_current_bus'], array_column($container->getParameter('messenger.bus.raw.middleware'), 'id'), 'one half alone would stamp without framing, or frame without stamping');
+        self::assertFalse($container->hasDefinition(UserContextMiddlewarePass::MIDDLEWARE_ID));
+        self::assertFalse($container->hasDefinition(UserContextMiddlewarePass::FRAME_MIDDLEWARE_ID));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function halves(): iterable
+    {
+        yield 'the stamping half' => [UserContextMiddlewarePass::MIDDLEWARE_ID];
+
+        yield 'the frame half' => [UserContextMiddlewarePass::FRAME_MIDDLEWARE_ID];
     }
 
     #[Test]
@@ -221,7 +249,7 @@ final class UserContextMiddlewarePassTest extends TestCase
 
         self::assertFalse($container->hasParameter('messenger.bus.bare_first.middleware'));
         self::assertSame('not-a-list', $container->getParameter('messenger.bus.odd_first.middleware'));
-        self::assertSame(['middag_user_context', 'dispatch_after_current_bus'], array_column($container->getParameter('messenger.bus.raw.middleware'), 'id'), 'the buses after them still get it');
+        self::assertSame(['middag_user_context', 'dispatch_after_current_bus', 'middag_user_context_frame'], array_column($container->getParameter('messenger.bus.raw.middleware'), 'id'), 'the buses after them still get it');
     }
 
     /**

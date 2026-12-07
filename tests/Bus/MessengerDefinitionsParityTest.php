@@ -144,6 +144,7 @@ final class MessengerDefinitionsParityTest extends TestCase
     private const array OWN = [
         'messenger.middleware.middag_profiling',
         'messenger.middleware.middag_user_context',
+        'messenger.middleware.middag_user_context_frame',
         'messenger.transport.doctrine.factory',
     ];
 
