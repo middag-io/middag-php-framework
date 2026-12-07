@@ -26,7 +26,7 @@ use Symfony\Component\HttpFoundation\Session\SessionInterface;
  * never outlives its errors and the session never holds objects.
  *
  * The attribute key is an option of the composition (`registerSession()`), so a
- * host passes the key of its product without changing this class.
+ * host passes the key of its plugin without changing this class.
  *
  * @api
  */

@@ -34,7 +34,7 @@ use function sys_get_temp_dir;
  * ({@see Psr16CacheInterface}) and the Symfony Contracts cache
  * ({@see CacheContract}, with stampede protection).
  *
- * A host or product binds its own `cache.app` before {@see self::register()};
+ * A host or component binds its own `cache.app` before {@see self::register()};
  * the framework only fills what is missing. The standalone default is a
  * {@see FilesystemAdapter} that survives across requests; the `test`
  * environment binds {@see ArrayAdapter} so tests never write to disk. The
@@ -50,7 +50,7 @@ final class CacheBindings
     /** Service id of the {@see ProxyAdapter} wrapped around a pool without Contracts support. */
     public const string PROXY_SERVICE_ID = 'cache.app.contracts';
 
-    /** Default namespace of the standalone adapter; a product overrides it by binding `cache.app`. */
+    /** Default namespace of the standalone adapter; an application overrides it by binding `cache.app`. */
     public const string DEFAULT_NAMESPACE = 'middag';
 
     /** The environment that binds the in-memory adapter. */
@@ -59,7 +59,7 @@ final class CacheBindings
     /**
      * Register `cache.app` (when the host did not), the AdapterInterface and
      * Contracts aliases, and the PSR-16 cache over the pool. Every binding is
-     * guarded: what the host or the product already bound wins.
+     * guarded: what the host or the component already bound wins.
      *
      * @param null|string $cacheDirectory the kernel cache directory; the pool lives in `<dir>/pools/app`. Null uses `sys_get_temp_dir()/middag-cache`
      */

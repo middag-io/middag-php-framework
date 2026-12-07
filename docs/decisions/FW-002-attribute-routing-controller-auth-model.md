@@ -74,12 +74,12 @@ Other exceptions:
 | Clause | Test | State |
 |---|---|---|
 | Declarations are joined across class, ancestors, traits and method | tests/Http/AuthResolutionTest (threeLevelsInheritTheTopLoginAndCapabilities) | coded |
-| `#[Auth]` is repeatable | tests/Http/Attribute/AuthTest (isRepeatableAndTargetsFunctions) | implemented |
-| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest (anUnknownMiddlewareFailsNamingTheRouteAndTheId, aClassThatIsNotARouteMiddlewareFailsNamingTheRouteAndTheClass, aMiddlewareThatIsNotAServiceFailsNamingTheRouteAndTheClass) | implemented |
-| The access decision runs before the middleware and the arguments | tests/Http/KernelListenerOrderTest (gateThenMiddlewareThenArguments) | implemented |
-| Capability checks go through the host port | tests/Http/Security/AccessGateTest (everyRequirementGoesToTheCheckerAndAllMustPass) | implemented |
-| The framework has no `#[IsGranted]` reader and no firewall | tests/Http/Security/NoSymfonyFirewallTest (noClassOfTheFrameworkUsesTheSecurityHttpFirewall) | implemented |
-| `#[Auth]` has none of the arguments listed above | tests/Http/Attribute/AuthArgumentsTest (hasNoIsGrantedOnlyArguments) | implemented |
+| `#[Auth]` is repeatable | tests/Http/Attribute/AuthTest (isRepeatableAndTargetsFunctions) | coded |
+| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest (anUnknownMiddlewareFailsNamingTheRouteAndTheId, aClassThatIsNotARouteMiddlewareFailsNamingTheRouteAndTheClass, aMiddlewareThatIsNotAServiceFailsNamingTheRouteAndTheClass) | coded |
+| The access decision runs before the middleware and the arguments | tests/Http/KernelListenerOrderTest (gateThenMiddlewareThenArguments) | coded |
+| Capability checks go through the host port | tests/Http/Security/AccessGateTest (everyRequirementGoesToTheCheckerAndAllMustPass) | coded |
+| The framework has no `#[IsGranted]` reader and no firewall | tests/Http/Security/NoSymfonyFirewallTest (noClassOfTheFrameworkUsesTheSecurityHttpFirewall) | coded |
+| `#[Auth]` has none of the arguments listed above | tests/Http/Attribute/AuthArgumentsTest (hasNoIsGrantedOnlyArguments) | coded |
 
 ## Consumer impact
 
@@ -97,4 +97,4 @@ Other exceptions:
 
 **Boilerplates**
 
-- Controllers declare `#[Route]` and `#[Auth]` or `#[Auth(login: false)]`. The attributes in the table above are not accepted by `#[Auth]`, so a product that needs a subject-based check writes it in the action.
+- Controllers declare `#[Route]` and `#[Auth]` or `#[Auth(login: false)]`. The attributes in the table above are not accepted by `#[Auth]`, so a component that needs a subject-based check writes it in the action.

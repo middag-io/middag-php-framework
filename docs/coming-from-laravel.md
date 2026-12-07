@@ -1,6 +1,6 @@
 # Coming from Laravel
 
-The framework is built on Symfony components and borrows Laravel's API where Laravel's shape helps a product developer. This page states the rule that governs every borrowed name and lists, API by API, where the framework differs.
+The framework is built on Symfony components and borrows Laravel's API where Laravel's shape helps a plugin or application developer. This page states the rule that governs every borrowed name and lists, API by API, where the framework differs.
 
 ## The rule
 
@@ -16,7 +16,7 @@ Differences:
 
 - **No test doubles on the facade.** There is no `shouldReceive()`, `spy()`, `partialMock()` or `fake()`, because the framework does not depend on Mockery. A test builds its double and passes it to `swap()`.
 - **`swap()` reaches the container too.** As in Laravel, every later resolution of the accessor returns the swapped instance, an access by id and an injection into a service built after the swap included. The framework does it with a decorator on the accessor, because a compiled Symfony container refuses `set()` on a service that is not synthetic. An object built before the swap keeps what it received.
-- **One slot per product.** The container and the instance cache are kept per facade slot. A product with its own kernel declares its own facade base, so two products in one process never resolve a facade from each other's container. Laravel has one application per process and one facade root.
+- **One slot per plugin.** The container and the instance cache are kept per facade slot. A plugin with its own kernel declares its own facade base, so two plugins in one process never resolve a facade from each other's container. Laravel has one application per process and one facade root.
 - **A method the service does not expose** goes to the service's `__call()` when it has one; otherwise the call throws `BadMethodCallException`, never a visibility error.
 
 ## Form requests
@@ -60,7 +60,7 @@ Differences:
 
 - **Timestamps are opt-in.** `$timestamps` defaults to `false` so a table without `created_at` and `updated_at` keeps working; Eloquent defaults it to `true`.
 - **The connection comes from a port.** Writes go through `ConnectionAdapterInterface`, so the same model runs on PDO, the Moodle database or `$wpdb`; there is no Laravel connection manager or `DB` facade.
-- **The static slot is per product.** The connection resolver and the event dispatcher live in a slot that a product with its own kernel declares (`OwnsModelSlot`); Eloquent has one per process.
+- **The static slot is per plugin.** The connection resolver and the event dispatcher live in a slot that a plugin with its own kernel declares (`OwnsModelSlot`); Eloquent has one per process.
 - **An entity is not a model.** A domain entity does not extend `Model` (FW-013); the model is the persistence side.
 
 ## Collection

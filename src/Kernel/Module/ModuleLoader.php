@@ -20,7 +20,7 @@ use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * The module loader of a product that has no module directory: a closed list
+ * The module loader of a component that has no module directory: a closed list
  * of {@see AbstractModule} classes, as `Kernel::registerBundles()` returns a
  * closed list of bundles (FW-025, Modules).
  *
@@ -28,8 +28,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * constructor argument and orders them by a stable topological sort over
  * `getDependencies()` (ties keep the order of the list). A module whose
  * isEnabled() is false, or that depends on such a module, is not enabled.
- * {@see self::applyTo()} composes the enabled modules on the product's
- * builder, following FW-022, Product composition: the extension is
+ * {@see self::applyTo()} composes the enabled modules on the component's
+ * builder, following FW-022, Component composition: the extension is
  * registered and loaded with no configuration, then `build()` runs, and the
  * enabled classes are written to {@see self::ENABLED_PARAMETER}. `register()`
  * and `boot()` run after the compile, in the order {@see self::applyTo()}

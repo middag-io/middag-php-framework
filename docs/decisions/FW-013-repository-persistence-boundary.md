@@ -123,8 +123,8 @@ A cancelled `-ing` event stops the operation before any SQL, and `save()` or `de
 
 **Registration.** The static helpers have Laravel's names and take a callable: `Model::retrieved()`, `saving()`, `saved()`, `creating()`, `created()`, `updating()`, `updated()`, `deleting()`, `deleted()`. Also `Model::observe(object $observer)` (one method per event name; a method that returns `false` on an `-ing` event cancels it) and `Model::flushEventListeners()`.
 
-- A helper adds a wrapper listener to the dispatcher for the event class, at priority `0`. The wrapper runs the callable only when `$event->model::class === static::class`, as Laravel's `eloquent.creating: Class` names do. A listener is therefore registered on a concrete model class (`Order::creating(...)`). A wrapper registered on an abstract base such as `ProductModel` never matches a concrete model and never runs.
-- A listener for every model, or for every model of one product, is an ordinary Symfony listener on the event class: `#[AsEventListener]` on `Creating::class`, or a subscriber. It picks the model through `$event->model` (for one product, `$event->model instanceof ProductModel`). Order between listeners uses Symfony priorities.
+- A helper adds a wrapper listener to the dispatcher for the event class, at priority `0`. The wrapper runs the callable only when `$event->model::class === static::class`, as Laravel's `eloquent.creating: Class` names do. A listener is therefore registered on a concrete model class (`Order::creating(...)`). A wrapper registered on an abstract base such as `PluginModel` never matches a concrete model and never runs.
+- A listener for every model, or for every model of one plugin, is an ordinary Symfony listener on the event class: `#[AsEventListener]` on `Creating::class`, or a subscriber. It picks the model through `$event->model` (for one plugin, `$event->model instanceof PluginModel`). Order between listeners uses Symfony priorities.
 - The helpers need a dispatcher that can add and remove listeners (`Symfony\Component\EventDispatcher\EventDispatcherInterface`). With none, or with a PSR-14 dispatcher that cannot, a helper throws a `LogicException` that names `Model::setEventDispatcher()`. Laravel's helpers silently register nothing, and a lost validation listener is worse than a loud failure.
 - `Model` keeps the wrappers it added, per class, so `flushEventListeners()` removes exactly those.
 
@@ -136,7 +136,7 @@ A cancelled `-ing` event stops the operation before any SQL, and `save()` or `de
 
 **Transactions and after-commit.** Events fire inside the surrounding transaction, and a listener that throws aborts the operation (FW-007: callback exceptions are not swallowed). When the operation runs inside `ConnectionAdapterInterface::transaction()`, the throw rolls it back. Laravel's after-commit dispatch (`ShouldDispatchAfterCommit`, a listener's `$afterCommit`) is absent by design. Moodle's delegated transaction offers a plugin no commit hook, and the connection seam cannot promise one on every host. A `created` listener that sends mail or dispatches a message therefore runs even if the transaction rolls back later. Side effects that must follow a commit are dispatched by the caller after the outer `transaction()` call returns. The compatibility page lists this as an absence.
 
-**Process state.** The dispatcher is static state, scoped per product slot. It lives in the Model slot of FW-016 (`Persistence/OwnsModelSlot`), which this decision extends with the members it needs: `$globalScopes`, `$listeners` (the wrappers added per class) and `$mutedEvents` (the counter of `withoutEvents()`). `unsetEventDispatcher()` clears the dispatcher and `Model::resetSlot()` clears every member, the new ones included. On Moodle and on WordPress alike, each product declares `abstract class ProductModel extends Model { use OwnsModelSlot; }`, sets the dispatcher and the scopes on that class, and registers its listeners on its concrete model classes; the wrappers are kept in the product's slot, keyed by the concrete class. The slot is then the product's own, and one plugin cannot replace the dispatcher of another: a slot that already holds another dispatcher is replaced with a warning, never with an exception (FW-016). The members are added to the closed list of FW-016 in the same change.
+**Process state.** The dispatcher is static state, scoped per plugin slot. It lives in the Model slot of FW-016 (`Persistence/OwnsModelSlot`), which this decision extends with the members it needs: `$globalScopes`, `$listeners` (the wrappers added per class) and `$mutedEvents` (the counter of `withoutEvents()`). `unsetEventDispatcher()` clears the dispatcher and `Model::resetSlot()` clears every member, the new ones included. On Moodle and on WordPress alike, each plugin declares `abstract class PluginModel extends Model { use OwnsModelSlot; }`, sets the dispatcher and the scopes on that class, and registers its listeners on its concrete model classes; the wrappers are kept in the plugin's slot, keyed by the concrete class. The slot is then the plugin's own, and one plugin cannot replace the dispatcher of another: a slot that already holds another dispatcher is replaced with a warning, never with an exception (FW-016). The members are added to the closed list of FW-016 in the same change.
 
 ### Global scopes
 
@@ -260,7 +260,7 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 - **Events fire in `save()` and `delete()`**, not inside `performInsert()` and `performUpdate()` as in Laravel, so a subclass that overrides the seams keeps its events.
 - **`updating` and `updated` fire on every update.** The Model has no dirty tracking, and `performUpdate()` always writes. Laravel skips both when nothing changed.
 - **Events not carried over.** `replicating` fires inside `replicate()` on a copy that is not persisted, so it guards no write and no invariant, and `replicate()` is a plain copy. The soft-delete events (`restoring`, `restored`, `forceDeleting`, `forceDeleted`) need soft delete, which the framework does not ship. `booting` and `booted` need Laravel's boot machinery.
-- **No `$dispatchesEvents` map and no `#[ObservedBy]`.** The event classes are already typed. An observer is an object passed to `observe()`, resolved by the product from its container.
+- **No `$dispatchesEvents` map and no `#[ObservedBy]`.** The event classes are already typed. An observer is an object passed to `observe()`, resolved by the component from its container.
 - **A listener return value is not a halt, except `false`.** Laravel's `until()` stops at the first non-null response. Here only `cancel()` or `false` on an `-ing` event stops, and only an `-ing` event can be cancelled.
 - **Registration helpers fail without a dispatcher.** Laravel ignores the call.
 - **No after-commit dispatch** (`ShouldDispatchAfterCommit`, a listener's `$afterCommit`). The reason is the Moodle delegated transaction, above.
@@ -275,7 +275,7 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 - **`union()` stores a clone.** Laravel keeps a reference to the argument.
 - **A scope's conditions are grouped only when they contain an `or`, and the group joins with `and`.** Laravel's `groupWhereSliceForScope()` groups the same way but joins with the slice's first boolean, which would let a scope that starts with `orWhere()` escape. A flat condition such as `tenant = ?` stays flat.
 - **A registered callable receives the model only.** Laravel's listeners do the same. A listener that needs `cancel()` registers on the dispatcher and receives the event object.
-- **`withoutEvents()` silences the slot of the class it is called on**, not every Model of the process: `ProductModel::withoutEvents()` mutes that product and `Model::withoutEvents()` mutes the default slot.
+- **`withoutEvents()` silences the slot of the class it is called on**, not every Model of the process: `PluginModel::withoutEvents()` mutes that plugin and `Model::withoutEvents()` mutes the default slot.
 - **`retrieved` also fires for `fresh()` and `refresh()`**, because both read through `ModelQuery`, as in Laravel.
 - **Mass `update()` and `delete()` fire no event**, and the reference page for the Model says so. The compatibility page lists after-commit dispatch as an absence.
 - **The refusal of an unconditional record delete, `delete([])`,** is checked on `PdoConnectionAdapter::delete()`. `QueryBuilder::delete()` takes no argument: an unconditional call is the bulk path and is refused only by the identifier and operator checks. The operator allowlist belongs to the builder; the adapter's record methods take equality maps only.
@@ -296,12 +296,12 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 | Event order for insert, update and delete; `create()`, `firstOrCreate()` and `updateOrCreate()` fire them | `tests/Persistence/ModelEventsTest` | coded |
 | `retrieved` fires once per hydrated model, cannot cancel, is silent under `withoutEvents()`, and costs no per-row lookup without a listener | `tests/Persistence/ModelEventsTest` (`retrievedFiresOncePerHydratedModelAndCannotCancel`, `retrievedIsSilentUnderWithoutEvents`, `retrievedCostsOneListenerLookupPerQueryAndNothingPerRow`) | coded |
 | `-ing` events cancel through `cancel()` and through a closure returning `false`; the write does not run; later listeners do not run | `tests/Persistence/ModelEventsTest` (`savingReturningFalsePreventsTheInsert`, `creatingWithCancelPreventsTheInsertAndStopsLaterListeners`, `deletingCanBeCancelledAndKeepsTheRow`) | coded |
-| Per-class helpers fire for the exact class only (a helper on an abstract base never runs); a listener on the event class hears every model, and with `instanceof ProductModel` every model of one product (the test adds the listener to the dispatcher, which is what `#[AsEventListener]` compiles to; the attribute wiring is the kernel's); priorities order them | `tests/Persistence/ModelEventRegistrationTest` | coded |
+| Per-class helpers fire for the exact class only (a helper on an abstract base never runs); a listener on the event class hears every model, and with `instanceof PluginModel` every model of one plugin (the test adds the listener to the dispatcher, which is what `#[AsEventListener]` compiles to; the attribute wiring is the kernel's); priorities order them | `tests/Persistence/ModelEventRegistrationTest` | coded |
 | Helpers throw `LogicException` without a dispatcher that can add listeners; with no dispatcher a Model fires nothing | `tests/Persistence/ModelEventRegistrationTest` (`dispatcherRules`) | coded |
 | `saveQuietly()` and `withoutEvents()` silence every model and restore the counter after an exception | `tests/Persistence/ModelWithoutEventsTest` | coded |
 | Mass `update()` and `delete()` fire no event | `tests/Persistence/ModelEventsTest` (`massUpdateAndMassDeleteFireNothing`) | coded |
 | A throwing listener aborts the save; inside `transaction()` the write rolls back; there is no after-commit dispatch | `tests/Persistence/ModelEventsTransactionTest` | coded |
-| `OwnsModelSlot` holds the dispatcher, scopes, listeners and counter; two product models do not share them; `resetSlot()` clears the new members | `tests/Persistence/ModelSlotTest` (FW-016; methods `scopesAndListenersStayPerSlot`, `counterIsPerSlot`, `resetSlotClearsEveryMember`, `anOccupiedSlotIsReplacedWithAWarning`) | coded |
+| `OwnsModelSlot` holds the dispatcher, scopes, listeners and counter; two plugin models do not share them; `resetSlot()` clears the new members | `tests/Persistence/ModelSlotTest` (FW-016; methods `scopesAndListenersStayPerSlot`, `counterIsPerSlot`, `resetSlotClearsEveryMember`, `anOccupiedSlotIsReplacedWithAWarning`) | coded |
 | The new static members are on the closed static list | `tests/Architecture/StaticSurfaceListTest` | coded |
 | Scopes apply to `get`, `first`, `find`, `count`, `exists`, `paginate`, `chunk`, `update`, `delete`; only `withoutGlobalScope(s)` removes them | `tests/Persistence/GlobalScopeTest` | coded |
 | A local scope runs on the receiver, its conditions are grouped, a local `orWhere()` cannot escape, `newQuery()` never applies one | `tests/Persistence/LocalScopeTest` | coded |
@@ -327,13 +327,13 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 
 - **middag-io/moodle:**
   - its Moodle connection adapter stays the only code that talks to DML; nothing in the adapter changes for the builder;
-  - each product declares `ProductModel` with `OwnsModelSlot`, and its kernel sets the connection, the cast container, the Model event dispatcher and the scopes on that class at bootstrap, so two products on one site do not share them;
+  - each plugin declares `PluginModel` with `OwnsModelSlot`, and its kernel sets the connection, the cast container, the Model event dispatcher and the scopes on that class at bootstrap, so two plugins on one site do not share them;
   - code that branches a shared builder calls `clone()`, and a group closure needs no return value; the release notes list the builder's mutability as a change of behaviour, because no signature diff shows it;
   - code that reads the result of `ModelQuery::get()` iterates the collection or calls `all()` on it for a plain array;
   - Moodle code that needs an effect after commit does it after the outer `transaction()` returns, not in a `created` listener.
 - **middag-io/wordpress:**
-  - the same rule as Moodle: each product declares `ProductModel` with `OwnsModelSlot` and sets the connection resolver, the cast container, the dispatcher and the scopes on it, so plugins in one request do not share them;
-  - model event listeners are registered on the concrete model classes and kept in the product's slot; a listener for every model of the product is a Symfony listener that checks `instanceof ProductModel`;
+  - the same rule as Moodle: each plugin declares `PluginModel` with `OwnsModelSlot` and sets the connection resolver, the cast container, the dispatcher and the scopes on it, so plugins in one request do not share them;
+  - model event listeners are registered on the concrete model classes and kept in the plugin's slot; a listener for every model of the plugin is a Symfony listener that checks `instanceof PluginModel`;
   - tenant or ownership scopes are declared with `#[ScopedBy]` on the base model;
   - the `$wpdb` adapter is unchanged.
 - **Demo:**
@@ -341,6 +341,6 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
   - it shows a cancelling `saving` listener, a scope declared with `#[ScopedBy]`, a multi-column cast and a loaded relation in an Inertia prop;
   - it runs the same persistence tests against each target's connection.
 - **Boilerplates:**
-  - both ship `ProductModel` with `OwnsModelSlot`;
+  - both ship `PluginModel` with `OwnsModelSlot`;
   - both ship the architecture rule that no entity extends `Model` and that domain code does not depend on `Model`;
   - neither suggests `illuminate/database`.

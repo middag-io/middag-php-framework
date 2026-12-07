@@ -58,6 +58,22 @@ final class ErrorReporterTest extends TestCase
         self::assertTrue(true);
     }
 
+    public function testSentryReporterRefusesToBeBuiltWithoutTheSdk(): void
+    {
+        // A process without Composer's autoloader has no Sentry functions,
+        // as a site without sentry/sentry installed.
+        $src = \dirname(__DIR__, 2) . '/src/Observability';
+        $code = \sprintf(
+            'require %s; require %s; try { new Middag\Framework\Observability\SentryErrorReporter(); echo "built"; } catch (LogicException $e) { echo $e->getMessage(); }',
+            var_export($src . '/Contract/ErrorReporterInterface.php', true),
+            var_export($src . '/SentryErrorReporter.php', true),
+        );
+
+        $output = shell_exec(escapeshellarg(PHP_BINARY) . ' -n -r ' . escapeshellarg($code) . ' 2>&1');
+
+        self::assertSame('SentryErrorReporter needs sentry/sentry; run "composer require sentry/sentry".', $output);
+    }
+
     public function testSentryReporterForwardsExceptionAndContextToLiveSdk(): void
     {
         $transport = new class implements TransportInterface {

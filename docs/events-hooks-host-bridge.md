@@ -87,7 +87,7 @@ On each host:
   - the Moodle Hooks API (4.3 and later): a typed hook class and callbacks in `db/hooks.php`;
   - the Events API: `\core\event\base::trigger()` with observers in `db/events.php`.
 
-  The PSR-14 alias of the framework container always points to the product's Symfony dispatcher, never to `\core\hook\manager`.
+  The PSR-14 alias of the framework container always points to the plugin's Symfony dispatcher, never to `\core\hook\manager`.
 - **WordPress.** The adapter implements the bridge over the native action API, so native code hears the broadcast.
 
 ## Decision record

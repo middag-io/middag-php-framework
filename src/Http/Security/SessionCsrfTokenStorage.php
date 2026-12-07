@@ -28,7 +28,7 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  * never used.
  *
  * The namespace is an option of the composition (`registerSession()`), `_csrf`
- * by default, so a host passes the key its product already uses without
+ * by default, so a host passes the key its plugin already uses without
  * changing a class.
  *
  * @api

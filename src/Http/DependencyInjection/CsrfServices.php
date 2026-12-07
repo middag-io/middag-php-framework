@@ -45,7 +45,7 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  * and its verifier, whatever the order of the registrations.
  *
  * The session keys are options, with the standalone values as defaults, so a
- * host passes its product's keys without changing a class: the CSRF namespace
+ * host passes its plugin's keys without changing a class: the CSRF namespace
  * reads the parameter `middag.session.csrf_namespace` (default `_csrf`), and the
  * cookie of the `XSRF-TOKEN` reads `middag.session.cookie_path` (default `/`),
  * `middag.session.cookie_samesite` (default `lax`), `middag.session.cookie_domain`

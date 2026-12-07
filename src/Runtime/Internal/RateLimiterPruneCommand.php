@@ -21,7 +21,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 /**
  * `middag:rate-limiter:prune`: deletes the expired entries of the rate limiter
  * pool. A filesystem pool deletes an expired entry only when it reads it, so
- * a product schedules this command.
+ * an application schedules this command.
  *
  * @internal
  */

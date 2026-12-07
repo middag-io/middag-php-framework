@@ -21,9 +21,9 @@ use Psr\EventDispatcher\EventDispatcherInterface;
  *
  * PHP gives each class that uses a trait its own storage for the trait's
  * static properties, and {@see Model} reads every member through `static::`. A
- * product therefore declares `abstract class ProductModel extends Model { use
- * OwnsModelSlot; }` and extends it for its models: `ProductModel::setConnection()`
- * and `ProductModel::setEventDispatcher()` write that product's slot and never
+ * plugin therefore declares `abstract class PluginModel extends Model { use
+ * OwnsModelSlot; }` and extends it for its models: `PluginModel::setConnection()`
+ * and `PluginModel::setEventDispatcher()` write that plugin's slot and never
  * another plugin's. The members are `protected static`, because `static::`
  * from the parent would throw on a `private static` one.
  *

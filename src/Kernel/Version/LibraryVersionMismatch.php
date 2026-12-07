@@ -14,13 +14,13 @@ namespace Middag\Framework\Kernel\Version;
 
 /**
  * One result of {@see LibraryVersionGuard::check()}: a package that two
- * products on one site ship in different versions, or a check that could not
+ * plugins on one site ship in different versions, or a check that could not
  * compare at all.
  *
- * The product name, the package, the versions and the reason are plain
+ * The plugin name, the package, the versions and the reason are plain
  * strings cut to 64 characters with control characters removed. The other
  * vendor directory is an absolute server path, kept for the host adapter,
- * which turns it into a product name: it is never shown and never logged above
+ * which turns it into a plugin name: it is never shown and never logged above
  * `debug`.
  *
  * @api
@@ -33,7 +33,7 @@ final readonly class LibraryVersionMismatch
 
     private const int MAX_LENGTH = 64;
 
-    public string $product;
+    public string $component;
 
     public ?string $package;
 
@@ -41,44 +41,44 @@ final readonly class LibraryVersionMismatch
 
     public ?string $found;
 
-    public ?string $lowerProduct;
+    public ?string $lowerComponent;
 
     public ?string $reason;
 
     private function __construct(
         public string $kind,
-        string $product,
+        string $component,
         ?string $package,
         ?string $expected,
         ?string $found,
-        ?string $lowerProduct,
+        ?string $lowerComponent,
         public ?string $otherVendorDir,
         ?string $reason,
     ) {
-        $this->product = $this->clean($product);
+        $this->component = $this->clean($component);
         $this->package = null === $package ? null : $this->clean($package);
         $this->expected = null === $expected ? null : $this->clean($expected);
         $this->found = null === $found ? null : $this->clean($found);
-        $this->lowerProduct = null === $lowerProduct ? null : $this->clean($lowerProduct);
+        $this->lowerComponent = null === $lowerComponent ? null : $this->clean($lowerComponent);
         $this->reason = null === $reason ? null : $this->clean($reason);
     }
 
     /**
-     * A package shipped in two versions: `$expected` is the product's own,
-     * `$found` the other copy's; `$lowerProduct` is null when a dev version is
+     * A package shipped in two versions: `$expected` is the plugin's own,
+     * `$found` the other copy's; `$lowerComponent` is null when a dev version is
      * involved, which has no order.
      */
-    public static function mismatch(string $product, string $package, string $expected, string $found, ?string $lowerProduct, string $otherVendorDir): self
+    public static function mismatch(string $component, string $package, string $expected, string $found, ?string $lowerComponent, string $otherVendorDir): self
     {
-        return new self(self::KIND_MISMATCH, $product, $package, $expected, $found, $lowerProduct, $otherVendorDir, null);
+        return new self(self::KIND_MISMATCH, $component, $package, $expected, $found, $lowerComponent, $otherVendorDir, null);
     }
 
     /**
      * The check could not compare, for the given reason.
      */
-    public static function unverifiable(string $product, string $reason): self
+    public static function unverifiable(string $component, string $reason): self
     {
-        return new self(self::KIND_UNVERIFIABLE, $product, null, null, null, null, null, $reason);
+        return new self(self::KIND_UNVERIFIABLE, $component, null, null, null, null, null, $reason);
     }
 
     public function isUnverifiable(): bool
@@ -87,15 +87,15 @@ final readonly class LibraryVersionMismatch
     }
 
     /**
-     * Product, package and both versions; product and reason for an
+     * Plugin, package and both versions; plugin and reason for an
      * unverifiable result. A notice channel records it to report a standing
      * result once.
      */
     public function fingerprint(): string
     {
         $parts = $this->isUnverifiable()
-            ? [$this->kind, $this->product, (string) $this->reason]
-            : [$this->kind, $this->product, (string) $this->package, (string) $this->expected, (string) $this->found];
+            ? [$this->kind, $this->component, (string) $this->reason]
+            : [$this->kind, $this->component, (string) $this->package, (string) $this->expected, (string) $this->found];
 
         return hash('sha256', implode("\0", $parts));
     }

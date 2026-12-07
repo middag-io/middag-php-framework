@@ -25,7 +25,7 @@ use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Contracts\Service\ServiceSubscriberInterface;
 
 /**
- * Registers a product's classes as services, the way Symfony's resource
+ * Registers a component's classes as services, the way Symfony's resource
  * loader does: `FileLoader::registerClasses()` over one prototype definition,
  * with autowiring and autoconfiguration on.
  *

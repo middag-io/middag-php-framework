@@ -17,7 +17,7 @@ enforced_by:
 
 ## Context
 
-Every product on the framework (the standalone runtime, a Moodle plugin, a WordPress plugin) must give one guarantee: **no action runs before its login, capability and CSRF requirements were decided, in that order, by one piece of code.** Six defects break that guarantee when access is spread over several places:
+Every component on the framework (the standalone runtime, a Moodle plugin, a WordPress plugin) must give one guarantee: **no action runs before its login, capability and CSRF requirements were decided, in that order, by one piece of code.** Six defects break that guarantee when access is spread over several places:
 
 - **The login guard opens when it cannot find its authenticator.** It asks the container whether an authenticator exists and, when the answer is no, lets the route through. With private services (FW-022), an authenticator that nothing injects is dropped by the container, so the answer is silently no, and a protected route is open.
 - **A declared capability can go unapplied.** The framework's controller base accepts a capability requirement and does nothing with it. A user who is logged in reaches the action.
@@ -241,6 +241,12 @@ The 303 that follows a failed validation (FW-019) calls `redirectBack()`, so it 
   The verifier condition is the `AccessGate::csrfApplies()` of the gate, so the pass and the gate never disagree. The pass is added with `PassConfig::TYPE_BEFORE_OPTIMIZATION` at the default priority 0, after the autoconfiguration passes (priority 100) that tag the controllers, and before `RemoveUnusedDefinitionsPass` (a removing pass), so it sees definitions that nothing has injected yet.
 - **Runtime.** The pass cannot see closures or routes added after the compile. A gate assembled by hand refuses a disagreeing default in its constructor, and for the ports the gate and the listener cover what the boot cannot see: a missing authenticator gives `LoginRequired` and a 401 with a `critical` log; a missing checker gives `CapabilityDenied`; a missing verifier next to an authenticator or a session gives `CsrfRejected` for an unsafe method, with a `critical` log. No path ends in `Granted` because a port is absent.
 
+### Threat model
+
+The code of a component and its compiler passes are trusted. A plugin or an application runs in the same PHP process as the framework: it can call any host function, read any service of its own container and bypass the gate in plain PHP, so no container check can stop a hostile component. The checks that run at the compile or after it, `AccessConfigurationPass` above and, on the standalone composition, `Middag\Framework\Runtime\Container\GuaranteesPass` (FW-025, Guarantees pass), which checks the guaranteed listeners, the CSRF entries and the chains of the guarded HTTP client and the redacting logger, protect the access wiring against a configuration error and against a third-party or accidental pass that would weaken it in silence. They are not a defence against the component itself.
+
+The security boundary is untrusted input: the request (path, query, body, headers, cookies, uploaded files), the values bound into SQL, the URLs and headers of outgoing HTTP calls, and the payloads read from the queue. The framework validates, escapes, binds or refuses that input before it reaches the component's code, and the guarantees in `API-STABILITY.md` ("Security defaults") name the test of each defence. The WordPress adapter states the same model for its post-compile check (`middag-php-wordpress:WP-008`), and the Moodle adapter cites this section.
+
 ### The user id is `int|string`
 
 | Piece | Type |
@@ -263,7 +269,7 @@ The command `middag:routes:access` (`#[AsCommand]`, registered when `symfony/con
 
 - `--format=table|json` (default `table`). The JSON is stable, for a diff in CI.
 - `--changed` lists only the routes whose access changes because an authenticator is bound: every route with source `default`, which is public without an authenticator and login-required with one.
-- `--strict` makes the exit status 1 when the list from `--changed` is not empty. A product runs it in CI to require an explicit `#[Auth]` or `#[Auth(login: false)]` on every route. It also prints every route whose `csrf` state is `exempt`, so a review sees each opt-out of `#[Csrf(disabled: true)]`.
+- `--strict` makes the exit status 1 when the list from `--changed` is not empty. A component runs it in CI to require an explicit `#[Auth]` or `#[Auth(login: false)]` on every route. It also prints every route whose `csrf` state is `exempt`, so a review sees each opt-out of `#[Csrf(disabled: true)]`.
 
 A host without Symfony Console calls `RouteAccessReport` directly.
 
@@ -339,75 +345,75 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 - **`redirectBack()` checks the host.** Symfony's controller base has no such helper, and Laravel's follows any `Referer`. A same-host check removes the open redirect.
 - **The default challenge is `Session`.** There is no standard scheme for cookie sessions. The header is required by RFC 9110, and the composition can replace it.
 - **The id is `int|string`, not `string`.** Symfony's identifier is a string. Moodle and WordPress ids are integers, and an adapter returns them as such. `int|string` lets an adapter keep its integer, and a standalone application use a UUID, with no conversion layer.
-- **`symfony/security-csrf` is a dependency of the framework although the gate does not use Symfony's security component.** The token manager is the one Symfony piece the session decision (FW-021) adopts. It does not give the framework a firewall. FW-021 writes down the weight this puts on Moodle and WordPress products and accepts it.
+- **`symfony/security-csrf` is a dependency of the framework although the gate does not use Symfony's security component.** The token manager is the one Symfony piece the session decision (FW-021) adopts. It does not give the framework a firewall. FW-021 writes down the weight this puts on Moodle and WordPress plugins and accepts it.
 
 ## Tests that prove it
 
 | Clause | Test | State |
 |---|---|---|
-| One function decides, in the order login, capability, CSRF | tests/Http/Security/AccessGateTest (loginThenCapabilityThenCsrf) | implemented |
-| An anonymous caller never reaches a capability or CSRF refusal | tests/Http/Security/AccessGateTest (anAnonymousCallerGetsLoginRequiredBeforeAnyOtherCheck) | implemented |
-| Every pair of authenticator, declaration and caller gets the expected status | tests/Http/Security/AccessDefaultMatrixTest (everyRowOfTheMatrixAnswersItsStatus) | implemented |
-| With an authenticator, a route without `#[Auth]` requires login | tests/Http/EventListener/RouteAccessListenerTest (anUndeclaredRouteRequiresLoginWithAnAuthenticator) | implemented |
-| Without an authenticator, a route without `#[Auth]` is public | tests/Http/EventListener/RouteAccessListenerTest (anUndeclaredRouteIsPublicWithoutAnAuthenticator) | implemented |
+| One function decides, in the order login, capability, CSRF | tests/Http/Security/AccessGateTest (loginThenCapabilityThenCsrf) | coded |
+| An anonymous caller never reaches a capability or CSRF refusal | tests/Http/Security/AccessGateTest (anAnonymousCallerGetsLoginRequiredBeforeAnyOtherCheck) | coded |
+| Every pair of authenticator, declaration and caller gets the expected status | tests/Http/Security/AccessDefaultMatrixTest (everyRowOfTheMatrixAnswersItsStatus) | coded |
+| With an authenticator, a route without `#[Auth]` requires login | tests/Http/EventListener/RouteAccessListenerTest (anUndeclaredRouteRequiresLoginWithAnAuthenticator) | coded |
+| Without an authenticator, a route without `#[Auth]` is public | tests/Http/EventListener/RouteAccessListenerTest (anUndeclaredRouteIsPublicWithoutAnAuthenticator) | coded |
 | `#[Auth(login: false)]` in the concrete body is public | tests/Http/AuthResolutionTest (theConcreteClassOptOutApplies) | coded |
 | An opt-out on an ancestor is ignored | tests/Http/AuthResolutionTest (anAncestorClassOptOutDoesNotCarryOver) | coded |
 | An opt-out in a trait is ignored | tests/Http/AuthResolutionTest (aTraitOptOutIsIgnored) | coded |
 | An opt-out on an inherited method is ignored | tests/Http/AuthResolutionTest (anInheritedParentMethodOptOutIsIgnored) | coded |
 | `#[Auth]` on an interface is refused with a `LogicException` | tests/Http/AuthResolutionTest (anAuthDeclaredOnAnInterfaceIsRefused) | coded |
 | Declarations join across class, ancestors, traits and methods | tests/Http/AuthResolutionTest (threeLevelsInheritTheTopLoginAndCapabilities) | coded |
-| `#[Auth]` is repeatable and every declaration must pass (AND) | tests/Http/Attribute/AuthTest (isRepeatableAndTargetsFunctions) | implemented |
-| Two `#[Auth]` on one target do not raise an `Error` | tests/Http/Security/AccessRequirementReaderTest (twoDeclarationsOnOneTargetAreJoined) | implemented |
-| A closure is read from its own attributes | tests/Http/Security/AccessRequirementReaderTest (aClosureIsReadFromItsOwnAttributes) | implemented |
-| The listener is on `kernel.controller` at priority 128 | tests/Http/EventListener/RouteAccessListenerTest (subscribesToKernelControllerAtPriority128) | implemented |
-| The gate applies to sub-requests | tests/Http/EventListener/RouteAccessListenerTest (theGateAppliesToSubRequests) | implemented |
-| Order is gate, route middleware, arguments | tests/Http/KernelListenerOrderTest (gateThenMiddlewareThenArguments) | implemented |
-| The resolver, the middleware and the action do not run before login, capability and CSRF are decided | tests/Conformance/AccessInvariantTest | implemented |
-| A refused request skips middleware and argument validation | tests/Http/KernelListenerOrderTest (anAnonymousCallerGets401NotAValidationError) | implemented |
-| The ports reach the listener by constructor only | tests/Http/EventListener/RouteAccessListenerTest (receivesPortsByConstructorAndNeverReadsTheContainer) | implemented |
-| A private authenticator survives the compile and guards the route | tests/Kernel/Container/PrivateAuthenticatorTest (aPrivateAuthenticatorStillGuardsTheRoute) | implemented |
-| Boot fails for `#[Auth]` without an authenticator, and the message names the route and the class | tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest (theBootThrowsAndNamesTheRouteAndTheClass) | implemented |
-| Boot fails for `#[Auth]` without an authenticator | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutAnAuthenticator) | implemented |
-| Boot fails for a capability without a checker | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACapabilityChecker) | implemented |
-| Boot fails for an authenticator without a CSRF verifier | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACsrfVerifier) | implemented |
-| A capability the host does not know gives 403, never 200 and never 500 | tests/Conformance/UnknownCapabilityDeniesTest | implemented |
-| Only the gate calls the authenticator, capability checker and CSRF verifier | tests/Architecture/AccessDecisionSingleSourceTest | implemented |
-| `#[Auth(login)]` without an authenticator fails closed at runtime | tests/Http/EventListener/RouteAccessListenerTest (aMissingAuthenticatorAnswers401AndNeverGrants) | implemented |
-| A missing checker denies at runtime | tests/Http/Security/AccessGateTest (aMissingCheckerDenies) | implemented |
-| A gate assembled by hand refuses a default that disagrees with the authenticator | tests/Http/Security/AccessGateTest (aDisagreeingPairIsRefusedAtConstruction) | implemented |
-| `#[Auth(login: false)]` with a capability or a requirement is refused | tests/Http/Attribute/AuthTest (anOptOutWithCapabilitiesOrRequirementsIsRefused) | implemented |
-| An opt-out next to a protecting declaration on the same target is refused | tests/Http/Security/AccessRequirementReaderTest (anOptOutNextToAProtectingDeclarationIsRefused) | implemented |
-| A static action reached as a first-class callable or `Closure::fromCallable()` reads as the array form, through the called class | tests/Http/Security/StaticCallableAccessTest (everyFormReadsAsTheArrayForm) | implemented |
-| `Public` with an authenticator, or `RequireLogin` without one, fails the boot | tests/Http/DependencyInjection/AccessConfigurationPassTest (anAccessDefaultThatDisagreesWithTheAuthenticatorFails) | implemented |
-| The standalone capability checker denies what it cannot evaluate | tests/Http/Auth/SessionCapabilityCheckerTest (deniesDefinitionClassNullScopeAndNonSystemScope) | implemented |
-| Login and logout rotate the session and the CSRF token | tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (loginMigratesTheSessionAndClearsTheTokens, logoutInvalidatesTheSessionAndClearsTheTokens) | implemented |
-| CSRF is checked in the gate with the route's token id | tests/Http/Security/AccessGateTest (csrfUsesTheTokenIdOfTheRoute) | implemented |
-| CSRF still applies to a route that is public by `#[Auth(login: false)]` | tests/Http/Security/AccessGateTest (csrfStillAppliesToARouteThatIsPublicByOptOut) | implemented |
-| An authenticator with no verifier refuses an unsafe method and logs at `critical` | tests/Http/Security/AccessGateTest (aMissingVerifierWithAnAuthenticatorRejectsUnsafeMethods) | implemented |
-| `csrfApplies()` is true for an authenticator or a session and is the one condition | tests/Http/Security/AccessGateTest (csrfAppliesWithAnAuthenticatorOrASession) | implemented |
-| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | tests/Integration/CsrfWithoutAuthenticatorTest | implemented |
-| 401 carries `WWW-Authenticate` | tests/Http/EventListener/RouteAccessListenerTest (the401CarriesTheChallenge) | implemented |
+| `#[Auth]` is repeatable and every declaration must pass (AND) | tests/Http/Attribute/AuthTest (isRepeatableAndTargetsFunctions) | coded |
+| Two `#[Auth]` on one target do not raise an `Error` | tests/Http/Security/AccessRequirementReaderTest (twoDeclarationsOnOneTargetAreJoined) | coded |
+| A closure is read from its own attributes | tests/Http/Security/AccessRequirementReaderTest (aClosureIsReadFromItsOwnAttributes) | coded |
+| The listener is on `kernel.controller` at priority 128 | tests/Http/EventListener/RouteAccessListenerTest (subscribesToKernelControllerAtPriority128) | coded |
+| The gate applies to sub-requests | tests/Http/EventListener/RouteAccessListenerTest (theGateAppliesToSubRequests) | coded |
+| Order is gate, route middleware, arguments | tests/Http/KernelListenerOrderTest (gateThenMiddlewareThenArguments) | coded |
+| The resolver, the middleware and the action do not run before login, capability and CSRF are decided | tests/Conformance/AccessInvariantTest | coded |
+| A refused request skips middleware and argument validation | tests/Http/KernelListenerOrderTest (anAnonymousCallerGets401NotAValidationError) | coded |
+| The ports reach the listener by constructor only | tests/Http/EventListener/RouteAccessListenerTest (receivesPortsByConstructorAndNeverReadsTheContainer) | coded |
+| A private authenticator survives the compile and guards the route | tests/Kernel/Container/PrivateAuthenticatorTest (aPrivateAuthenticatorStillGuardsTheRoute) | coded |
+| Boot fails for `#[Auth]` without an authenticator, and the message names the route and the class | tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest (theBootThrowsAndNamesTheRouteAndTheClass) | coded |
+| Boot fails for `#[Auth]` without an authenticator | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutAnAuthenticator) | coded |
+| Boot fails for a capability without a checker | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACapabilityChecker) | coded |
+| Boot fails for an authenticator without a CSRF verifier | tests/Http/DependencyInjection/AccessConfigurationPassTest (failsWithoutACsrfVerifier) | coded |
+| A capability the host does not know gives 403, never 200 and never 500 | tests/Conformance/UnknownCapabilityDeniesTest | coded |
+| Only the gate calls the authenticator, capability checker and CSRF verifier | tests/Architecture/AccessDecisionSingleSourceTest | coded |
+| `#[Auth(login)]` without an authenticator fails closed at runtime | tests/Http/EventListener/RouteAccessListenerTest (aMissingAuthenticatorAnswers401AndNeverGrants) | coded |
+| A missing checker denies at runtime | tests/Http/Security/AccessGateTest (aMissingCheckerDenies) | coded |
+| A gate assembled by hand refuses a default that disagrees with the authenticator | tests/Http/Security/AccessGateTest (aDisagreeingPairIsRefusedAtConstruction) | coded |
+| `#[Auth(login: false)]` with a capability or a requirement is refused | tests/Http/Attribute/AuthTest (anOptOutWithCapabilitiesOrRequirementsIsRefused) | coded |
+| An opt-out next to a protecting declaration on the same target is refused | tests/Http/Security/AccessRequirementReaderTest (anOptOutNextToAProtectingDeclarationIsRefused) | coded |
+| A static action reached as a first-class callable or `Closure::fromCallable()` reads as the array form, through the called class | tests/Http/Security/StaticCallableAccessTest (everyFormReadsAsTheArrayForm) | coded |
+| `Public` with an authenticator, or `RequireLogin` without one, fails the boot | tests/Http/DependencyInjection/AccessConfigurationPassTest (anAccessDefaultThatDisagreesWithTheAuthenticatorFails) | coded |
+| The standalone capability checker denies what it cannot evaluate | tests/Http/Auth/SessionCapabilityCheckerTest (deniesDefinitionClassNullScopeAndNonSystemScope) | coded |
+| Login and logout rotate the session and the CSRF token | tests/Http/Auth/SessionAuthenticatorCsrfRotationTest (loginMigratesTheSessionAndClearsTheTokens, logoutInvalidatesTheSessionAndClearsTheTokens) | coded |
+| CSRF is checked in the gate with the route's token id | tests/Http/Security/AccessGateTest (csrfUsesTheTokenIdOfTheRoute) | coded |
+| CSRF still applies to a route that is public by `#[Auth(login: false)]` | tests/Http/Security/AccessGateTest (csrfStillAppliesToARouteThatIsPublicByOptOut) | coded |
+| An authenticator with no verifier refuses an unsafe method and logs at `critical` | tests/Http/Security/AccessGateTest (aMissingVerifierWithAnAuthenticatorRejectsUnsafeMethods) | coded |
+| `csrfApplies()` is true for an authenticator or a session and is the one condition | tests/Http/Security/AccessGateTest (csrfAppliesWithAnAuthenticatorOrASession) | coded |
+| An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | tests/Integration/CsrfWithoutAuthenticatorTest | coded |
+| 401 carries `WWW-Authenticate` | tests/Http/EventListener/RouteAccessListenerTest (the401CarriesTheChallenge) | coded |
 | Unauthenticated JSON request gets 401 | tests/Http/AuthGateTest (unauthenticatedJsonRequestGets401) | coded |
-| Browser login redirect is 303 and uses the base path | tests/Http/EventListener/RouteAccessListenerTest (theLoginRedirectIs303UnderTheBasePath) | implemented |
+| Browser login redirect is 303 and uses the base path | tests/Http/EventListener/RouteAccessListenerTest (theLoginRedirectIs303UnderTheBasePath) | coded |
 | Inertia request gets 409 with the login URL | tests/Http/AuthGateTest (unauthenticatedInertiaRequestGets409Location) | coded |
-| The target path is saved in the session and pulled once | tests/Http/Security/TargetPathTest (savesForSafeRequestsAndPullsOnce) | implemented |
-| A target path that is not a local path is dropped | tests/Http/Security/TargetPathTest (aNonLocalPathGivesTheDefault) | implemented |
-| `redirectBack()` accepts the same host only | tests/Http/Controller/OpenRedirectRefererTest (aForeignRefererGoesToTheFallback) | implemented |
-| A same-host `Referer` whose path starts with `//` goes to the fallback | tests/Http/Controller/OpenRedirectRefererTest (aSameHostRefererWithADoubleSlashPathGoesToTheFallback) | implemented |
-| A relative `Referer` goes to the fallback | tests/Http/Controller/OpenRedirectRefererTest (aRelativeRefererGoesToTheFallback) | implemented |
-| The 303 after a failed validation applies the same rule | tests/Http/Controller/OpenRedirectRefererTest (theValidationRedirectUsesTheSameRule) | implemented |
-| One function decides whether a request expects JSON | tests/Http/Request/ExpectsJsonTest (xhrPreferredFormatAndRouteFormatDecideInOnePlace) | implemented |
-| The user id is `int\|string` through the authenticator | tests/Http/Auth/SessionAuthenticatorTest (aUuidIdentityIsKeptAsAString) | implemented |
-| `UserContextStamp` carries `int\|string` and refuses an empty string | tests/Bus/Context/UserContextStampTest (carriesIntOrStringAndRefusesEmpty) | implemented |
-| `CommandSerializer` keeps the id type, with no cast | tests/Bus/CommandSerializerTest (testUserContextIdKeepsItsTypeForIntAndUuid) | implemented |
-| `CommandSerializer` rejects an id that is not `null`, int or non-empty string | tests/Bus/CommandSerializerTest (testUserContextIdOfAnotherTypeIsRejected) | implemented |
-| A command with an int id and one with a UUID cross a transport with the same type and value; `''`, an array and a float are rejected | tests/Bus/UserIdRoundTripTest | implemented |
-| The route report lists the routes whose access changes | tests/Http/Console/RoutesAccessCommandTest (changedListsRoutesWithDefaultSource) | implemented |
-| The report has a `csrf` column and `--strict` prints the exempt routes | tests/Http/Console/RoutesAccessCommandTest (theCsrfColumnIsCheckedExemptOrNone, strictPrintsTheExemptRoutesAndDoesNotFailForThem) | implemented |
-| The conformance kit passes on the standalone ports (`Http\Security\Conformance\AccessConformanceTestCase`, FW-024) | tests/Conformance/AccessDefaultsTest | implemented |
+| The target path is saved in the session and pulled once | tests/Http/Security/TargetPathTest (savesForSafeRequestsAndPullsOnce) | coded |
+| A target path that is not a local path is dropped | tests/Http/Security/TargetPathTest (aNonLocalPathGivesTheDefault) | coded |
+| `redirectBack()` accepts the same host only | tests/Http/Controller/OpenRedirectRefererTest (aForeignRefererGoesToTheFallback) | coded |
+| A same-host `Referer` whose path starts with `//` goes to the fallback | tests/Http/Controller/OpenRedirectRefererTest (aSameHostRefererWithADoubleSlashPathGoesToTheFallback) | coded |
+| A relative `Referer` goes to the fallback | tests/Http/Controller/OpenRedirectRefererTest (aRelativeRefererGoesToTheFallback) | coded |
+| The 303 after a failed validation applies the same rule | tests/Http/Controller/OpenRedirectRefererTest (theValidationRedirectUsesTheSameRule) | coded |
+| One function decides whether a request expects JSON | tests/Http/Request/ExpectsJsonTest (xhrPreferredFormatAndRouteFormatDecideInOnePlace) | coded |
+| The user id is `int\|string` through the authenticator | tests/Http/Auth/SessionAuthenticatorTest (aUuidIdentityIsKeptAsAString) | coded |
+| `UserContextStamp` carries `int\|string` and refuses an empty string | tests/Bus/Context/UserContextStampTest (carriesIntOrStringAndRefusesEmpty) | coded |
+| `CommandSerializer` keeps the id type, with no cast | tests/Bus/CommandSerializerTest (testUserContextIdKeepsItsTypeForIntAndUuid) | coded |
+| `CommandSerializer` rejects an id that is not `null`, int or non-empty string | tests/Bus/CommandSerializerTest (testUserContextIdOfAnotherTypeIsRejected) | coded |
+| A command with an int id and one with a UUID cross a transport with the same type and value; `''`, an array and a float are rejected | tests/Bus/UserIdRoundTripTest | coded |
+| The route report lists the routes whose access changes | tests/Http/Console/RoutesAccessCommandTest (changedListsRoutesWithDefaultSource) | coded |
+| The report has a `csrf` column and `--strict` prints the exempt routes | tests/Http/Console/RoutesAccessCommandTest (theCsrfColumnIsCheckedExemptOrNone, strictPrintsTheExemptRoutesAndDoesNotFailForThem) | coded |
+| The conformance kit passes on the standalone ports (`Http\Security\Conformance\AccessConformanceTestCase`, FW-024) | tests/Conformance/AccessDefaultsTest | coded |
 | A bound `HostLoginPolicyInterface` is asked on every granted request; `loginRequired()` true answers as `LoginRequired`; `rememberTarget($request, $localTarget)` replaces `TargetPath::save()`, called only when it would save, with the validated local target; without it nothing changes | tests/Http/EventListener/HostLoginPolicyTest | coded |
-| The kit is autoloadable, not in `autoload-dev` | tests/Architecture/ConformanceKitLayoutTest (FW-024) | implemented |
-| The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | implemented |
+| The kit is autoloadable, not in `autoload-dev` | tests/Architecture/ConformanceKitLayoutTest (FW-024) | coded |
+| The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | coded |
 
 ## Consumer impact
 
@@ -434,4 +440,4 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 **Boilerplates**
 
 - Every route declares `#[Auth]` or `#[Auth(login: false)]`. The boilerplate CI runs `middag:routes:access --changed --strict`, which fails on a route that depends on the default.
-- A standalone product with UUID users logs in with `login(int|string)` and needs no id mapping.
+- A standalone application with UUID users logs in with `login(int|string)` and needs no id mapping.

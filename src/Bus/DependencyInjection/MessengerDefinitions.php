@@ -68,7 +68,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * configuration (buses, transports, routes) is
  * {@see MessengerConfigurator::configure()}.
  *
- * Not defined: the AMQP, Redis, SQS and Beanstalkd factories (a product with the
+ * Not defined: the AMQP, Redis, SQS and Beanstalkd factories (a component with the
  * bridge installs it, and the autoconfiguration tags its factory),
  * `PhpSerializer`, the signing serializer, the lock-based deduplication
  * middleware and its listeners, and the `traceable` middleware.

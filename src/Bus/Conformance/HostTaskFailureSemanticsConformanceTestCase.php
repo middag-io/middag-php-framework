@@ -34,7 +34,7 @@ use Throwable;
  *
  * - the retry or failure send fails: the original is neither acked nor
  *   rejected, the exception propagates and the host redelivers the task;
- * - the host cannot boot the product before the Worker runs: the task
+ * - the host cannot boot the plugin before the Worker runs: the task
  *   rethrows and writes one `critical` line through the fallback logger.
  *
  * Everywhere else the task completes: an unrecoverable exception goes to the
@@ -42,7 +42,7 @@ use Throwable;
  * to the host queue again with `DelayStamp` and `RedeliveryStamp`, and one the
  * strategy refuses goes to the failure transport.
  *
- * The product the host boots registers {@see ConformanceCommandHandler} on its
+ * The plugin the host boots registers {@see ConformanceCommandHandler} on its
  * bus. The hooks are the five factories of FW-008 plus three that the plumbing
  * and boot cases need to see and to break what only the host owns:
  * {@see self::failQueueWrites()}, {@see self::originalWasSettled()} and
@@ -158,7 +158,7 @@ abstract class HostTaskFailureSemanticsConformanceTestCase extends TestCase
                 continue;
             }
 
-            $this->fail('A task whose product cannot boot must rethrow.');
+            $this->fail('A task whose plugin cannot boot must rethrow.');
         }
 
         $this->assertSame([], ConformanceCommandHandler::$handled, 'nothing was decoded or handled');
@@ -172,12 +172,12 @@ abstract class HostTaskFailureSemanticsConformanceTestCase extends TestCase
     }
 
     /**
-     * The host task over one envelope, on a product that boots.
+     * The host task over one envelope, on a plugin that boots.
      */
     abstract protected function runTask(Envelope $envelope): void;
 
     /**
-     * The same task over a product whose boot throws a
+     * The same task over a plugin whose boot throws a
      * {@see RuntimeException}.
      */
     abstract protected function runTaskWithFailingBoot(Envelope $envelope): void;

@@ -27,7 +27,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * Converts the PSR-7 request to HttpFoundation, calls
  * {@see HttpKernelInterface::handle()} as a main request with `catch: true`,
- * and converts the response back to PSR-7. It exists for one case: a product
+ * and converts the response back to PSR-7. It exists for one case: a component
  * that composes PSR-15 middleware around the kernel. No host entry point goes
  * through it.
  *

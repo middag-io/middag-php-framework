@@ -97,8 +97,8 @@ Versions: `symfony/security-core` 7.4.25 and 8.1.13, `symfony/security-http` 7.4
 | `options` holds only what the requirement states | tests/Http/Auth/CapabilityRequirementTest | coded |
 | `scope()` resolves the pair and refuses mixed sources | tests/Http/Auth/CapabilityRequirementScopeTest | coded |
 | The identity covers host, definition, options and scope | tests/Http/AuthResolutionTest (theSameCapabilityUnderTwoScopesIsKeptOncePerScope) | coded |
-| A repeated `#[Auth]` on one target keeps one scope per declaration | tests/Http/Security/RepeatedAuthScopeTest (repeatedDeclarationsKeepTheirOwnScopes) | implemented |
-| The shared conformance kit refuses a requirement whose scope sources are mixed (`UnknownCapabilityDeniesConformanceTestCase::aRequirementWithMixedScopeSourcesIsDenied`, FW-024) | tests/Conformance/UnknownCapabilityDeniesTest | implemented |
+| A repeated `#[Auth]` on one target keeps one scope per declaration | tests/Http/Security/RepeatedAuthScopeTest (repeatedDeclarationsKeepTheirOwnScopes) | coded |
+| The shared conformance kit refuses a requirement whose scope sources are mixed (`UnknownCapabilityDeniesConformanceTestCase::aRequirementWithMixedScopeSourcesIsDenied`, FW-024) | tests/Conformance/UnknownCapabilityDeniesTest | coded |
 
 ## Consumer impact
 

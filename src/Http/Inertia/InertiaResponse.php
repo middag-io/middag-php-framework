@@ -212,8 +212,8 @@ final class InertiaResponse
         // Inertia v3 server-side shape: the client reads the initial page from a
         // <script type="application/json" data-page="{id}"> element (data-page ===
         // createInertiaApp id), not from a div[data-page] attribute. The mount id
-        // comes from InertiaFactory (default "app"; a product overrides it via
-        // setAppId), keeping this generic shell product-agnostic. $json is
+        // comes from InertiaFactory (default "app"; a component overrides it via
+        // setAppId), keeping this generic shell component-agnostic. $json is
         // JSON_HEX_TAG/APOS/QUOT/AMP-encoded, so no </script> breakout is possible.
         // The id is validated by setAppId(); it is escaped again here so no path
         // can put markup into an attribute.

@@ -26,8 +26,8 @@ The boot sequence has two phases, split by the compile.
 **Before the compile** (the only time bindings change):
 
 1. Synthetic definitions for what the host hands in (the container itself and host objects).
-2. `FrameworkDefaults::register()`, then `ServiceDiscovery` over the product's resource, then the product's `config/services.php` when it exists (FW-022).
-3. For each module, in dependency order: its container extension is registered and loaded, and its `build()` adds compiler passes (FW-022, "Product composition").
+2. `FrameworkDefaults::register()`, then `ServiceDiscovery` over the component's resource, then the component's `config/services.php` when it exists (FW-022).
+3. For each module, in dependency order: its container extension is registered and loaded, and its `build()` adds compiler passes (FW-022, "Component composition").
 4. `KernelPasses::register()` adds the framework's compiler passes and, through the event dispatcher registrar (FW-007), the dispatcher.
 
 **The compile.** The container is compiled at most once per boot; a boot that loads the dumped class does not compile. Circular dependencies fail the compile and are never worked around with proxies. With a cache directory, the compiled container is dumped with `PhpDumper` and later boots load the dumped class (FW-022, "Compiled and dumped container").
@@ -41,7 +41,7 @@ The boot sequence has two phases, split by the compile.
 
 A facade swap (FW-022) is runtime state held by a registry service, not a binding. It does not change any definition, and it holds the same way on the compiled and on the dumped container. It lives until the swap is cleared or the container is discarded. `Container::reset()` also drops it, so whoever calls `Container::reset()` calls `clearResolvedInstances()` on each slot bound to that container, and `ContainerFactory::reset()` clears and unbinds every slot it bound. A shared service first built while the swap is active keeps the swapped instance for the life of the container. The facade slot map that points at the container is static state from the closed list of FW-016.
 
-The module contract is minimal: governed module vocabulary, such as dependency cascades and distribution classes, lives in the products.
+The module contract is minimal: governed module vocabulary, such as dependency cascades and distribution classes, lives in the components.
 
 ## Symfony/Laravel reference
 

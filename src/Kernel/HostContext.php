@@ -24,11 +24,11 @@ use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
  * between the adapters is {@see HostComponentContextInterface}, received by
  * injection.
  *
- * On a host (Moodle, WordPress) every product boots its own kernel, and several
- * products can share one request. A host product never reads this slot and
+ * On a host (Moodle, WordPress) every plugin boots its own kernel, and several
+ * plugins can share one request. A host plugin never reads this slot and
  * never writes it: it injects its own {@see HostComponentContextInterface}
  * through its own container, and a static host entry point takes the context
- * from the container of the product's own kernel.
+ * from the container of the plugin's own kernel.
  *
  * @api
  */

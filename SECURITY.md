@@ -2,9 +2,11 @@
 
 ## Supported versions
 
-The `1.x` line is pre-stable and unsupported: it gets no backports or security fixes, and the move to `2.0.0` is a clean cut.
+From `2.0.0`, the first supported release, `middag-io/framework` is part of the `middag-php-*` version family ([Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility)). Security fixes go to the latest MINOR of the current MAJOR. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes for 6 months, or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first.
 
-From `2.0.0`, `middag-io/framework` is part of the `middag-php-*` version family ([Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility)). Security fixes go to the latest MINOR of the current MAJOR. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes for 6 months, or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first.
+## Threat model
+
+The code of a plugin or an application built on the framework, its compiler passes included, is trusted: it runs in the same PHP process as the framework. The boot and post-compile checks of the access wiring protect against configuration errors, not against a hostile component. The security boundary is untrusted input: the request, the values bound into SQL, the URLs and headers of outgoing HTTP calls, and queue payloads. A report that needs the attacker to control the component's own code or configuration is not a vulnerability of the framework; a way for untrusted input to get past a defence is. The full model is in [FW-020](docs/decisions/FW-020-access-and-security-invariant.md#threat-model).
 
 ## Dependency policy
 

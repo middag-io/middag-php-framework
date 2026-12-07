@@ -65,13 +65,13 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/framework-bundle` 7.
 
 | Clause | Test | State |
 |---|---|---|
-| The controller contract is the union of the two roles | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceComposesTheTwoRoles) | implemented |
-| The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | implemented |
+| The controller contract is the union of the two roles | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceComposesTheTwoRoles) | coded |
+| The controller interfaces carry no access flags or access role interfaces | tests/Http/Contract/ControllerInterfaceSegregationTest (controllerInterfaceHasNoAccessFlags) | coded |
 | An adapter may adopt a single role | tests/Http/Contract/ControllerInterfaceSegregationTest (anAdapterMayAdoptASingleRoleWithoutTheLifecycle) | coded |
-| The kernel injects the container and the request after the gate and the middleware refusal phase | tests/Http/EventListener/ControllerLifecycleListenerTest (setRequestRunsAfterTheGateAtPriority40) | implemented |
-| A refused request never reaches the lifecycle listener | tests/Http/EventListener/ControllerLifecycleListenerTest (aRefusedRequestSkipsTheLifecycle) | implemented |
-| The framework kernel never calls `handle()` or `preHandle()` | tests/Http/EventListener/ControllerLifecycleListenerTest (theKernelNeverCallsHandleOrPreHandle) | implemented |
-| The request-handling role has `setRequest()` and no `preHandle()` | tests/Http/Contract/RequestHandlingRoleTest (requestHandlingHasSetRequestAndNoPreHandle) | implemented |
+| The kernel injects the container and the request after the gate and the middleware refusal phase | tests/Http/EventListener/ControllerLifecycleListenerTest (setRequestRunsAfterTheGateAtPriority40) | coded |
+| A refused request never reaches the lifecycle listener | tests/Http/EventListener/ControllerLifecycleListenerTest (aRefusedRequestSkipsTheLifecycle) | coded |
+| The framework kernel never calls `handle()` or `preHandle()` | tests/Http/EventListener/ControllerLifecycleListenerTest (theKernelNeverCallsHandleOrPreHandle) | coded |
+| The request-handling role has `setRequest()` and no `preHandle()` | tests/Http/Contract/RequestHandlingRoleTest (requestHandlingHasSetRequestAndNoPreHandle) | coded |
 
 ## Consumer impact
 

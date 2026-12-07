@@ -19,18 +19,18 @@ use ReflectionClass;
 use Throwable;
 
 /**
- * Checks that every framework-based product on a site runs the same versions
+ * Checks that every framework-based plugin on a site runs the same versions
  * of the `middag-io/*` libraries and the same minor of the `symfony/*`
  * packages.
  *
  * PHP loads each class once per process, and Composer puts each autoloader in
  * front of the earlier ones, so a class not loaded yet comes from the copy of
- * the product that registered last. The guard compares the Composer metadata
+ * the plugin that registered last. The guard compares the Composer metadata
  * (`<vendor>/composer/installed.php`) of every registered vendor directory
- * with the product's own set, whichever product booted first and whether or
- * not the other product calls the guard.
+ * with the plugin's own set, whichever plugin booted first and whether or
+ * not the other plugin calls the guard.
  *
- * Only product sets are compared: a registered set that holds no
+ * Only plugin sets are compared: a registered set that holds no
  * `middag-io/*` package (the host's own vendor directory, a third-party
  * plugin) is skipped. A `symfony/*` package is compared by minor (`X.Y`): a
  * different patch gives no result; polyfills, contracts and development-only
@@ -109,16 +109,16 @@ final class LibraryVersionGuard
     }
 
     /**
-     * Compares the product's set with the sets of the other products.
+     * Compares the plugin's set with the sets of the other plugins.
      *
      * An empty list means the comparison ran and found no difference. When the
      * guard cannot compare at all, the list holds one unverifiable result.
      *
-     * @param string $vendorDir the product's own vendor directory, a literal path of the product
+     * @param string $vendorDir the plugin's own vendor directory, a literal path of the plugin
      *
      * @return list<LibraryVersionMismatch>
      */
-    public function check(string $product, string $vendorDir): array
+    public function check(string $component, string $vendorDir): array
     {
         try {
             $sets = ($this->source)();
@@ -127,12 +127,12 @@ final class LibraryVersionGuard
         }
 
         if (!\is_array($sets)) {
-            return $this->report($product . '|' . $vendorDir . '|none', [LibraryVersionMismatch::unverifiable($product, 'The Composer autoloader cannot list the registered vendor directories.')]);
+            return $this->report($component . '|' . $vendorDir . '|none', [LibraryVersionMismatch::unverifiable($component, 'The Composer autoloader cannot list the registered vendor directories.')]);
         }
 
         $memoKey = $vendorDir . "\0" . implode("\0", array_keys($sets));
 
-        return $this->memo[$memoKey] ?? $this->report($memoKey, $this->compare($product, $vendorDir, $sets));
+        return $this->memo[$memoKey] ?? $this->report($memoKey, $this->compare($component, $vendorDir, $sets));
     }
 
     /**
@@ -140,7 +140,7 @@ final class LibraryVersionGuard
      *
      * @return list<LibraryVersionMismatch>
      */
-    private function compare(string $product, string $vendorDir, array $sets): array
+    private function compare(string $component, string $vendorDir, array $sets): array
     {
         $ownReal = realpath($vendorDir);
         $ownKey = null;
@@ -156,17 +156,17 @@ final class LibraryVersionGuard
         }
 
         if (null === $ownKey) {
-            return [LibraryVersionMismatch::unverifiable($product, 'The product vendor directory is not a registered Composer vendor directory.')];
+            return [LibraryVersionMismatch::unverifiable($component, 'The plugin vendor directory is not a registered Composer vendor directory.')];
         }
 
         $own = $this->versions($sets[$ownKey]);
 
         if (null === $own) {
-            return [LibraryVersionMismatch::unverifiable($product, 'The Composer metadata of the product cannot be read.')];
+            return [LibraryVersionMismatch::unverifiable($component, 'The Composer metadata of the plugin cannot be read.')];
         }
 
         $results = [];
-        $unreadableProduct = false;
+        $unreadableComponent = false;
         $others = [];
 
         foreach ($sets as $dir => $set) {
@@ -179,9 +179,9 @@ final class LibraryVersionGuard
             $versions = $this->versions($set);
 
             if (null === $versions) {
-                // An unreadable set counts only when it belongs to a product.
-                if (!$unreadableProduct && is_dir($dir . '/middag-io')) {
-                    $unreadableProduct = true;
+                // An unreadable set counts only when it belongs to a plugin.
+                if (!$unreadableComponent && is_dir($dir . '/middag-io')) {
+                    $unreadableComponent = true;
                 }
 
                 continue;
@@ -213,8 +213,8 @@ final class LibraryVersionGuard
                 }
 
                 $mismatch = $isLibrary
-                    ? $this->compareLibrary($product, $package, $entry, $theirs, $other['name'], $dir)
-                    : $this->compareSymfony($product, $package, $entry, $theirs, $other['name'], $dir);
+                    ? $this->compareLibrary($component, $package, $entry, $theirs, $other['name'], $dir)
+                    : $this->compareSymfony($component, $package, $entry, $theirs, $other['name'], $dir);
 
                 if ($mismatch instanceof LibraryVersionMismatch) {
                     if (!$mismatch->isUnverifiable()) {
@@ -228,8 +228,8 @@ final class LibraryVersionGuard
             }
         }
 
-        if ($unreadableProduct) {
-            $results[] = LibraryVersionMismatch::unverifiable($product, 'The Composer metadata of another product cannot be read.');
+        if ($unreadableComponent) {
+            $results[] = LibraryVersionMismatch::unverifiable($component, 'The Composer metadata of another plugin cannot be read.');
         }
 
         return $results;
@@ -239,7 +239,7 @@ final class LibraryVersionGuard
      * @param array<mixed> $own
      * @param array<mixed> $theirs
      */
-    private function compareLibrary(string $product, string $package, array $own, array $theirs, string $otherName, string $dir): ?LibraryVersionMismatch
+    private function compareLibrary(string $component, string $package, array $own, array $theirs, string $otherName, string $dir): ?LibraryVersionMismatch
     {
         $ownVersion = (string) $own['version'];
         $theirVersion = (string) $theirs['version'];
@@ -251,11 +251,11 @@ final class LibraryVersionGuard
                 return null;
             }
 
-            return LibraryVersionMismatch::mismatch($product, $package, $this->display($own), $this->display($theirs), null, $dir);
+            return LibraryVersionMismatch::mismatch($component, $package, $this->display($own), $this->display($theirs), null, $dir);
         }
 
         if ($ownDev || $theirDev) {
-            return LibraryVersionMismatch::mismatch($product, $package, $this->display($own), $this->display($theirs), null, $dir);
+            return LibraryVersionMismatch::mismatch($component, $package, $this->display($own), $this->display($theirs), null, $dir);
         }
 
         $order = version_compare($ownVersion, $theirVersion);
@@ -264,20 +264,20 @@ final class LibraryVersionGuard
             return null;
         }
 
-        return LibraryVersionMismatch::mismatch($product, $package, $this->display($own), $this->display($theirs), $order < 0 ? $product : $otherName, $dir);
+        return LibraryVersionMismatch::mismatch($component, $package, $this->display($own), $this->display($theirs), $order < 0 ? $component : $otherName, $dir);
     }
 
     /**
      * @param array<mixed> $own
      * @param array<mixed> $theirs
      */
-    private function compareSymfony(string $product, string $package, array $own, array $theirs, string $otherName, string $dir): ?LibraryVersionMismatch
+    private function compareSymfony(string $component, string $package, array $own, array $theirs, string $otherName, string $dir): ?LibraryVersionMismatch
     {
         $ownMinor = $this->minor((string) $own['version']);
         $theirMinor = $this->minor((string) $theirs['version']);
 
         if (null === $ownMinor || null === $theirMinor) {
-            return LibraryVersionMismatch::unverifiable($product, sprintf('Unparsable %s: %s vs %s', $package, $this->display($own), $this->display($theirs)));
+            return LibraryVersionMismatch::unverifiable($component, sprintf('Unparsable %s: %s vs %s', $package, $this->display($own), $this->display($theirs)));
         }
 
         if ($ownMinor === $theirMinor) {
@@ -285,11 +285,11 @@ final class LibraryVersionGuard
         }
 
         return LibraryVersionMismatch::mismatch(
-            $product,
+            $component,
             $package,
             $this->display($own),
             $this->display($theirs),
-            version_compare($ownMinor, $theirMinor) < 0 ? $product : $otherName,
+            version_compare($ownMinor, $theirMinor) < 0 ? $component : $otherName,
             $dir,
         );
     }
@@ -316,19 +316,19 @@ final class LibraryVersionGuard
 
             try {
                 if ($result->isUnverifiable()) {
-                    $this->logger->warning(\sprintf('The library versions of the site could not be compared for product "%s": %s', $result->product, (string) $result->reason));
+                    $this->logger->warning(\sprintf('The library versions of the site could not be compared for component "%s": %s', $result->component, (string) $result->reason));
                 } else {
                     $this->logger->error(\sprintf(
-                        'Product "%s" ships %s %s but another product on the site ships %s; %s. The fixes of the higher version may not be active.',
-                        $result->product,
+                        'Component "%s" ships %s %s but another component on the site ships %s; %s. The fixes of the higher version may not be active.',
+                        $result->component,
                         (string) $result->package,
                         (string) $result->expected,
                         (string) $result->found,
-                        null === $result->lowerProduct ? 'a development version has no order' : \sprintf('the lower version comes from "%s"', $result->lowerProduct),
+                        null === $result->lowerComponent ? 'a development version has no order' : \sprintf('the lower version comes from "%s"', $result->lowerComponent),
                     ));
                 }
             } catch (Throwable) {
-                // A failing logger never stops the product.
+                // A failing logger never stops the plugin.
             }
         }
 
@@ -374,13 +374,13 @@ final class LibraryVersionGuard
 
         try {
             $this->logger->debug('Library version mismatch: loaded classes of the package.', [
-                'product' => $mismatch->product,
+                'component' => $mismatch->component,
                 'package' => $mismatch->package,
                 'served_by' => [] === $servedBy ? 'none' : implode('+', array_keys($servedBy)),
                 'other_vendor_dir' => $mismatch->otherVendorDir,
             ]);
         } catch (Throwable) {
-            // A failing logger never stops the product.
+            // A failing logger never stops the plugin.
         }
     }
 
@@ -439,7 +439,7 @@ final class LibraryVersionGuard
     {
         $name = $set['root']['name'] ?? null;
 
-        return \is_string($name) && '' !== $name ? $name : 'another product';
+        return \is_string($name) && '' !== $name ? $name : 'another plugin';
     }
 
     /**

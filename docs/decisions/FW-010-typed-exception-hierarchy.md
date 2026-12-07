@@ -73,7 +73,7 @@ Classes, in the framework:
 
 - `logger`: in every composition, `Middag\Framework\Logging\FailSafeLogger(Middag\Framework\Logging\RedactingLogger(inner))`. `RedactingLogger` runs the context and the message through `SecretRedactorInterface` (FW-025, Logging and rendering), so a record with `password` or `token` in its context never reaches the inner logger with the value. `FailSafeLogger` swallows any throwable from what it wraps, so a failing logger never replaces the response. A host binds only `inner` (its PSR-3 logger); the composition adds the two decorators, and a logger without redaction is never passed to `ErrorListener`. The trace in a record carries no argument values. With no PSR-3 logger bound, nothing is logged, as in Symfony.
 - `debug`: the host's debug decision. Only `true` counts; the environment is never read.
-- `exceptionsMapping`: the entries of the container parameter `middag.exceptions_mapping` first, then the framework defaults (same shape as Symfony's: class to `log_level`, `status_code`, `log_channel`; every entry has the three keys). The first entry whose class matches by `instanceof` wins (`ErrorListener` walks the map in order), so a host entry for a class that a default also matches decides. A host or product adds its foreign exception classes there.
+- `exceptionsMapping`: the entries of the container parameter `middag.exceptions_mapping` first, then the framework defaults (same shape as Symfony's: class to `log_level`, `status_code`, `log_channel`; every entry has the three keys). The first entry whose class matches by `instanceof` wins (`ErrorListener` walks the map in order), so a host entry for a class that a default also matches decides. A host or plugin adds its foreign exception classes there.
 
 Framework defaults, log level only (no status):
 
@@ -225,24 +225,24 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 |---|---|---|
 | Single root; each subclass fixes its status | `tests/Exception/ExceptionHierarchyTest` | coded |
 | Every exception class declared in `src/` extends the root | `tests/Architecture/ExceptionRootTest` | coded |
-| The root implements `HttpExceptionInterface`; `getHeaders()` default; `getErrorCode()` default | `tests/Exception/MiddagExceptionHttpContractTest` | implemented |
-| Code table: 5xx always `server_error`, 404, 405, 401, 403, 422, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | implemented |
-| Problem `type` is `urn:middag:error:<code>` and differs only for a declaring class | `tests/Exception/ErrorCodeTest` (`problemType`) | implemented |
-| Every concrete subclass declares a log level; 5xx never below `error`; no `#[WithHttpStatus]` on a subclass | `tests/Architecture/ExceptionLogLevelTest` | implemented |
-| Status precedence: mapping, own status, `#[WithHttpStatus]` on a foreign class, 500; `MiddagException` with status 409 is 409, `#[WithHttpStatus(418)]` is 418, a `RequestExceptionInterface` is 400, a 5xx is logged once; a mapping entry of the host decides before a framework default; a foreign exception with neither mapping nor attribute is a 500 with no headers | `tests/Http/EventListener/ErrorStatusPrecedenceTest` | implemented |
-| In every composition the `ErrorListener` logger is `FailSafeLogger(RedactingLogger(inner))`: a 5xx with `password` and `token` in its context reaches the test logger redacted, and the trace has no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest` | implemented |
-| One log line per failure; level from mapping, then attribute, then default; a failing logger does not change the response | `tests/Http/EventListener/ErrorListenerLoggingTest` | implemented |
-| Renderers do not log | `tests/Http/DefaultExceptionRendererTest` (`noLogLine`) | implemented |
-| `HandlerFailedException` unwrapped: nested bus, highest status, tie goes to the first | `tests/Http/EventListener/WrappedExceptionUnwrapListenerTest` | implemented |
-| Render listener: priorities `64`, `62`, `0`, `-64`, `-128`; skips when a response exists; renderer failure answers 500 | `tests/Http/EventListener/ExceptionRenderListenerTest` | implemented |
-| Origin through `getPrevious()`; routing and request failures stay the HTTP exception | `tests/Http/EventListener/ExceptionRenderListenerTest` (`theHostRendererGetsTheOriginClassStatusAndCode`, `routingFailuresStayTheHttpException`) | implemented |
+| The root implements `HttpExceptionInterface`; `getHeaders()` default; `getErrorCode()` default | `tests/Exception/MiddagExceptionHttpContractTest` | coded |
+| Code table: 5xx always `server_error`, 404, 405, 401, 403, 422, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | coded |
+| Problem `type` is `urn:middag:error:<code>` and differs only for a declaring class | `tests/Exception/ErrorCodeTest` (`problemType`) | coded |
+| Every concrete subclass declares a log level; 5xx never below `error`; no `#[WithHttpStatus]` on a subclass | `tests/Architecture/ExceptionLogLevelTest` | coded |
+| Status precedence: mapping, own status, `#[WithHttpStatus]` on a foreign class, 500; `MiddagException` with status 409 is 409, `#[WithHttpStatus(418)]` is 418, a `RequestExceptionInterface` is 400, a 5xx is logged once; a mapping entry of the host decides before a framework default; a foreign exception with neither mapping nor attribute is a 500 with no headers | `tests/Http/EventListener/ErrorStatusPrecedenceTest` | coded |
+| In every composition the `ErrorListener` logger is `FailSafeLogger(RedactingLogger(inner))`: a 5xx with `password` and `token` in its context reaches the test logger redacted, and the trace has no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest` | coded |
+| One log line per failure; level from mapping, then attribute, then default; a failing logger does not change the response | `tests/Http/EventListener/ErrorListenerLoggingTest` | coded |
+| Renderers do not log | `tests/Http/DefaultExceptionRendererTest` (`noLogLine`) | coded |
+| `HandlerFailedException` unwrapped: nested bus, highest status, tie goes to the first | `tests/Http/EventListener/WrappedExceptionUnwrapListenerTest` | coded |
+| Render listener: priorities `64`, `62`, `0`, `-64`, `-128`; skips when a response exists; renderer failure answers 500 | `tests/Http/EventListener/ExceptionRenderListenerTest` | coded |
+| Origin through `getPrevious()`; routing and request failures stay the HTTP exception | `tests/Http/EventListener/ExceptionRenderListenerTest` (`theHostRendererGetsTheOriginClassStatusAndCode`, `routingFailuresStayTheHttpException`) | coded |
 | Request exception is 400; unknown route is 404; wrong method is 405 with `Allow` | `tests/Http/KernelRequestErrorMappingTest` | coded |
 | Symfony HTTP exception keeps its status and headers | `tests/Http/KernelSymfonyHttpExceptionTest` | coded |
 | 5xx detail never reaches the client; 4xx keeps the typed message; debug only on host `true` | `tests/Http/DefaultExceptionRendererTest`, `tests/Http/KernelMiddagExceptionMessageTest` | coded |
-| Wrapped foreign exception shows the status text, not its message | `tests/Http/EventListener/ErrorStatusPrecedenceTest` (`aWrappedExceptionShowsTheStatusTextNotItsMessage`) | implemented |
-| problem+json by `Accept`, with `violations` (`propertyPath`, `title`) and the `code` member on a 422; the JSON envelope keeps `errors`; Inertia never gets JSON; `$isJson` is the detection of FW-020 | `tests/Http/ProblemJsonRendererTest` | implemented |
-| CSRF failure is 403 `csrf_token_mismatch` | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | implemented |
-| Fatal-error response uses the envelope, `server_error` and `reference` | `tests/Http/FatalErrorHandlerTest` (new case `fatalResponseUsesTheEnvelope`) | implemented |
+| Wrapped foreign exception shows the status text, not its message | `tests/Http/EventListener/ErrorStatusPrecedenceTest` (`aWrappedExceptionShowsTheStatusTextNotItsMessage`) | coded |
+| problem+json by `Accept`, with `violations` (`propertyPath`, `title`) and the `code` member on a 422; the JSON envelope keeps `errors`; Inertia never gets JSON; `$isJson` is the detection of FW-020 | `tests/Http/ProblemJsonRendererTest` | coded |
+| CSRF failure is 403 `csrf_token_mismatch` | `tests/Http/Security/CsrfFailureRendersForbiddenTest` | coded |
+| Fatal-error response uses the envelope, `server_error` and `reference` | `tests/Http/FatalErrorHandlerTest` (new case `fatalResponseUsesTheEnvelope`) | coded |
 
 ## Consumer impact
 

@@ -137,7 +137,7 @@ final class CourseController extends AbstractController
 }
 ```
 
-`InertiaAdapter::render()` returns the `InertiaResponse` unconverted: the controller returns it, and the kernel's `InertiaRequestListener` turns it into the HTTP response on `kernel.view`, only for the main request it serves. A sub-request, or a guest product inside another product's request, gets a `LogicException` instead of a page built with the serving product's props.
+`InertiaAdapter::render()` returns the `InertiaResponse` unconverted: the controller returns it, and the kernel's `InertiaRequestListener` turns it into the HTTP response on `kernel.view`, only for the main request it serves. A sub-request, or a guest plugin inside another plugin's request, gets a `LogicException` instead of a page built with the serving plugin's props.
 
 Props every page needs (the signed-in user, the locale) come from a shared props provider: a service that implements `SharedPropsProviderInterface`. It is autoconfigured with the tag `middag.inertia.shared_props`, stays private, and the listener calls it once on the main request; the tag's `priority` attribute orders providers, and two providers of the same key fail with a `LogicException`.
 
@@ -308,9 +308,9 @@ An adapter is a thin layer that implements the bridge contracts (`BootstrapInter
 
 ## Open source and MIDDAG
 
-The framework, the Moodle and WordPress adapters, and `middag-io/ui` are open source under Apache-2.0.
+The framework, the Moodle and WordPress adapters, and `middag-io/ui` are open source under Apache-2.0. Questions about the open-source projects go to [opensource@middag.io](mailto:opensource@middag.io).
 
-Async work with retries is open source: this package ships a durable Doctrine transport, retry policies with an attempt store, dead-lettering and a cron engine. MIDDAG's proprietary products are built on top of it and add governed infrastructure, for example governed jobs: a persisted job record with attempt history, correlation, deduplication and audit. They are opt-in, for when a domain outgrows the basics. The framework never imports a proprietary package; the dependency only ever points downward.
+Async work with retries is open source: this package ships a durable Doctrine transport, retry policies with an attempt store, dead-lettering and a cron engine. MIDDAG's proprietary packages are built on top of it and add governed infrastructure, for example governed jobs: a persisted job record with attempt history, correlation, deduplication and audit. They are opt-in, for when a domain outgrows the basics. The framework never imports a proprietary package; the dependency only ever points downward.
 
 ## Professional services
 

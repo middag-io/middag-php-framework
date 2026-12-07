@@ -35,7 +35,7 @@ interface FacadeLoaderInterface extends LoaderInterface
      * name as declared (`ReflectionClass::getShortName()`), and keys compare
      * byte for byte. Two different facade classes with the same key are
      * refused with an exception that names both: an implementation never keeps
-     * one of them in silence, since the facade a product reaches would then
+     * one of them in silence, since the facade a plugin reaches would then
      * depend on discovery order. The same class found twice is not a
      * collision. The check runs when this method runs, before a host passes the
      * result to `KernelPasses::register()`.

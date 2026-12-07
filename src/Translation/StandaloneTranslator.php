@@ -25,7 +25,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * Builds and binds the standalone translator (FW-023): Symfony's `Translator`
  * with the locale `en`, fallback locales `['en']`, an `XliffFileLoader` under
  * the `xlf` format and one resource per `validators.<locale>.xlf` file of
- * symfony/validator, in the domain `validators`. Products add their own
+ * symfony/validator, in the domain `validators`. Applications add their own
  * resources with a definition or a module's `build()`.
  *
  * @api

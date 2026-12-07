@@ -17,20 +17,20 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The Inertia configuration of one product, as one immutable value.
+ * The Inertia configuration of one plugin, as one immutable value.
  *
  * {@see InertiaRequestListener} is its only reader and the only writer of the
  * process-wide Inertia state: on the main request it resets the three
  * configuration classes, flushes the shared props and writes every field of
- * this value, so a field this product does not set is never inherited from
- * another product that wrote before it in the same process.
+ * this value, so a field this plugin does not set is never inherited from
+ * another plugin that wrote before it in the same process.
  *
  * Either the version or the bundle path decides the asset version; with both
  * null it is `"dev"`.
  *
  * The shared props are not part of this value: each one comes from a service
  * that implements {@see SharedPropsProviderInterface}. The two closures here
- * are the product's adapters to its host (how a route name becomes a URL, how
+ * are the plugin's adapters to its host (how a route name becomes a URL, how
  * the first-visit HTML is rendered): they are settings of the protocol, read
  * by the adapter and the factory, not props of the page.
  *

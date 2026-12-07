@@ -22,7 +22,7 @@ Every type carries a class-level annotation that states its stability:
 
 A type carries exactly one of the two annotations. If a type has none, treat it as `@internal`; `tests/Tooling/ApiStabilityListTest.php` fails when a type in `src/` has no mark or has two.
 
-There is no experimental tier. Up to 2.0.0-rc.13 a closed list of types carried `@experimental`; 2.0.0-rc.14 moved every one of them to `@api` (FW-024, amendment of 2026-12-06), and `tests/Tooling/ExperimentalListTest.php` fails when an `@experimental` tag appears in `src/`.
+There is no experimental tier (FW-024, amendment of 2026-12-06): `tests/Tooling/ExperimentalListTest.php` fails when an `@experimental` tag appears in `src/`.
 
 The `Conformance` namespaces (`src/<Concern>/Conformance/`) are test kits for host adapters: they ship in `src/` on purpose so that an adapter's own test suite can extend them, they need `phpunit/phpunit` (a `suggest` entry), and production code never loads them.
 
@@ -47,11 +47,11 @@ additive change that ships in a MINOR.
 
 ## Process-wide state
 
-The framework keeps process-wide static state only at the points of a closed list (FW-016): the facade container, the Inertia configuration and shared props, the Model resolvers, the host identity (`HostContext`) and a few others, each with a seam to set and reset it. Several products can share one PHP process on a host (Moodle, WordPress), and they share the framework classes:
+The framework keeps process-wide static state only at the points of a closed list (FW-016): the facade container, the Inertia configuration and shared props, the Model resolvers, the host identity (`HostContext`) and a few others, each with a seam to set and reset it. Several plugins can share one PHP process on a host (Moodle, WordPress), and they share the framework classes:
 
-- **Each product boots its own kernel.** It declares its own facade slot, Model slot (`OwnsModelSlot`) and component context, writes the Inertia state only through `InertiaRequestListener` on the request it serves, and never reads `HostContext`. The unscoped slots serve the standalone runtime, which runs one application per process.
-- **One library version per site.** Every product on a site must run the same versions of the `middag-io/*` libraries and the same minor of the `symfony/*` packages. Namespace-prefixed (scoped) copies are not supported.
-- **A mismatch is reported, not prevented.** `LibraryVersionGuard` compares the Composer metadata of every registered vendor directory and reports a difference through the host adapter's notice channel, which only the site administrator sees. The product keeps running on the loaded classes.
+- **Each plugin boots its own kernel.** It declares its own facade slot, Model slot (`OwnsModelSlot`) and component context, writes the Inertia state only through `InertiaRequestListener` on the request it serves, and never reads `HostContext`. The unscoped slots serve the standalone runtime, which runs one application per process.
+- **One library version per site.** Every plugin on a site must run the same versions of the `middag-io/*` libraries and the same minor of the `symfony/*` packages. Namespace-prefixed (scoped) copies are not supported.
+- **A mismatch is reported, not prevented.** `LibraryVersionGuard` compares the Composer metadata of every registered vendor directory and reports a difference through the host adapter's notice channel, which only the site administrator sees. The plugin keeps running on the loaded classes.
 
 ## Lifecycle
 
@@ -108,7 +108,7 @@ These rules restate the normative [Versioning and compatibility](https://docs.mi
 
 ## Support
 
-Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first. Releases before `2.0.0` are unsupported.
+Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first.
 
 ## Releases and contributing
 
@@ -554,9 +554,9 @@ Every port either has an open-source default in this package or is needed only b
 |---|---|
 | `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
 | `Kernel\Contract\HostKernelInterface` | The Moodle and WordPress adapters |
-| `Kernel\Contract\ServiceLoaderInterface` | The proprietary core |
+| `Kernel\Contract\ServiceLoaderInterface` | The proprietary core, whose host implementation and its tests prove the contract; that proof is private, and no open-source implementation ships |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle and WordPress adapters |
-| `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core |
+| `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core, whose host implementation and its tests prove the contract; that proof is private, and no open-source implementation ships |
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle adapter; the WordPress implementation is owed before 2.0.0 |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
@@ -565,9 +565,9 @@ Every port either has an open-source default in this package or is needed only b
 
 ## Experimental types
 
-None. The tier was retired in 2.0.0-rc.14 (FW-024, amendment of 2026-12-06): every decided type is `@api` or `@internal`, and the conformance kit classes are `@api`.
+None (FW-024, amendment of 2026-12-06): every decided type is `@api` or `@internal`, and the conformance kit classes are `@api`.
 
-A host port reaches `@api` before its second independent implementation exists only when that implementation is owed before 2.0.0, together with a named test in the implementing package (FW-024). Owed today: the WordPress adapter's implementations of `TransactionManagerInterface` and `ComponentNameResolverInterface`. `ModuleLoaderInterface` and `ServiceLoaderInterface` are `@api` with the proprietary core as their host implementation; the framework ships `ModuleLoader`.
+A host port reaches `@api` before its second independent implementation exists only when that implementation is owed before 2.0.0, together with a named test in the implementing package (FW-024). Owed today: the WordPress adapter's implementations of `TransactionManagerInterface` and `ComponentNameResolverInterface`. `ModuleLoaderInterface`, `ServiceLoaderInterface` and `LoaderFailurePolicyInterface` are `@api` with the proprietary core as their host implementation; the framework ships `ModuleLoader` and no open-source implementation of the other two, whose proof is the core's private test suite.
 
 ## Ports
 
@@ -774,7 +774,7 @@ The decisions and their tests are in
   relations; methods with Laravel's names behave like Laravel's. A model
   serializes the same in `toArray()`, JSON, `jsonResponse()` and an Inertia
   prop, with `$hidden` and `$visible` applied to every loaded relation.
-- **Process state:** a product's base Model keeps its connection, casts,
+- **Process state:** a plugin's base Model keeps its connection, casts,
   event dispatcher, global scopes, listeners and mute counter in its own slot
   (`OwnsModelSlot`); setting a slot that is already occupied replaces it and
   logs a warning. The container sets the slot's dispatcher before modules boot.
@@ -799,7 +799,7 @@ fallback for the old form.
   `InvalidArgumentException` for a column that is not a bare
   `[A-Za-z_][A-Za-z0-9_]*` name, and an implementer should do the same.
 - **`Database\Contract\TransactionManagerInterface`** stays `@api`, as a
-  host port (pre-releases up to 2.0.0-rc.13 marked it `@experimental`). The
+  host port. The
   signatures are unchanged. The nesting rule is now written down: inside an
   open boundary a failure rethrows the same Throwable; whether the inner work
   is undone on its own (a savepoint) or the enclosing transaction is doomed
@@ -997,7 +997,7 @@ lists the events in order and where each piece of the framework runs.
 
 ## Standalone composition
 
-`Middag\Framework\Runtime\StandaloneApp` (`@api`, `final`, FW-025) is the one standalone composition. A product that runs without Moodle or WordPress builds it with one call and gets the container, the HTTP kernel, the console and the listeners in a fixed order. The framework has no `StandaloneRuntime` and no `ServiceMap`: the bus, the database connection and the worker are services of the composition, and the worker is `messenger:consume`.
+`Middag\Framework\Runtime\StandaloneApp` (`@api`, `final`, FW-025) is the one standalone composition. An application that runs without Moodle or WordPress builds it with one call and gets the container, the HTTP kernel, the console and the listeners in a fixed order. The framework has no `StandaloneRuntime` and no `ServiceMap`: the bus, the database connection and the worker are services of the composition, and the worker is `messenger:consume`.
 
 ```php
 StandaloneApp::create(
@@ -1072,7 +1072,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
 - Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, and keeping the Messenger transport DSNs out of the dump.
-- The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; a product schedules it, because a filesystem pool deletes an expired entry only when it reads it.
+- The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; an application schedules it, because a filesystem pool deletes an expired entry only when it reads it.
 
 ### Consumer breaks in `2.0.0`
 
@@ -1144,7 +1144,7 @@ form.
   autoconfigured with the tag `middag.inertia.shared_props`; a static value is
   a provider too. The Moodle and WordPress adapters' `registerInertia` must
   stop passing shared props in the configuration and register their shared
-  props (identity and the like) as provider services of the product's
+  props (identity and the like) as provider services of the component's
   container.
 - `InertiaRequestListener::__construct(RequestStack $requestStack, ?InertiaConfiguration $configuration = null, ?Closure $afterWrite = null, iterable $sharedProps = [])`:
   the new fourth argument takes the providers. `HttpKernelFactory::register()`
@@ -1342,9 +1342,9 @@ that reaches the kernel carries the session, so `$request->getSession()` works.
 - **Bag keys are options.** `registerSession()` takes `attributes_key`
   (default Symfony's `_sf2_attributes`), `flash_key` (Symfony's
   `_symfony_flashes`), `errors_key` (`_middag_errors`) and `csrf_namespace`
-  (`_csrf`). On a host, where products share the user's session, the adapter
-  passes keys of the product (`_middag_<component>_attributes`,
-  `_middag_<component>_flashes`), so one product never consumes another's
+  (`_csrf`). On a host, where plugins share the user's session, the adapter
+  passes keys of the plugin (`_middag_<component>_attributes`,
+  `_middag_<component>_flashes`), so one plugin never consumes another's
   flash, errors or target path; the standalone keeps Symfony's keys. The four
   are also container parameters (`middag.session.attributes_key`,
   `middag.session.flash_key`, `middag.session.errors_key`,
@@ -1647,6 +1647,7 @@ removed, or when this table stops pointing to it.
 | A path outside the filesystem root is refused | `tests/Filesystem/LocalFilesystemTest::testTraversalOutsideRootIsBlockedOnRead` |
 | The HTTP client refuses private destinations | `tests/Http/Client/HttpClientSsrfTest::aRefusedDestinationNeverReachesTheServer` |
 | A replayed HMAC signature under a fresh timestamp fails | `tests/Security/HmacVerifyFreshTest::replayingAnOldSignatureUnderAFreshHeaderTimestampFails` |
+| A payload builder that ignores the timestamp is refused | `tests/Security/HmacVerifyFreshTest::aBuilderThatIgnoresTheTimestampIsRefused` |
 
 **Not included.** The framework does not ship these; the application or the host provides them:
 - validation of uploaded files (type, size, content) beyond the constraints a `#[MapUploadedFile]` argument declares;
@@ -2039,11 +2040,11 @@ section of the specification in its docblock:
   a `GET` whose `X-Inertia-Version` is stale. The access gate answers an
   unauthenticated Inertia visit with that 409 to the login path.
 - A page is built only on `kernel.view` by `InertiaRequestListener::onView`
-  of the product's own kernel, for the main request it recorded.
+  of the plugin's own kernel, for the main request it recorded.
   `InertiaAdapter::render()` and `InertiaAdapter::page()` return the
   `InertiaResponse` unconverted, as `InertiaFactory::render()` and
   `InertiaFactory::page()` do; the controller returns it. Any other request (a
-  sub-request, a guest product inside another product's request) gets a
+  sub-request, a guest plugin inside another plugin's request) gets a
   `LogicException` before the shared props are read.
   `InertiaResponse::toResponse()` is `@internal`: only the listener calls it.
 - The protocol runs on the request the kernel dispatched. `InertiaResponse`
@@ -2080,7 +2081,7 @@ section of the specification in its docblock:
   reserved for the framework's `FlashShareListener` and
   `CsrfTokenShareListener`: a provider that returns one throws a
   `LogicException` naming the provider and the listener that owns the key. A
-  provider of another product's container never reaches the page.
+  provider of another plugin's container never reaches the page.
 
 ## Form conditions
 
@@ -2145,7 +2146,7 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   container is compiled on every boot, with no resource tracking, and the
   object returned is a compiled `ContainerBuilder`.
 - Several dumped containers load in one process (a refreshed dump, or two
-  products), each with the same `#[Lazy]` service. On PHP 8.3 each dump
+  plugins), each with the same `#[Lazy]` service. On PHP 8.3 each dump
   declares its own lazy ghost class, named after the dumped container class;
   on 8.4 and later native lazy objects are used and no ghost class exists.
 - Do not call builder-only methods (definitions, tags, compiler passes) on the
@@ -2158,7 +2159,7 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   `Kernel\Container\KernelPasses::register()`. A definition the host makes in
   `configure()` replaces a discovered one with the same id, as later
   definitions do in Symfony. The defaults are guarded, so a binding the host or
-  the product already made wins.
+  the component already made wins.
 - `build($bootstrap, $synthetics, $projectRoot, $namespace, string $sourceDirectory = 'src')`:
   the namespace is the PSR-4 prefix of `{$projectRoot}/{$sourceDirectory}`.
   When it is null, `build()` reads it from the `autoload.psr-4` entry of
@@ -2179,7 +2180,7 @@ tests: `docs/decisions/FW-022-container-discovery-and-facades.md`,
   definitions and aliases that survive removal.
   `$container->get(TestServiceContainerPass::ID)->get($id)` returns the same
   instance the container injects.
-- In `dev` and `prod` the id does not exist. Never read it from product
+- In `dev` and `prod` the id does not exist. Never read it from component
   code.
 - The locator keeps no service alive: a service that nothing injects is
   removed by the compile and is not in it.
@@ -2300,29 +2301,29 @@ slot.
   also calls `clearResolvedInstances()` on each slot bound to it;
   `ContainerFactory::reset()` does both.
 - The container and the instance cache are kept per slot, keyed by
-  `facadeSlot()`. The default slot is `AbstractFacade::class`. A product with
+  `facadeSlot()`. The default slot is `AbstractFacade::class`. A plugin with
   its own kernel declares an abstract facade base whose `facadeSlot()` returns
-  its own class, calls `ProductFacade::setFacadeContainer($container)` at
+  its own class, calls `PluginFacade::setFacadeContainer($container)` at
   boot, and moves `HookFacade` into its slot with
-  `final class ProductHookFacade extends HookFacade { protected static function facadeSlot(): string { return ProductFacade::class; } }`.
+  `final class PluginHookFacade extends HookFacade { protected static function facadeSlot(): string { return PluginFacade::class; } }`.
   `clearResolvedInstances()` followed by `setFacadeContainer(null)` resets a
   slot.
 - `AbstractFacade::slotOf(string $facadeClass): string` returns the slot of a
   facade class and throws `InvalidArgumentException` for a class outside the
   facade hierarchy.
 - `ContainerFactory::build(..., ?string $facadeBase = null)` takes the
-  product's facade base: `build()` binds and `reset()` clears that slot, never
+  plugin's facade base: `build()` binds and `reset()` clears that slot, never
   the default one. With a base, a facade class that reaches the compile on
   another slot, the default one (`HookFacade` without a subclass included) or
-  another product's, is refused with a `LogicException` before the compile
+  another plugin's, is refused with a `LogicException` before the compile
   that names both slots, and a base whose slot is not the base itself (one
-  that inherits another product's slot included) is refused too. Null is the
+  that inherits another plugin's slot included) is refused too. Null is the
   default slot, for the standalone runtime only.
 - `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true): array`
   binds `HookManager` to `HookManagerInterface` for every host when the id
   is not already bound (FW-007), and omits `HookFacade` when
   `$facadeClasses` holds a subclass of it, or when `$defaultSlot` is false
-  and the hook manager is the one it bound: a product with its own facade
+  and the hook manager is the one it bound: a plugin with its own facade
   base is not made to declare a hook facade by the default binding.
   `ContainerFactory::build()` passes `$defaultSlot` from its facade base.
 - `setFacadeContainer()` on a slot that already holds another container

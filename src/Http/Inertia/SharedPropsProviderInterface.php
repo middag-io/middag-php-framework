@@ -15,7 +15,7 @@ namespace Middag\Framework\Http\Inertia;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * A source of Inertia shared props, as a service of one product's container.
+ * A source of Inertia shared props, as a service of one plugin's container.
  *
  * A service that implements this interface is autoconfigured with the tag
  * {@see self::TAG}. {@see InertiaRequestListener} receives every tagged

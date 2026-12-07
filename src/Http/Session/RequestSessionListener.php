@@ -24,8 +24,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * It runs on `kernel.request` at priority 128, the priority of Symfony's
  * `AbstractSessionListener`, on every request type. Symfony skips a
  * sub-request, because whoever creates one copies the session; on a host, a
- * guest product's request is new and not a copy of the main one (FW-016), so
- * the product's `Session` is attached there too. A host that already set its
+ * guest plugin's request is new and not a copy of the main one (FW-016), so
+ * the plugin's `Session` is attached there too. A host that already set its
  * own session on the request wins. The `Session` opens its storage on first
  * use, so this listener never starts a session.
  *

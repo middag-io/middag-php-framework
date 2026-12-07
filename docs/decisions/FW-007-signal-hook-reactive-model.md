@@ -17,7 +17,7 @@ enforced_by:
 
 ## Context
 
-Extensions react to things that already happened in three different ways. They are different tools, and a product needs to know which one to use.
+Extensions react to things that already happened in three different ways. They are different tools, and a component needs to know which one to use.
 
 | Need | Shape | Tool |
 |---|---|---|
@@ -29,7 +29,7 @@ Four problems exist today:
 
 - **No dispatcher.** `#[AsEventListener]` and `EventSubscriberInterface` compile to nothing, because no `event_dispatcher` service and no `RegisterListenersPass` exist in the framework's container. `MessageBusFactory` builds `SendMessageMiddleware` without a dispatcher, and the framework's own `CommandWorker` has none, so no Messenger or worker event can fire.
 - **A contract with no implementation.** A bus-level signal contract with the shape of the PSR-14 dispatcher and no implementation competed with the Symfony and PSR-14 names that the same container exposes.
-- **Hosts build their own container.** The Moodle adapter takes its builder from the product through `setBuilder()`, and the Moodle boilerplate builds a `ContainerBuilder` by hand. Wiring the dispatcher only inside the framework's own `ContainerFactory` would leave the main product without it. A second dispatcher registered by a downstream package would receive the autoconfigured listeners in one instance and the publishers would use the other, with no error.
+- **Hosts build their own container.** The Moodle adapter takes its builder from the plugin through `setBuilder()`, and the Moodle boilerplate builds a `ContainerBuilder` by hand. Wiring the dispatcher only inside the framework's own `ContainerFactory` would leave the main plugin without it. A second dispatcher registered by a downstream package would receive the autoconfigured listeners in one instance and the publishers would use the other, with no error.
 - **`Kernel::dispatch()` in the adapters.** It resolves a service nobody registers, wraps every exception in a `RuntimeException` and has no `$eventName` argument.
 
 The Symfony line supported is 7.4 to 8.x. The wiring lives in `FrameworkBundle` in 7.4. In 8.1 it moved to the `ServicesBundle` of `symfony/dependency-injection`, and the registration of kernel event aliases stayed in `FrameworkBundle`.
@@ -50,7 +50,7 @@ final class EventDispatcherRegistrar
 }
 ```
 
-`register()` applies to any `ContainerBuilder`. `KernelPasses::register()` (FW-022) calls it, so the framework's `ContainerFactory` and every host that builds its own builder (the Moodle `setBuilder()` path, the Moodle boilerplate, a WordPress product) get the dispatcher through that one call, last before the compile and after discovery, `config/services.php` and the modules (FW-012). The registrar stays `@api` and idempotent, for a builder that has no framework kernel and needs only the dispatcher; calling it before or after `KernelPasses::register()` changes nothing. It does exactly what the `ServicesBundle` of Symfony 8.1 does:
+`register()` applies to any `ContainerBuilder`. `KernelPasses::register()` (FW-022) calls it, so the framework's `ContainerFactory` and every host that builds its own builder (the Moodle `setBuilder()` path, the Moodle boilerplate, a WordPress plugin) get the dispatcher through that one call, last before the compile and after discovery, `config/services.php` and the modules (FW-012). The registrar stays `@api` and idempotent, for a builder that has no framework kernel and needs only the dispatcher; calling it before or after `KernelPasses::register()` changes nothing. It does exactly what the `ServicesBundle` of Symfony 8.1 does:
 
 - registers the service `event_dispatcher` as `Symfony\Component\EventDispatcher\EventDispatcher`, with the tags `container.hot_path` and `event_dispatcher.dispatcher` (attribute `name: event_dispatcher`);
 - adds three aliases to it: `Symfony\Component\EventDispatcher\EventDispatcherInterface`, `Symfony\Contracts\EventDispatcher\EventDispatcherInterface` and `Psr\EventDispatcher\EventDispatcherInterface`;
@@ -62,7 +62,7 @@ The registrar adds three things that the `ServicesBundle` does not do, and the `
 
 - **Event aliases.** It adds `AddEventAliasesPass` in `TYPE_BEFORE_OPTIMIZATION` at the default priority 0, as `FrameworkBundle` 8.1 does (`FrameworkBundle.php:153`); on 7.4, `FrameworkBundle` writes the same `event_dispatcher.event_aliases` parameter in `Resources/config/services.php:64`, which is the parameter the pass writes (7.4 `AddEventAliasesPass.php:33`), and `RegisterListenersPass` (`TYPE_BEFORE_REMOVING`) reads its parameter. `ReservedListenerPriorityPass` (FW-001) runs after it. The pass takes `KernelEvents::ALIASES` (and `ConsoleEvents::ALIASES` when `symfony/console` is installed), so that a listener typed on `ControllerEvent` is registered on `kernel.controller`. The framework kernel and its listeners (FW-001, FW-012) need this. It passes only the first constructor argument, which both lines accept. It does not call `RegisterListenersPass::setHotPathEvents()` or `setNoPreloadEvents()`: 8.1 deprecates them, and 7.4 has no parameter that replaces them.
 - **Visibility.** Services are private by default (FW-022), and Symfony's `event_dispatcher` is public. The registrar registers it private and tags it `middag.host_entry`, so the visibility pass of FW-022 makes it public, and `Kernel::dispatch()` can read it by id.
-- **A guard against a second dispatcher.** The registrar sets the container parameter `middag.event_dispatcher.registered`. A second call on the same builder does nothing. If `event_dispatcher` (or one of the three aliases) is already defined and the parameter is not set, `register()` throws a `LogicException` that says to remove the other definition and call the registrar. A product never ends up with two dispatchers.
+- **A guard against a second dispatcher.** The registrar sets the container parameter `middag.event_dispatcher.registered`. A second call on the same builder does nothing. If `event_dispatcher` (or one of the three aliases) is already defined and the parameter is not set, `register()` throws a `LogicException` that says to remove the other definition and call the registrar. A component never ends up with two dispatchers.
 
 **Resolution.** `resolve(ContainerInterface $container)` returns `event_dispatcher`. When the container has no such service, it throws `MiddagLifecycleViolationException` with a message that names `EventDispatcherRegistrar::register()` and the builder that must call it. It is the only place where this message is written. Adapters call it from `Kernel::dispatch()`.
 
@@ -99,7 +99,7 @@ The OSS has no `SignalDispatcherInterface`. It speaks `Symfony\Contracts\EventDi
 | Callback exceptions | propagate, never swallowed | propagate |
 
 - A hook tag is a free string. The page documents a naming convention (`vendor.component.thing`); nothing validates it.
-- `Middag\Framework\Kernel\Facade\HookFacade` is a facade over `HookManagerInterface` (FW-022 describes facades and slots). It is not `final`, so a product can put it in its own slot, and its `getFacadeAccessor()` returns `HookManagerInterface::class`. `HookManagerInterface` is the accessor service, registered by `FrameworkDefaults` (FW-022) as `HookManager` for every host, only when the id is not already bound, so a host or product binding wins and an adapter inherits it without a binding of its own. The state lives on the resolved service.
+- `Middag\Framework\Kernel\Facade\HookFacade` is a facade over `HookManagerInterface` (FW-022 describes facades and slots). It is not `final`, so a plugin can put it in its own slot, and its `getFacadeAccessor()` returns `HookManagerInterface::class`. `HookManagerInterface` is the accessor service, registered by `FrameworkDefaults` (FW-022) as `HookManager` for every host, only when the id is not already bound, so a host or plugin binding wins and an adapter inherits it without a binding of its own. The state lives on the resolved service.
 - `HookManager` does not use the event dispatcher, and the event dispatcher does not use `HookManager`.
 
 ### Host event bridge
@@ -110,7 +110,7 @@ The OSS has no `SignalDispatcherInterface`. It speaks `Symfony\Contracts\EventDi
 - **Moodle.** `MoodleHostEventBridge` delegates to `HookManagerInterface`. It is in memory and in process: only listeners registered through the MIDDAG bridge hear a dispatch. Native Moodle code does not hear it. To reach native code, Moodle offers two mechanisms, and an adapter adopts one of them as a separate item with no change in the framework:
   - the Hooks API (Moodle 4.3 and later): a typed hook class and callbacks declared in `db/hooks.php`. Moodle's `\core\hook\manager` implements the PSR-14 dispatcher;
   - the Events API: `\core\event\base::trigger()` with observers declared in `db/events.php`.
-- The PSR-14 alias of the MIDDAG container points to the product's Symfony dispatcher. It never points to `\core\hook\manager`.
+- The PSR-14 alias of the MIDDAG container points to the component's Symfony dispatcher. It never points to `\core\hook\manager`.
 - **WordPress.** The WordPress adapter implements the contract over the native action API, so native code hears the broadcast.
 
 ### `HostKernelInterface::dispatch()`
@@ -120,7 +120,7 @@ public static function dispatch(object $event, ?string $eventName = null): objec
 ```
 
 - The signature is the one of `Symfony\Contracts\EventDispatcher\EventDispatcherInterface::dispatch()`.
-- An adapter implements it as `EventDispatcherRegistrar::resolve(static::container())->dispatch($event, $eventName)`, called on the product's own kernel class, so the container is the product's (FW-016, kernel slot).
+- An adapter implements it as `EventDispatcherRegistrar::resolve(static::container())->dispatch($event, $eventName)`, called on the plugin's own kernel class, so the container is the plugin's (FW-016, kernel slot).
 - It does not wrap exceptions. A listener exception reaches the caller with its own type and trace. There is no `try/catch` and no `RuntimeException`.
 - When the dispatcher is missing, the failure is the loud one of `resolve()`, and the message names the registrar.
 - The static entry point is a bounded exception to FW-016: host callbacks (a Moodle `lib.php` function, a WordPress hook callback) cannot receive an injected dispatcher.
@@ -193,20 +193,20 @@ Where 7.4 and 8.1 differ, and what the registrar does:
 
 | Clause | Test | State |
 |---|---|---|
-| Registrar: service, tags, three aliases, `RegisterListenersPass` type, autoconfiguration, on a bare `ContainerBuilder` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`theThreeAliasesResolveTheSameDispatcher`) | implemented |
-| `#[AsEventListener]` and a subscriber receive an event dispatched through the compiled container | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`anAsEventListenerAndASubscriberReceiveTheEventInPriorityOrder`) | implemented |
-| A listener typed on `ControllerEvent` is registered on `kernel.controller` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aListenerTypedOnAKernelEventClassIsRegisteredOnItsAlias`) | implemented |
-| The registrar is idempotent and refuses a second dispatcher | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aSecondRegistrationOnTheSameBuilderDoesNothing`, `anotherDispatcherIsRefused`) | implemented |
-| The dispatcher is public through the host-entry tag and nothing else | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`theDispatcherIsPublicThroughTheHostEntryTagAndNothingElse`) | implemented |
-| Same behaviour on the dumped container | `tests/Kernel/CachedContainerParityTest` (`theEventDispatcherAndItsListenersHoldOnTheDumpedContainer`) | implemented |
-| No deprecation on 8.1 and a working registrar on 7.4 | `tests/Kernel/Container/EventDispatcherRegistrarTest` and `tests/Kernel/Event/KernelDispatchTest`, run with `failOnDeprecation="true"` (`phpunit.xml`) by the CI matrix jobs on Symfony 7.4 (`check (PHP 8.3)`), 8.1 (`check (PHP 8.4, highest, Symfony 8.1)`) and the highest line | implemented |
-| `Kernel::dispatch()` contract: name defaults to the class, the same object is returned, `$eventName` is honoured, a stoppable event stops | `tests/Kernel/Event/KernelDispatchTest` (`dispatchReturnsTheSameEventObject`, `anExplicitEventNameIsHonoured`, `aStoppedEventSkipsTheLowerPriorityListeners`) | implemented |
-| `resolve()` fails loudly and names the registrar | `tests/Kernel/Event/KernelDispatchTest` (`withoutTheRegistrarDispatchFailsNamingIt`) | implemented |
-| A listener exception reaches the caller unchanged | `tests/Kernel/Event/KernelDispatchTest` (`aListenerExceptionReachesTheCallerUnwrapped`) | implemented |
-| `SignalDispatcherInterface` does not exist | `tests/Kernel/Event/SignalDispatcherAbsentTest` | implemented |
-| Messenger and Worker events go through the shared dispatcher | `tests/Bus/MessengerEventsSharedDispatcherTest` | implemented |
-| The framework implements no `HostEventBridgeInterface` | `tests/Kernel/Event/HostEventBridgeContractTest` | implemented |
-| Lower priority first, default 10, registration order inside a priority, every callback runs | `tests/Kernel/Manager/HookManagerGrammarTest` | implemented |
+| Registrar: service, tags, three aliases, `RegisterListenersPass` type, autoconfiguration, on a bare `ContainerBuilder` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`theThreeAliasesResolveTheSameDispatcher`) | coded |
+| `#[AsEventListener]` and a subscriber receive an event dispatched through the compiled container | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`anAsEventListenerAndASubscriberReceiveTheEventInPriorityOrder`) | coded |
+| A listener typed on `ControllerEvent` is registered on `kernel.controller` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aListenerTypedOnAKernelEventClassIsRegisteredOnItsAlias`) | coded |
+| The registrar is idempotent and refuses a second dispatcher | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aSecondRegistrationOnTheSameBuilderDoesNothing`, `anotherDispatcherIsRefused`) | coded |
+| The dispatcher is public through the host-entry tag and nothing else | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`theDispatcherIsPublicThroughTheHostEntryTagAndNothingElse`) | coded |
+| Same behaviour on the dumped container | `tests/Kernel/CachedContainerParityTest` (`theEventDispatcherAndItsListenersHoldOnTheDumpedContainer`) | coded |
+| No deprecation on 8.1 and a working registrar on 7.4 | `tests/Kernel/Container/EventDispatcherRegistrarTest` and `tests/Kernel/Event/KernelDispatchTest`, run with `failOnDeprecation="true"` (`phpunit.xml`) by the CI matrix jobs on Symfony 7.4 (`check (PHP 8.3)`), 8.1 (`check (PHP 8.4, highest, Symfony 8.1)`) and the highest line | coded |
+| `Kernel::dispatch()` contract: name defaults to the class, the same object is returned, `$eventName` is honoured, a stoppable event stops | `tests/Kernel/Event/KernelDispatchTest` (`dispatchReturnsTheSameEventObject`, `anExplicitEventNameIsHonoured`, `aStoppedEventSkipsTheLowerPriorityListeners`) | coded |
+| `resolve()` fails loudly and names the registrar | `tests/Kernel/Event/KernelDispatchTest` (`withoutTheRegistrarDispatchFailsNamingIt`) | coded |
+| A listener exception reaches the caller unchanged | `tests/Kernel/Event/KernelDispatchTest` (`aListenerExceptionReachesTheCallerUnwrapped`) | coded |
+| `SignalDispatcherInterface` does not exist | `tests/Kernel/Event/SignalDispatcherAbsentTest` | coded |
+| Messenger and Worker events go through the shared dispatcher | `tests/Bus/MessengerEventsSharedDispatcherTest` | coded |
+| The framework implements no `HostEventBridgeInterface` | `tests/Kernel/Event/HostEventBridgeContractTest` | coded |
+| Lower priority first, default 10, registration order inside a priority, every callback runs | `tests/Kernel/Manager/HookManagerGrammarTest` | coded |
 | Lower priority first for filters | `tests/Kernel/Manager/HookManagerTest` (`testApplyFiltersRunsLowerPriorityFirst`) | coded |
 | Per-instance hook registry | `tests/Kernel/Manager/HookManagerTest` (`testInstancesDoNotShareState`) | coded |
 | Callback exceptions are not swallowed | `tests/Kernel/Manager/HookManagerTest` (`testDoActionDoesNotSwallowCallbackExceptions`, `testApplyFiltersDoesNotSwallowCallbackExceptions`) | coded |
@@ -220,10 +220,10 @@ Where 7.4 and 8.1 differ, and what the registrar does:
   - `MoodleHostEventBridge` documents that it is in memory only and points to the Hooks API and the Events API;
   - imports of `SignalDispatcherInterface` go away.
 - **middag-io/wordpress:**
-  - the product's builder calls `KernelPasses::register()`, or uses the framework's `ContainerFactory`, which calls it; either way the dispatcher is registered;
+  - the plugin's builder calls `KernelPasses::register()`, or uses the framework's `ContainerFactory`, which calls it; either way the dispatcher is registered;
   - `Kernel::dispatch()` changes the same way;
   - `WpHostEventBridge` documents the contrast with Symfony and PSR-14;
-  - the hook facade of each product follows FW-022.
+  - the hook facade of each plugin follows FW-022.
 - **Demo:**
   - `domain/` publishes typed events and listens with `#[AsEventListener]`; side effects use events plus asynchronous commands;
   - a test proves that a listener receives an event sent by `Kernel::dispatch()` in each target;

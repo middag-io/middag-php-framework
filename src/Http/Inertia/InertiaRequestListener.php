@@ -39,7 +39,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * On `kernel.view` (priority 8) it turns an {@see InertiaResponse} returned by
  * the controller into the HTTP response, but only for the request it recorded.
- * Any other request (a sub-request, a request of another product, a kernel
+ * Any other request (a sub-request, a request of another plugin, a kernel
  * without a configuration) throws a `LogicException` naming the route, before
  * the shared props are read.
  *
@@ -147,7 +147,7 @@ final class InertiaRequestListener
             $route = $request->attributes->get('_route');
 
             throw new LogicException(sprintf(
-                'The route "%s" returned an Inertia response for a request this kernel did not serve as its main request (a sub-request, a request of another product, or a kernel without an Inertia configuration).',
+                'The route "%s" returned an Inertia response for a request this kernel did not serve as its main request (a sub-request, a request of another plugin, or a kernel without an Inertia configuration).',
                 is_string($route) ? $route : $request->getPathInfo(),
             ));
         }

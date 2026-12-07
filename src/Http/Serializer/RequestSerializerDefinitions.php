@@ -38,7 +38,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *   metadata (`#[Context]`, `#[SerializedName]`) and a `JsonEncoder`. The
  *   encoder is required: a JSON body is decoded by `deserialize()`, which a
  *   serializer with no encoder refuses. XML is not supported, so an XML body
- *   gets 415. A product adds `XmlEncoder` by decorating the service.
+ *   gets 415. A component adds `XmlEncoder` by decorating the service.
  * - `validator` (also `ValidatorInterface`) uses the attribute mapping and a
  *   {@see ContainerConstraintValidatorFactory}. It is registered only when the
  *   container has no `validator` yet; a host replaces it by binding either id.

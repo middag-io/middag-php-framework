@@ -18,7 +18,7 @@ namespace Middag\Framework\Kernel\Contract;
  * Implementations locate service classes and register them with the container
  * including autowiring metadata.
  *
- * The framework ships no implementation: a host product ships its own discovery
+ * The framework ships no implementation: a host plugin ships its own discovery
  * loader.
  *
  * @api

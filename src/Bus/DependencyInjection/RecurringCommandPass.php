@@ -48,7 +48,7 @@ use Throwable;
  * registers the catalog (tag `middag.host_entry`). Symfony's
  * `AddScheduleMessengerPass`, which runs after it, then registers the
  * `scheduler_<name>` receiver and decorates this provider when the same schedule
- * also holds `#[AsCronTask]`. A provider already tagged for the name (a product's
+ * also holds `#[AsCronTask]`. A provider already tagged for the name (a component's
  * own `#[AsSchedule]` class) is decorated the way that pass does, so it keeps its
  * provider and gains the commands.
  *

@@ -19,7 +19,7 @@ enforced_by:
 
 An action receives its arguments from the request: the matched route values, the request itself, services, a form, a validated request object, a mapped DTO. A developer who knows Symfony expects one extensible chain with Symfony's argument attributes. Several forces pull the other way:
 
-- **Extensibility.** A chain built by hand for each request cannot take a resolver from a product or an adapter, and ignores `#[ValueResolver]`, `#[MapQueryParameter]`, `#[MapDateTime]` and every other Symfony argument attribute. Alternative rejected: a fixed chain of the framework's own classes.
+- **Extensibility.** A chain built by hand for each request cannot take a resolver from a component or an adapter, and ignores `#[ValueResolver]`, `#[MapQueryParameter]`, `#[MapDateTime]` and every other Symfony argument attribute. Alternative rejected: a fixed chain of the framework's own classes.
 - **Honest attribute names.** Symfony's `#[MapRequestPayload]` reads the body only and `#[MapQueryString]` reads the query only. A framework DTO attribute that looks like Symfony's but reads the query string and the body together, on every method, is the worst case for a reader who trusts the name. Alternative rejected: a framework attribute beside Symfony's.
 - **Services by a locator.** With private services (FW-022), a resolver that fetches any class-typed argument from the whole container sees only what something else injects, and it runs before any `#[Map*]` could. Services reach an action through Symfony's controller argument locator, which needs every controller to be a tagged service. A controller outside the container and a closure cannot receive services that way, and the failure must not wait for runtime.
 - **Route values.** Symfony 8.1 answers 404 for a route value that cannot become the declared scalar type (`abc` for an `int`). Symfony 7.4 passes the raw value through, and PHP then raises a `TypeError` (a 500). The framework supports 7.4 to 8.x, so the behaviour must be fixed once.
@@ -50,7 +50,7 @@ The list is the Symfony list with its priorities, plus the own-named resolvers. 
 | 110 | `InertiaValueResolver`, `FormRequestValueResolver`, `FormValueResolver` | own, `Middag\Framework\Http\ArgumentResolver` |
 | 100 | `BackedEnumValueResolver`, `UidValueResolver`, `DateTimeValueResolver` | Symfony |
 | 100 | `RouteScalarValueResolver`, registered after the three above | own |
-| 0 | resolvers a product adds | product |
+| 0 | resolvers a component adds | component |
 | -50 | `ServiceValueResolver` | Symfony |
 | -100 | `DefaultValueResolver` | Symfony |
 | -150 | `VariadicValueResolver` | Symfony |
@@ -104,8 +104,8 @@ Route values from the URL reach the request attributes through the router listen
 
 ### Extension by tag
 
-- A product adds a resolver by implementing `ValueResolverInterface`. `ServiceDiscovery` autoconfigures the interface with the tag `controller.argument_value_resolver` (priority 0), as Symfony's `FrameworkExtension` does. A resolver at priority 0 runs after the route scalars and before `ServiceValueResolver`, so it can take a class-typed argument before the service resolver does.
-- A product chooses another priority with an explicit tag, and registers a targeted resolver with `controller.targeted_value_resolver`.
+- A component adds a resolver by implementing `ValueResolverInterface`. `ServiceDiscovery` autoconfigures the interface with the tag `controller.argument_value_resolver` (priority 0), as Symfony's `FrameworkExtension` does. A resolver at priority 0 runs after the route scalars and before `ServiceValueResolver`, so it can take a class-typed argument before the service resolver does.
+- A component chooses another priority with an explicit tag, and registers a targeted resolver with `controller.targeted_value_resolver`.
 - A host adapter adds resolvers through the same tag (FW-001 names this extension point).
 
 ### Services in arguments
@@ -134,7 +134,7 @@ A required `#[MapUploadedFile]` argument whose upload is absent is Symfony's bar
 
 The resolver is built with:
 
-- **Serializer.** The service `middag.request_serializer`, built by `SerializerFactory::create(new CamelCaseToSnakeCaseNameConverter(), [new JsonEncoder()])`. `create()` takes the encoders as a second argument, `list<EncoderInterface|DecoderInterface> $encoders = []`, and builds a serializer with no encoder when the list is empty. The service has the Symfony normalizers in Symfony's order, a `MetadataAwareNameConverter` over the camel-to-snake converter (a `#[SerializedName]` wins), the attribute metadata (`#[Context]`, `#[SerializedName]`) and the `JsonEncoder`. The encoder is required: `RequestPayloadValueResolver` calls `deserialize()` for a JSON body (`RequestPayloadValueResolver.php` 7.4 `:255`, 8.1 `:280`), which a serializer without encoders cannot do and would answer with 415. XML is not supported, and a request in XML gets 415. A product adds `XmlEncoder` by decorating the service. The serializer that renders Inertia props (FW-006) is a different service: it comes from `SerializerFactory::create()` with no name converter and no encoder, so it keeps the property names.
+- **Serializer.** The service `middag.request_serializer`, built by `SerializerFactory::create(new CamelCaseToSnakeCaseNameConverter(), [new JsonEncoder()])`. `create()` takes the encoders as a second argument, `list<EncoderInterface|DecoderInterface> $encoders = []`, and builds a serializer with no encoder when the list is empty. The service has the Symfony normalizers in Symfony's order, a `MetadataAwareNameConverter` over the camel-to-snake converter (a `#[SerializedName]` wins), the attribute metadata (`#[Context]`, `#[SerializedName]`) and the `JsonEncoder`. The encoder is required: `RequestPayloadValueResolver` calls `deserialize()` for a JSON body (`RequestPayloadValueResolver.php` 7.4 `:255`, 8.1 `:280`), which a serializer without encoders cannot do and would answer with 415. XML is not supported, and a request in XML gets 415. A component adds `XmlEncoder` by decorating the service. The serializer that renders Inertia props (FW-006) is a different service: it comes from `SerializerFactory::create()` with no name converter and no encoder, so it keeps the property names.
 - **Validator.** One container validator, the service `validator` (also `ValidatorInterface`), built by `RequestSerializerDefinitions::createValidator()`: attribute mapping and a `ContainerConstraintValidatorFactory` over the tagged constraint validators. A host that binds its own `validator` keeps it. The DTO mapping, the form engine and `AbstractFormRequest` all take this one validator; a form request has no fallback and throws `LogicException` if it is validated without `useValidator()`.
 - **Translator.** The bound `TranslatorInterface`, domain `validators`, is passed to the validator when the container has one, so a violation reads the same translated message everywhere. Without a bound translator the violations keep their template and parameters (`This value should be of type {{ type }}.`), and `Middag\Framework\Http\Validation\ValidationErrorBag` translates them at the HTTP boundary.
 
@@ -142,7 +142,7 @@ Wire names are snake_case: the property `fullName` reads `full_name`. The same D
 
 Differences between the two lines in this resolver, which the framework accepts as they are:
 
-- **Listener priority.** The listener runs on `kernel.controller_arguments` at priority 0 in 7.4 (`getSubscribedEvents()` `:194-199`) and at -10100 in 8.1 (`:211-218`). Neither line runs it before the framework's gate, which is on `kernel.controller`. A product listener on `kernel.controller_arguments` sees mapped arguments on 7.4 and unmapped ones on 8.1 when its priority is between 0 and -10100.
+- **Listener priority.** The listener runs on `kernel.controller_arguments` at priority 0 in 7.4 (`getSubscribedEvents()` `:194-199`) and at -10100 in 8.1 (`:211-218`). Neither line runs it before the framework's gate, which is on `kernel.controller`. A component listener on `kernel.controller_arguments` sees mapped arguments on 7.4 and unmapped ones on 8.1 when its priority is between 0 and -10100.
 - **Files in a payload.** 8.1 merges `$request->files` into a form payload (`mergeParamsAndFiles()` `:303-323`). 7.4 does not. A DTO that holds an `UploadedFile` property works on 8.1 only, and the framework uses `#[MapUploadedFile]` for uploads.
 - **Empty bodies and variadics.** `mapWhenEmpty` exists on 8.1 only, and 7.4 refuses every variadic argument that is not an upload (`:83-85`) where 8.1 refuses only `#[MapQueryString]` (`:89-91`). Controllers that must run on both lines use neither.
 - **Extra attributes and header mapping.** 8.1 reports extra attributes as violations (`RequestPayloadValueResolver.php:151-157`, through `PartialDenormalizationException::getExtraAttributesError()` at `:62`) and has `#[MapRequestHeader]`. 7.4 has neither. The report matters only when a DTO sets `allow_extra_attributes: false` in `serializationContext`, because the object normalizer ignores extra keys by default.
@@ -158,7 +158,7 @@ Uploads use POST. `Request::createFromGlobals()` parses a PUT, PATCH or DELETE b
   - a JSON or XHR client gets 422 with `{success: false, error: 'validation_failed', message, errors}`, each message in the ui `FieldMessage` shape;
   - an Inertia or browser client with a session gets the errors stored in `FlashedErrors` (FW-021) and a redirect back with status 303, which the Inertia client follows with GET. The bag name comes from `X-Inertia-Error-Bag`;
   - a request with no session gets the 422.
-- A status other than 422 keeps its status, headers and code and renders as the plain `HttpException`, but the listener replaces it with one whose message is the status text and that has no previous, because Symfony built both messages from the posted value. `#[MapQueryString]` therefore answers 404 by default, as in Symfony. A product that wants the field-level shape for a query DTO sets `validationFailedStatusCode: 422`, and the listener then converts it.
+- A status other than 422 keeps its status, headers and code and renders as the plain `HttpException`, but the listener replaces it with one whose message is the status text and that has no previous, because Symfony built both messages from the posted value. `#[MapQueryString]` therefore answers 404 by default, as in Symfony. A component that wants the field-level shape for a query DTO sets `validationFailedStatusCode: 422`, and the listener then converts it.
 - A 400 (malformed JSON, `+xml` that cannot be decoded), a 415 and an `HttpFoundation` `JsonException` (a `RequestExceptionInterface`, which the kernel turns into a 400, `HttpKernel.php` 7.4 `:83`, 8.1 `:86`) are not validation failures and are never converted.
 
 ### Dates from a form
@@ -186,7 +186,7 @@ public \DateTimeImmutable $dueOn;
 
 1. It is possible only by duplicating the serializer's type resolution. The object normalizer does not call a denormalizer for a property of a built-in type such as `string` (the `''` is read at the lines above and returned). A hook has to read the property types before denormalizing: through PropertyInfo, whose API differs between 7.4 (`getBuiltinType()`) and 8.1 (`TypeIdentifier`) at the same place (`AbstractObjectNormalizer.php` 7.4 `:565`, 8.1 `:600`), or through reflection on each property type, which repeats what the normalizer already resolves. Either way the framework would copy serializer internals and own the difference. Rejected for that cost and for reasons 2 to 4.
 2. Nullable types other than `string` already work, so the case that is left is small.
-3. A global rule changes the meaning of `?string` for every product, against Symfony. A form that must tell `''` from `null` could not.
+3. A global rule changes the meaning of `?string` for every component, against Symfony. A form that must tell `''` from `null` could not.
 4. A cheap, explicit treatment exists. A DTO declares what an empty form field means:
    - `public string $nickname = ''` with the constraints that accept `''`, or
    - `public ?string $nickname = null` with `#[Assert\AtLeastOneOf([new Assert\Blank(), new Assert\Length(min: 3)])]`, which accepts `''` and `null` and applies the length to anything else, or
@@ -274,16 +274,16 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 
 ## Deliberate exceptions
 
-- **Route scalars are the framework's, on both lines.** 7.4 has no coercion. A product on 7.4 would otherwise get a 500 where a product on 8.1 gets a 404. The class goes away when 7.4 leaves the range.
+- **Route scalars are the framework's, on both lines.** 7.4 has no coercion. A component on 7.4 would otherwise get a 500 where a component on 8.1 gets a 404. The class goes away when 7.4 leaves the range.
 - **Four own-named value resolvers.** Inertia, Form and FormRequest are framework concepts that Symfony has no resolver for. They use their own locators and not the argument locator, so they work for closures. `RouteScalarValueResolver` stands in for a final Symfony class.
 - **The backed enum difference and the pinned-argument fallback are not shimmed.** Both need an input that the URL cannot produce, or a pinned argument with a scalar route value, and Symfony's own classes cannot be replaced there.
 - **`NotTaggedControllerValueResolver` runs in every environment.** Symfony registers it in debug only.
 - **`UnresolvableClosureArgumentValueResolver` is the framework's.** Symfony answers a closure with a service argument with a generic `RuntimeException` (`ArgumentResolver.php:122`). The framework says what to do.
 - **A routed controller that is not a service fails at boot.** Symfony would instantiate it with `new` when its constructor has no arguments, and fail only at the first service argument.
-- **Only a 422 is converted into the shared error shape.** A product that sets another `validationFailedStatusCode` gets Symfony's rendering for that status. The default of `#[MapQueryString]` is 404, as in Symfony.
+- **Only a 422 is converted into the shared error shape.** A component that sets another `validationFailedStatusCode` gets Symfony's rendering for that status. The default of `#[MapQueryString]` is 404, as in Symfony.
 - **The request serializer has a `JsonEncoder` and no `XmlEncoder`.** Symfony's default configuration has both. XML bodies are not part of the framework's wire contract (JSON and form).
 - **No denormalizer for `''` to `null`.** The reasons are in the Decision section. The treatment is documented, and `AbstractFormRequest` covers the escalation.
-- **Date parsing is the product's explicit choice.** `#[Context]` on the property replaces a global default.
+- **Date parsing is the component's explicit choice.** `#[Context]` on the property replaces a global default.
 - **`AbstractFormRequest` differs from Laravel in four ways** (constraints, `#[Auth]`, failure handling, files), and its normalization is scoped to its own input instead of being global middleware.
 - **`AbstractFormRequest` has no constructor.** Laravel builds a form request from the container and the request together. A Symfony service cannot take the `Request`, so `initialize()` carries it.
 - **A form is a non-shared service.** Symfony Form builds a form per call. A shared form would keep state across arguments and requests.
@@ -294,34 +294,34 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 
 | Clause | Test | State |
 |---|---|---|
-| The kernel uses the Symfony `ArgumentResolver`; the list and priorities are the table above; no resolver reads a service by id from the full container | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` | implemented |
-| A product resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | implemented |
-| `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`valueResolverPinsAndDisablesAResolverPerArgument`) | implemented |
-| Route scalars: `06` is `6`, `abc` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | implemented |
-| `InertiaValueResolver` returns the entry point, also for a closure | `tests/Http/ArgumentResolver/InertiaValueResolverTest` | implemented |
-| `FormValueResolver`: new instance per resolution, hydrate and validate on an unsafe method, empty form on a safe one, near miss for an unregistered form | `tests/Http/ArgumentResolver/FormValueResolverTest` | implemented |
-| `FormRequestValueResolver`: service with dependencies, `initialize()`, `validate()`, near miss | `tests/Http/ArgumentResolver/FormRequestValueResolverTest` | implemented |
+| The kernel uses the Symfony `ArgumentResolver`; the list and priorities are the table above; no resolver reads a service by id from the full container | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` | coded |
+| A component resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | coded |
+| `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`valueResolverPinsAndDisablesAResolverPerArgument`) | coded |
+| Route scalars: `06` is `6`, `abc` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | coded |
+| `InertiaValueResolver` returns the entry point, also for a closure | `tests/Http/ArgumentResolver/InertiaValueResolverTest` | coded |
+| `FormValueResolver`: new instance per resolution, hydrate and validate on an unsafe method, empty form on a safe one, near miss for an unregistered form | `tests/Http/ArgumentResolver/FormValueResolverTest` | coded |
+| `FormRequestValueResolver`: service with dependencies, `initialize()`, `validate()`, near miss | `tests/Http/ArgumentResolver/FormRequestValueResolverTest` | coded |
 | A form that is invalid stays in its state and does not throw | `tests/Http/FormSubmissionKernelTest` | coded |
-| `#[MapRequestPayload]` reads the body only; `#[MapQueryString]` reads the query only; snake_case names; `#[SerializedName]` wins; JSON, form and 415 for XML | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` | implemented |
-| `#[MapUploadedFile]` maps a named upload and a list | `tests/Http/ArgumentResolver/MapUploadedFileTest` | implemented |
-| `SerializerFactory::create()` takes encoders; the request serializer decodes JSON and refuses XML with 415; the Inertia serializer has none | `tests/Http/Serializer/SerializerFactoryTest` | implemented |
-| `InertiaValueResolver` resolves only classes tagged `middag.inertia_entry` | `tests/Http/ArgumentResolver/InertiaValueResolverTest` (`taggedOnly`) | implemented |
-| The mapping gives the same result on 7.4 and 8.1, apart from the listed differences | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` (the case table of Symfony's `RequestPayloadValueResolverTest` on 7.4 and 8.1) | implemented |
-| A 422 from `#[Map*]` is the JSON 422 body, or the Inertia flash and a 303 back; another status passes through; a 400 is not converted | `tests/Http/EventListener/ValidationFailedListenerTest` | implemented |
-| The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | implemented |
-| A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | implemented |
-| `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | implemented |
+| `#[MapRequestPayload]` reads the body only; `#[MapQueryString]` reads the query only; snake_case names; `#[SerializedName]` wins; JSON, form and 415 for XML | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` | coded |
+| `#[MapUploadedFile]` maps a named upload and a list | `tests/Http/ArgumentResolver/MapUploadedFileTest` | coded |
+| `SerializerFactory::create()` takes encoders; the request serializer decodes JSON and refuses XML with 415; the Inertia serializer has none | `tests/Http/Serializer/SerializerFactoryTest` | coded |
+| `InertiaValueResolver` resolves only classes tagged `middag.inertia_entry` | `tests/Http/ArgumentResolver/InertiaValueResolverTest` (`taggedOnly`) | coded |
+| The mapping gives the same result on 7.4 and 8.1, apart from the listed differences | `tests/Http/ArgumentResolver/MapRequestPayloadParityTest`, `tests/Http/ArgumentResolver/MapQueryStringParityTest` (the case table of Symfony's `RequestPayloadValueResolverTest` on 7.4 and 8.1) | coded |
+| A 422 from `#[Map*]` is the JSON 422 body, or the Inertia flash and a 303 back; another status passes through; a 400 is not converted | `tests/Http/EventListener/ValidationFailedListenerTest` | coded |
+| The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | coded |
+| A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | coded |
+| `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | coded |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
-| `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | implemented |
+| `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | coded |
 | `AbstractFormRequest`: malformed JSON is a 400, an empty body falls back to the query | `tests/Http/Request/AbstractFormRequestTest` | coded |
-| Every controller is a tagged service; discovery, `#[AsController]`, `#[Route]` and `ControllerInterface` add the tag | `tests/Kernel/ControllerRegistrationTest` | implemented |
-| A routed controller that is not a service fails at route load, with a `LogicException` that names the class (the load-time check, not the resolver's); a static action fails the same way | `tests/Http/Routing/UnregisteredControllerTest` (`unregisteredClass`, `staticAction`) | implemented |
-| The controller resolver refuses an unregistered class (the clause lives in FW-001); a static action never reaches the resolver because the route loader refuses it | `tests/Http/Controller/LocatorControllerResolverTest` | implemented |
-| A service argument reaches an action through the argument locator; a closure or an unregistered controller with a service argument is an explicit `LogicException` that names the class and the argument; a closure with `#[Map*]`, the request and route values works | `tests/Http/ArgumentResolver/ServiceArgumentRegistrationTest` | implemented |
-| Argument resolution runs after the access gate: a refused request is not parsed | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`aRequestRefusedOnKernelControllerNeverReachesAnyResolverOrParsesTheBody`) | implemented |
+| Every controller is a tagged service; discovery, `#[AsController]`, `#[Route]` and `ControllerInterface` add the tag | `tests/Kernel/ControllerRegistrationTest` | coded |
+| A routed controller that is not a service fails at route load, with a `LogicException` that names the class (the load-time check, not the resolver's); a static action fails the same way | `tests/Http/Routing/UnregisteredControllerTest` (`unregisteredClass`, `staticAction`) | coded |
+| The controller resolver refuses an unregistered class (the clause lives in FW-001); a static action never reaches the resolver because the route loader refuses it | `tests/Http/Controller/LocatorControllerResolverTest` | coded |
+| A service argument reaches an action through the argument locator; a closure or an unregistered controller with a service argument is an explicit `LogicException` that names the class and the argument; a closure with `#[Map*]`, the request and route values works | `tests/Http/ArgumentResolver/ServiceArgumentRegistrationTest` | coded |
+| Argument resolution runs after the access gate: a refused request is not parsed | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`aRequestRefusedOnKernelControllerNeverReachesAnyResolverOrParsesTheBody`) | coded |
 | The form engine: `required` is false by default, `NotBlank` makes a field required | `tests/Form/FormValidatorTest` | coded |
 | Hydrate, validate and read the declared fields of a form | `tests/Form/AbstractFormTest` | coded |
-| `#[Field]` names follow `#[SerializedName]`, then snake_case | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | implemented |
+| `#[Field]` names follow `#[SerializedName]`, then snake_case | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | coded |
 
 ## Consumer impact
 
@@ -333,7 +333,7 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 - **middag-io/wordpress:**
   - WordPress applies magic quotes to `$_GET`, `$_POST`, `$_COOKIE` and `$_SERVER`. The adapter builds its `Request` in one place, from the superglobals after `wp_unslash`, and uses that factory in the admin registrar, the router and the shared props. A parity test posts an apostrophe and a backslash in a urlencoded form and reads them unchanged. JSON bodies are not affected;
   - the REST kernel converts the `WP_REST_Request` into an HttpFoundation `Request`: route parameters go to the attributes, the body comes from `get_body()` or `get_json_params()`, and the action arguments are resolved by the same `ArgumentResolver`. A REST controller therefore uses `#[MapRequestPayload]`, `#[MapQueryString]`, FormRequest and Form like an admin controller. The `permission_callback` and the `WP_REST_Response` envelope are documented adapter exceptions;
-  - the product factories for forms and form requests need nothing else: they are discovered and tagged.
+  - the component factories for forms and form requests need nothing else: they are discovered and tagged.
 - **Demo:**
   - `domain/` uses `#[MapRequestPayload]`, `#[MapQueryString]` and `AbstractFormRequest` on all three targets, with the same DTO classes;
   - date properties carry `#[Context(denormalizationContext: [DateTimeNormalizer::FORMAT_KEY => 'Y-m-d'])]`;

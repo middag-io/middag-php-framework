@@ -47,7 +47,7 @@ use Symfony\Component\HttpKernel\TerminableInterface;
 
 /**
  * The standalone default composition (FW-025): one call assembles the
- * container, the HTTP kernel, the console and the listeners of a product that
+ * container, the HTTP kernel, the console and the listeners of an application that
  * runs without Moodle or WordPress, in a fixed order and with the framework's
  * security defaults.
  *

@@ -26,8 +26,8 @@ use Symfony\Contracts\Service\ServiceProviderInterface;
 /**
  * Minimal base class for framework modules.
  *
- * A module composes on the product's `ContainerBuilder`, as a Symfony bundle
- * does (FW-022, Product composition): before the compile the module loader
+ * A module composes on the component's `ContainerBuilder`, as a Symfony bundle
+ * does (FW-022, Component composition): before the compile the module loader
  * registers {@see self::getContainerExtension()}, loads it with no
  * configuration and calls {@see self::build()}; after the compile it calls
  * {@see self::register()} and {@see self::boot()}.
@@ -99,7 +99,7 @@ abstract class AbstractModule implements ModuleInterface
     }
 
     /**
-     * Add compiler passes and autoconfiguration to the product's builder, as
+     * Add compiler passes and autoconfiguration to the component's builder, as
      * `Bundle::build()`. A pass that tags services for a framework pass uses a
      * priority from 11 to 99 in `TYPE_BEFORE_OPTIMIZATION` (FW-022). Empty by default.
      */
