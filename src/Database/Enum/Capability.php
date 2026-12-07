@@ -84,4 +84,16 @@ enum Capability: string
      * (it locks the whole database), so a SQLite-backed adapter reports false.
      */
     case RowLock = 'row_lock';
+
+    /**
+     * `UPDATE ... SET ... WHERE ... LIMIT n`: the engine accepts the dialect's
+     * limit clause on an UPDATE and changes at most n rows.
+     *
+     * Supported on MySQL and MariaDB; PostgreSQL has no LIMIT on UPDATE, and
+     * SQLite has it only in builds compiled with
+     * `SQLITE_ENABLE_UPDATE_DELETE_LIMIT`, so their adapters report false.
+     * The query builder's `update()` honours a limit only when the connection
+     * claims it.
+     */
+    case UpdateLimit = 'update_limit';
 }

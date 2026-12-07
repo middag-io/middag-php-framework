@@ -731,6 +731,10 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Update all rows matching the current WHERE and return the affected count.
      *
+     * A {@see self::limit()} applies only when the connection supports
+     * {@see Capability::UpdateLimit} (MySQL and MariaDB); elsewhere every
+     * matching row is updated, because the engine has no LIMIT on UPDATE.
+     *
      * Returns the number of rows affected as reported by the driver; 0 means
      * no row matched or changed; MySQL-family drivers report changed rows, not
      * matched rows, as Doctrine does.
@@ -759,6 +763,10 @@ final class QueryBuilder implements QueryBuilderInterface
         if ($whereSql !== '') {
             $sql .= ' WHERE ' . $whereSql;
             array_push($bindings, ...$whereBindings);
+        }
+
+        if ($this->limit !== null && $connection->supports(Capability::UpdateLimit)) {
+            $sql .= $dialect->limitOffset($this->limit, null);
         }
 
         return $connection->execute($sql, $bindings);
@@ -802,10 +810,10 @@ final class QueryBuilder implements QueryBuilderInterface
      * $attributes, as Laravel does; the affected-row count of the update never
      * decides the result, because MySQL-family drivers report changed rows and
      * an update that leaves the row as it was counts 0 there. Returns true in
-     * both branches. Two differences from Laravel: every row matching
-     * $attributes is updated (Laravel limits the update to one row), and an
-     * identical row returns true (Laravel returns the update's result, false on
-     * MySQL-family drivers).
+     * both branches. The update is limited to one row, as Laravel's, where the
+     * connection supports {@see Capability::UpdateLimit}; elsewhere every row
+     * matching $attributes is updated. An identical row returns true (Laravel
+     * returns the update's result, false on MySQL-family drivers).
      *
      * @param array<string, mixed> $attributes
      * @param array<string, mixed> $values
@@ -824,7 +832,7 @@ final class QueryBuilder implements QueryBuilderInterface
         }
 
         if ($values !== []) {
-            $query->update($values);
+            $query->limit(1)->update($values);
         }
 
         return true;

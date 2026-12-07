@@ -62,6 +62,30 @@ final class ModelTimestampCastsTest extends TestCase
     }
 
     #[Test]
+    public function aSaveWithNothingDirtyKeepsTheUpdatedAtColumn(): void
+    {
+        $model = new Stamped(['name' => 'a']);
+        $model->save();
+        $model->resolveConnection()->execute("UPDATE stamped SET updated_at = '2000-01-01 00:00:00' WHERE id = ?", [$model->getKey()]);
+        $copy = Stamped::query()->find($model->getKey());
+        self::assertInstanceOf(Stamped::class, $copy);
+
+        $copy->save();
+
+        self::assertSame('2000-01-01 00:00:00', $copy->getAttributes()['updated_at']);
+        $row = Stamped::query()->find($model->getKey());
+        self::assertInstanceOf(Stamped::class, $row);
+        self::assertSame('2000-01-01 00:00:00', $row->getAttributes()['updated_at']);
+
+        $copy->name = 'b';
+        $copy->save();
+
+        $row = Stamped::query()->find($model->getKey());
+        self::assertInstanceOf(Stamped::class, $row);
+        self::assertNotSame('2000-01-01 00:00:00', $row->getAttributes()['updated_at'], 'a dirty save touches the timestamp');
+    }
+
+    #[Test]
     public function timestampsSerializeAsUtcIso(): void
     {
         $model = new Stamped(['name' => 'a']);

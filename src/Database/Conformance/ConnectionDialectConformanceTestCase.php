@@ -212,6 +212,14 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         if ($connection->supports(Capability::Upsert)) {
             $this->assertNotSame('', $connection->dialect()->upsertClause(['id'], ['name']), 'Upsert is claimed but the dialect writes no clause.');
         }
+
+        if ($connection->supports(Capability::UpdateLimit)) {
+            $table = $this->table();
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (?, ?)", [1, 'same']);
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (?, ?)", [2, 'same']);
+
+            $this->assertSame(1, $connection->execute("UPDATE {$table} SET name = ? WHERE name = ?" . $connection->dialect()->limitOffset(1, null), ['changed', 'same']), 'UpdateLimit is claimed but the limit clause changed more than one row.');
+        }
     }
 
     #[Test]
