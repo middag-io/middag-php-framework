@@ -312,6 +312,8 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 
 ## Deliberate exceptions
 
+- **`test.service_container` reads private services only.** Symfony's FrameworkBundle gives that id a `TestContainer`, which also resolves public services and has `set()` to replace a private one; its private-only locator is `test.private_services_locator`. Here the id holds a `ServiceLocator` of the private services that survive removal, the semantics of `test.private_services_locator`. A test reads a public service from the container itself, and replaces a service by building its own container or through a facade swap, so `set()` has no use here, and renaming the id would break the tests of every consumer for no behaviour. Hidden ids, those that start with `.`, are left out, as Symfony leaves them out.
+
 - **The swap is limited to facade accessors.** Laravel's `instance()` rebinds any binding. Here only accessor ids are swappable. Decorating every service would make every service non-shared at the outer layer, and swapping an arbitrary private id would bypass the compile-time wiring that FW-012 freezes.
 - **Injection by another id is not reached.** The swap rebinds the accessor id only. A consumer wired to the concrete class behind an interface accessor keeps the original, as with Laravel's `instance()` on one abstract.
 - **`clearResolvedInstance()` also restores the accessor in the container.** In Laravel it only clears the facade cache, and the swapped binding stays until the application is rebuilt for the next test. Here a container can outlive a test, so clearing restores the accessor. Consumers built during the swap are not rebuilt.
@@ -374,6 +376,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | `middag.facade_base` on a hand-built builder refuses a facade on another slot, the default one included, and accepts the plugin's slot; without the parameter nothing is checked; a value that names no facade base is refused at the build; `ContainerFactory::build()` sets it only with a base | `tests/Kernel/Facade/FacadeBaseParameterTest` | coded |
 | `Environment::reportHostHint()` feeds `getEnvironment()` after the constant and the variables, and `Environment::reset()` clears it | `tests/Shared/Util/EnvironmentHostHintTest` (FW-016) | coded |
 | An occupied slot whose new container has no logger, or whose logger throws, warns through the fallback and does not throw | `tests/Kernel/Facade/FacadeSlotTest` (`withoutALoggerTheWarningGoesToThePhpErrorLog`, `aFailingLoggerNeverStopsTheSwitch`) | coded |
+| The test-services locator leaves out hidden ids (`.`-prefixed definitions and aliases) | `tests/Kernel/Container/TestServiceContainerPassTest` (`aHiddenIdIsLeftOutAsSymfonyLeavesItOut`) | coded |
 
 The clauses below run in a host adapter, so their tests live in each adapter's repository and not in this table, which lists only tests of this repository. The adapter release that ships the host side carries them.
 

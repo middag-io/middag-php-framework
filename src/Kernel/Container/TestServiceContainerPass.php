@@ -40,6 +40,12 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
  *  2. in `TYPE_AFTER_REMOVING`, it keeps an entry only for an id that is still
  *     in the container, with a plain reference.
  *
+ * A hidden id, one that starts with `.`, is left out, as Symfony leaves it
+ * out. The id holds the semantics of Symfony's
+ * `test.private_services_locator`, not of its `TestContainer`: `get()` reads
+ * private services only, and there is no `set()` (FW-022 records the
+ * exception).
+ *
  * {@see KernelPasses::register()} adds it, from the framework, only when
  * {@see Environment::getEnvironment()} is `test`. A module may not register
  * it: its phases run outside the module pass window (11 to 99 in
@@ -84,13 +90,13 @@ final readonly class TestServiceContainerPass implements CompilerPassInterface
         $services = [];
 
         foreach ($container->getDefinitions() as $id => $definition) {
-            if ($id !== self::ID && !$definition->isPublic() && !$definition->isAbstract() && $definition->getErrors() === []) {
+            if ($id !== self::ID && !$this->isHidden($id) && !$definition->isPublic() && !$definition->isAbstract() && $definition->getErrors() === []) {
                 $services[$id] = new ServiceClosureArgument(new Reference($id, ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE));
             }
         }
 
         foreach ($container->getAliases() as $id => $alias) {
-            if ($alias->isPublic()) {
+            if ($alias->isPublic() || $this->isHidden($id)) {
                 continue;
             }
 
@@ -111,6 +117,15 @@ final readonly class TestServiceContainerPass implements CompilerPassInterface
 
         // The one public id this pass makes: it exists only in the test environment.
         $container->setDefinition(self::ID, (new Definition(ServiceLocator::class, [$services]))->setPublic(true));
+    }
+
+    /**
+     * Whether `$id` is a hidden id (`.service_locator.*`, `.errored.*`, an
+     * inner id), which Symfony's locator leaves out too.
+     */
+    private function isHidden(string $id): bool
+    {
+        return str_starts_with($id, '.');
     }
 
     private function keepSurvivors(ContainerBuilder $container): void

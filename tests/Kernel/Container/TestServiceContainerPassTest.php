@@ -87,6 +87,26 @@ final class TestServiceContainerPassTest extends TestCase
     }
 
     #[Test]
+    public function aHiddenIdIsLeftOutAsSymfonyLeavesItOut(): void
+    {
+        $builder = $this->builder(Environment::ENV_TEST);
+        $builder->register('.app.hidden', stdClass::class);
+        $builder->setAlias('.app.hidden_alias', 'app.private');
+        // Two consumers keep the hidden service from being inlined.
+        foreach (['app.hidden_one', 'app.hidden_two'] as $id) {
+            $builder->register($id, stdClass::class)->setPublic(true)->setProperty('dependency', new Reference('.app.hidden'));
+        }
+
+        $builder->compile();
+
+        $locator = $builder->get(TestServiceContainerPass::ID);
+        self::assertInstanceOf(PsrContainerInterface::class, $locator);
+        self::assertFalse($locator->has('.app.hidden'));
+        self::assertFalse($locator->has('.app.hidden_alias'));
+        self::assertTrue($locator->has('app.private'));
+    }
+
+    #[Test]
     public function theLocatorIsAbsentInProd(): void
     {
         putenv('MIDDAG_ENV=prod');
