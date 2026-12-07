@@ -1260,7 +1260,7 @@ form.
   in the process.
 - Compile-time readers for an adapter's compiler pass:
   `Bus\DependencyInjection\MessengerTopology::fromContainer()` returns
-  `list<TransportDeclaration>` up to `TYPE_AFTER_REMOVING` and throws a
+  `list<TransportDeclaration>` in a pass before `TYPE_AFTER_REMOVING` and throws a
   `LogicException` when a transport receiver has no recorded DSN or the
   topology was already removed, and
   `RecurringCommandCatalog::declarationsFrom()` returns the declarations once

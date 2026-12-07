@@ -24,8 +24,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * {@see MessengerConfigurator::configure()} records the transports before the
  * compile in a build parameter, so the reader answers in every compiler pass
- * up to `TYPE_AFTER_REMOVING`; {@see DropTransportsParameterPass} removes the
- * parameter last in that pass type. The reader fails closed: with a
+ * before `TYPE_AFTER_REMOVING`, the pass type in which the parameter is
+ * removed ({@see DropTransportsParameterPass}, or Symfony's own build-parameter
+ * pass). The reader fails closed: with a
  * transport receiver (`messenger.transport.<name>`, tagged
  * `messenger.receiver`) in the builder, a missing parameter, a transport with
  * no entry, or an entry without a non-empty DSN throws, and so does a read
@@ -53,8 +54,8 @@ final class MessengerTopology
         $receivers = self::transportReceivers($container);
 
         if (!$container->hasParameter(MessengerConfigurator::TRANSPORTS_PARAMETER)) {
-            if ($container->hasParameter(DropTransportsParameterPass::DROPPED_PARAMETER)) {
-                throw new LogicException(\sprintf('The transports are read after %s removed them: read them in a pass up to TYPE_AFTER_REMOVING.', DropTransportsParameterPass::class));
+            if ($container->hasParameter(MessengerConfigurator::RECORDED_PARAMETER)) {
+                throw new LogicException('The transports are read after the topology was removed: read them in a pass before TYPE_AFTER_REMOVING.');
             }
 
             if ([] !== $receivers) {
