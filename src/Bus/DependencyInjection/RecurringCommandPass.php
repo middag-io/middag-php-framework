@@ -64,6 +64,13 @@ final class RecurringCommandPass implements CompilerPassInterface
 
     public const int PRIORITY = 10;
 
+    /**
+     * Build parameter set when the pass has written the catalog, so
+     * {@see RecurringCommandCatalog::declarationsFrom()} tells "not run yet"
+     * from "no recurring command"; Symfony removes it before the dump.
+     */
+    public const string READY_PARAMETER = '.middag.recurring_commands.ready';
+
     /** The service id of `middag:recurring:run`. */
     public const string RUN_COMMAND_ID = 'middag.console.recurring_run';
 
@@ -80,13 +87,25 @@ final class RecurringCommandPass implements CompilerPassInterface
     {
         self::registerAutoconfiguration($container);
 
-        foreach ($container->getCompiler()->getPassConfig()->getBeforeOptimizationPasses() as $pass) {
-            if ($pass instanceof self) {
-                return;
-            }
+        if (self::isRegistered($container)) {
+            return;
         }
 
         $container->addCompilerPass(new self(), PassConfig::TYPE_BEFORE_OPTIMIZATION, self::PRIORITY);
+    }
+
+    /**
+     * Whether the pass is registered on `$container`.
+     */
+    public static function isRegistered(ContainerBuilder $container): bool
+    {
+        foreach ($container->getCompiler()->getPassConfig()->getBeforeOptimizationPasses() as $pass) {
+            if ($pass instanceof self) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function registerAutoconfiguration(ContainerBuilder $container): void
@@ -323,6 +342,7 @@ final class RecurringCommandPass implements CompilerPassInterface
             RecurringCommandCatalog::class,
             (new Definition(RecurringCommandCatalog::class, [$entries]))->addTag(HostVisibilityPass::HOST_ENTRY_TAG),
         );
+        $container->setParameter(self::READY_PARAMETER, true);
 
         // `middag:recurring:run`, for a console that collects `console.command`;
         // only with a bus to dispatch through, and never over a host's own id.

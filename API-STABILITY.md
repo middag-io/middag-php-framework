@@ -1234,8 +1234,12 @@ form.
 - `Database\Enum\Capability::UpdateLimit`: the engine accepts a limit on an
   `UPDATE`. `PdoConnectionAdapter` claims it on the `mysql` driver, and the
   query builder's `update()` honours a `limit()` only on a connection that
-  claims it. The case is new in an open enum: an adapter that does not know it
+  claims it: on PostgreSQL and SQLite, `update()` after `limit(n)` ignores
+  the limit and updates every matching row. The case is new in an open enum: an adapter that does not know it
   answers `false`, and the connection kit checks that a claim changes one row.
+  `ConnectionAdapterInterface::supports()` must be total: it ends its
+  `match` with `default => false` and never throws for a case added later; the
+  kit's `supportsAnswersForEveryCapabilityAndNeverOverClaims` asserts it.
 - `Model::save()` on an existing model writes only the attributes that
   changed since it was read or last saved, as Eloquent does; a save with
   nothing changed runs no SQL and does not touch `updated_at`. A copy read
@@ -1258,8 +1262,11 @@ form.
   `Bus\DependencyInjection\MessengerTopology::fromContainer()` returns
   `list<TransportDeclaration>`, and
   `RecurringCommandCatalog::declarationsFrom()` returns the declarations once
-  `RecurringCommandPass` (priority 10 in `TYPE_BEFORE_OPTIMIZATION`) has run.
-  The parameter `middag.messenger.transports` and the arguments of the
+  `RecurringCommandPass` (priority 10 in `TYPE_BEFORE_OPTIMIZATION`) has run,
+  and throws a `LogicException` when called before it.
+  The build parameter `.middag.messenger.transports` (removed before the
+  container is dumped, so a DSN never reaches `getParameter()` at runtime) and
+  the arguments of the
   catalog definition are internal.
 - The standalone `EntityTypePass` leaves out an interface, an enum or a trait
   that carries `#[Exclude]` and `#[EntityType]`, and refuses a class with both

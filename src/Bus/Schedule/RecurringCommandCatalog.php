@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Schedule;
 
+use LogicException;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -41,12 +42,22 @@ final readonly class RecurringCommandCatalog
      * `RecurringCommandPass` writes the catalog in `TYPE_BEFORE_OPTIMIZATION`
      * at priority {@see RecurringCommandPass::PRIORITY}
      * (10): a pass reads it there at a lower priority, or in any later pass
-     * type. Before that, or on a builder without the pass, the list is empty.
+     * type. On a builder without the pass the list is empty.
      *
      * @return list<RecurringCommandDeclaration>
+     *
+     * @throws LogicException when the pass is registered and has not run yet, so a check made too early fails instead of seeing no command
      */
     public static function declarationsFrom(ContainerBuilder $container): array
     {
+        if (!$container->hasParameter(RecurringCommandPass::READY_PARAMETER)) {
+            if (RecurringCommandPass::isRegistered($container)) {
+                throw new LogicException(\sprintf('The recurring commands are read before %s ran: register the reading pass in TYPE_BEFORE_OPTIMIZATION below priority %d, or in a later pass type.', RecurringCommandPass::class, RecurringCommandPass::PRIORITY));
+            }
+
+            return [];
+        }
+
         if (!$container->hasDefinition(self::class)) {
             return [];
         }

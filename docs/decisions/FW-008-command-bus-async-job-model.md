@@ -233,8 +233,8 @@ final readonly class WorkerRunOptions
 
 An adapter's compiler pass that checks the composition reads it through two `@api` readers and never through the parameters and definition arguments the framework writes, whose shape may change in any release:
 
-- `MessengerTopology::fromContainer(ContainerBuilder): list<TransportDeclaration>` gives each transport's name, DSN, options, serializer, failure transport and whether it is synchronous. `MessengerConfigurator::configure()` records them before the compile, so the reader answers in every compiler pass.
-- `RecurringCommandCatalog::declarationsFrom(ContainerBuilder): list<RecurringCommandDeclaration>` gives the recurring commands. `RecurringCommandPass` writes the catalog in `TYPE_BEFORE_OPTIMIZATION` at priority 10, so an adapter pass reads it there at a lower priority, or in a later pass type; before that the list is empty.
+- `MessengerTopology::fromContainer(ContainerBuilder): list<TransportDeclaration>` gives each transport's name, DSN, options, serializer, failure transport and whether it is synchronous. `MessengerConfigurator::configure()` records them before the compile in a build parameter (`.middag.messenger.transports`), so the reader answers in every compiler pass up to `TYPE_AFTER_REMOVING`; `DropTransportsParameterPass` then removes the parameter, so a DSN with a credential never reaches `getParameter()` or the dumped container.
+- `RecurringCommandCatalog::declarationsFrom(ContainerBuilder): list<RecurringCommandDeclaration>` gives the recurring commands. `RecurringCommandPass` writes the catalog in `TYPE_BEFORE_OPTIMIZATION` at priority 10, so an adapter pass reads it there at a lower priority, or in a later pass type. A read before the pass ran throws a `LogicException`, so a check registered too early fails instead of seeing no command; the list is empty only on a builder without the pass.
 
 ### Host contract
 

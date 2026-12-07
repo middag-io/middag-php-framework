@@ -69,8 +69,14 @@ final class MessengerConfigurator
 {
     public const string DEFAULT_BUS = 'messenger.bus.default';
 
-    /** name => array{serializer: string, failure_transport: ?string, synchronous: bool} */
-    public const string TRANSPORTS_PARAMETER = 'middag.messenger.transports';
+    /**
+     * Internal: name => the transport's DSN, options, serializer, failure
+     * transport and whether it is synchronous. A build parameter (leading
+     * `.`): Symfony removes it before the container is dumped, so a DSN that
+     * carries a credential is never readable at runtime. An adapter reads the
+     * transports through {@see MessengerTopology::fromContainer()}.
+     */
+    public const string TRANSPORTS_PARAMETER = '.middag.messenger.transports';
 
     /** The global failure transport name, or null. */
     public const string FAILURE_PARAMETER = 'middag.messenger.failure_transport';

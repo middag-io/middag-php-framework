@@ -28,7 +28,9 @@ use Symfony\Component\Messenger\RoutableMessageBus;
  * Symfony's `messenger:consume`, with the option `--stop-when-empty`: the
  * worker stops as soon as a round finds nothing to handle, so one call drains
  * the receivers and returns, as a cron or a host task wants (FW-008, The
- * worker). Every other option and argument is Symfony's.
+ * worker). Every other option and argument is Symfony's, and the constructor
+ * takes Symfony's arguments in Symfony's order, so a host that registers
+ * Symfony's command under FrameworkBundle's id swaps the class only.
  *
  * @api
  */

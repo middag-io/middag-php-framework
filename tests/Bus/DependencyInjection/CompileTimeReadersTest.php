@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\DependencyInjection;
 
+use LogicException;
+use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\MessengerTopology;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
@@ -32,6 +34,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 
 /**
  * FW-008: an adapter's compiler pass reads the transports and the recurring
@@ -87,21 +90,46 @@ final class CompileTimeReadersTest extends TestCase
     }
 
     #[Test]
-    public function aPassBeforeTheRecurringPassSeesNoRecurringCommand(): void
+    public function aPassBeforeTheRecurringPassFailsInsteadOfSeeingNoCommand(): void
     {
         $pass = new class implements CompilerPassInterface {
-            /** @var null|list<RecurringCommandDeclaration> */
-            public ?array $recurring = null;
-
             public function process(ContainerBuilder $container): void
             {
-                $this->recurring = RecurringCommandCatalog::declarationsFrom($container);
+                RecurringCommandCatalog::declarationsFrom($container);
             }
         };
 
-        $this->compile([NightlyCommand::class, RecurringHandler::class], null, $pass, RecurringCommandPass::PRIORITY + 1);
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('before ' . RecurringCommandPass::class . ' ran');
 
-        self::assertSame([], $pass->recurring);
+        $this->compile([NightlyCommand::class, RecurringHandler::class], null, $pass, RecurringCommandPass::PRIORITY + 1);
+    }
+
+    #[Test]
+    public function theTransportsAreNotAParameterOfTheCompiledContainer(): void
+    {
+        $pass = new class implements CompilerPassInterface {
+            /** @var list<TransportDeclaration> */
+            public array $transports = [];
+
+            public function process(ContainerBuilder $container): void
+            {
+                $this->transports = MessengerTopology::fromContainer($container);
+            }
+        };
+        $options = new MessengerOptions(['async' => new TransportOptions('in-memory://user:secret@host'), 'failed' => new TransportOptions('in-memory://')], 'failed');
+
+        $container = $this->compile([NightlyCommand::class, RecurringHandler::class], $options, $pass, 0);
+
+        self::assertSame('in-memory://user:secret@host', $pass->transports[0]->dsn, 'the reader still sees it at compile time');
+        // Gone after the compile: neither getParameter() nor the dumped
+        // container, the one a host or the standalone composition loads,
+        // holds it. The DSN stays only as the transport factory's argument,
+        // as under FrameworkBundle.
+        self::assertFalse($container->hasParameter(MessengerConfigurator::TRANSPORTS_PARAMETER));
+        $dumped = (string) (new PhpDumper($container))->dump(['class' => 'CompileTimeReadersDumpedContainer']);
+        self::assertStringNotContainsString(MessengerConfigurator::TRANSPORTS_PARAMETER, $dumped);
+        self::assertSame(1, substr_count($dumped, 'user:secret'), 'the DSN appears only in the transport definition');
     }
 
     #[Test]
@@ -114,7 +142,7 @@ final class CompileTimeReadersTest extends TestCase
     /**
      * @param list<class-string> $classes
      */
-    private function compile(array $classes, ?MessengerOptions $options, CompilerPassInterface $pass, int $priority): void
+    private function compile(array $classes, ?MessengerOptions $options, CompilerPassInterface $pass, int $priority): ContainerBuilder
     {
         $container = BusContainer::builder($classes, $options, static function (ContainerBuilder $container) use ($pass, $priority): void {
             $container->register(SymfonyClockInterface::class, MockClock::class)->setArguments(['2026-12-04 02:59:00', 'UTC']);
@@ -122,5 +150,7 @@ final class CompileTimeReadersTest extends TestCase
             $container->addCompilerPass($pass, PassConfig::TYPE_BEFORE_OPTIMIZATION, $priority);
         });
         $container->compile();
+
+        return $container;
     }
 }
