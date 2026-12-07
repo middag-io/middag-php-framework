@@ -25,10 +25,12 @@ require dirname(__DIR__, 4) . '/vendor/autoload.php';
 $limit = (int) (getenv('FIXTURE_RATE_LIMIT') ?: 120);
 
 // FIXTURE_COOKIE picks a non-default session cookie: `none` (cross-site, Secure)
-// or `strict` (Secure forced, a domain and a lifetime).
+// or `strict` (Secure forced, a domain and a lifetime), or `named-xsrf` (the
+// XSRF cookie under another name).
 $cookie = match (getenv('FIXTURE_COOKIE')) {
     'none' => new SessionCookieOptions(secure: true, sameSite: 'none'),
     'strict' => new SessionCookieOptions(lifetime: 3600, path: '/', domain: 'example.test', secure: true, sameSite: 'strict'),
+    'named-xsrf' => new SessionCookieOptions(xsrfCookieName: 'BILLING-XSRF-TOKEN'),
     default => new SessionCookieOptions(),
 };
 

@@ -156,7 +156,7 @@ Adopting the Symfony parts is not enough on its own. Five properties of the Symf
 - **Failure.** `Middag\Framework\Exception\MiddagCsrfTokenMismatchException extends MiddagAuthorizationException`. It maps to 403, and its envelope code is `csrf_token_mismatch` (a row of the single code table, FW-010). The response is `error=csrf_token_mismatch` on every target. 419 is not used.
 - **`XSRF-TOKEN` cookie (Inertia layer).** `Middag\Framework\Http\Inertia\XsrfCookieListener`:
   - `kernel.response`, priority -100, main request, only when the request attribute `_middag_csrf_token` exists;
-  - writes `Cookie::create('XSRF-TOKEN', $value, 0, $path, null, $request->isSecure(), false, false, $sameSite)` with `ResponseHeaderBag::setCookie()`;
+  - writes `Cookie::create($name, $value, 0, $path, null, $request->isSecure(), false, false, $sameSite)` with `ResponseHeaderBag::setCookie()`, where `$name` is `XSRF-TOKEN` unless the composition passes another one (`middag.session.xsrf_cookie_name`; in the standalone composition `SessionCookieOptions::$xsrfCookieName`, FW-025, Cookies);
   - `Secure` follows `isSecure()` (trusted proxies apply), `HttpOnly` is off so the JS client can read it, `SameSite` and `Path` come from the same cookie options as the session cookie (default `lax` and `/`), and the value is URL-encoded by `Cookie`;
   - the cookie carries the same masked value as the prop, and it runs before the Cache-Control listener, so a response with the cookie is private.
 - **Opt-out and token id.** `Middag\Framework\Http\Attribute\Csrf` (class, method and function, not repeatable). `TARGET_FUNCTION` lets a closure carry its own declaration:

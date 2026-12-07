@@ -13,21 +13,23 @@ declare(strict_types=1);
 namespace Middag\Framework\Runtime;
 
 use InvalidArgumentException;
+use Middag\Framework\Http\Inertia\XsrfCookieListener;
 use Symfony\Component\HttpFoundation\Cookie;
 
 /**
  * The session cookie of the standalone composition (FW-025, Cookies). There is
  * no `httpOnly` field: the session cookie is always `HttpOnly`. The
  * `XSRF-TOKEN` cookie takes `path`, `domain`, `secure` and `sameSite`
- * from the same object.
+ * from the same object, and its name from `xsrfCookieName`.
  *
  * @api
  */
 final readonly class SessionCookieOptions
 {
     /**
-     * @param null|string $name   null: `<application id>_session`, the application id coming from the `name` of the project's `composer.json` (FW-015, Component state)
-     * @param null|bool   $secure null: `Secure` when the request is secure (trusted proxies honoured)
+     * @param null|string $name           null: `<application id>_session`, the application id coming from the `name` of the project's `composer.json` (FW-015, Component state)
+     * @param null|bool   $secure         null: `Secure` when the request is secure (trusted proxies honoured)
+     * @param string      $xsrfCookieName the name of the cookie that carries the CSRF token to the client; change it only when two applications share an origin and a cookie path, and give the client the same name (axios `xsrfCookieName`)
      *
      * @throws InvalidArgumentException for an empty name, a negative lifetime, an unknown SameSite value, or `none` without `secure: true`
      */
@@ -38,9 +40,18 @@ final readonly class SessionCookieOptions
         public ?string $domain = null,
         public ?bool $secure = null,
         public string $sameSite = Cookie::SAMESITE_LAX,
+        public string $xsrfCookieName = XsrfCookieListener::COOKIE,
     ) {
         if (null !== $name && 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
             throw new InvalidArgumentException(sprintf('The session cookie name "%s" must be non-empty and hold only letters, digits, "_" and "-".', $name));
+        }
+
+        if (1 !== preg_match('/^[A-Za-z0-9_-]+$/', $xsrfCookieName)) {
+            throw new InvalidArgumentException(sprintf('The XSRF cookie name "%s" must be non-empty and hold only letters, digits, "_" and "-".', $xsrfCookieName));
+        }
+
+        if (null !== $name && $name === $xsrfCookieName) {
+            throw new InvalidArgumentException(sprintf('The XSRF cookie name "%s" is the session cookie name.', $xsrfCookieName));
         }
 
         if ($lifetime < 0) {
@@ -59,7 +70,7 @@ final readonly class SessionCookieOptions
     /**
      * The scalar form the container stores as a parameter.
      *
-     * @return array{name: null|string, lifetime: int, path: string, domain: null|string, secure: null|bool, same_site: string}
+     * @return array{name: null|string, lifetime: int, path: string, domain: null|string, secure: null|bool, same_site: string, xsrf_cookie_name: string}
      */
     public function toArray(): array
     {
@@ -70,6 +81,7 @@ final readonly class SessionCookieOptions
             'domain' => $this->domain,
             'secure' => $this->secure,
             'same_site' => $this->sameSite,
+            'xsrf_cookie_name' => $this->xsrfCookieName,
         ];
     }
 }

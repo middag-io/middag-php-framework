@@ -177,6 +177,7 @@ final class StandaloneApp
             CsrfServices::COOKIE_SAMESITE_PARAMETER => $cookie->sameSite,
             CsrfServices::COOKIE_DOMAIN_PARAMETER => $cookie->domain,
             CsrfServices::COOKIE_SECURE_PARAMETER => $cookie->secure,
+            CsrfServices::XSRF_COOKIE_NAME_PARAMETER => $cookie->xsrfCookieName,
             // A literal % in the path is escaped, so the container reads it as written.
             StandaloneBootstrap::STORAGE_DIRECTORY_PARAMETER => str_replace('%', '%%', $storageDirectory),
             ComponentIdentity::PARAMETER => $applicationId,
@@ -374,7 +375,7 @@ final class StandaloneApp
             return $cookie;
         }
 
-        return new SessionCookieOptions($applicationId . '_session', $cookie->lifetime, $cookie->path, $cookie->domain, $cookie->secure, $cookie->sameSite);
+        return new SessionCookieOptions($applicationId . '_session', $cookie->lifetime, $cookie->path, $cookie->domain, $cookie->secure, $cookie->sameSite, $cookie->xsrfCookieName);
     }
 
     /**

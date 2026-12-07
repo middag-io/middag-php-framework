@@ -75,14 +75,14 @@ final class SessionCookieOptionsTest extends TestCase
     {
         $parameters = array_map(static fn (ReflectionParameter $parameter): string => $parameter->getName(), (new ReflectionClass(SessionCookieOptions::class))->getConstructor()?->getParameters() ?? []);
 
-        self::assertSame(['name', 'lifetime', 'path', 'domain', 'secure', 'sameSite'], $parameters);
+        self::assertSame(['name', 'lifetime', 'path', 'domain', 'secure', 'sameSite', 'xsrfCookieName'], $parameters);
     }
 
     #[Test]
     public function theDefaultsFollowTheRequestWithLax(): void
     {
         self::assertSame(
-            ['name' => null, 'lifetime' => 0, 'path' => '/', 'domain' => null, 'secure' => null, 'same_site' => 'lax'],
+            ['name' => null, 'lifetime' => 0, 'path' => '/', 'domain' => null, 'secure' => null, 'same_site' => 'lax', 'xsrf_cookie_name' => 'XSRF-TOKEN'],
             (new SessionCookieOptions())->toArray(),
         );
     }
@@ -121,6 +121,12 @@ final class SessionCookieOptionsTest extends TestCase
         yield 'none with secure null' => [['sameSite' => 'none', 'secure' => null], 'SameSite=None'];
 
         yield 'none with secure false' => [['sameSite' => 'none', 'secure' => false], 'SameSite=None'];
+
+        yield 'empty XSRF cookie name' => [['xsrfCookieName' => ''], 'XSRF cookie name'];
+
+        yield 'XSRF cookie name with a separator' => [['xsrfCookieName' => 'XSRF;TOKEN'], 'XSRF cookie name'];
+
+        yield 'XSRF cookie name equal to the session cookie' => [['name' => 'appsess', 'xsrfCookieName' => 'appsess'], 'session cookie name'];
     }
 
     #[Test]
@@ -171,6 +177,16 @@ final class SessionCookieOptionsTest extends TestCase
         self::assertSame('example.test', $container->getParameter(CsrfServices::COOKIE_DOMAIN_PARAMETER));
         self::assertTrue($container->getParameter(CsrfServices::COOKIE_SECURE_PARAMETER));
         self::assertSame('strict', $container->getParameter(CsrfServices::COOKIE_SAMESITE_PARAMETER));
+        self::assertSame('XSRF-TOKEN', $container->getParameter(CsrfServices::XSRF_COOKIE_NAME_PARAMETER), 'the axios name by default');
+    }
+
+    #[Test]
+    public function twoApplicationsOnOneOriginNameTheirXsrfCookies(): void
+    {
+        $container = $this->create(true, new SessionCookieOptions(xsrfCookieName: 'BILLING-XSRF-TOKEN'))->container();
+        self::assertInstanceOf(ContainerInterface::class, $container);
+
+        self::assertSame('BILLING-XSRF-TOKEN', $container->getParameter(CsrfServices::XSRF_COOKIE_NAME_PARAMETER));
     }
 
     private function create(bool $debug, SessionCookieOptions $cookie): StandaloneApp

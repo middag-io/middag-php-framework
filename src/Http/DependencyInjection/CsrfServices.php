@@ -49,7 +49,8 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  * reads the parameter `middag.session.csrf_namespace` (default `_csrf`), and the
  * cookie of the `XSRF-TOKEN` reads `middag.session.cookie_path` (default `/`),
  * `middag.session.cookie_samesite` (default `lax`), `middag.session.cookie_domain`
- * (default none) and `middag.session.cookie_secure` (default null: the request decides).
+ * (default none), `middag.session.cookie_secure` (default null: the request decides)
+ * and `middag.session.xsrf_cookie_name` (default `XSRF-TOKEN`).
  *
  * @internal
  */
@@ -67,6 +68,8 @@ final class CsrfServices
     public const string COOKIE_DOMAIN_PARAMETER = 'middag.session.cookie_domain';
 
     public const string COOKIE_SECURE_PARAMETER = 'middag.session.cookie_secure';
+
+    public const string XSRF_COOKIE_NAME_PARAMETER = 'middag.session.xsrf_cookie_name';
 
     public const string STORAGE_ID = 'middag.csrf.token_storage';
 
@@ -111,6 +114,7 @@ final class CsrfServices
             $container->hasParameter(self::COOKIE_SAMESITE_PARAMETER) ? '%' . self::COOKIE_SAMESITE_PARAMETER . '%' : 'lax',
             $container->hasParameter(self::COOKIE_DOMAIN_PARAMETER) ? '%' . self::COOKIE_DOMAIN_PARAMETER . '%' : null,
             $container->hasParameter(self::COOKIE_SECURE_PARAMETER) ? '%' . self::COOKIE_SECURE_PARAMETER . '%' : null,
+            $container->hasParameter(self::XSRF_COOKIE_NAME_PARAMETER) ? '%' . self::XSRF_COOKIE_NAME_PARAMETER . '%' : XsrfCookieListener::COOKIE,
         ]);
     }
 

@@ -113,6 +113,16 @@ final class XsrfCookieListenerTest extends TestCase
     }
 
     #[Test]
+    public function theNameIsXsrfTokenUnlessTheCompositionGivesAnother(): void
+    {
+        self::assertSame('XSRF-TOKEN', $this->cookieFor(Request::create('https://app.example.test/page'), 'abc')->getName(), 'the name the axios client reads');
+
+        $response = $this->respond(Request::create('https://app.example.test/page'), 'abc', new XsrfCookieListener(name: 'BILLING-XSRF-TOKEN'));
+
+        self::assertSame(['BILLING-XSRF-TOKEN'], array_map(static fn (Cookie $cookie): string => $cookie->getName(), $response->headers->getCookies()));
+    }
+
+    #[Test]
     public function theValueIsUrlEncodedByTheCookie(): void
     {
         $request = Request::create('https://app.example.test/page');
