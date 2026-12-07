@@ -1275,6 +1275,11 @@ form.
 - The standalone `EntityTypePass` leaves out an interface, an enum or a trait
   that carries `#[Exclude]` and `#[EntityType]`, and refuses a class with both
   `#[When]` and `#[WhenNot]`, as Symfony refuses it on a service.
+- `CsrfTokenVerifierConformanceTestCase::hostSessionIsPerEntry()` (default
+  `false`) and `hostSessionStorage()`: a host whose stateless entry never
+  reads the session cookie returns true, and the cookie cases prove with its
+  real storage that the cookie opens no session there and leaves the verdict
+  for another user's credential unchanged.
 - The test-services locator leaves out hidden ids, those that start with
   `.`. FW-022 records why its semantics are those of Symfony's
   `test.private_services_locator`.

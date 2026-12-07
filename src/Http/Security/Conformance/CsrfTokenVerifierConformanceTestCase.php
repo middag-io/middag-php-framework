@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
+use Middag\Framework\Http\Session\HostSessionStorage;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -54,7 +55,10 @@ use Symfony\Component\HttpFoundation\Request;
  * it authenticated (a clone or `duplicate()` is then never stateless): every
  * case that expects the hook to accept takes a fresh request from
  * {@see self::statelessRequest()}, and only a case that expects a refusal
- * clones one.
+ * clones one. A host that keeps the session per entry, whose stateless entry
+ * never reads the session cookie, returns true from
+ * {@see self::hostSessionIsPerEntry()}, and the cookie cases then prove that the
+ * cookie opens no session there.
  *
  * @api
  */
@@ -226,6 +230,14 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
 
         $this->withCookieSession($request);
 
+        if ($this->hostSessionIsPerEntry()) {
+            // The stateless entry never reads the session cookie: the host
+            // session stays closed, so the hook never answers for a cookie's user.
+            $this->assertFalse($this->hostSessionStorageOrFail()->hostSessionActive(), 'the host session opened from the cookie on the stateless entry, which a per-entry host never does');
+
+            return;
+        }
+
         $this->assertFalse($this->verifier()->isRequestValid($this->crossOrigin($request), Csrf::DEFAULT_ID), 'a cross-origin request that rides the cookie session reached the hook');
     }
 
@@ -236,6 +248,21 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
 
         if (!$request instanceof Request) {
             $this->assertFalse($this->verifier()->isRequestValid($this->request('POST'), Csrf::DEFAULT_ID), 'a POST without a token');
+
+            return;
+        }
+
+        if ($this->hostSessionIsPerEntry()) {
+            // The cookie changes nothing on the stateless entry: the verdict
+            // with the victim's cookie is the verdict without it. A fresh
+            // request for each measure, never a clone.
+            $without = $this->verifier()->isRequestValid($request, Csrf::DEFAULT_ID);
+            $withCookie = $this->statelessRequestOfAnotherUser();
+            $this->assertInstanceOf(Request::class, $withCookie);
+            $this->withCookieSession($withCookie);
+
+            $this->assertSame($without, $this->verifier()->isRequestValid($withCookie, Csrf::DEFAULT_ID), "the victim's cookie changed the verdict on the stateless entry");
+            $this->assertFalse($this->hostSessionStorageOrFail()->hostSessionActive(), 'the host session opened from the cookie on the stateless entry');
 
             return;
         }
@@ -340,6 +367,50 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
     protected function request(string $method): Request
     {
         return Request::create('https://app.example.test/resource', $method);
+    }
+
+    /**
+     * Whether the host keeps the session per entry: its stateless entry (the
+     * Moodle web-service entry, `NO_MOODLE_COOKIES`, say) never reads the
+     * session cookie, so on that entry the host session is closed by
+     * construction and a cookie cannot open it. Then the two cookie cases
+     * prove that the cookie opens no session on the stateless entry and
+     * leaves the verdict for another user's credential unchanged, instead of
+     * expecting the refusal of a request that rides the session. The security
+     * guarantee is the same: a request the hook accepts never acts as the
+     * cookie's user. Return true only for such a host, and let the host's
+     * real storage prove it, never a flag of the fixture.
+     */
+    protected function hostSessionIsPerEntry(): bool
+    {
+        return false;
+    }
+
+    /**
+     * The host session storage the verifier decides with, read in the
+     * per-entry mode. The default reads the one given to
+     * {@see AbstractCsrfTokenVerifier::useHostSession()}; a verifier that is not
+     * built on it overrides this.
+     */
+    protected function hostSessionStorage(): ?HostSessionStorage
+    {
+        $verifier = $this->verifier();
+
+        if (!$verifier instanceof AbstractCsrfTokenVerifier) {
+            return null;
+        }
+
+        $storage = (new ReflectionProperty(AbstractCsrfTokenVerifier::class, 'hostSession'))->getValue($verifier);
+
+        return $storage instanceof HostSessionStorage ? $storage : null;
+    }
+
+    private function hostSessionStorageOrFail(): HostSessionStorage
+    {
+        $storage = $this->hostSessionStorage();
+        $this->assertInstanceOf(HostSessionStorage::class, $storage, 'hostSessionIsPerEntry() is true, but the kit cannot read the host session storage: override hostSessionStorage()');
+
+        return $storage;
     }
 
     /**
