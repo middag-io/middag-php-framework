@@ -22,8 +22,9 @@ use Throwable;
  * (FW-021): {@see self::isRequestValid()} is written once, here.
  *
  * 1. A safe request ({@see SafeRequest}) is valid.
- * 2. Without a cookie session of the host, the stateless hook (below): `true`
- *    accepts, `false` refuses, `null` goes on.
+ * 2. Without a cookie session of the host and without HTTP Basic credentials,
+ *    the stateless hook (below): `true` accepts, `false` refuses, `null` goes
+ *    on. With HTTP Basic the hook runs after the origin check instead.
  * 3. The same-origin check ({@see RequestOriginChecker}): `false` is a refusal.
  * 4. {@see self::candidates()} lists the values the client sent. The request is
  *    valid when any candidate validates, so the `X-XSRF-TOKEN` that an axios
@@ -45,7 +46,10 @@ use Throwable;
  * also carries an explicit token. The decision of when to consult it is
  * private, so a host cannot widen it. As with a stateless firewall in Symfony,
  * a request the hook accepts skips the origin check: its credential is not
- * ambient, so a cross-origin page cannot make the browser send it.
+ * ambient, so a cross-origin page cannot make the browser send it. A request
+ * with HTTP Basic credentials (the `Authorization` scheme, or `PHP_AUTH_USER`)
+ * always passes the origin check first, whatever the hook answers, because the
+ * browser keeps and sends those credentials by itself.
  *
  * @api
  */
@@ -83,16 +87,21 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
             return true;
         }
 
-        if (!$this->cookieSessionAuthenticated()) {
-            $stateless = $this->statelessRequestIsValid($request, $tokenId);
+        $stateless = !$this->cookieSessionAuthenticated();
+        // HTTP Basic is a credential the browser keeps and sends by itself:
+        // with it, the origin check always runs before the hook.
+        $basic = self::carriesBasicCredentials($request);
 
-            if (null !== $stateless) {
-                return $stateless;
-            }
+        if ($stateless && !$basic && null !== ($answer = $this->statelessRequestIsValid($request, $tokenId))) {
+            return $answer;
         }
 
         if (false === RequestOriginChecker::check($request)) {
             return false;
+        }
+
+        if ($stateless && $basic && null !== ($answer = $this->statelessRequestIsValid($request, $tokenId))) {
+            return $answer;
         }
 
         foreach ($this->candidates($request) as $candidate) {
@@ -158,6 +167,22 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
         }
 
         return $this->hostSession->hostSessionActive();
+    }
+
+    /**
+     * Whether the request carries HTTP Basic credentials: an `Authorization`
+     * header with the `Basic` scheme (any case, surrounding spaces ignored), or
+     * the `PHP_AUTH_USER` the server filled in when it took the header away.
+     */
+    private static function carriesBasicCredentials(Request $request): bool
+    {
+        $authorization = $request->headers->get('Authorization');
+
+        if (\is_string($authorization) && 1 === preg_match('/^\s*basic(?:\s|$)/i', $authorization)) {
+            return true;
+        }
+
+        return null !== $request->server->get('PHP_AUTH_USER');
     }
 
     /**

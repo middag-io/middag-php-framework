@@ -18,6 +18,7 @@ use Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
 use Middag\Framework\Tests\Http\Support\StatelessProbeVerifier;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -121,6 +122,74 @@ final class CsrfStatelessHookTest extends TestCase
 
         self::assertFalse($verifier->isRequestValid($this->crossOrigin('good-token'), 'id'));
         self::assertSame(0, $verifier->hookCalls);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, string> $server
+     */
+    #[Test]
+    #[DataProvider('basicCredentials')]
+    public function aCrossOriginRequestWithBasicCredentialsIsRefusedWhateverTheHookSays(array $headers, array $server): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+        $request = $this->crossOrigin();
+        $request->headers->add($headers);
+        $request->server->add($server);
+
+        if ([] !== $server) {
+            $request->headers->remove('Authorization');
+        }
+
+        self::assertFalse($verifier->isRequestValid($request, 'id'));
+        self::assertSame(0, $verifier->hookCalls);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, string> $server
+     */
+    #[Test]
+    #[DataProvider('basicCredentials')]
+    public function aSameOriginRequestWithBasicCredentialsTheHookAcceptsIsAccepted(array $headers, array $server): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+        $request = $this->post();
+        $request->headers->set('Origin', 'https://app.example');
+        $request->headers->add($headers);
+        $request->server->add($server);
+
+        self::assertTrue($verifier->isRequestValid($request, 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, array<string, string>}>
+     */
+    public static function basicCredentials(): iterable
+    {
+        yield 'Basic' => [['Authorization' => 'Basic dXNlcjpwdw=='], []];
+
+        yield 'lower case' => [['Authorization' => 'basic dXNlcjpwdw=='], []];
+
+        yield 'upper case' => [['Authorization' => 'BASIC dXNlcjpwdw=='], []];
+
+        yield 'leading spaces' => [['Authorization' => '   bAsIc dXNlcjpwdw=='], []];
+
+        yield 'PHP_AUTH_USER without the header' => [[], ['PHP_AUTH_USER' => 'user', 'PHP_AUTH_PW' => 'pw']];
+    }
+
+    #[Test]
+    public function aBearerHeaderIsNotBasic(): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+        $request = $this->crossOrigin();
+        $request->headers->set('Authorization', 'Bearer basic-looking-token');
+
+        self::assertTrue($verifier->isRequestValid($request, 'id'));
     }
 
     #[Test]
