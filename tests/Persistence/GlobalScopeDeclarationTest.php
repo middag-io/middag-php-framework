@@ -15,10 +15,14 @@ namespace Middag\Framework\Tests\Persistence;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\Relation\HasMany;
 use Middag\Framework\Persistence\Scope\ScopedBy;
+use Middag\Framework\Tests\Persistence\Fixture\ActiveScope;
 use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
 use Middag\Framework\Tests\Persistence\Fixture\ComponentAOrder;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
 use Middag\Framework\Tests\Persistence\Fixture\GadgetDatabase;
+use Middag\Framework\Tests\Persistence\Fixture\InheritedScopedGadget;
+use Middag\Framework\Tests\Persistence\Fixture\ListScopedGadget;
+use Middag\Framework\Tests\Persistence\Fixture\RepeatScopedGadget;
 use Middag\Framework\Tests\Persistence\Fixture\ScopedGadget;
 use Middag\Framework\Tests\Persistence\Fixture\TenantScope;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -55,6 +59,28 @@ final class GlobalScopeDeclarationTest extends TestCase
     {
         self::assertSame([TenantScope::class], array_keys(ScopedGadget::getGlobalScopes()));
         self::assertSame([], Gadget::getGlobalScopes());
+    }
+
+    #[Test]
+    public function theArrayFormDeclaresEveryListedScope(): void
+    {
+        self::assertSame([TenantScope::class, ActiveScope::class], array_keys(ListScopedGadget::getGlobalScopes()));
+        self::assertSame(['a'], ListScopedGadget::query()->pluck('name'), 'tenant 1 and active: only row a');
+    }
+
+    #[Test]
+    public function aRepeatedAttributeAppliesEachDeclaredScope(): void
+    {
+        self::assertSame([TenantScope::class, ActiveScope::class], array_keys(RepeatScopedGadget::getGlobalScopes()));
+        self::assertSame(['a'], RepeatScopedGadget::query()->pluck('name'));
+    }
+
+    #[Test]
+    public function aSubclassInheritsTheScopesDeclaredOnItsParent(): void
+    {
+        self::assertSame([TenantScope::class, ActiveScope::class], array_keys(InheritedScopedGadget::getGlobalScopes()));
+        self::assertSame(['a'], InheritedScopedGadget::query()->pluck('name'));
+        self::assertSame(4, Gadget::query()->count(), 'the unscoped base still sees every row');
     }
 
     #[Test]
