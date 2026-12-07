@@ -210,7 +210,10 @@ final class StandaloneApp
         $factory = new ContainerFactory(cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
 
         $synthetics = [
-            StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn),
+            StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn, array_map(
+                static fn (string|TransportOptions $transport): string => $transport instanceof TransportOptions ? $transport->dsn : $transport,
+                $transports,
+            )),
             StandaloneBootstrap::FLASH_BAG_ID => $flashBag,
         ];
 
