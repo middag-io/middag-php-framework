@@ -67,6 +67,11 @@ final class TwoComponentsOneProcessTest extends TestCase
     protected function setUp(): void
     {
         $this->clearInertia();
+        // The default slot is process-wide: start from an empty one, so the
+        // assertion that the two boots leave it untouched does not read what
+        // an earlier test left there.
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
     }
 
     protected function tearDown(): void

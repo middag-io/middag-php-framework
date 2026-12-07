@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -35,8 +36,11 @@ final class ContainerFactoryContractTest extends TestCase
 {
     protected function tearDown(): void
     {
-        // build() binds the default Model slot; leave it empty for the next test.
+        // build() binds the default Model slot and the default facade slot;
+        // leave both empty for the next test.
         Model::unsetEventDispatcher();
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
     }
 
     #[Test]

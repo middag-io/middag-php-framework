@@ -109,6 +109,14 @@ final class CommandSerializerSecurityTest extends TestCase
     #[DataProvider('malformedClassNames')]
     public function aTypeHeaderThatIsNotAClassNameNeverReachesTheAutoloader(string $type): void
     {
+        // Warm the decode path first: the first refusal of a process loads the
+        // exception classes, which the probe would otherwise record. The
+        // assertion is about names taken from the row, in any test order.
+        try {
+            $this->serializer->decode(['headers' => ['type' => 'not a class'], 'body' => '{}']);
+        } catch (MessageDecodingFailedException) {
+        }
+
         $seen = [];
         $probe = static function (string $class) use (&$seen): void {
             $seen[] = $class;
