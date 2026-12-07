@@ -198,8 +198,10 @@ final class StandaloneApp
             \is_string($authenticator) ? $authenticatorClass : null,
         );
 
-        // The key of the dump: every option except the four objects set as
-        // synthetic services. A DSN enters only through the hash.
+        // The key of the dump: every option except the object options set as
+        // synthetic services (authenticator, renderer, logger, inertia and
+        // flashBag; of the first four, only whether one was given). A DSN
+        // enters only through the hash.
         $key = substr(hash('sha256', serialize([
             $parameters, $modules, $transports, $failureTransport, $databaseUrl, $mailerDsn,
             $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration,

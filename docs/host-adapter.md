@@ -49,30 +49,7 @@ final class HostFilesystemTest extends FilesystemConformanceTestCase
 
 The kit gives no root of its own: the subclass owns its fixtures. `createFilesystem()` is the only abstract method of this class; each clause writes under a random directory of the root you hand over.
 
-The kit classes:
-
-| Port | Kit class |
-|---|---|
-| Session storage | `Http\Session\Conformance\HostSessionStorageConformanceTestCase` |
-| CSRF token verifier | `Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase` |
-| Authenticator and capability checker | `Http\Security\Conformance\AccessConformanceTestCase` (with `AccessInvariantConformanceTestCase` and `UnknownCapabilityDeniesConformanceTestCase`) |
-| Mail transport | `Mail\Conformance\MailTransportConformanceTestCase` |
-| HTTP client decorator | `Http\Client\Conformance\HttpClientDecoratorConformanceTestCase` |
-| Cache adapter | `Cache\Conformance\CacheAdapterConformanceTestCase` |
-| Translator and its probe | `Translation\Conformance\TranslatorConformanceTestCase` |
-| Response emitter | `Http\Conformance\ResponseEmitterConformanceTestCase` |
-| Connection and SQL dialect | `Database\Conformance\ConnectionDialectConformanceTestCase` |
-| Config resolver | `Kernel\Conformance\ConfigResolverConformanceTestCase` |
-| Filesystem | `Filesystem\Conformance\FilesystemConformanceTestCase` |
-| Version tracker | `Database\Conformance\VersionTrackerConformanceTestCase` |
-| User context resolver | `Bus\Conformance\UserContextResolverConformanceTestCase` |
-| Maintenance gate | `Kernel\Conformance\MaintenanceGateConformanceTestCase` |
-| Hookfile loader | `Kernel\Conformance\HookfileLoaderConformanceTestCase` |
-| Host component context | `Kernel\Conformance\HostComponentContextConformanceTestCase` |
-| Bootstrap | `Kernel\Conformance\BootstrapConformanceTestCase` |
-| Host receiver | `Bus\Conformance\HostReceiverConformanceTestCase` |
-| Host task failure | `Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase` |
-| Router surface | `Http\Routing\Conformance\RouterSignatureConformanceTestCase` |
+The kit classes, with what each needs from you and the clauses it holds, are listed in the "Pieces" table of [FW-024](decisions/FW-024-ports-stability-and-conformance-kit.md), the one list of them; a test fails when a kit of `src` has no row there.
 
 Rules that hold for every kit class:
 

@@ -218,7 +218,7 @@ final class InertiaFieldMapperTest extends TestCase
 
         yield 'escaped slash' => ['^\d{2}\/\d{2}$'];
 
-        yield 'unicode' => ['^São Paulo$'];
+        yield 'unicode' => ['^coração azul$'];
     }
 
     #[Test]
