@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Security\Conformance;
 
+use LogicException;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
@@ -39,6 +40,16 @@ use Symfony\Component\HttpFoundation\Request;
  * token tampered with is the one {@see CsrfTokenVerifierInterface::getToken()}
  * hands out, put on the request by {@see self::signWith()}; the other session
  * comes from the required {@see self::anotherSessionVerifier()}.
+ *
+ * A host whose verifier accepts stateless requests (a hook such as
+ * {@see AbstractCsrfTokenVerifier::statelessRequestIsValid()}) returns one from
+ * {@see self::statelessRequest()} and puts the browser's cookie session on a
+ * request with {@see self::withCookieSession()}. The kit then asserts the two
+ * conditions under which the hook is safe: a request that rides the cookie
+ * session never opens the hook, so a cross-origin request with the victim's
+ * cookies and the attacker's own valid bearer token is refused; and a
+ * stateless request that also carries an ambient credential is refused
+ * cross-origin.
  *
  * @api
  */
@@ -180,6 +191,34 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
         }
     }
 
+    #[Test]
+    final public function aCookieSessionKeepsTheStatelessHookClosed(): void
+    {
+        $request = $this->statelessRequest();
+
+        if (!$request instanceof Request) {
+            $this->assertFalse($this->verifier()->isRequestValid($this->crossOrigin($this->request('POST')), Csrf::DEFAULT_ID), 'a cross-origin POST without a token');
+
+            return;
+        }
+
+        $this->assertTrue($this->verifier()->isRequestValid(clone $request, Csrf::DEFAULT_ID), 'statelessRequest() must return a request the hook accepts');
+
+        $this->withCookieSession($request);
+
+        $this->assertFalse($this->verifier()->isRequestValid($this->crossOrigin($request), Csrf::DEFAULT_ID), 'a cross-origin request that rides the cookie session reached the hook');
+    }
+
+    #[Test]
+    final public function anAmbientCredentialKeepsAStatelessRequestOnTheOriginCheck(): void
+    {
+        $request = $this->statelessRequest() ?? $this->request('POST');
+        $request->server->set('REMOTE_USER', 'someone');
+        $request->server->set('PHP_AUTH_USER', 'someone');
+
+        $this->assertFalse($this->verifier()->isRequestValid($this->crossOrigin($request), Csrf::DEFAULT_ID));
+    }
+
     /**
      * The verifier under test. It must return the same instance, with the same
      * session, on every call, so a token made by one call validates in the next.
@@ -220,10 +259,43 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
     abstract protected function anotherSessionVerifier(): CsrfTokenVerifierInterface;
 
     /**
+     * A same-origin request the verifier's stateless hook accepts without a
+     * token and without a cookie session (a bearer token, a `wstoken`), or
+     * null when the verifier has no such hook. Each call returns a new request.
+     */
+    protected function statelessRequest(): ?Request
+    {
+        return null;
+    }
+
+    /**
+     * Puts the browser's cookie session on `$request`, as a browser that holds
+     * the user's session cookie sends it, so the host considers the request
+     * authenticated by that cookie. Required when
+     * {@see self::statelessRequest()} returns a request.
+     */
+    protected function withCookieSession(Request $request): void
+    {
+        throw new LogicException(static::class . ' returns a stateless request and must override withCookieSession().');
+    }
+
+    /**
      * A same-origin request with the given method and no token.
      */
     protected function request(string $method): Request
     {
         return Request::create('https://app.example.test/resource', $method);
+    }
+
+    /**
+     * `$request` as a cross-origin request: a foreign `Origin` and
+     * `Sec-Fetch-Site: cross-site`.
+     */
+    private function crossOrigin(Request $request): Request
+    {
+        $request->headers->set('Origin', 'https://evil.example.test');
+        $request->headers->set('Sec-Fetch-Site', 'cross-site');
+
+        return $request;
     }
 }
