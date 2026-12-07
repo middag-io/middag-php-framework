@@ -14,9 +14,10 @@ namespace Middag\Framework\Tests\Mail;
 
 use Middag\Framework\Mail\MailerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Mailer\Event\SentMessageEvent;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mime\Email;
 
@@ -34,9 +35,16 @@ final class StandaloneNullTransportTest extends TestCase
     }
 
     #[Test]
-    #[DoesNotPerformAssertions]
     public function sendingDropsTheMessageWithoutAnError(): void
     {
-        MailerFactory::create()->send((new Email())->from('a@example.com')->to('b@example.com')->subject('s')->text('t'));
+        $dispatcher = new EventDispatcher();
+        $sent = [];
+        $dispatcher->addListener(SentMessageEvent::class, static function (SentMessageEvent $event) use (&$sent): void {
+            $sent[] = $event->getMessage();
+        });
+
+        MailerFactory::create(dispatcher: $dispatcher)->send((new Email())->from('a@example.com')->to('b@example.com')->subject('s')->text('t'));
+
+        self::assertCount(1, $sent, 'the null transport reports the message as sent');
     }
 }
