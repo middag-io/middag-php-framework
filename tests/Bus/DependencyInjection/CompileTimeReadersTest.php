@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus\DependencyInjection;
 
 use LogicException;
+use Middag\Framework\Bus\DependencyInjection\DropTransportsParameterPass;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\MessengerTopology;
@@ -29,6 +30,7 @@ use Middag\Framework\Tests\Bus\Support\BusContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -130,6 +132,71 @@ final class CompileTimeReadersTest extends TestCase
         $dumped = (string) (new PhpDumper($container))->dump(['class' => 'CompileTimeReadersDumpedContainer']);
         self::assertStringNotContainsString(MessengerConfigurator::TRANSPORTS_PARAMETER, $dumped);
         self::assertSame(1, substr_count($dumped, 'user:secret'), 'the DSN appears only in the transport definition');
+    }
+
+    #[Test]
+    public function aReceiverWithoutTheRecordedTopologyFails(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register('messenger.transport.async', stdClass::class)->addTag('messenger.receiver', ['alias' => 'async']);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('transport receivers "async" but no recorded topology');
+
+        MessengerTopology::fromContainer($container);
+    }
+
+    #[Test]
+    public function aReceiverWithoutAnEntryOrADsnFails(): void
+    {
+        foreach ([[], ['async' => ['serializer' => 'x']], ['async' => ['dsn' => 42]], ['async' => ['dsn' => '']]] as $metadata) {
+            $container = new ContainerBuilder();
+            $container->register('messenger.transport.async', stdClass::class)->addTag('messenger.receiver', ['alias' => 'async']);
+            $container->setParameter(MessengerConfigurator::TRANSPORTS_PARAMETER, $metadata);
+
+            try {
+                MessengerTopology::fromContainer($container);
+                self::fail('A transport without a DSN was read: ' . json_encode($metadata));
+            } catch (LogicException $logicException) {
+                self::assertStringContainsString('"async" has no DSN', $logicException->getMessage());
+            }
+        }
+    }
+
+    #[Test]
+    public function aSchedulerReceiverNeedsNoRecordedTopology(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register('messenger.transport.scheduler_default', stdClass::class)->addTag('messenger.receiver');
+
+        self::assertSame([], MessengerTopology::fromContainer($container));
+    }
+
+    #[Test]
+    public function aReadAfterTheTopologyWasRemovedFails(): void
+    {
+        $pass = new class implements CompilerPassInterface {
+            public ?LogicException $refusal = null;
+
+            public function process(ContainerBuilder $container): void
+            {
+                try {
+                    MessengerTopology::fromContainer($container);
+                } catch (LogicException $logicException) {
+                    $this->refusal = $logicException;
+                }
+            }
+        };
+        $options = new MessengerOptions(['async' => new TransportOptions('in-memory://'), 'failed' => new TransportOptions('in-memory://')], 'failed');
+
+        $container = BusContainer::builder([NightlyCommand::class, RecurringHandler::class], $options, static function (ContainerBuilder $container) use ($pass): void {
+            $container->register(SymfonyClockInterface::class, MockClock::class)->setArguments(['2026-12-04 02:59:00', 'UTC']);
+            $container->addCompilerPass($pass, PassConfig::TYPE_AFTER_REMOVING, DropTransportsParameterPass::PRIORITY - 1);
+        });
+        $container->compile();
+
+        self::assertInstanceOf(LogicException::class, $pass->refusal);
+        self::assertStringContainsString('read after', $pass->refusal->getMessage());
     }
 
     #[Test]

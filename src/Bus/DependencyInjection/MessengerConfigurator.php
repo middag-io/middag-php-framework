@@ -78,6 +78,14 @@ final class MessengerConfigurator
      */
     public const string TRANSPORTS_PARAMETER = '.middag.messenger.transports';
 
+    /**
+     * Internal: true once the transports were recorded. Unlike the build
+     * parameter it stays, so {@see MessengerTopology::fromContainer()} tells a
+     * read made after the topology was removed from a builder that never
+     * recorded one.
+     */
+    public const string RECORDED_PARAMETER = 'middag.messenger.topology_recorded';
+
     /** The global failure transport name, or null. */
     public const string FAILURE_PARAMETER = 'middag.messenger.failure_transport';
 
@@ -266,6 +274,7 @@ final class MessengerConfigurator
         }
 
         $container->setParameter(self::TRANSPORTS_PARAMETER, $metadata);
+        $container->setParameter(self::RECORDED_PARAMETER, true);
         $container->setParameter(self::FAILURE_PARAMETER, $options->failureTransport);
         MessengerConsoleCommands::useFailureTransport($container, $options->failureTransport);
         $container->setParameter(self::ROUTING_PARAMETER, $options->routing);

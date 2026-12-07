@@ -50,7 +50,11 @@ use Symfony\Component\HttpFoundation\Request;
  * session never opens the hook, so a cross-origin request with the victim's
  * cookies and the attacker's own valid bearer token is refused; and a
  * stateless request that also carries an ambient credential is refused
- * cross-origin.
+ * cross-origin. A host may tie the stateless verdict to the request instance
+ * it authenticated (a clone or `duplicate()` is then never stateless): every
+ * case that expects the hook to accept takes a fresh request from
+ * {@see self::statelessRequest()}, and only a case that expects a refusal
+ * clones one.
  *
  * @api
  */
@@ -216,7 +220,9 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
             return;
         }
 
-        $this->assertTrue($this->verifier()->isRequestValid(clone $request, Csrf::DEFAULT_ID), 'statelessRequest() must return a request the hook accepts');
+        // A fresh request, never a clone: a host may tie the stateless verdict
+        // to the request instance it authenticated.
+        $this->assertTrue($this->verifier()->isRequestValid($this->statelessRequest() ?? $request, Csrf::DEFAULT_ID), 'statelessRequest() must return a request the hook accepts');
 
         $this->withCookieSession($request);
 

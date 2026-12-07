@@ -21,7 +21,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * parameter for placeholder resolution, so it would otherwise reach the
  * dumped container, and a DSN with a credential would be readable through
  * `getParameter()`. It runs last in `TYPE_AFTER_REMOVING`; a reader of
- * {@see MessengerTopology::fromContainer()} runs in an earlier pass.
+ * {@see MessengerTopology::fromContainer()} runs in an earlier pass type.
+ * Some Symfony versions already remove the parameter with their own
+ * build-parameter pass, earlier in `TYPE_AFTER_REMOVING`.
  *
  * @internal
  */

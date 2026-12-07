@@ -55,7 +55,7 @@ final class CsrfTokenVerifierStatelessHookTest extends CsrfTokenVerifierConforma
         $request = $this->request('POST');
         $request->headers->set('Authorization', 'Bearer good-bearer');
 
-        return $request;
+        return $this->hookVerifier()->adopt($request);
     }
 
     protected function statelessRequestOfAnotherUser(): Request
@@ -63,11 +63,19 @@ final class CsrfTokenVerifierStatelessHookTest extends CsrfTokenVerifierConforma
         $request = $this->request('POST');
         $request->headers->set('Authorization', 'Bearer mallory-bearer');
 
-        return $request;
+        return $this->hookVerifier()->adopt($request);
     }
 
     protected function withCookieSession(Request $request): void
     {
         BearerHookCsrfVerifier::sendSessionCookie($request, 'alice');
+    }
+
+    private function hookVerifier(): BearerHookCsrfVerifier
+    {
+        $verifier = $this->verifier();
+        \assert($verifier instanceof BearerHookCsrfVerifier);
+
+        return $verifier;
     }
 }
