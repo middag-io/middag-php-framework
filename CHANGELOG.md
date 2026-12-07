@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.0-rc.19](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.18...v2.0.0-rc.19) (2026-12-07)
+
+
+### Features
+
+* stamp the user context on the sending side of the bus ([d4e3e33](https://github.com/middag-io/middag-php-framework/commit/d4e3e33fdbefef072ef68e1ef7273661cb9f44e1))
+* the session authenticator takes a request stack and never starts a session to say who is acting ([8b6b553](https://github.com/middag-io/middag-php-framework/commit/8b6b553a88e66832c3ad240c638174ba942b6d33))
+* the user-context kit proves that system work has no user ([f2bf31f](https://github.com/middag-io/middag-php-framework/commit/f2bf31f8d7e21215290ba9d5356faf9755d23e4b))
+
+
+### Bug Fixes
+
+* build the user-context resolver only for a send, and frame a deferred handling ([47cec58](https://github.com/middag-io/middag-php-framework/commit/47cec58429458b23fef069df6b9d9d4dc523e879))
+
+
+### Documentation
+
+* drop the not-yet bullet now that the guarantees pass and the dump without transport DSNs ship ([beaaebb](https://github.com/middag-io/middag-php-framework/commit/beaaebbd98c92cd641b0ae5d8c19a82b7908a11b))
+* kit list in one place, guarantees pass priority and synthetic options named ([aaaa856](https://github.com/middag-io/middag-php-framework/commit/aaaa856e94290617f81ad9af30deccb63d0f9b68))
+
 ## [2.0.0-rc.18](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.17...v2.0.0-rc.18) (2026-12-07)
 
 
