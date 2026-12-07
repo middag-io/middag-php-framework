@@ -267,8 +267,8 @@ final class RouteLoaderAttributeTest extends TestCase
         try {
             $matcher('DELETE')->match('/shop/items/ab12/books');
             $this->fail('a method neither the class nor the method declares is refused');
-        } catch (MethodNotAllowedException $exception) {
-            $this->assertSame(['GET', 'POST'], $exception->getAllowedMethods());
+        } catch (MethodNotAllowedException $methodNotAllowedException) {
+            $this->assertSame(['GET', 'POST'], $methodNotAllowedException->getAllowedMethods());
         }
 
         $this->expectException(ResourceNotFoundException::class);

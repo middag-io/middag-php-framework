@@ -22,26 +22,10 @@ use Symfony\Component\Routing\Attribute\Route;
  *
  * @internal
  */
-#[Route(
-    '/shop',
-    name: 'shop.',
-    requirements: ['id' => '\d+', 'slug' => '[a-z]+'],
-    defaults: ['format' => 'json', 'page' => 1],
-    options: ['group' => 'shop', 'weight' => 1],
-    methods: ['GET'],
-    schemes: ['https'],
-)]
+#[Route('/shop', name: 'shop.', requirements: ['id' => '\d+', 'slug' => '[a-z]+'], options: ['group' => 'shop', 'weight' => 1], defaults: ['format' => 'json', 'page' => 1], methods: ['GET'], schemes: ['https'])]
 final class MergingGroupController
 {
-    #[Route(
-        '/items/{id}/{slug}',
-        name: 'item',
-        requirements: ['id' => '[0-9a-f]+'],
-        defaults: ['format' => 'xml'],
-        options: ['weight' => 2],
-        methods: ['POST'],
-        schemes: ['http'],
-    )]
+    #[Route('/items/{id}/{slug}', name: 'item', requirements: ['id' => '[0-9a-f]+'], options: ['weight' => 2], defaults: ['format' => 'xml'], methods: ['POST'], schemes: ['http'])]
     public function item(string $id, string $slug): JsonResponse
     {
         return new JsonResponse(['id' => $id, 'slug' => $slug]);
