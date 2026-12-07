@@ -211,8 +211,8 @@ final class ConditionEvaluatorTest extends TestCase
     #[Test]
     public function matchesWorksByCodePoint(): void
     {
-        self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^.{4}$', ['name' => 'João']));
-        self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^São Paulo$', ['name' => 'São Paulo']));
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^.{4}$', ['name' => 'maçã']));
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^coração azul$', ['name' => 'coração azul']));
         self::assertTrue($this->eval(ConditionOperator::Matches, 'name', '^[à-ú]+$', ['name' => 'éí']));
         // $ matches only at the very end, as in ECMAScript.
         self::assertFalse($this->eval(ConditionOperator::Matches, 'name', '^abc$', ['name' => "abc\n"]));
@@ -266,7 +266,7 @@ final class ConditionEvaluatorTest extends TestCase
     public static function ecmascriptSemantics(): iterable
     {
         // \w, \d and \b are ASCII-only without the u flag.
-        yield '\w is ASCII' => ['^\w+$', 'José', false];
+        yield '\w is ASCII' => ['^\w+$', 'café', false];
 
         yield '\w ASCII word' => ['^\w+$', 'Jose_1', true];
 

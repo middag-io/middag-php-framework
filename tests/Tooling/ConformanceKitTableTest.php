@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionClass;
 use SplFileInfo;
 
 /**
@@ -56,13 +57,17 @@ final class ConformanceKitTableTest extends TestCase
         $end = strpos($document, "\n\n", (int) strpos($document, "\n|", $start) + 1);
         $table = substr($document, $start, false === $end ? null : $end - $start);
 
-        preg_match_all('/^\| [^|]+ \| `([A-Za-z\\\]+ConformanceTestCase)` \|/m', $table, $matches);
+        // Any amount of space around a bar: a row is read whatever its padding.
+        preg_match_all('/^\|\s*[^|`]+?\s*\|\s*`([A-Za-z\\\]+)`\s*\|/m', $table, $matches);
 
         return $matches[1];
     }
 
     /**
-     * @return list<string> the abstract kit classes under `src`, relative to `Middag\Framework\`
+     * @return list<string> the kit classes under `src` (abstract subclasses of
+     *                      TestCase in a `Conformance` namespace that hold a
+     *                      `#[Test]` clause, found by reflection whatever their
+     *                      modifiers), relative to `Middag\Framework\`
      */
     private function kits(): array
     {
@@ -71,19 +76,41 @@ final class ConformanceKitTableTest extends TestCase
 
         /** @var SplFileInfo $file */
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($src)) as $file) {
-            if ('php' !== $file->getExtension() || !str_ends_with($file->getFilename(), 'ConformanceTestCase.php')) {
+            if ('php' !== $file->getExtension() || !str_contains($file->getPath() . '/', '/Conformance/')) {
                 continue;
             }
 
-            if (1 !== preg_match('/^abstract class \w+ConformanceTestCase\b/m', (string) file_get_contents($file->getPathname()))) {
+            $relative = str_replace('/', '\\', substr($file->getPathname(), \strlen($src) + 1, -4));
+            $class = 'Middag\Framework\\' . $relative;
+
+            if (!class_exists($class)) {
                 continue;
             }
 
-            $kits[] = str_replace('/', '\\', substr($file->getPathname(), \strlen($src) + 1, -4));
+            $reflection = new ReflectionClass($class);
+
+            // A shared base with no clause, such as AccessConformanceFixture, is not a kit.
+            if ($reflection->isAbstract() && $reflection->isSubclassOf(TestCase::class) && $this->holdsAClause($reflection)) {
+                $kits[] = $relative;
+            }
         }
 
         sort($kits);
 
         return $kits;
+    }
+
+    /**
+     * @param ReflectionClass<object> $class
+     */
+    private function holdsAClause(ReflectionClass $class): bool
+    {
+        foreach ($class->getMethods() as $method) {
+            if ([] !== $method->getAttributes(Test::class)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
