@@ -17,6 +17,7 @@ use Middag\Framework\Bus\DependencyInjection\MessageRoutingPass;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\ProfilingMiddlewarePass;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
+use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
@@ -180,6 +181,7 @@ final class KernelPasses
         $container->addCompilerPass(new MessageRoutingPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, MessageRoutingPass::PRIORITY);
         $container->addCompilerPass(new DropTransportsParameterPass(), PassConfig::TYPE_AFTER_REMOVING, DropTransportsParameterPass::PRIORITY);
         $container->addCompilerPass(new ProfilingMiddlewarePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, ProfilingMiddlewarePass::PRIORITY);
+        $container->addCompilerPass(new UserContextMiddlewarePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, UserContextMiddlewarePass::PRIORITY);
         RecurringCommandPass::register($container);
         $container->addCompilerPass(new AddScheduleMessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $container->addCompilerPass(new MessengerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);

@@ -71,6 +71,7 @@ Two classes in `Middag\Framework\Bus\DependencyInjection` register everything th
 | `messenger.middleware.handle_message` | `HandleMessageMiddleware` | abstract: handler locator and `allowNoHandlers`; on 8.1 also the `clock` service (nullable) |
 | `messenger.middleware.validation` | `ValidationMiddleware` | available, not in the default stack |
 | `messenger.middleware.middag_profiling` | `ProfilingMiddleware` | own, see below |
+| `messenger.middleware.middag_user_context` | `UserContextMiddleware` (`@internal`) | own: arguments `UserContextResolverInterface`, `messenger.senders_locator` and the frame `middag.bus.user_context_frame` (`UserContextFrame`, `@internal`); see "Who stamps the user context" |
 | `messenger.senders_locator` | `SendersLocator` | map and sender locator are filled by the configurator |
 | `messenger.receiver_locator` | `ServiceLocator` | tag `container.service_locator`, filled by `MessengerPass` |
 | `messenger.retry_strategy_locator` | `ServiceLocator` | filled by the configurator |
@@ -123,17 +124,18 @@ The default middleware stack of a bus, in this order, is the one FrameworkBundle
 2. `add_default_stamps_middleware`
 3. `add_bus_name_stamp_middleware` (argument: the bus id)
 4. `reject_redelivered_message_middleware`
-5. `dispatch_after_current_bus`
-6. `decode_failed_message_middleware` (8.1 only)
-7. `failed_message_processing_middleware`
-8. `send_message` (`allowNoSenders = true`)
-9. `handle_message` (`allowNoHandlers = false`)
+5. `middag_user_context`, only when a `UserContextResolverInterface` other than `NullUserContextResolver` is bound at compile time: `UserContextMiddlewarePass` (`@internal`, before `MessengerPass`, after `ProfilingMiddlewarePass`) puts it right before `dispatch_after_current_bus` on every bus, wherever the resolver was bound, and removes the definition otherwise. With the null resolver every stamp would be `null`, which a host reads as no stamp, so the stack stays FrameworkBundle's
+6. `dispatch_after_current_bus`
+7. `decode_failed_message_middleware` (8.1 only)
+8. `failed_message_processing_middleware`
+9. `send_message` (`allowNoSenders = true`)
+10. `handle_message` (`allowNoHandlers = false`)
 
 An adapter adds a middleware by defining `messenger.middleware.<id>` and inserting `['id' => '<id>']` into the `messenger.bus.default.middleware` parameter, between `failed_message_processing_middleware` and `send_message`, where FrameworkBundle puts a configured middleware, after `MessengerConfigurator::configure()` and before `MessengerPass` reads it. That is the extension point for adapters; `BusOptions` has no middleware hook.
 
 A message with no route is handled inline: that is the sync path. 8.1 passes the `handle_message` argument by key `index_1`, because its constructor has the clock as the third argument; 7.4 passes it by position. The configurator picks the form by class check.
 
-`MessageBusFactory` is the same stack assembled in plain PHP, for code that has no compiled container. Its signature is `create(HandlersLocatorInterface $handlers, ?SendersLocatorInterface $senders = null, ?EventDispatcherInterface $dispatcher = null, iterable $middleware = []): Symfony\Component\Messenger\MessageBus`. It passes the dispatcher to `SendMessageMiddleware` and omits that middleware when there are no senders. The compiled container never calls it.
+`MessageBusFactory` is the same stack assembled in plain PHP, for code that has no compiled container. Its signature is `create(HandlersLocatorInterface $handlers, ?SendersLocatorInterface $senders = null, ?EventDispatcherInterface $dispatcher = null, iterable $middleware = [], ?UserContextResolverInterface $userContext = null): Symfony\Component\Messenger\MessageBus`. It passes the dispatcher to `SendMessageMiddleware` and omits that middleware when there are no senders. With senders and a resolver it adds `UserContextMiddleware` at the place the container puts it, with a frame of that bus; without either, none, as before. The compiled container never calls it.
 
 ### Routing
 
@@ -152,6 +154,29 @@ A message with no route is handled inline: that is the sync path. 8.1 passes the
 - `AbstractCommand` is not part of the framework: a command is a plain class that implements `CommandInterface`, and `#[RecurringCommand]` is the attribute that declares its schedule.
 - `ProfilingMiddleware` stays under its name. It records the message class and handling duration into `ProfileCollectorInterface`, which Symfony's `TraceableMiddleware` (it needs the Stopwatch and debug mode) does not. It is registered as `messenger.middleware.middag_profiling` and listed first in the stack when the profiler is enabled.
 - `UserContextStamp`, `UserContextResolverInterface` and `NullUserContextResolver` carry the user id as `int|string|null`: `UserContextStamp::getUserId()` returns that type, so a host with string ids keeps them.
+
+### Who stamps the user context
+
+**What the stamp means, on every host.** A `UserContextStamp` with an id runs the message as that user. `null`, explicit or by the absence of the stamp, runs it with no user: anonymous, with no capability. Running as the system or as an administrator is never implicit. A handler that needs a privilege takes it explicitly through the host's API, or the code that dispatches stamps a specific id. The receiving side is the host's: the framework carries the stamp, and a host applies it while handling (MDL-027 items 5, 12, 17 and 17a). A host whose task runner sets a user of its own (Moodle's cron user) clears it for a message with no user.
+
+**The sending side.** `messenger.middleware.middag_user_context` (`Middag\Framework\Bus\Middleware\UserContextMiddleware`, `@internal`) adds the stamp. It sits right before `dispatch_after_current_bus`, so it reads the context at the moment of the dispatch: `dispatch_after_current_bus` holds a nested dispatch until the current handling has finished, when that context is gone. The handling in progress is kept in one service per process, `middag.bus.user_context_frame` (`UserContextFrame`, `@internal`), shared by every bus, so a handler that dispatches on another bus inherits too. For each envelope:
+
+1. An envelope that carries `ReceivedStamp` is never stamped. While it is handled, its `UserContextStamp`, or `null` when it has none, is the context of a new frame, dropped in a `finally`; a nested received envelope (a `sync://` transport) has its own.
+2. An envelope that already carries a `UserContextStamp` keeps it, `UserContextStamp(null)` included: that is how code inside a user's request dispatches as nobody. The stamp also opens a frame while the envelope is handled here, so a dispatch nested in a synchronous handling inherits it.
+3. An envelope that no sender takes (`messenger.senders_locator` returns none for it, with `TransportNamesStamp` honoured) is not stamped, and the resolver is not called: it is handled in this process, under the same user, and reading the resolver may have a side effect.
+4. Inside a frame, an envelope that is sent gets the frame's context. The resolver is not asked: a worker's process user (Moodle's cron user, a CLI) is not who asked for the work.
+5. Otherwise, the envelope gets `UserContextStamp($resolver->getCurrentUserId())`, `null` included. An exception of the resolver propagates, and nothing is sent.
+
+What follows from it:
+- A retry (`SendFailedMessageForRetryListener`) and the failure transport (`SendFailedMessageToFailureTransportListener`) send the received envelope through the sender, outside the bus, so its stamp is the original one. `messenger:failed:retry` dispatches with `ReceivedStamp` (rule 1), so the handler and what it dispatches run as the original user, not as whoever runs the command.
+- A scheduled message (`schedule://<name>`, `#[AsCronTask]`, `#[AsPeriodicTask]`, `#[RecurringCommand]`) and `middag:recurring:run` arrive with `ReceivedStamp` and no stamp: any dispatch made while handling them carries `UserContextStamp(null)`. A scheduler redispatch (`transports`) is such a dispatch.
+- On the CLI, outside a received envelope, the resolver answers. `getCurrentUserId()` returns `null` where no user asked for the work (a CLI, a cron or scheduler run): `SessionUserContextResolver` has no request there and answers `null` (`SessionAuthenticator` reads no session a request does not name, and never starts one), and a host adapter's resolver must do the same.
+- A batch handler (`BatchHandlerInterface`) flushes inside the frame of one message of its batch: the one whose handling filled the batch, or, when the `Worker` flushes with `FlushBatchHandlersStamp`, the received envelope it dispatches again for that handler (the last one it holds, with its `ReceivedStamp` and its stamp). Either way the context is one item's user, not the batch's, so a batch handler that dispatches stamps each dispatch explicitly, per item, with the user of the item it comes from (or `null`).
+- The stamp is the user who asked, at the moment of the dispatch. A permission revoked between the dispatch and the handling is not seen by the stamp: a handler of a sensitive action checks the capability again when it runs.
+- Code that switches the host's global user (`wp_set_current_user()`, Moodle's `\core\session\manager::set_user()`) before a dispatch passes the stamp explicitly, because the resolver reads the host's current user.
+- Work of the system (a migration, a cleanup that no user asked for) dispatches with `UserContextStamp(null)` explicitly, so it does not take the user of the request it runs in.
+- `MessageBusFactory::create()` takes the resolver as its last, optional argument (see above).
+- The standalone composition binds `SessionUserContextResolver` over its authenticator (FW-025), so a message a logged-in user sends runs as that user where the stamp is applied.
 
 ### Serialization
 
@@ -438,6 +463,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | Host tasks run a `Worker` per envelope and never rethrow, except when the retry or failure send fails | A rethrow lets the host retry on top of Symfony's retry, so the task rethrows only when the retry or failure transport cannot be written. Then the original is neither acked nor rejected, as in Symfony's Worker, and the host's retry of that task redelivers it, logged at critical level. No message is lost. |
 | `DoctrineTransportFactory` takes the container's DBAL connection | A standalone host has one database connection, shared with the domain tables. The bridge's own factory needs a `Doctrine\Persistence\ConnectionRegistry`, and `doctrine/persistence` is only a dev requirement of the bridge (`composer.json:25` on 7.4, `:27` on 8.1). |
 | `ProfilingMiddleware` | `TraceableMiddleware` needs the Stopwatch and records into the debug toolbar, not into `ProfileCollectorInterface`. |
+| A user-context middleware in the default stack, right before `dispatch_after_current_bus`, when a resolver is bound | Symfony has no user context on the bus. The middleware only adds a stamp that Symfony ignores, and sits before `dispatch_after_current_bus` because the context of a nested dispatch is the one at the moment of the dispatch. Without a resolver (or with the null one) the stack is FrameworkBundle's. |
 | Definitions are plain code (`MessengerOptions`), not a config tree | The framework has no `Configuration` tree or bundle. The ids and the behaviour are FrameworkBundle's. |
 | No amqp, redis, sqs, beanstalkd, signing, deduplication or `traceable` definitions | Each needs a package or a service the framework does not require. A component that installs a bridge gets its factory tagged by autoconfiguration. |
 | Bounded retry of a recoverable exception differs by line | `RecoverableMessageHandlingException` ignores `max_retries` on 7.4 and by default on 8.1. The framework does not wrap it: Symfony's name keeps Symfony's behaviour, and a handler on 8.1 passes `forceRetry: false` when it needs a bound. |
@@ -466,6 +492,12 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | Payload round trip, rejected envelopes, non-command message, stamps outside the list not written or read, FQCN stamp key ignored, every decode failure is `MessageDecodingFailedException` | tests/Bus/CommandSerializerTest | coded |
 | Message class outside the contract, or a stamp outside the list, is refused (Serialized-payload contract) | tests/Bus/CommandSerializerSecurityTest | coded |
 | `ProfilingMiddleware` records the class and the duration, also when the handler throws | tests/Bus/ProfilingMiddlewareTest | coded |
+| The user-context rules: a send carries the resolver's user (a string id keeps its type, an anonymous request an explicit `null`); an explicit stamp, id or `null`, wins and the resolver is not asked; a message no sender takes is not stamped and the resolver is not asked; `TransportNamesStamp` counts as sending; a received envelope is never stamped; a dispatch while handling a received envelope inherits its user, `null` or no stamp giving `null`, also when deferred by `DispatchAfterCurrentBusStamp` and through a nested synchronous handling; an explicit stamp on a synchronous dispatch opens a frame its nested dispatch inherits; an exception of the resolver sends nothing; the frame is closed after a handler throws; the factory adds the middleware only with a resolver and senders | tests/Bus/Middleware/UserContextMiddlewareTest | coded |
+| The pass puts the middleware right before `dispatch_after_current_bus` when a resolver is bound, after profiling; without a resolver, or with the null one, the compile passes and the stack is FrameworkBundle's; the factory builds the same stack as the container; a dispatch on another bus while a received envelope is handled inherits (one frame per process); a batch handler's flush runs in the frame of the item that filled the batch, so its unstamped follow-ups take that item's user and stamped ones keep each item's | tests/Bus/DependencyInjection/UserContextMiddlewarePassTest | coded |
+| Retries and the failure transport keep the user of the first dispatch, one stamp only, and the resolver is asked once; `messenger:failed:retry` handles as the original user and the handler's follow-up inherits it | tests/Bus/SerializedRetryTest (`theRetriesAndTheFailureTransportKeepTheUserOfTheFirstDispatch`, `failedRetryHandlesAsTheOriginalUserAndItsFollowUpInheritsIt`) | coded |
+| A scheduler redispatch and a dispatch of a command run by `middag:recurring:run` carry `null`, while the process resolver has a user | tests/Bus/RecurringCommandTest (`aScheduledRedispatchIsSentWithNoUserEvenWhenTheProcessHasOne`), tests/Bus/Console/RunRecurringCommandTest (`aDispatchOfTheRecurringCommandsHandlerCarriesNoUserEvenWhenTheProcessHasOne`) | coded |
+| Standalone: a message sent while a user is authenticated carries the id, with nobody authenticated `null`; without an authenticator nothing is stamped; a resolver bound by a module's `build()` stamps the bus | tests/Runtime/StandaloneUserContextTest | coded |
+| `SessionAuthenticator` with a request stack never starts a session to answer `id()` or `user()`: no request or no session cookie gives `null`; the cookie of the session, or a started session, is read; a storage error of an existing session propagates | tests/Http/Auth/SessionAuthenticatorNoStartTest | coded |
 | The profiling middleware is on the bus only when a collector is bound, also by a module; without one the compile passes | tests/Runtime/StandaloneProfilingTest, tests/Bus/MessengerDefinitionsParityTest (`theProfilingMiddlewareIsFirstWhenACollectorIsBound`) | coded |
 | `doctrine://` DSN built over the shared DBAL connection, tagged only when the packages exist | tests/Bus/Transport/DoctrineTransportFactoryTest (case `tagsTheFactoryOnlyWhenThePackagesExist`) | coded |
 | Host receiver drains and exits, retries and uses the failure transport (a `ListableReceiverInterface` registered under the alias the run uses), rejects a poison row | tests/Conformance/HostReceiverDefaultsTest | coded |
@@ -483,6 +515,8 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | `messenger:consume --stop-when-empty` drains and returns and leaves no listener; `middag:recurring:run` builds the command with its arguments, dispatches it as received, takes a unique short name and refuses an unknown or ambiguous one; the standalone console has both; the compile-time readers answer in an adapter pass after the recurring pass and are empty before it | `tests/Bus/Console/ConsumeMessagesCommandTest`, `tests/Bus/Console/RunRecurringCommandTest`, `tests/Runtime/StandaloneTransportsTest` (`theConsoleHasTheDrainingConsumeAndTheRecurringRun`), `tests/Bus/DependencyInjection/CompileTimeReadersTest` | coded |
 
 ## Consumer impact
+
+**All hosts (user context).** A message sent while a user acts now carries that user's id where it used to carry no stamp, so where the host applies the stamp it runs as the user who asked for it. The host reads `null` and no stamp as no user, never as the cron or administrator user.
 
 **middag-io/moodle**
 - Provides the host transport over `adhoc_task` as a Symfony `TransportInterface` and registers it as `messenger.transport.<name>`; `send()` maps `DelayStamp` to the next run time.

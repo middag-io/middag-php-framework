@@ -13,20 +13,28 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus\Console;
 
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\ArgumentCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\HourlyCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\NightlyCommand;
+use Middag\Framework\Tests\Bus\Fixture\UserContext\SentMessage;
+use Middag\Framework\Tests\Bus\Fixture\UserContext\SettableUserContextResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
 
 /**
  * `middag:recurring:run` builds one recurring command from the catalog and
@@ -88,6 +96,34 @@ final class RunRecurringCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $tester->execute(['recurring' => 'NightlyCommand']));
         self::assertStringContainsString('more than one', $tester->getDisplay());
         self::assertSame([], $this->dispatched);
+    }
+
+    #[Test]
+    public function aDispatchOfTheRecurringCommandsHandlerCarriesNoUserEvenWhenTheProcessHasOne(): void
+    {
+        $transport = new InMemoryTransport();
+        $resolver = new SettableUserContextResolver();
+        $resolver->userId = 7;
+
+        $bus = null;
+        $bus = (new MessageBusFactory())->create(
+            new HandlersLocator([NightlyCommand::class => [static function () use (&$bus): void {
+                $bus->dispatch(new SentMessage('follow-up'));
+            }]]),
+            new SendersLocator([SentMessage::class => ['async']], new ServiceLocator(['async' => static fn (): InMemoryTransport => $transport])),
+            userContext: $resolver,
+        );
+        $tester = new CommandTester(new RunRecurringCommand(
+            new RecurringCommandCatalog([new RecurringCommandDeclaration(NightlyCommand::class, 'default', RecurrenceKind::Cron, cron: '0 3 * * *')]),
+            $bus,
+        ));
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['recurring' => NightlyCommand::class]));
+        self::assertCount(1, $transport->getSent());
+        $stamp = $transport->getSent()[0]->last(UserContextStamp::class);
+        self::assertInstanceOf(UserContextStamp::class, $stamp);
+        self::assertNull($stamp->getUserId(), 'run as received with no stamp: the follow-up inherits null, the resolver is not asked');
+        self::assertSame(0, $resolver->calls);
     }
 
     /**

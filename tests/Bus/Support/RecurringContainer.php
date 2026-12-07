@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Support;
 
+use Closure;
 use Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
@@ -30,14 +31,19 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 final class RecurringContainer
 {
     /**
-     * @param list<class-string> $classes   command, handler and service classes
-     * @param list<string>       $publicIds extra ids to make public
+     * @param list<class-string>                  $classes   command, handler and service classes
+     * @param list<string>                        $publicIds extra ids to make public
+     * @param null|Closure(ContainerBuilder):void $customize runs first in the customization of the bus container
      */
-    public static function build(array $classes, string $now = '2026-12-04 02:59:00', array $publicIds = [], ?MessengerOptions $options = null): ContainerBuilder
+    public static function build(array $classes, string $now = '2026-12-04 02:59:00', array $publicIds = [], ?MessengerOptions $options = null, ?Closure $customize = null): ContainerBuilder
     {
         $ids = $publicIds;
 
-        return BusContainer::build($classes, $options, static function (ContainerBuilder $container) use ($now, $ids): void {
+        return BusContainer::build($classes, $options, static function (ContainerBuilder $container) use ($now, $ids, $customize): void {
+            if ($customize instanceof Closure) {
+                $customize($container);
+            }
+
             $container->register(SymfonyClockInterface::class, MockClock::class)
                 ->setArguments([$now, 'UTC'])
                 ->setPublic(true);

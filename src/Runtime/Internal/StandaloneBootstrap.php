@@ -14,6 +14,7 @@ namespace Middag\Framework\Runtime\Internal;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use LogicException;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
@@ -25,6 +26,7 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
+use Middag\Framework\Http\Auth\SessionUserContextResolver;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
@@ -543,6 +545,13 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             SignatureVerifierInterface::class => (new Definition(HmacSignatureVerifier::class))
                 ->setArgument('$clock', new Reference(ClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)),
         ];
+
+        // With an authenticator, the bus asks the session who is acting
+        // (FW-008, "Who stamps the user context"); without one, the null
+        // resolver of FrameworkDefaults stays.
+        if ($this->authenticated) {
+            $defaults[UserContextResolverInterface::class] = new Definition(SessionUserContextResolver::class, [new Reference(AuthenticatorInterface::class)]);
+        }
 
         foreach ($defaults as $port => $definition) {
             if (!$builder->has($port)) {

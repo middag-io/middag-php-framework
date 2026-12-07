@@ -15,11 +15,18 @@ namespace Middag\Framework\Tests\Bus;
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Tests\Bus\Fixture\UserContext\SettableUserContextResolver;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\FirstOfTwoHandler;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\FlakyHandler;
+use Middag\Framework\Tests\Bus\Serializer\Fixture\FollowingCommand;
+use Middag\Framework\Tests\Bus\Serializer\Fixture\FollowingHandler;
+use Middag\Framework\Tests\Bus\Serializer\Fixture\FollowUpCommand;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\GadgetStamp;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\RecordingSerializer;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\RetryCommand;
@@ -29,6 +36,8 @@ use Middag\Framework\Tests\Bus\Support\BusContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
@@ -61,6 +70,7 @@ final class SerializedRetryTest extends TestCase
 
         FlakyHandler::$failuresLeft = 0;
         FlakyHandler::$calls = 0;
+        FollowingHandler::$failuresLeft = 0;
         FirstOfTwoHandler::$calls = 0;
 
         SecondOfTwoHandler::$failuresLeft = 1;
@@ -225,6 +235,56 @@ final class SerializedRetryTest extends TestCase
         self::assertSame(0, FlakyHandler::$calls, 'the handler never saw it');
     }
 
+    #[Test]
+    public function theRetriesAndTheFailureTransportKeepTheUserOfTheFirstDispatch(): void
+    {
+        FlakyHandler::$failuresLeft = PHP_INT_MAX;
+        $container = $this->container([FlakyHandler::class], maxRetries: 2, userContext: true);
+
+        $container->get('messenger.bus.default')->dispatch(new RetryCommand('x'));
+        $this->resolver($container)->userId = 99;
+        $this->drainUntilQuiet($container);
+
+        $written = [...$this->recorder($container, 'async')->written, ...$this->recorder($container, 'failed')->written];
+
+        self::assertCount(4, $written, 'the dispatch, two retries and the failure transport');
+
+        foreach ($written as $row) {
+            $stamps = $this->decode($row)->all(UserContextStamp::class);
+            self::assertCount(1, $stamps, 'a retry or a failure adds no second stamp');
+            self::assertSame(42, $stamps[0]->getUserId(), 'a retry or a failure is sent outside the bus and keeps the original user');
+        }
+
+        self::assertSame(1, $this->resolver($container)->calls, 'only the first dispatch asks the resolver');
+    }
+
+    #[Test]
+    public function failedRetryHandlesAsTheOriginalUserAndItsFollowUpInheritsIt(): void
+    {
+        FollowingHandler::$failuresLeft = PHP_INT_MAX;
+        $container = $this->container([FollowingHandler::class], maxRetries: 0, userContext: true);
+
+        $container->get('messenger.bus.default')->dispatch(new FollowingCommand('x'));
+        $this->resolver($container)->userId = 99;
+        $this->drainUntilQuiet($container);
+        self::assertCount(1, $this->recorder($container, 'failed')->written);
+
+        FollowingHandler::$failuresLeft = 0;
+        $retry = $container->get(MessengerConsoleCommands::FAILED_RETRY);
+        self::assertInstanceOf(Command::class, $retry);
+        $tester = new CommandTester($retry);
+        $tester->execute(['--force' => true]);
+
+        $followUps = array_values(array_filter(
+            array_map(fn (array $row): Envelope => $this->decode($row), $this->recorder($container, 'async')->written),
+            static fn (Envelope $envelope): bool => $envelope->getMessage() instanceof FollowUpCommand,
+        ));
+
+        self::assertCount(1, $followUps, $tester->getDisplay());
+        self::assertSame(42, $followUps[0]->last(UserContextStamp::class)?->getUserId(), 'messenger:failed:retry dispatches with ReceivedStamp: the follow-up inherits, the resolver is not asked');
+        self::assertSame(1, $this->resolver($container)->calls);
+    }
+
     /**
      * The envelope 8.1 builds around a decode failure (`wrap()` only exists there).
      *
@@ -238,10 +298,18 @@ final class SerializedRetryTest extends TestCase
         return $envelope->with(new ReceivedStamp('async'));
     }
 
+    private function resolver(ContainerBuilder $container): SettableUserContextResolver
+    {
+        $resolver = $container->get(UserContextResolverInterface::class);
+        self::assertInstanceOf(SettableUserContextResolver::class, $resolver);
+
+        return $resolver;
+    }
+
     /**
      * @param list<class-string> $handlers
      */
-    private function container(array $handlers, int $maxRetries): ContainerBuilder
+    private function container(array $handlers, int $maxRetries, bool $userContext = false): ContainerBuilder
     {
         return BusContainer::build(
             $handlers,
@@ -255,9 +323,16 @@ final class SerializedRetryTest extends TestCase
                     'failed' => new TransportOptions('doctrine://default?table_name=failed', serializer: 'test.serializer.failed'),
                 ],
                 failureTransport: 'failed',
-                routing: [RetryCommand::class => ['async']],
+                routing: [RetryCommand::class => ['async'], FollowingCommand::class => ['async'], FollowUpCommand::class => ['async']],
             ),
-            static function (ContainerBuilder $container): void {
+            static function (ContainerBuilder $container) use ($userContext): void {
+                if ($userContext) {
+                    $container->register(UserContextResolverInterface::class, SettableUserContextResolver::class)
+                        ->setProperty('userId', 42)
+                        ->setPublic(true);
+                    $container->getDefinition(MessengerConsoleCommands::FAILED_RETRY)->setPublic(true);
+                }
+
                 $container->register(DbalConnection::class, DbalConnection::class)
                     ->setFactory([DriverManager::class, 'getConnection'])
                     ->setArguments([['driver' => 'pdo_sqlite', 'memory' => true]])

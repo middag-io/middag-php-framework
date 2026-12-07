@@ -43,6 +43,7 @@ final class NoComponentIdentityDefaultTest extends TestCase
         'reserved internal key prefix' => '/_middag_\w*/',
         'container namespace' => '/(?<!\w)\.?middag\.[\w.]*/',
         'profiling middleware id' => '/middag_profiling/',
+        'user-context middleware id' => '/middag_user_context/',
         'environment variable' => '/MIDDAG_ENV/',
         'problem type prefix (framework protocol, not component identity)' => '/urn:middag:error:/',
         'console command namespace (framework protocol, not component identity)' => '/^middag:[a-z-]+:[a-z-]+$/',
