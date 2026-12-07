@@ -398,6 +398,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\HostContext`
 - `Middag\Framework\Kernel\Loader\HookfileLoader`
 - `Middag\Framework\Kernel\Manager\HookManager`
+- `Middag\Framework\Kernel\Module\AbstractHookRegister`
 - `Middag\Framework\Kernel\Module\AbstractModule`
 - `Middag\Framework\Kernel\Module\ModuleLoader`
 - `Middag\Framework\Kernel\ServiceDiscovery`
