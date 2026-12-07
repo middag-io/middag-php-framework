@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.0-rc.21](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.20...v2.0.0-rc.21) (2026-12-07)
+
+
+### Bug Fixes
+
+* a relation's query reads its parent's rows only ([d9ad0f7](https://github.com/middag-io/middag-php-framework/commit/d9ad0f7720ab4ef75039463bcecdda71e4e958aa))
+
+
+### Documentation
+
+* or-conditions on a relation query stay inside the parent only when grouped ([90b3451](https://github.com/middag-io/middag-php-framework/commit/90b34513e35cd4ce45b3db28412571922e6019c7))
+
 ## [2.0.0-rc.20](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.19...v2.0.0-rc.20) (2026-12-07)
 
 
