@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Conformance\Fixture;
 
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
 use Symfony\Component\HttpFoundation\Request;
+use WeakMap;
 
 /**
  * A host verifier with a stateless hook, as a REST endpoint has: a request
@@ -33,11 +34,15 @@ final class BearerHookCsrfVerifier extends AbstractCsrfTokenVerifier
 
     public readonly CookieHostSessionStorage $storage;
 
+    /** @var WeakMap<Request, true> the requests the host authenticated, as a host adopts the physical request */
+    private WeakMap $adopted;
+
     private readonly string $token;
 
     public function __construct()
     {
         $this->token = bin2hex(random_bytes(16));
+        $this->adopted = new WeakMap();
         $this->storage = new CookieHostSessionStorage(self::SESSION_COOKIE);
         $this->useHostSession($this->storage);
     }
@@ -53,6 +58,18 @@ final class BearerHookCsrfVerifier extends AbstractCsrfTokenVerifier
         $_COOKIE[self::SESSION_COOKIE] = $userId;
     }
 
+    /**
+     * The host authenticates this very request by its bearer token; a clone
+     * or a duplicate of it is never stateless, as on a host that keys the
+     * verdict by the request object.
+     */
+    public function adopt(Request $request): Request
+    {
+        $this->adopted[$request] = true;
+
+        return $request;
+    }
+
     public function getToken(Request $request, string $tokenId): string
     {
         return hash_hmac('sha256', $tokenId, $this->token);
@@ -62,7 +79,7 @@ final class BearerHookCsrfVerifier extends AbstractCsrfTokenVerifier
     {
         $header = (string) $request->headers->get('Authorization');
 
-        if (1 !== preg_match('/^Bearer (\S+)$/', $header, $match) || !isset(self::TOKENS[$match[1]])) {
+        if (!isset($this->adopted[$request]) || 1 !== preg_match('/^Bearer (\S+)$/', $header, $match) || !isset(self::TOKENS[$match[1]])) {
             return null;
         }
 
