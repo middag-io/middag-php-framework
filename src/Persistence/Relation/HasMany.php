@@ -41,13 +41,11 @@ final class HasMany extends Relation
      */
     public function getResults(): Collection
     {
-        $key = $this->parent->getAttribute($this->localKey);
-
-        if ($key === null) {
+        if ($this->parent->getAttribute($this->localKey) === null) {
             return $this->query->getModel()->newCollection();
         }
 
-        return (clone $this->query)->where($this->foreignKey, $key)->get();
+        return $this->getQuery()->get();
     }
 
     public function addEagerConstraints(array $models): void
@@ -67,5 +65,12 @@ final class HasMany extends Relation
         }
 
         return $models;
+    }
+
+    protected function constrain(ModelQuery $query): ModelQuery
+    {
+        $key = $this->parent->getAttribute($this->localKey);
+
+        return $key === null ? $query->whereIn($this->foreignKey, []) : $query->where($this->foreignKey, $key);
     }
 }

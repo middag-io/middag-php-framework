@@ -24,6 +24,11 @@ use Middag\Framework\Persistence\ModelQuery;
  * then the results matched back onto them, so reads stay O(1) queries per
  * relation instead of N+1.
  *
+ * {@see self::getQuery()} answers the related query constrained to the
+ * parent, as Eloquent's relation query is: `$post->comments()->getQuery()`
+ * reads the comments of that post only, and a parent without its key reads
+ * none. Eager loading constrains the unconstrained query to a batch instead.
+ *
  * @api
  */
 abstract class Relation
@@ -69,12 +74,29 @@ abstract class Relation
     }
 
     /**
+     * A new query for the related rows of this relation's parent, constrained
+     * to that parent; a parent without its key gets a query that reads no row.
+     * Each call answers a fresh query, so a clause added to one stays there.
+     * Or-conditions added by the caller must be grouped in a closure; an
+     * ungrouped orWhere() escapes the parent constraint, as in Eloquent.
+     *
      * @return ModelQuery<Model>
      */
     public function getQuery(): ModelQuery
     {
-        return $this->query;
+        return $this->constrain(clone $this->query);
     }
+
+    /**
+     * Add the parent's constraint to the given related query (Eloquent's
+     * `addConstraints()`), or a clause that reads no row when the parent has
+     * no key.
+     *
+     * @param ModelQuery<Model> $query
+     *
+     * @return ModelQuery<Model>
+     */
+    abstract protected function constrain(ModelQuery $query): ModelQuery;
 
     /**
      * Unique non-null values of $key across the given models.

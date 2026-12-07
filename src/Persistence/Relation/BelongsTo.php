@@ -43,7 +43,7 @@ final class BelongsTo extends Relation
             return null;
         }
 
-        return (clone $this->query)->where($this->ownerKey, $foreign)->first();
+        return $this->getQuery()->first();
     }
 
     public function addEagerConstraints(array $models): void
@@ -64,5 +64,12 @@ final class BelongsTo extends Relation
         }
 
         return $models;
+    }
+
+    protected function constrain(ModelQuery $query): ModelQuery
+    {
+        $foreign = $this->parent->getAttribute($this->foreignKey);
+
+        return $foreign === null ? $query->whereIn($this->ownerKey, []) : $query->where($this->ownerKey, $foreign);
     }
 }

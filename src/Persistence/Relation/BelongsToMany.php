@@ -51,10 +51,10 @@ final class BelongsToMany extends Relation
             return $this->query->getModel()->newCollection();
         }
 
-        // A fresh clone each call: the relation's query stays unconstrained, so
-        // getResults() can run any number of times (Eloquent builds a new Relation
-        // per access).
-        return $this->baseQuery(clone $this->query)->where($this->qualifiedForeignPivotKey(), $key)->get();
+        // getQuery() constrains a fresh clone each call: the relation's own query
+        // stays unconstrained for eager loading, so getResults() can run any
+        // number of times (Eloquent builds a new Relation per access).
+        return $this->getQuery()->get();
     }
 
     public function addEagerConstraints(array $models): void
@@ -74,6 +74,14 @@ final class BelongsToMany extends Relation
         }
 
         return $models;
+    }
+
+    protected function constrain(ModelQuery $query): ModelQuery
+    {
+        $key = $this->parent->getAttribute($this->parentKey);
+        $query = $this->baseQuery($query);
+
+        return $key === null ? $query->whereIn($this->qualifiedForeignPivotKey(), []) : $query->where($this->qualifiedForeignPivotKey(), $key);
     }
 
     /**

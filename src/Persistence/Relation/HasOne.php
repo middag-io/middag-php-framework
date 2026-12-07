@@ -43,7 +43,7 @@ final class HasOne extends Relation
             return null;
         }
 
-        return (clone $this->query)->where($this->foreignKey, $key)->first();
+        return $this->getQuery()->first();
     }
 
     public function addEagerConstraints(array $models): void
@@ -63,5 +63,12 @@ final class HasOne extends Relation
         }
 
         return $models;
+    }
+
+    protected function constrain(ModelQuery $query): ModelQuery
+    {
+        $key = $this->parent->getAttribute($this->localKey);
+
+        return $key === null ? $query->whereIn($this->foreignKey, []) : $query->where($this->foreignKey, $key);
     }
 }

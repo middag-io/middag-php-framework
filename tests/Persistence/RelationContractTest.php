@@ -75,12 +75,16 @@ final class RelationContractTest extends TestCase
     #[ProvesMethod(Relation::class, '__construct')]
     #[ProvesMethod(Relation::class, 'getQuery')]
     #[ProvesMethod(HasMany::class, '__construct')]
-    public function aRelationKeepsTheQueryItWasBuiltWith(): void
+    public function aRelationQueryIsAFreshCopyOfTheQueryItWasBuiltWithConstrainedToItsParent(): void
     {
         $query = (new Book())->newQuery();
-        $relation = new HasMany($query, new Writer(), 'writer_id', 'id');
+        $relation = new HasMany($query, Writer::findOrFail(1), 'writer_id', 'id');
 
-        self::assertSame($query, $relation->getQuery());
+        $constrained = $relation->getQuery();
+        self::assertNotSame($query, $constrained, 'the query the relation was built with stays unconstrained for eager loading');
+        self::assertNotSame($constrained, $relation->getQuery(), 'each call is a fresh query');
+        self::assertSame([1, 2], $this->keys($constrained->get()->all()));
+        self::assertSame([1, 2, 3], $this->keys($query->get()->all()));
         self::assertInstanceOf(ModelQuery::class, (new Writer())->books()->getQuery());
     }
 

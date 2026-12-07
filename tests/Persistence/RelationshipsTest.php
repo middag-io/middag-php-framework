@@ -16,6 +16,7 @@ use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Collection;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
+use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\BelongsTo;
 use Middag\Framework\Persistence\Relation\BelongsToMany;
 use Middag\Framework\Persistence\Relation\HasMany;
@@ -75,6 +76,60 @@ final class RelationshipsTest extends TestCase
         self::assertSame([], (new Writer())->books->all());
         self::assertNull((new Book())->writer);
         self::assertSame([], (new Book())->topics->all());
+    }
+
+    public function testTheRelationQueryIsConstrainedToItsParent(): void
+    {
+        // As Eloquent's relation query: the rows of this parent only, never the
+        // whole related table.
+        self::assertSame(['Analytical', 'Notes'], $this->titles(Writer::findOrFail(1)->books()->getQuery()->orderBy('id')->get()->all()));
+        self::assertSame(['Kernel'], $this->titles(Writer::findOrFail(2)->books()->getQuery()->get()->all()));
+        self::assertSame('Mathematician', Writer::findOrFail(1)->bio()->getQuery()->first()?->getAttribute('summary'));
+        self::assertNull(Writer::findOrFail(2)->bio()->getQuery()->first(), 'Linus has no bio: the query reads none of the others');
+        self::assertSame('Linus', Book::findOrFail(3)->writer()->getQuery()->first()?->getAttribute('name'));
+        self::assertSame(['OS'], array_map(static fn (Model $topic): mixed => $topic->getAttribute('label'), Book::findOrFail(3)->topics()->getQuery()->get()->all()));
+        self::assertSame(2, Book::findOrFail(1)->topics()->getQuery()->get()->count());
+    }
+
+    public function testTheRelationQueryOfAParentWithoutKeyReadsNoRow(): void
+    {
+        self::assertSame(0, (new Writer())->books()->getQuery()->get()->count());
+        self::assertNull((new Writer())->bio()->getQuery()->first());
+        self::assertNull((new Book())->writer()->getQuery()->first());
+        self::assertSame(0, (new Book())->topics()->getQuery()->get()->count());
+    }
+
+    public function testOrConditionsStayInsideTheParentOnlyWhenGrouped(): void
+    {
+        $books = Writer::findOrFail(1)->books();
+
+        $grouped = $books->getQuery()->where(static function (QueryBuilder $query): void {
+            $query->where('title', 'Notes')->orWhere('title', 'Kernel');
+        })->get()->all();
+        self::assertSame(['Notes'], $this->titles($grouped), 'grouped in a closure, the or-condition stays inside the parent constraint');
+
+        $ungrouped = $books->getQuery()->where('title', 'Notes')->orWhere('title', 'Kernel')->orderBy('id')->get()->all();
+        self::assertSame(['Notes', 'Kernel'], $this->titles($ungrouped), "an ungrouped orWhere() escapes it, as in Eloquent: WHERE writer_id = ? AND title = ? OR title = ? reads Kernel, another writer's book");
+    }
+
+    public function testAKeyOfZeroOrAStringIsAKeyAndConstrainsTheQuery(): void
+    {
+        $zero = new Writer();
+        $zero->setAttribute('id', 0);
+        self::assertSame(0, $zero->books()->getQuery()->get()->count(), 'a key of 0 is a key: the rows of writer 0, none here, not the table');
+
+        $string = new Writer();
+        $string->setAttribute('id', '2');
+        self::assertSame(['Kernel'], $this->titles($string->books()->getQuery()->get()->all()));
+    }
+
+    public function testEachRelationQueryIsFreshAndLeavesTheRelationAsItWas(): void
+    {
+        $relation = Writer::findOrFail(1)->books();
+        $relation->getQuery()->where('title', 'Notes');
+
+        self::assertCount(2, $relation->getQuery()->get(), 'a clause added to one query stays there');
+        self::assertCount(2, $relation->getResults());
     }
 
     public function testHasManyLazy(): void
@@ -188,5 +243,15 @@ final class RelationshipsTest extends TestCase
         $books = $writer->getRelation('books');
         self::assertInstanceOf(Collection::class, $books);
         self::assertCount(2, $books);
+    }
+
+    /**
+     * @param array<int, Model> $books
+     *
+     * @return list<mixed>
+     */
+    private function titles(array $books): array
+    {
+        return array_values(array_map(static fn (Model $book): mixed => $book->getAttribute('title'), $books));
     }
 }
