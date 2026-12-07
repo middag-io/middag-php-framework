@@ -27,6 +27,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  */
 final class DropTransportsParameterPass implements CompilerPassInterface
 {
+    /** Set when the parameter is gone, so a late read fails instead of seeing no transport. */
+    public const string DROPPED_PARAMETER = 'middag.messenger.transports_dropped';
+
     /** The priority in `TYPE_AFTER_REMOVING`: after every other pass of that type. */
     public const int PRIORITY = -4096;
 
@@ -34,6 +37,7 @@ final class DropTransportsParameterPass implements CompilerPassInterface
     {
         if ($container->hasParameter(MessengerConfigurator::TRANSPORTS_PARAMETER)) {
             $container->getParameterBag()->remove(MessengerConfigurator::TRANSPORTS_PARAMETER);
+            $container->setParameter(self::DROPPED_PARAMETER, true);
         }
     }
 }
