@@ -20,6 +20,7 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Container\TestServiceContainerPass;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\Internal\StandaloneSecrets;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
@@ -51,6 +52,7 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  */
 #[CoversClass(StandaloneApp::class)]
 #[CoversClass(StandaloneSecrets::class)]
+#[CoversClass(StandaloneBootstrap::class)]
 final class StandaloneTransportDsnDumpTest extends TestCase
 {
     private const string APP = __DIR__ . '/../Fixtures/App';
@@ -146,10 +148,12 @@ final class StandaloneTransportDsnDumpTest extends TestCase
     {
         $_ENV[self::ENV] = $_SERVER[self::ENV] = 'in-memory://queue:env-secret-5c4@env.example.test';
 
-        $app = $this->create(['async' => '%env(' . self::ENV . ')%', 'failed' => 'in-memory://']);
+        // A literal DSN after the reference still leaves the dump.
+        $app = $this->create(['async' => '%env(' . self::ENV . ')%', 'later' => 'in-memory://queue:later-secret-9e0@later.example.test', 'failed' => 'in-memory://']);
 
         $this->assertRoundTrip($app, 'async');
-        $this->assertDumpHoldsNone(['env-secret-5c4', 'env.example.test']);
+        $this->assertRoundTrip($app, 'later');
+        $this->assertDumpHoldsNone(['env-secret-5c4', 'env.example.test', 'later-secret-9e0']);
         $this->assertDumpHolds(self::ENV);
     }
 
