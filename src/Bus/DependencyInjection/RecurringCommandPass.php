@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
+use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
@@ -30,6 +31,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Messenger\Message\RedispatchMessage;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
 use Symfony\Component\Scheduler\Trigger\CronExpressionTrigger;
@@ -61,6 +63,9 @@ final class RecurringCommandPass implements CompilerPassInterface
     public const string TAG = 'middag.recurring_command';
 
     public const int PRIORITY = 10;
+
+    /** The service id of `middag:recurring:run`. */
+    public const string RUN_COMMAND_ID = 'middag.console.recurring_run';
 
     public const string PROVIDER_PREFIX = 'middag.recurring_commands.';
 
@@ -318,6 +323,14 @@ final class RecurringCommandPass implements CompilerPassInterface
             RecurringCommandCatalog::class,
             (new Definition(RecurringCommandCatalog::class, [$entries]))->addTag(HostVisibilityPass::HOST_ENTRY_TAG),
         );
+
+        // `middag:recurring:run`, for a console that collects `console.command`;
+        // only with a bus to dispatch through, and never over a host's own id.
+        if ($container->has(MessageBusInterface::class) && !$container->has(self::RUN_COMMAND_ID)) {
+            $container->register(self::RUN_COMMAND_ID, RunRecurringCommand::class)
+                ->setArguments([new Reference(RecurringCommandCatalog::class), new Reference(MessageBusInterface::class)])
+                ->addTag('console.command', ['command' => RunRecurringCommand::NAME]);
+        }
     }
 
     private function isScalarValue(mixed $value): bool

@@ -13,7 +13,14 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Runtime;
 
 use InvalidArgumentException;
+use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
+use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Kernel\Container\TestServiceContainerPass;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
@@ -21,6 +28,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+use stdClass;
+use Symfony\Component\Console\Command\LazyCommand;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
  * The queue options of the composition fail early, naming the option.
@@ -34,10 +47,13 @@ final class StandaloneTransportsTest extends TestCase
     {
         // create() reports the environment as the host hint; leave none behind.
         Environment::reset();
+        AbstractFacade::clearResolvedInstances();
+        AbstractFacade::setFacadeContainer(null);
+        Model::unsetEventDispatcher();
     }
 
     /**
-     * @param array<string, string> $transports
+     * @param array<string, string|TransportOptions> $transports
      */
     #[Test]
     #[DataProvider('refusedOptions')]
@@ -59,7 +75,7 @@ final class StandaloneTransportsTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{0: string, 1: array<string, string>, 2: null|string, 3: null|string, 4: string}>
+     * @return iterable<string, array{0: string, 1: array<string, string|TransportOptions>, 2: null|string, 3: null|string, 4: string}>
      */
     public static function refusedOptions(): iterable
     {
@@ -70,5 +86,59 @@ final class StandaloneTransportsTest extends TestCase
         yield 'in-memory in prod' => ['prod', ['async' => 'in-memory://'], null, null, 'loses every message in prod'];
 
         yield 'doctrine without a database' => ['test', ['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'], 'failed', null, 'needs the "databaseUrl" option'];
+
+        yield 'options in prod with in-memory' => ['prod', ['async' => new TransportOptions('in-memory://')], null, null, 'loses every message in prod'];
+
+        yield 'options naming a missing failure transport' => ['test', ['async' => new TransportOptions('in-memory://', failureTransport: 'gone')], null, null, 'The failure transport "gone" of the "transports" option "async"'];
+    }
+
+    #[Test]
+    public function aTransportGivenWithOptionsKeepsItsRetryStrategy(): void
+    {
+        $app = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+            transports: [
+                'async' => new TransportOptions('in-memory://', retryStrategy: ['max_retries' => 7]),
+                'plain' => 'in-memory://',
+                'failed' => 'in-memory://',
+            ],
+            failureTransport: 'failed',
+        );
+
+        $locator = $app->container()->get(TestServiceContainerPass::ID);
+        self::assertInstanceOf(ContainerInterface::class, $locator);
+        $strategies = $locator->get(MessengerDefinitions::RETRY_STRATEGY_LOCATOR);
+        self::assertInstanceOf(ContainerInterface::class, $strategies);
+
+        $fifthRetry = new Envelope(new stdClass(), [new RedeliveryStamp(5)]);
+        $async = $strategies->get('async');
+        $plain = $strategies->get('plain');
+        self::assertInstanceOf(RetryStrategyInterface::class, $async);
+        self::assertInstanceOf(RetryStrategyInterface::class, $plain);
+        self::assertTrue($async->isRetryable($fifthRetry), 'max_retries 7 from the options');
+        self::assertFalse($plain->isRetryable($fifthRetry), 'a bare DSN keeps the default of 3');
+    }
+
+    #[Test]
+    public function theConsoleHasTheDrainingConsumeAndTheRecurringRun(): void
+    {
+        $app = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+        );
+        $console = $app->console();
+
+        self::assertTrue($console->has(RunRecurringCommand::NAME));
+        $consume = $console->find('messenger:consume');
+        $consume = $consume instanceof LazyCommand ? $consume->getCommand() : $consume;
+        self::assertInstanceOf(ConsumeMessagesCommand::class, $consume);
+        self::assertTrue($consume->getDefinition()->hasOption(ConsumeMessagesCommand::STOP_WHEN_EMPTY));
     }
 }

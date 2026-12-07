@@ -224,6 +224,18 @@ final readonly class WorkerRunOptions
 - **Recoverable errors.** `RecoverableMessageHandlingException` is retried whatever `max_retries` says: always on 7.4, and on 8.1 unless the exception is built with `forceRetry: false`. A handler that needs a bound on 8.1 passes that argument; on 7.4 it throws a plain exception and lets the strategy count.
 - **Signals.** `WorkerRunOptions::$signals` (`list<int>`, default `[]`) names the signals that stop the run. With a non-empty list, `run()` enables asynchronous signals for the run, installs through `pcntl_signal()` one handler per signal that calls `stop()` on that run's `Worker`, and restores the previous handlers in the `finally`; without `pcntl` a non-empty list throws `LogicException`. A tick passes none, so a Moodle or WordPress tick installs no handler. A long-running host worker (a `cli/worker.php` script) passes its signals. The console command of the standalone composition (FW-025) uses Symfony's own `SignalableCommandInterface`, which calls `stop()` the same way (7.4 `ConsumeMessagesCommand.php:322-347`; 8.1 `:358-383`).
 
+### Console commands of the worker and the scheduler
+
+- `messenger:consume` is `Middag\Framework\Bus\Console\ConsumeMessagesCommand` (`@api`), Symfony's command with one more option, `--stop-when-empty`: the run adds `StopWorkerWhenIdleListener` for its duration, so the worker stops as soon as a round finds nothing to handle and one call drains the receivers. Every other option and argument is Symfony's. `MessengerConsoleCommands` registers it under FrameworkBundle's id.
+- `middag:recurring:run <command>` is `Middag\Framework\Bus\Console\RunRecurringCommand` (`@api`). It builds one `#[RecurringCommand]` from its catalog entry, named by its class or by a short class name that is unique in the catalog, and dispatches it with a `ReceivedStamp`, so it is handled in this process and never sent to a transport, as Moodle's `scheduled_task.php --execute` runs a task. The schedule and the scheduler's state do not change. `RecurringCommandPass` registers it (`RecurringCommandPass::RUN_COMMAND_ID`) when the builder has a `MessageBusInterface` and no service of that id.
+
+### Compile-time readers for adapters
+
+An adapter's compiler pass that checks the composition reads it through two `@api` readers and never through the parameters and definition arguments the framework writes, whose shape may change in any release:
+
+- `MessengerTopology::fromContainer(ContainerBuilder): list<TransportDeclaration>` gives each transport's name, DSN, options, serializer, failure transport and whether it is synchronous. `MessengerConfigurator::configure()` records them before the compile, so the reader answers in every compiler pass.
+- `RecurringCommandCatalog::declarationsFrom(ContainerBuilder): list<RecurringCommandDeclaration>` gives the recurring commands. `RecurringCommandPass` writes the catalog in `TYPE_BEFORE_OPTIMIZATION` at priority 10, so an adapter pass reads it there at a lower priority, or in a later pass type; before that the list is empty.
+
 ### Host contract
 
 A host (Moodle, WordPress) has its own queue and its own task runner. It plugs into the Symfony worker in three parts.
@@ -468,6 +480,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | None of the types in "Not in the framework" exists | tests/Architecture/NoShadowBusTypesTest | coded |
 | `symfony/scheduler`, `dragonmantank/cron-expression` and `symfony/console` are in `require`; `suggest` names no worker, schedule runner or cron engine of the framework | tests/Tooling/ComposerBusRequirementsTest | coded |
 | Symfony's `messenger:consume`, `messenger:failed:show\|retry\|remove` and `debug:scheduler` are services tagged `console.command` in the compiled container, with the failure transport named on the failed commands | tests/Bus/Console/MessengerConsoleCommandsTest | coded |
+| `messenger:consume --stop-when-empty` drains and returns and leaves no listener; `middag:recurring:run` builds the command with its arguments, dispatches it as received, takes a unique short name and refuses an unknown or ambiguous one; the standalone console has both; the compile-time readers answer in an adapter pass after the recurring pass and are empty before it | `tests/Bus/Console/ConsumeMessagesCommandTest`, `tests/Bus/Console/RunRecurringCommandTest`, `tests/Runtime/StandaloneTransportsTest` (`theConsoleHasTheDrainingConsumeAndTheRecurringRun`), `tests/Bus/DependencyInjection/CompileTimeReadersTest` | coded |
 
 ## Consumer impact
 

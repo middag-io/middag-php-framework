@@ -211,6 +211,8 @@ final class MessengerConfigurator
             $senderAliases[$name] = $transportId;
             $serializerReferences[$name] = new Reference($transport->serializer);
             $metadata[$name] = [
+                'dsn' => $transport->dsn,
+                'options' => $transport->options,
                 'serializer' => $transport->serializer,
                 'failure_transport' => $failureTransportsByName[$name] ?? null,
                 'synchronous' => $synchronous,

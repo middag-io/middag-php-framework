@@ -120,7 +120,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     /**
      * @param array<string, mixed>                      $parameters         the scalar parameters of the composition, written as they are
-     * @param array<string, string>                     $transports         transport name => DSN
+     * @param array<string, string|TransportOptions>    $transports         transport name => DSN or options
      * @param null|class-string<AuthenticatorInterface> $authenticatorClass the authenticator given as a class, registered here as an autowired service
      */
     public function __construct(
@@ -420,8 +420,8 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
         $transports = [];
 
-        foreach ($this->transports as $name => $dsn) {
-            $transports[$name] = new TransportOptions($dsn);
+        foreach ($this->transports as $name => $transport) {
+            $transports[$name] = $transport instanceof TransportOptions ? $transport : new TransportOptions($transport);
         }
 
         MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport));

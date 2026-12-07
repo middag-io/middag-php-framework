@@ -14,6 +14,7 @@ namespace Middag\Framework\Runtime;
 
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -109,7 +110,7 @@ final class StandaloneApp
      * @param int                                                                         $trustedHeaders   a `Request::HEADER_*` bit set
      * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
      * @param list<class-string<AbstractModule>>                                          $modules          the closed module list
-     * @param array<string, string>                                                       $transports       transport name => Messenger DSN; empty handles every message in the request
+     * @param array<string, string|TransportOptions>                                      $transports       transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
      * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport
      * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
      * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
@@ -512,13 +513,19 @@ final class StandaloneApp
     }
 
     /**
-     * @param array<string, string> $transports
+     * @param array<string, string|TransportOptions> $transports
      */
     private static function checkTransports(string $environment, array $transports, ?string $failureTransport, ?string $databaseUrl): void
     {
         $durable = false;
 
-        foreach ($transports as $name => $dsn) {
+        foreach ($transports as $name => $transport) {
+            $dsn = $transport instanceof TransportOptions ? $transport->dsn : $transport;
+
+            if ($transport instanceof TransportOptions && null !== $transport->failureTransport && !\array_key_exists($transport->failureTransport, $transports)) {
+                throw new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" is not a key of "transports".', $transport->failureTransport, $name));
+            }
+
             if (str_starts_with($dsn, 'in-memory://') && Environment::ENV_PROD === $environment) {
                 throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory://, which loses every message in prod.', $name));
             }

@@ -12,13 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\DependencyInjection;
 
+use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
-use Symfony\Component\Messenger\Command\ConsumeMessagesCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesRemoveCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesRetryCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesShowCommand;
@@ -26,7 +26,7 @@ use Symfony\Component\Scheduler\Command\DebugCommand;
 
 /**
  * The console commands of the standalone composition (FW-008, The worker; FW-025,
- * Console): Symfony's own `messenger:consume`, `messenger:failed:show`,
+ * Console): `messenger:consume` (Symfony's, with `--stop-when-empty`), `messenger:failed:show`,
  * `messenger:failed:retry`, `messenger:failed:remove` and `debug:scheduler`, as
  * services tagged `console.command` with FrameworkBundle's ids and argument
  * shapes. The arguments `MessengerPass` fills at compile time (receiver names,
