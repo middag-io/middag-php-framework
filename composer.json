@@ -141,7 +141,7 @@
       "php": "8.3.0"
     }
   },
-  "minimum-stability": "dev",
+  "minimum-stability": "stable",
   "prefer-stable": true,
   "scripts": {
     "post-install-cmd": "git config core.hooksPath .githooks 2>/dev/null || true",
