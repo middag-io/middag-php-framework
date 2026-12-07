@@ -61,9 +61,9 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
     public const string INNER_PREFIX = '.middag.facade.inner.';
 
     /**
-     * The container parameter that names the plugin's facade base. When it is
+     * The container parameter that names the component's facade base. When it is
      * set, every facade class given to the pass must be on that base's slot,
-     * and the build refuses one on the default slot or on another plugin's.
+     * and the build refuses one on the default slot or on another component's.
      * `ContainerFactory::build()` sets it from its `$facadeBase`; the host that
      * builds its own container sets it. Without it the pass checks no slot.
      */
@@ -187,12 +187,12 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
     }
 
     /**
-     * Refuse every facade class whose slot is not the plugin's facade base:
-     * the default slot or another plugin's.
+     * Refuse every facade class whose slot is not the component's facade base:
+     * the default slot or another component's.
      *
      * @param class-string<AbstractFacade> $facadeBase
      *
-     * @throws LogicException naming the plugin's facade base, the class and the slot of the class
+     * @throws LogicException naming the component's facade base, the class and the slot of the class
      */
     private function refuseForeignSlots(string $facadeBase): void
     {
@@ -204,7 +204,7 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
             }
 
             throw new LogicException(\sprintf(
-                "The plugin with the facade base [%s] has the facade [%s] on %s, not on the plugin's slot [%s]; declare it in the plugin's slot%s.",
+                "The component with the facade base [%s] has the facade [%s] on %s, not on the component's slot [%s]; declare it in the component's slot%s.",
                 $facadeBase,
                 $class,
                 $slot === AbstractFacade::class

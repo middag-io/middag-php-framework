@@ -149,7 +149,7 @@ final class ContainerFactoryLifecycleTest extends TestCase
     public function aFacadeOnAnotherComponentsSlotIsRefusedNamingBothSlots(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('[' . ForeignHookFacade::class . '] on the slot [' . ComponentAFacade::class . "], not on the plugin's slot [" . SlottedFacade::class . ']');
+        $this->expectExceptionMessage('[' . ForeignHookFacade::class . '] on the slot [' . ComponentAFacade::class . "], not on the component's slot [" . SlottedFacade::class . ']');
 
         (new ContainerFactory())->build(
             $this->hookBootstrap(),

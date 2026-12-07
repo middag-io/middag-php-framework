@@ -32,7 +32,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * FW-022: the parameter `middag.facade_base` names the plugin's facade base,
+ * FW-022: the parameter `middag.facade_base` names the component's facade base,
  * and `FacadeSwapPass` refuses at the compile a facade on another slot. A host
  * that builds its own container gets the check by setting the parameter;
  * without it nothing is checked.
@@ -77,7 +77,7 @@ final class FacadeBaseParameterTest extends TestCase
     }
 
     #[Test]
-    public function aHandBuiltBuilderWithTheParameterAcceptsAFacadeOnThePluginSlot(): void
+    public function aHandBuiltBuilderWithTheParameterAcceptsAFacadeOnTheComponentSlot(): void
     {
         $container = $this->builder([SlottedHookFacade::class]);
         $container->setParameter(FacadeSwapPass::FACADE_BASE_PARAMETER, SlottedFacade::class);
