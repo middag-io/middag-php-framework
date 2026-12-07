@@ -82,7 +82,7 @@ final class SessionCookieOptionsTest extends TestCase
     public function theDefaultsFollowTheRequestWithLax(): void
     {
         self::assertSame(
-            ['name' => 'MIDDAGSESSID', 'lifetime' => 0, 'path' => '/', 'domain' => null, 'secure' => null, 'same_site' => 'lax'],
+            ['name' => null, 'lifetime' => 0, 'path' => '/', 'domain' => null, 'secure' => null, 'same_site' => 'lax'],
             (new SessionCookieOptions())->toArray(),
         );
     }

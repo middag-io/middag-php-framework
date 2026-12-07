@@ -20,6 +20,7 @@ use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Http\Serializer\ResponseNormalizer;
 use Middag\Framework\Http\Serializer\SerializerFactory;
+use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\HostContext;
 use Middag\Framework\Persistence\Model;
@@ -66,6 +67,7 @@ final class StaticSurfaceListTest extends TestCase
         'Kernel/Facade/AbstractFacade::$slots' => [AbstractFacade::class, ['setFacadeContainer', 'clearResolvedInstances']],
         'Kernel/Facade/AbstractFacade::$cached' => [AbstractFacade::class, []],
         'Kernel/HostContext::$context' => [HostContext::class, ['set', 'reset']],
+        'Kernel/ComponentIdentity::$fallbackWarned' => [ComponentIdentity::class, ['warnFallbackOnce', 'reset']],
         'Shared/Util/Environment::$hostHint' => [Environment::class, ['reportHostHint', 'reset']],
         'Shared/Util/Debug::$logger' => [Debug::class, ['setRuntime', 'resetRuntime']],
         'Shared/Util/Debug::$configReader' => [Debug::class, ['setRuntime', 'resetRuntime']],

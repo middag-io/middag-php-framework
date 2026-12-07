@@ -25,17 +25,24 @@ use InvalidArgumentException;
  *   or on the closure itself. An opt-out on an ancestor, in a trait or on an
  *   inherited method is ignored, so a descendant keeps its check.
  * - `#[Csrf(id: 'delete_user')]` makes the route check the token of that id.
- *   The id is read class first, method last, and the method wins.
+ *   The id is read class first, method last, and the method wins. Without an
+ *   id the route checks the component's default id: the host component name,
+ *   or the application id of the standalone composition (FW-015, Component
+ *   state); {@see self::DEFAULT_ID} only when the container knows neither.
  *
  * @api
  */
 #[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD | Attribute::TARGET_FUNCTION)]
 final readonly class Csrf
 {
+    /** The token id of last resort, for a container that knows no component identity. */
     public const string DEFAULT_ID = 'middag';
 
+    /**
+     * @param null|string $id the token id; null is the component's default id
+     */
     public function __construct(
-        public string $id = self::DEFAULT_ID,
+        public ?string $id = null,
         public bool $disabled = false,
     ) {
         if ('' === $id) {

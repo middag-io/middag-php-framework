@@ -1,4 +1,5 @@
 {
+    "name": "example/app",
     "autoload": {
         "psr-4": {
             "Middag\\Framework\\Tests\\Fixtures\\App\\src\\": "src/"

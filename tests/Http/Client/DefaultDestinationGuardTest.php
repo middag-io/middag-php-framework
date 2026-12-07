@@ -173,4 +173,47 @@ final class DefaultDestinationGuardTest extends TestCase
 
         (new DefaultDestinationGuard())->assertConnected('not-an-ip', 'http://x/');
     }
+
+    /**
+     * @param list<string> $answers
+     */
+    #[Test]
+    #[DataProvider('refusedProxies')]
+    public function aProxyAtAnAddressNoProxyCanSitAtIsRefused(string $host, array $answers): void
+    {
+        $this->expectException(TransportExceptionInterface::class);
+
+        (new DefaultDestinationGuard(static fn (): array => $answers))->resolveProxy($host);
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function refusedProxies(): iterable
+    {
+        yield 'metadata literal' => ['169.254.169.254', []];
+
+        yield 'ipv6 link-local literal' => ['fe80::1', []];
+
+        yield 'aws ipv6 metadata literal' => ['fd00:ec2::254', []];
+
+        yield 'nat64 metadata literal' => ['64:ff9b::a9fe:a9fe', []];
+
+        yield 'multicast literal' => ['224.0.0.1', []];
+
+        yield 'broadcast literal' => ['255.255.255.255', []];
+
+        yield 'a name with one metadata answer' => ['proxy.example', ['10.0.0.9', '169.254.169.254']];
+    }
+
+    #[Test]
+    public function aPrivateLoopbackOrPublicProxyIsAccepted(): void
+    {
+        $guard = new DefaultDestinationGuard(static fn (): array => ['10.0.0.9', 'fd12::9']);
+
+        self::assertSame(['10.0.0.9'], $guard->resolveProxy('10.0.0.9'));
+        self::assertSame(['127.0.0.1'], $guard->resolveProxy('127.0.0.1'));
+        self::assertSame(['93.184.216.34'], $guard->resolveProxy('93.184.216.34'));
+        self::assertSame(['10.0.0.9', 'fd12::9'], $guard->resolveProxy('proxy.example'));
+    }
 }

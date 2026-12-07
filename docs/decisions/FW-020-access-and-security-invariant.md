@@ -109,7 +109,7 @@ final readonly class AccessRequirements
         public array $requirements,               // list<CapabilityRequirement>, with declaration scopes
         public AccessSource $source,              // Declared | OptOut | Undeclared
         public bool $csrfExempt = false,          // from #[Csrf(disabled: true)] (FW-021)
-        public string $csrfTokenId = 'middag',    // from #[Csrf(id: ...)] (FW-021)
+        public string $csrfTokenId = Csrf::DEFAULT_ID,    // from #[Csrf(id: ...)], else the component's default id (FW-021)
     ) {}
 }
 ```
@@ -243,7 +243,7 @@ The 303 that follows a failed validation (FW-019) calls `redirectBack()`, so it 
 
 ### Threat model
 
-The code of a component and its compiler passes are trusted. A plugin or an application runs in the same PHP process as the framework: it can call any host function, read any service of its own container and bypass the gate in plain PHP, so no container check can stop a hostile component. The checks that run at the compile or after it, `AccessConfigurationPass` above and, on the standalone composition, `Middag\Framework\Runtime\Container\GuaranteesPass` (FW-025, Guarantees pass), which checks the guaranteed listeners, the CSRF entries and the chains of the guarded HTTP client and the redacting logger, protect the access wiring against a configuration error and against a third-party or accidental pass that would weaken it in silence. They are not a defence against the component itself.
+The code of a component and its compiler passes are trusted. A plugin or an application runs in the same PHP process as the framework: it can call any host function, read any service of its own container and bypass the gate in plain PHP, so no container check can stop a hostile component. The checks that run at the compile or after it, `AccessConfigurationPass` above and, on the standalone composition, `Middag\Framework\Runtime\Container\GuaranteesPass` (FW-025, Guarantees pass), which checks the guaranteed listeners, the CSRF entries and the chains of the guarded HTTP client and the redacting logger, and `ReservedListenerPriorityPass`, which keeps listeners outside `Middag\Framework\` below the framework's range of `kernel.controller` (FW-001), protect the access wiring against a configuration error and against a third-party or accidental pass that would weaken it in silence. They are not a defence against the component itself.
 
 The security boundary is untrusted input: the request (path, query, body, headers, cookies, uploaded files), the values bound into SQL, the URLs and headers of outgoing HTTP calls, and the payloads read from the queue. The framework validates, escapes, binds or refuses that input before it reaches the component's code, and the guarantees in `API-STABILITY.md` ("Security defaults") name the test of each defence. The WordPress adapter states the same model for its post-compile check (`middag-php-wordpress:WP-008`), and the Moodle adapter cites this section.
 

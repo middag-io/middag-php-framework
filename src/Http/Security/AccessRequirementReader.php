@@ -20,6 +20,9 @@ use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Http\Routing\ActionPath;
+use Middag\Framework\Kernel\ComponentIdentity;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Psr\Log\LoggerInterface;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionFunction;
@@ -57,9 +60,35 @@ final readonly class AccessRequirementReader
 {
     private ActionPath $path;
 
-    public function __construct()
-    {
+    private string $defaultCsrfId;
+
+    /**
+     * @param null|HostComponentContextInterface $component     the host component, whose name is the default CSRF token id
+     * @param null|string                        $applicationId the application id of the standalone composition, used without a host component
+     * @param null|LoggerInterface               $logger        warned once per process when neither is known and the default id is {@see Csrf::DEFAULT_ID}; the container wiring passes one, a reader built by hand (a compile check) passes none and warns nothing
+     */
+    public function __construct(
+        ?HostComponentContextInterface $component = null,
+        ?string $applicationId = null,
+        ?LoggerInterface $logger = null,
+    ) {
         $this->path = new ActionPath();
+        $id = ComponentIdentity::resolve($component, $applicationId);
+
+        if (null === $id && $logger instanceof LoggerInterface) {
+            ComponentIdentity::warnFallbackOnce($logger, Csrf::DEFAULT_ID);
+        }
+
+        $this->defaultCsrfId = $id ?? Csrf::DEFAULT_ID;
+    }
+
+    /**
+     * The token id of a route whose `#[Csrf]` gives none: the component's id,
+     * or {@see Csrf::DEFAULT_ID} when the container knows no identity.
+     */
+    public function defaultCsrfTokenId(): string
+    {
+        return $this->defaultCsrfId;
     }
 
     /**
@@ -285,7 +314,7 @@ final readonly class AccessRequirementReader
             }
         }
 
-        return [$exempt, $id ?? Csrf::DEFAULT_ID];
+        return [$exempt, $id ?? $this->defaultCsrfId];
     }
 
     /**
@@ -298,10 +327,10 @@ final readonly class AccessRequirementReader
         foreach ($function->getAttributes(Csrf::class) as $attribute) {
             $csrf = $attribute->newInstance();
 
-            return [$csrf->disabled, $csrf->id];
+            return [$csrf->disabled, $csrf->id ?? $this->defaultCsrfId];
         }
 
-        return [false, Csrf::DEFAULT_ID];
+        return [false, $this->defaultCsrfId];
     }
 
     /**

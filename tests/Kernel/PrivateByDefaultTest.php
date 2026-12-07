@@ -105,11 +105,19 @@ final class PrivateByDefaultTest extends TestCase
 
     private string $cacheDirectory;
 
+    /** @var array<string, false|string> the process environment variables saved in setUp() */
+    private array $savedEnv = [];
+
     protected function setUp(): void
     {
         // The public ids depend on the environment (the test-services locator
         // exists only in test): pin the default one, whatever an earlier test
-        // reported as the host hint.
+        // reported as the host hint or left in the process environment.
+        foreach (['MIDDAG_ENV', 'APP_ENV'] as $name) {
+            $this->savedEnv[$name] = getenv($name);
+            putenv($name);
+        }
+
         Environment::reset();
         PingHandler::$handled = [];
         ProbeHooks::$calls = 0;
@@ -127,6 +135,10 @@ final class PrivateByDefaultTest extends TestCase
         AbstractFacade::clearResolvedInstances();
         (new Filesystem())->remove($this->cacheDirectory);
         Environment::reset();
+
+        foreach ($this->savedEnv as $name => $value) {
+            putenv(false === $value ? $name : $name . '=' . $value);
+        }
     }
 
     #[Test]

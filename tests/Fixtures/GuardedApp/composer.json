@@ -1,4 +1,5 @@
 {
+    "name": "example/guarded-app",
     "autoload": {
         "psr-4": {
             "Middag\\Framework\\Tests\\Fixtures\\GuardedApp\\src\\": "src/"

@@ -18,6 +18,7 @@ use Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
 use Middag\Framework\Tests\Http\Support\StatelessProbeVerifier;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -94,16 +95,178 @@ final class CsrfStatelessHookTest extends TestCase
     }
 
     #[Test]
-    public function aCrossOriginRequestIsRefusedBeforeTheHook(): void
+    public function withoutAHostCookieSessionACrossOriginRequestTheHookAcceptsIsAccepted(): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+
+        self::assertTrue($verifier->isRequestValid($this->crossOrigin(), 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
+
+    #[Test]
+    public function aCrossOriginRequestTheHookDoesNotClaimIsRefusedByTheOriginCheck(): void
+    {
+        $verifier = new StatelessProbeVerifier();
+        $verifier->useHostSession($this->storage(false));
+
+        self::assertFalse($verifier->isRequestValid($this->crossOrigin('good-token'), 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
+
+    #[Test]
+    public function withAHostCookieSessionACrossOriginRequestIsRefusedAndTheHookIsNeverConsulted(): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(true));
+
+        self::assertFalse($verifier->isRequestValid($this->crossOrigin('good-token'), 'id'));
+        self::assertSame(0, $verifier->hookCalls);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, string> $server
+     */
+    #[Test]
+    #[DataProvider('basicCredentials')]
+    public function aCrossOriginRequestWithBasicCredentialsIsRefusedWhateverTheHookSays(array $headers, array $server): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+
+        $request = $this->crossOrigin();
+        $request->headers->add($headers);
+        $request->server->add($server);
+
+        if ([] !== $server) {
+            $request->headers->remove('Authorization');
+        }
+
+        self::assertFalse($verifier->isRequestValid($request, 'id'));
+        self::assertSame(0, $verifier->hookCalls);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, string> $server
+     */
+    #[Test]
+    #[DataProvider('basicCredentials')]
+    public function aSameOriginRequestWithBasicCredentialsTheHookAcceptsIsAccepted(array $headers, array $server): void
     {
         $verifier = new StatelessProbeVerifier(true);
         $verifier->useHostSession($this->storage(false));
 
         $request = $this->post();
-        $request->headers->set('Origin', 'https://evil.example');
+        $request->headers->set('Origin', 'https://app.example');
+        $request->headers->add($headers);
+        $request->server->add($server);
 
-        self::assertFalse($verifier->isRequestValid($request, 'id'));
-        self::assertSame(0, $verifier->hookCalls);
+        self::assertTrue($verifier->isRequestValid($request, 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, array<string, string>}>
+     */
+    public static function basicCredentials(): iterable
+    {
+        yield 'Basic' => [['Authorization' => 'Basic dXNlcjpwdw=='], []];
+
+        yield 'lower case' => [['Authorization' => 'basic dXNlcjpwdw=='], []];
+
+        yield 'upper case' => [['Authorization' => 'BASIC dXNlcjpwdw=='], []];
+
+        yield 'leading spaces' => [['Authorization' => '   bAsIc dXNlcjpwdw=='], []];
+
+        yield 'PHP_AUTH_USER without the header' => [[], ['PHP_AUTH_USER' => 'user', 'PHP_AUTH_PW' => 'pw']];
+
+        yield 'Digest' => [['Authorization' => 'Digest username="u"'], []];
+
+        yield 'Negotiate' => [['Authorization' => 'Negotiate YIIB'], []];
+
+        yield 'NTLM' => [['Authorization' => 'NTLM TlRMTVNT'], []];
+
+        yield 'REMOTE_USER from the server' => [[], ['REMOTE_USER' => 'sso-user']];
+
+        yield 'AUTH_TYPE from the server' => [[], ['AUTH_TYPE' => 'Negotiate']];
+
+        yield 'PHP_AUTH_DIGEST from the server' => [[], ['PHP_AUTH_DIGEST' => 'username="u"']];
+
+        yield 'REDIRECT_REMOTE_USER after a rewrite' => [[], ['REDIRECT_REMOTE_USER' => 'sso-user']];
+
+        yield 'REDIRECT_AUTH_TYPE after a rewrite' => [[], ['REDIRECT_AUTH_TYPE' => 'Basic']];
+
+        yield 'a verified client certificate' => [[], ['SSL_CLIENT_VERIFY' => 'SUCCESS']];
+
+        yield 'a verified client certificate after a rewrite' => [[], ['REDIRECT_SSL_CLIENT_VERIFY' => 'SUCCESS']];
+    }
+
+    #[Test]
+    #[DataProvider('globalBags')]
+    public function aCrossOriginRequestIsRefusedWhenTheCredentialIsOnlyInAGlobalBag(string $bag, string $name, string $value): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+        $GLOBALS[$bag][$name] = $value;
+
+        try {
+            self::assertFalse($verifier->isRequestValid($this->crossOrigin(), 'id'));
+            self::assertSame(0, $verifier->hookCalls);
+        } finally {
+            unset($GLOBALS[$bag][$name]);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function globalBags(): iterable
+    {
+        yield 'REMOTE_USER only in $_ENV' => ['_ENV', 'REMOTE_USER', 'sso-user'];
+
+        yield 'REDIRECT_REMOTE_USER only in $_SERVER' => ['_SERVER', 'REDIRECT_REMOTE_USER', 'sso-user'];
+
+        yield 'SSL_CLIENT_VERIFY only in $_ENV' => ['_ENV', 'SSL_CLIENT_VERIFY', 'SUCCESS'];
+    }
+
+    #[Test]
+    #[DataProvider('unverifiedCertificates')]
+    public function aClientCertificateThatWasNotVerifiedIsNoCredential(string $value): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+
+        $request = $this->crossOrigin();
+        $request->server->set('SSL_CLIENT_VERIFY', $value);
+
+        self::assertTrue($verifier->isRequestValid($request, 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unverifiedCertificates(): iterable
+    {
+        yield 'NONE' => ['NONE'];
+
+        yield 'FAILED' => ['FAILED:certificate has expired'];
+
+        yield 'GENEROUS' => ['GENEROUS'];
+    }
+
+    #[Test]
+    public function aBearerHeaderIsNotBasic(): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+
+        $request = $this->crossOrigin();
+        $request->headers->set('Authorization', 'Bearer basic-looking-token');
+
+        self::assertTrue($verifier->isRequestValid($request, 'id'));
     }
 
     #[Test]
@@ -138,6 +301,14 @@ final class CsrfStatelessHookTest extends TestCase
         if (null !== $token) {
             $request->headers->set(AbstractCsrfTokenVerifier::HEADER, $token);
         }
+
+        return $request;
+    }
+
+    private function crossOrigin(?string $token = null): Request
+    {
+        $request = $this->post($token);
+        $request->headers->set('Origin', 'https://evil.example');
 
         return $request;
     }

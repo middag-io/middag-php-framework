@@ -45,6 +45,18 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
         '2002::/16', 'fc00::/7', 'fe80::/10', 'fec0::/10', 'ff00::/8',
     ];
 
+    /**
+     * The ranges a proxy address may not be in: link-local (cloud metadata
+     * included), the AWS IPv6 metadata address, unspecified, multicast and
+     * broadcast. A private or loopback proxy is allowed.
+     *
+     * @var list<string>
+     */
+    private const array PROXY_BLOCKED = [
+        '0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '255.255.255.255/32',
+        '::/128', 'fe80::/10', 'fd00:ec2::254/128', 'ff00::/8',
+    ];
+
     /** @var Closure(string): (array<mixed>|string) */
     private Closure $resolver;
 
@@ -101,14 +113,18 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
             throw new TransportException('Empty proxy host.');
         }
 
-        if (false !== filter_var($host, \FILTER_VALIDATE_IP)) {
-            return [$host];
-        }
-
-        $addresses = array_values(array_filter((array) ($this->resolver)($host), static fn ($ip): bool => \is_string($ip) && false !== filter_var($ip, \FILTER_VALIDATE_IP)));
+        $addresses = false !== filter_var($host, \FILTER_VALIDATE_IP)
+            ? [$host]
+            : array_values(array_filter((array) ($this->resolver)($host), static fn ($ip): bool => \is_string($ip) && false !== filter_var($ip, \FILTER_VALIDATE_IP)));
 
         if ([] === $addresses) {
             throw new TransportException(\sprintf('Could not resolve proxy host "%s".', $host));
+        }
+
+        foreach ($addresses as $ip) {
+            if (!$this->isAllowedProxyAddress($ip)) {
+                throw new TransportException(\sprintf('The proxy host "%s" is at a link-local, metadata, multicast or unspecified address and is refused.', $host));
+            }
         }
 
         return $addresses;
@@ -139,6 +155,35 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
         foreach (self::BLOCKED as $cidr) {
             [$net, $bits] = explode('/', $cidr);
             $netPacked = inet_pton($net);
+
+            if (\strlen($netPacked) === \strlen($packed) && self::matches($packed, $netPacked, (int) $bits)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether a proxy may sit at the address: outside {@see self::PROXY_BLOCKED},
+     * with an IPv4 address embedded in an IPv6 one (IPv4-mapped, NAT64)
+     * checked as that IPv4 address.
+     */
+    private function isAllowedProxyAddress(string $ip): bool
+    {
+        $packed = @inet_pton($ip);
+
+        if (false === $packed) {
+            return false;
+        }
+
+        if (16 === \strlen($packed) && (self::matches($packed, (string) inet_pton('::ffff:0:0'), 96) || self::matches($packed, (string) inet_pton('64:ff9b::'), 96))) {
+            $packed = substr($packed, 12);
+        }
+
+        foreach (self::PROXY_BLOCKED as $cidr) {
+            [$net, $bits] = explode('/', $cidr);
+            $netPacked = (string) inet_pton($net);
 
             if (\strlen($netPacked) === \strlen($packed) && self::matches($packed, $netPacked, (int) $bits)) {
                 return false;

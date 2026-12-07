@@ -26,19 +26,20 @@ use Symfony\Component\HttpFoundation\Cookie;
 final readonly class SessionCookieOptions
 {
     /**
-     * @param null|bool $secure null: `Secure` when the request is secure (trusted proxies honoured)
+     * @param null|string $name   null: `<application id>_session`, the application id coming from the `name` of the project's `composer.json` (FW-015, Component state)
+     * @param null|bool   $secure null: `Secure` when the request is secure (trusted proxies honoured)
      *
      * @throws InvalidArgumentException for an empty name, a negative lifetime, an unknown SameSite value, or `none` without `secure: true`
      */
     public function __construct(
-        public string $name = 'MIDDAGSESSID',
+        public ?string $name = null,
         public int $lifetime = 0,
         public string $path = '/',
         public ?string $domain = null,
         public ?bool $secure = null,
         public string $sameSite = Cookie::SAMESITE_LAX,
     ) {
-        if ('' === $name || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
+        if (null !== $name && 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
             throw new InvalidArgumentException(sprintf('The session cookie name "%s" must be non-empty and hold only letters, digits, "_" and "-".', $name));
         }
 
@@ -58,7 +59,7 @@ final readonly class SessionCookieOptions
     /**
      * The scalar form the container stores as a parameter.
      *
-     * @return array{name: string, lifetime: int, path: string, domain: null|string, secure: null|bool, same_site: string}
+     * @return array{name: null|string, lifetime: int, path: string, domain: null|string, secure: null|bool, same_site: string}
      */
     public function toArray(): array
     {

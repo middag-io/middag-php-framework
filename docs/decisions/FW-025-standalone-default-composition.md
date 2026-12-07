@@ -88,7 +88,7 @@ Option table:
 | `debug` | `bool`, no default | Required. A call without it is a PHP `ArgumentCountError`. It follows Symfony's kernel, where debug is a mandatory constructor argument. |
 | `authenticator` | `AuthenticatorInterface\|class-string<AuthenticatorInterface>\|NoAuthenticator` | Required. An instance, or the class of a concrete authenticator (`SessionAuthenticator::class`), which the composition registers as a private, autowired service. `NoAuthenticator::None` is the only way to run without one, and it is a case of a single-case enum. Any other string fails `create()`. |
 | `accessDefault` | `AccessDefault` (enum: `RequireLogin`, `Public`) | Required. It is the explicit access default of FW-020 for a route without `#[Auth]`. With an authenticator it must be `RequireLogin`; with `NoAuthenticator::None` it must be `Public`. |
-| `environment` | `?string` | The raw value is passed to `DiscoveryConditions::normalize()` (FW-022), so its aliases are accepted and an unknown value fails `create()`. Null means `dev` when `debug` is true and `prod` otherwise. The resolved value sets `kernel.environment`, the cache directory, the session storage, the route `env` and the transport checks. It is also reported to `Environment::reportHostHint()`, which `Environment::getEnvironment()` reads last: the `PHPUNIT_TEST` constant and the `MIDDAG_ENV` / `APP_ENV` variables rank above it. So `#[When]` in discovery and the dump class name follow those variables when they are set, and the option otherwise. |
+| `environment` | `?string` | The raw value is passed to `DiscoveryConditions::normalize()` (FW-022), so its aliases are accepted and an unknown value fails `create()`. Null means `dev` when `debug` is true and `prod` otherwise. The resolved value sets `kernel.environment`, the cache directory, the session storage, the route `env` and the transport checks. It is also reported to `Environment::reportHostHint()`. The composition's environment decides: when the `PHPUNIT_TEST` constant or a `MIDDAG_ENV` / `APP_ENV` value (from the process environment, `$_SERVER` or `$_ENV`, where a dotenv loader writes it) names another environment (`ci` and `testing` count as `test`), `create()` throws an `InvalidArgumentException` before anything is composed. The hint is reported only once every option passed, so a refused composition leaves none behind. `#[When]` in discovery, the dump class name, `kernel.environment` and the test-services locator therefore always see one environment. A variable that agrees, or none, is accepted. |
 | `cookie` | `SessionCookieOptions` | Final readonly value object, see "Cookies". |
 | `flashBag` | `Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface` | Default `FlashBag` (a message lives until it is read). `new AutoExpireFlashBag()` is the Symfony choice for exactly one request (FW-021). |
 | `trustedProxies` | `list<string>` | IPs, CIDR ranges or `PRIVATE_SUBNETS`. See "Trusted proxies and hosts". |
@@ -191,7 +191,7 @@ Security headers run at -200: after Symfony's `ErrorListener::removeCspHeader` (
 final readonly class SessionCookieOptions
 {
     public function __construct(
-        public string $name = 'MIDDAGSESSID',
+        public ?string $name = null,   // null: '<application id>_session'
         public int $lifetime = 0,
         public string $path = '/',
         public ?string $domain = null,
@@ -460,6 +460,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | `container()` exposes only host entries and facade accessors; `HostVisibilityPass` is the only caller of `setPublic(true)` | `tests/Runtime/StandaloneCompositionTest` (`hostEntriesOnly`), `tests/Architecture/SetPublicOnlyInHostVisibilityPassTest` | coded |
 | Without `databaseUrl` and without `doctrine/dbal` the composition compiles, serves a request and runs its console, and no Doctrine DBAL class is loaded | `tests/Runtime/StandaloneWithoutDbalTest` (`aCompositionWithoutADatabaseUrlNeverLoadsDoctrineDbal`) | coded |
 | README hello world runs in CI against `tests/Fixtures/App`: `GET /` answers 200 | `tests/Integration/ReadmeHelloWorldTest` | coded |
+| A `MIDDAG_ENV` or `APP_ENV` signal that names another environment than the composition is refused before anything is composed, with no hint left behind; an agreeing or absent signal is accepted, and `kernel.environment`, `Environment::getEnvironment()` and the test-services locator agree | tests/Runtime/StandaloneEnvironmentTest | coded |
 
 ## Consumer impact
 

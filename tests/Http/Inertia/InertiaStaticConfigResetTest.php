@@ -33,6 +33,14 @@ use Symfony\Component\HttpFoundation\Response;
 #[CoversClass(InertiaVersionManager::class)]
 final class InertiaStaticConfigResetTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        // Another test may have left a value behind in the static slots.
+        InertiaAdapter::reset();
+        InertiaFactory::reset();
+        InertiaVersionManager::reset();
+    }
+
     protected function tearDown(): void
     {
         InertiaAdapter::reset();

@@ -32,14 +32,17 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 interface ProxyResolvingDestinationGuardInterface extends DestinationGuardInterface
 {
     /**
-     * The addresses of the proxy host. The proxy itself may be private: no
-     * public-address check is made here.
+     * The addresses of the proxy host, a name or an IP literal: the client
+     * calls it for both, a literal before any connection. The proxy itself may
+     * be private, so no public-address check is made here; a guard refuses the
+     * addresses no proxy can sit at (the default refuses link-local, cloud
+     * metadata, multicast and unspecified addresses).
      *
      * @param string $host the proxy host, without IPv6 brackets
      *
      * @return list<string>
      *
-     * @throws TransportExceptionInterface when the host does not resolve
+     * @throws TransportExceptionInterface when the host does not resolve or its address is refused
      */
     public function resolveProxy(string $host): array;
 }

@@ -1017,8 +1017,8 @@ StandaloneApp::create(
 | `debug` | required | A call without it is an `ArgumentCountError`. |
 | `authenticator` | required | An `AuthenticatorInterface` instance; the class-string of a concrete one (`SessionAuthenticator::class`), registered as a private, autowired service with the composition's session and CSRF token storage; or `NoAuthenticator::None`. Any other string fails. |
 | `accessDefault` | required | `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`; any other pair fails. |
-| `environment` | `dev` with debug, else `prod` | `dev`, `test`, `prod` or an alias; an unknown value fails. |
-| `cookie` | `new SessionCookieOptions()` | Session cookie name, lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
+| `environment` | `dev` with debug, else `prod` | `dev`, `test`, `prod` or an alias; an unknown value fails, and so does a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment. |
+| `cookie` | `new SessionCookieOptions()` | Session cookie name (null, the default, is `<application id>_session`), lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
 | `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
 | `trustedProxies`, `trustedHeaders` | none, Symfony's header set | IPs, CIDR ranges or `PRIVATE_SUBNETS`; `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` and `::/0` fail. |
 | `trustedHosts` | none | Host regexes; required when `debug` is false. |
@@ -1248,7 +1248,7 @@ form.
 
 - `CorsListener`: `GLOBAL_POLICY_ID` and an optional fifth argument
   `?Cors $global = null`.
-- `CacheBindings::defaultPool(?string $cacheDirectory, string $environment = 'prod', string $namespace = self::DEFAULT_NAMESPACE)`.
+- `CacheBindings::defaultPool(?string $cacheDirectory, string $environment, string $namespace)`.
 - `DefaultExceptionRenderer::__construct(?bool $debug = null, ?ValidationErrorSerializer $serializer = null, ?ViolationKeyMap $keyMap = null)`.
 - `AbstractFacade::slotOf()`, `ContainerFactory::build(..., ?string $facadeBase = null)`
   and `FrameworkDefaults::register(ContainerBuilder $container, array $facadeClasses = [], bool $defaultSlot = true)`.
@@ -1571,11 +1571,29 @@ and every redirect hop, pins the address it checked, and refuses a connection
 to another address: loopback, private, link-local and metadata addresses are
 refused, as literals, in IPv6-mapped, decimal or octal forms, or by name. The
 one opt-out is `allowPrivateNetwork: true` on that call. A host client uses the
-host's own protection through `DestinationGuardInterface`. Tests:
+host's own protection through `DestinationGuardInterface`. A redirect hop from
+HTTPS to HTTP is refused with a `TransportException`, even to the same host,
+and there is no option to allow it: a client that needs HTTP calls the HTTP URL
+itself. A host written with percent-encoding is checked, pinned and connected
+to in its decoded form. With a proxy the checked address is still pinned, and a
+numeric proxy host that is not a canonical IP literal is refused. A proxy given
+as an IP literal passes the guard's proxy policy before any request; the default
+refuses a proxy at a link-local, metadata, multicast or unspecified address, and
+accepts a private or loopback one.
+
+On a redirect to another origin (another scheme, host or port, whatever the
+status), `Authorization` and `Cookie` are dropped, as in Symfony; every other
+header follows to the new destination, as in Symfony and the Fetch standard,
+and a 307 or 308 sends the body again. A secret carried in another header, such
+as `X-Api-Key` or an HMAC signature header, therefore reaches the destination
+the server redirects to. A caller that must not send it there passes
+`max_redirects: 0` and follows the redirect itself, after checking the
+`Location`. Tests:
 `tests/Http/Client/HttpClientSsrfTest` (over real HTTP),
 `tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest`,
 `tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest`,
-`tests/Http/Client/GuardedHttpClientProxyTest` and the kit
+`tests/Http/Client/GuardedHttpClientProxyTest`,
+`tests/Http/Client/GuardedHttpClientHopRulesTest` and the kit
 `tests/Conformance/HttpClientDecoratorDefaultsTest` (FW-023, "HTTP client").
 
 **#15. The resolver, the middleware and the action do not run before login and

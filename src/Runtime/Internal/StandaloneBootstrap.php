@@ -37,6 +37,7 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
 use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
+use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
@@ -200,13 +201,14 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     }
 
     /**
-     * The namespace of the application cache, seeded by the project directory
-     * and the environment, as Symfony seeds `cache.prefix.seed` with the
-     * project directory: two applications on one machine never share entries.
+     * The namespace of an application cache pool: the application id, then a
+     * hash seeded by the project directory and the environment, as Symfony
+     * seeds `cache.prefix.seed` with the project directory: two applications
+     * on one machine never share entries, and the id names the owner.
      */
-    public static function cacheNamespace(string $projectDir, string $environment, string $pool): string
+    public static function cacheNamespace(string $applicationId, string $projectDir, string $environment, string $pool): string
     {
-        return substr(ContainerBuilder::hash($projectDir . '|' . $environment . '|' . $pool), 0, 10);
+        return $applicationId . '-' . substr(ContainerBuilder::hash($projectDir . '|' . $environment . '|' . $pool), 0, 10);
     }
 
     /**
@@ -225,6 +227,16 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         return implode('/', [$projectDir, self::VAR_DIRECTORY, 'storage']);
     }
 
+    /**
+     * The application id the composition set (FW-015, Component state).
+     */
+    private function applicationId(): string
+    {
+        $id = $this->parameters[ComponentIdentity::PARAMETER] ?? null;
+
+        return \is_string($id) && '' !== $id ? $id : throw new LogicException('The standalone composition sets no application id.');
+    }
+
     private function cacheDir(): string
     {
         return self::cacheDirectory($this->projectDir, $this->environment);
@@ -233,13 +245,13 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     private function registerCache(ContainerBuilder $builder): void
     {
         if (!$builder->has(CacheBindings::SERVICE_ID)) {
-            $builder->setDefinition(CacheBindings::SERVICE_ID, CacheBindings::defaultPool($this->cacheDir(), $this->environment, self::cacheNamespace($this->projectDir, $this->environment, 'app')));
+            $builder->setDefinition(CacheBindings::SERVICE_ID, CacheBindings::defaultPool($this->cacheDir(), $this->environment, self::cacheNamespace($this->applicationId(), $this->projectDir, $this->environment, 'app')));
         }
 
         // The limiter counts across requests and workers in every environment,
         // tests included: a per-process pool would forget the count.
         $builder->register(self::RATE_LIMITER_POOL_ID, FilesystemAdapter::class)
-            ->setArguments([self::cacheNamespace($this->projectDir, $this->environment, 'rate_limiter'), 0, $this->cacheDir() . '/pools/rate_limiter']);
+            ->setArguments([self::cacheNamespace($this->applicationId(), $this->projectDir, $this->environment, 'rate_limiter'), 0, $this->cacheDir() . '/pools/rate_limiter']);
         $builder->register(self::RATE_LIMITER_PRUNE_COMMAND_ID, RateLimiterPruneCommand::class)
             ->setArguments([new Reference(self::RATE_LIMITER_POOL_ID)])
             ->addTag('console.command', ['command' => RateLimiterPruneCommand::NAME]);

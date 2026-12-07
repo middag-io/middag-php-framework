@@ -59,12 +59,15 @@ use Middag\Framework\Http\Session\SessionCacheControlListener;
 use Middag\Framework\Http\Session\SessionStorageFactory;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
+use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Kernel\Container\RouteMiddlewareLocatorPass;
+use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
@@ -674,7 +677,15 @@ final readonly class HttpKernelFactory
     {
         $optional = static fn (string $id): Reference => new Reference($id, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
 
-        $container->register(self::ACCESS_READER_ID, AccessRequirementReader::class);
+        // The default CSRF token id is the component's (FW-015, Component state).
+        $container->register(self::ACCESS_READER_ID, AccessRequirementReader::class)
+            ->setArguments([
+                // Registered by the adapter's configure(), before this point; the standalone binds none.
+                '$component' => $container->has(HostComponentContextInterface::class) ? $optional(HostComponentContextInterface::class) : null,
+                '$applicationId' => $container->hasParameter(ComponentIdentity::PARAMETER) ? '%' . ComponentIdentity::PARAMETER . '%' : null,
+                // A composition with no identity says so once, through PHP's error log.
+                '$logger' => $container->has(HostComponentContextInterface::class) || $container->hasParameter(ComponentIdentity::PARAMETER) ? null : new Definition(ErrorLogFallbackLogger::class),
+            ]);
         $container->register(self::ACCESS_GATE_ID, AccessGate::class)
             ->setArguments([
                 '$authenticator' => $optional(AuthenticatorInterface::class),

@@ -50,6 +50,7 @@ A runnable hello world: three files, one command. CI runs exactly these blocks (
 <!-- readme-hello-world: composer.json -->
 ```json
 {
+    "name": "acme/hello",
     "require": {
         "middag-io/framework": "^2.0@RC"
     },

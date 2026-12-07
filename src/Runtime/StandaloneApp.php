@@ -23,6 +23,7 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
+use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
@@ -103,7 +104,7 @@ final class StandaloneApp
      * @param bool                                                                        $debug            required, as for Symfony's kernel
      * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator    an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
      * @param AccessDefault                                                               $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
-     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise
+     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
      * @param list<string>                                                                $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
      * @param int                                                                         $trustedHeaders   a `Request::HEADER_*` bit set
      * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
@@ -149,11 +150,14 @@ final class StandaloneApp
         $authenticatorClass = self::authenticatorClass($authenticator);
         $authenticated = null !== $authenticatorClass;
         $resolved = self::environment($environment, $debug);
+        self::checkEnvironment($resolved);
 
         self::checkAccess($authenticated, $accessDefault);
         self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
         self::checkCookie($debug, $cookie);
         self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
+        $applicationId = self::applicationId($projectDir);
+        $cookie = self::cookie($cookie, $applicationId);
 
         $moduleLoader = new ModuleLoader($modules);
         $moduleLoader->load();
@@ -174,6 +178,7 @@ final class StandaloneApp
             CsrfServices::COOKIE_SECURE_PARAMETER => $cookie->secure,
             // A literal % in the path is escaped, so the container reads it as written.
             StandaloneBootstrap::STORAGE_DIRECTORY_PARAMETER => str_replace('%', '%%', $storageDirectory),
+            ComponentIdentity::PARAMETER => $applicationId,
         ];
 
         $bootstrap = new StandaloneBootstrap(
@@ -333,6 +338,40 @@ final class StandaloneApp
     }
 
     /**
+     * The application id: the `name` of the project's `composer.json`,
+     * normalized by {@see ComponentIdentity::normalize()} (FW-015, Component
+     * state). It names the session cookie, the cache pools and the default
+     * CSRF token id.
+     *
+     * @throws InvalidArgumentException when the file or its `name` is missing, or the name leaves no id
+     */
+    private static function applicationId(string $projectDir): string
+    {
+        $file = $projectDir . '/composer.json';
+        $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $name = \is_array($data) ? ($data['name'] ?? null) : null;
+
+        if (!\is_string($name) || '' === trim($name)) {
+            throw new InvalidArgumentException(sprintf('The "composer.json" of the "projectDir" option "%s" has no "name": the application id comes from it.', $projectDir));
+        }
+
+        return ComponentIdentity::normalize($name);
+    }
+
+    /**
+     * The cookie options with the name derived from the application id when
+     * none was given.
+     */
+    private static function cookie(SessionCookieOptions $cookie, string $applicationId): SessionCookieOptions
+    {
+        if (null !== $cookie->name) {
+            return $cookie;
+        }
+
+        return new SessionCookieOptions($applicationId . '_session', $cookie->lifetime, $cookie->path, $cookie->domain, $cookie->secure, $cookie->sameSite);
+    }
+
+    /**
      * The root of the default filesystem: an absolute path. It need not exist
      * yet; the filesystem creates it on the first write.
      */
@@ -343,6 +382,36 @@ final class StandaloneApp
         }
 
         return rtrim($storageDirectory, '/\\') ?: '/';
+    }
+
+    /**
+     * Refuses a process whose environment signal names another environment
+     * than the composition: the `PHPUNIT_TEST` constant, or `MIDDAG_ENV` or
+     * `APP_ENV` from the process environment, `$_SERVER` or `$_ENV` (where a
+     * dotenv loader writes them). The composition's environment decides the
+     * container, the discovery and the test-services locator, so the two may
+     * never disagree. Nothing is written: the host hint is reported once every
+     * option passed.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function checkEnvironment(string $resolved): void
+    {
+        $signals = \defined('PHPUNIT_TEST') && PHPUNIT_TEST ? ['PHPUNIT_TEST' => Environment::ENV_TEST] : [];
+
+        foreach (['MIDDAG_ENV', 'APP_ENV'] as $name) {
+            foreach ([getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null] as $value) {
+                if (\is_string($value) && '' !== $value) {
+                    $signals[$name . '=' . $value] = DiscoveryConditions::normalize($value) ?? Environment::ENV_PROD;
+                }
+            }
+        }
+
+        foreach ($signals as $signal => $environment) {
+            if ($environment !== $resolved) {
+                throw new InvalidArgumentException(sprintf('The composition environment is "%s", but %s says "%s": make them agree, or unset the variable.', $resolved, $signal, $environment));
+            }
+        }
     }
 
     private static function environment(?string $environment, bool $debug): string
@@ -540,7 +609,7 @@ final class StandaloneApp
             return;
         }
 
-        ini_set('session.name', $cookie->name);
+        ini_set('session.name', (string) $cookie->name);
         ini_set('session.cookie_lifetime', (string) $cookie->lifetime);
         ini_set('session.cookie_path', $cookie->path);
         ini_set('session.cookie_domain', $cookie->domain ?? '');

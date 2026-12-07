@@ -228,9 +228,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # The lock maps each imported namespace to its package, so allowed-imports
+      # can refuse a source import of a package outside the direct require.
+      - name: Resolve the lock without installing
+        run: composer update --no-install --no-scripts --no-plugins --no-interaction --no-progress
+
       - name: Check the open-source purity
         uses: middag-io/actions/php-oss-purity-check@php-oss-purity-check-v1
         with:
+          allowed-imports: |
+            dragonmantank/cron-expression
+            egulias/email-validator
+            middag-io/ui
+            monolog/monolog
+            nyholm/psr7
+            phpdocumentor/reflection-docblock
+            psr/*
+            symfony/*
           allowed-packages: |
             dragonmantank/cron-expression
             doctrine/deprecations

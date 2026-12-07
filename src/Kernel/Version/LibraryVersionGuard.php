@@ -109,12 +109,13 @@ final class LibraryVersionGuard
     }
 
     /**
-     * Compares the plugin's set with the sets of the other plugins.
+     * Compares the Composer set of the component with the sets of the other components on the site.
      *
      * An empty list means the comparison ran and found no difference. When the
      * guard cannot compare at all, the list holds one unverifiable result.
      *
-     * @param string $vendorDir the plugin's own vendor directory, a literal path of the plugin
+     * @param string $component the name of the component, as the notice shows it
+     * @param string $vendorDir the component's own vendor directory, a literal path of the component
      *
      * @return list<LibraryVersionMismatch>
      */
