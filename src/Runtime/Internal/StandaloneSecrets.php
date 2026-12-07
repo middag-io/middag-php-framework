@@ -28,8 +28,8 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 /**
  * The options of the standalone composition that must never be written into
  * the dumped container: the database URL, the mailer DSN and the Messenger
- * transport DSNs (a `%env()%` DSN aside, which the dump holds only as its
- * placeholder). The composition
+ * transport DSNs (a DSN that references the container aside, `%env()%` or
+ * `%parameter%`, which the dump holds as that reference). The composition
  * sets this object as the synthetic service `middag.standalone.options` on
  * every boot, and the definitions that need a value are built by its factory
  * methods.
@@ -55,12 +55,16 @@ final readonly class StandaloneSecrets
      * DSN given on this boot, so the dumped definition holds no DSN. A `%%` is
      * read as `%`, as the container reads it in a definition argument.
      *
-     * @param TransportFactoryInterface<MessengerTransportInterface> $factory
+     * The serializer stays the third argument, where it is in the definition
+     * of `messenger.transport_factory::createTransport()`: the compile checks
+     * of FW-008 read it there.
+     *
      * @param array<string, mixed>                                   $options
+     * @param TransportFactoryInterface<MessengerTransportInterface> $factory
      *
      * @throws LogicException when no DSN was given for the transport
      */
-    public function messengerTransport(TransportFactoryInterface $factory, string $name, array $options, SerializerInterface $serializer): MessengerTransportInterface
+    public function messengerTransport(string $name, array $options, SerializerInterface $serializer, TransportFactoryInterface $factory): MessengerTransportInterface
     {
         if (!isset($this->transportDsns[$name])) {
             throw new LogicException(\sprintf('The standalone composition has no DSN for the transport "%s".', $name));

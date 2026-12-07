@@ -431,20 +431,49 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // holds no DSN. A DSN that references an environment variable or a
         // container parameter (`%env(MESSENGER_DSN)%`, `%queue_dsn%`) stays a
         // definition argument, resolved by the container as before: the dump
-        // holds the reference, not its value.
+        // holds the reference, not its value. The serializer stays the third
+        // argument, where MessageRoutingPass reads it (FW-008).
         foreach ($transports as $name => $transport) {
             $definition = $builder->getDefinition('messenger.transport.' . $name);
             $factory = $definition->getFactory();
 
-            if (1 === preg_match('/%env\(|%[A-Za-z_][\w.]*%/', $transport->dsn) || !\is_array($factory) || !$factory[0] instanceof Reference || 'messenger.transport_factory' !== (string) $factory[0]) {
+            if ($this->referencesTheContainer($name, $transport->dsn) || !\is_array($factory) || !$factory[0] instanceof Reference || 'messenger.transport_factory' !== (string) $factory[0]) {
                 continue;
             }
 
             [, $options, $serializer] = $definition->getArguments();
             $definition
                 ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'messengerTransport'])
-                ->setArguments([$factory[0], $name, $options, $serializer]);
+                ->setArguments([$name, $options, $serializer, $factory[0]]);
         }
+    }
+
+    /**
+     * Whether the DSN names an environment variable or a container parameter,
+     * read with the container's grammar: `%%` is a literal percent sign, and
+     * `%name%` or `%env(NAME)%` a reference. A DSN with a reference is the
+     * reference alone, or a literal scheme followed by one reference
+     * (`redis://%env(REDIS)%`); any other literal text beside a reference,
+     * such as a user and password, would be written into the dump, so it is
+     * refused.
+     *
+     * @throws LogicException when a reference stands beside other literal text
+     */
+    private function referencesTheContainer(string $name, string $dsn): bool
+    {
+        if (1 !== preg_match('/%[^%\s]+%/', str_replace('%%', '', $dsn))) {
+            return false;
+        }
+
+        if (1 !== preg_match('/^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/)?%[^%\s]+%$/', $dsn)) {
+            throw new LogicException(\sprintf(
+                'The DSN of the transport "%s" (%s) puts literal text beside an environment variable or a parameter, and the dumped container would hold it. Give the whole DSN as one reference (`%%env(NAME)%%`), or a literal scheme followed by one reference (`redis://%%env(NAME)%%`).',
+                $name,
+                1 === preg_match('/^([A-Za-z][A-Za-z0-9+.-]*):/', $dsn, $scheme) ? 'scheme "' . $scheme[1] . '"' : 'no scheme',
+            ));
+        }
+
+        return true;
     }
 
     private function registerConsole(ContainerBuilder $builder): void

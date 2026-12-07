@@ -14,6 +14,8 @@ namespace Middag\Framework\Tests\Runtime;
 
 use FilesystemIterator;
 use LogicException;
+use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Http\Security\AccessDefault;
@@ -25,7 +27,11 @@ use Middag\Framework\Runtime\Internal\StandaloneSecrets;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Bus\Fixture\PlainRoutedMessage;
+use Middag\Framework\Tests\Bus\Fixture\ScheduledTaskFixture;
+use Middag\Framework\Tests\Runtime\Fixture\Guarantees\TamperingModule;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -33,6 +39,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
 use stdClass;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
@@ -68,6 +75,7 @@ final class StandaloneTransportDsnDumpTest extends TestCase
     {
         unset($_ENV[self::ENV], $_SERVER[self::ENV]);
         putenv(self::ENV);
+        TamperingModule::$tamper = null;
         (new Filesystem())->remove(self::APP . '/var');
         Environment::reset();
         $this->releaseSlots();
@@ -133,14 +141,14 @@ final class StandaloneTransportDsnDumpTest extends TestCase
         };
         $secrets = new StandaloneSecrets(null, 'null://null', ['async' => 'redis://queue:p%%40ss@redis.example.test:6379/messages']);
 
-        $secrets->messengerTransport($factory, 'async', ['transport_name' => 'async'], new PhpSerializer());
+        $secrets->messengerTransport('async', ['transport_name' => 'async'], new PhpSerializer(), $factory);
 
         self::assertSame('redis://queue:p%40ss@redis.example.test:6379/messages', $factory->dsn);
         self::assertSame(['transport_name' => 'async'], $factory->options);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('no DSN for the transport "other"');
-        $secrets->messengerTransport($factory, 'other', [], new PhpSerializer());
+        $secrets->messengerTransport('other', [], new PhpSerializer(), $factory);
     }
 
     #[Test]
@@ -157,10 +165,109 @@ final class StandaloneTransportDsnDumpTest extends TestCase
         $this->assertDumpHolds(self::ENV);
     }
 
+    #[Test]
+    public function aPercentEncodedCharacterEscapedAsInTheContainerIsNotTakenForAReference(): void
+    {
+        // "senhaça", percent-encoded and escaped: `%%C3%%A7` is no `%name%`.
+        $app = $this->create(['async' => 'in-memory://queue:senha%%C3%%A7a-4f2@queue.example.test', 'failed' => 'in-memory://']);
+
+        $this->assertRoundTrip($app, 'async');
+        $this->assertDumpHoldsNone(['senha', 'C3%A7', 'C3%%A7', 'a-4f2']);
+    }
+
+    #[Test]
+    public function aParameterDsnStaysAReferenceThatTheContainerResolves(): void
+    {
+        // A parameter name with a hyphen, as the container's grammar allows.
+        TamperingModule::$tamper = static function (ContainerBuilder $container): void {
+            $container->setParameter('queue-dsn', 'in-memory://queue:param-secret-1a3@param.example.test');
+        };
+
+        $app = $this->create(['async' => '%queue-dsn%', 'failed' => 'in-memory://'], [TamperingModule::class]);
+
+        $this->assertRoundTrip($app, 'async');
+        $this->assertDumpHolds('queue-dsn');
+    }
+
+    #[Test]
+    public function aLiteralSchemeFollowedByOneReferenceIsAccepted(): void
+    {
+        $_ENV[self::ENV] = $_SERVER[self::ENV] = 'queue:scheme-secret-8d5@scheme.example.test';
+
+        $app = $this->create(['async' => 'in-memory://%env(' . self::ENV . ')%', 'failed' => 'in-memory://']);
+
+        $this->assertRoundTrip($app, 'async');
+        $this->assertDumpHoldsNone(['scheme-secret-8d5']);
+    }
+
+    #[Test]
+    #[DataProvider('mixedDsns')]
+    public function aReferenceBesideOtherLiteralTextIsRefusedNamingOnlyTheScheme(string $dsn): void
+    {
+        try {
+            $this->create(['async' => $dsn, 'failed' => 'in-memory://']);
+            self::fail('a DSN with literal text beside a reference is refused');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('The DSN of the transport "async"', $logicException->getMessage());
+            self::assertStringNotContainsString('mixed-secret-6e1', $logicException->getMessage());
+            self::assertStringNotContainsString(self::ENV, $logicException->getMessage());
+        }
+
+        self::assertDirectoryDoesNotExist(self::APP . '/var/cache/test/container', 'nothing was dumped');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function mixedDsns(): iterable
+    {
+        yield 'a literal user and password before an environment host' => ['redis://u:mixed-secret-6e1@%env(' . self::ENV . ')%'];
+
+        yield 'a literal host after an environment user' => ['redis://%env(' . self::ENV . ')%@mixed-secret-6e1.example.test'];
+
+        yield 'two references' => ['redis://%env(' . self::ENV . ')%:%env(' . self::ENV . ')%'];
+
+        yield 'a literal query after a parameter' => ['%queue_dsn%?mixed-secret-6e1=1'];
+    }
+
+    #[Test]
+    public function aMessageThatIsNotACommandRoutedToALiteralDsnTransportFailsTheCompile(): void
+    {
+        // FW-008 reads the serializer of the transport definition: the
+        // rewritten definition keeps it where the check reads it.
+        TamperingModule::$tamper = static function (ContainerBuilder $container): void {
+            // The tags `#[AsMessage('async')]` gives the class (FW-008).
+            $container->register('test.plain_routed_message', PlainRoutedMessage::class)
+                ->addTag('container.excluded', ['source' => "because it's a messenger message"])
+                ->addTag(MessengerAutoconfiguration::MESSAGE_TAG, ['transports' => ['async']]);
+        };
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The message "' . PlainRoutedMessage::class . '" is routed to the transport "async", whose serializer is ' . CommandSerializer::class);
+
+        $this->create(['async' => 'in-memory://queue:async-secret-7d1@queue.example.test', 'failed' => 'in-memory://'], [TamperingModule::class]);
+    }
+
+    #[Test]
+    public function aSchedulerTaskNamingALiteralDsnTransportFailsTheCompile(): void
+    {
+        TamperingModule::$tamper = static function (ContainerBuilder $container): void {
+            // The tag `#[AsCronTask('0 3 * * *', transports: 'async')]` gives a service.
+            $container->register('test.scheduled_task', ScheduledTaskFixture::class)
+                ->addTag('scheduler.task', ['trigger' => 'cron', 'expression' => '0 3 * * *', 'schedule' => 'default', 'transports' => 'async']);
+        };
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('names the transport "async", whose serializer is ' . CommandSerializer::class);
+
+        $this->create(['async' => 'in-memory://queue:async-secret-7d1@queue.example.test', 'failed' => 'in-memory://'], [TamperingModule::class]);
+    }
+
     /**
      * @param array<string, string|TransportOptions> $transports
+     * @param list<class-string>                     $modules
      */
-    private function create(array $transports): StandaloneApp
+    private function create(array $transports, array $modules = []): StandaloneApp
     {
         $this->releaseSlots();
 
@@ -170,6 +277,7 @@ final class StandaloneTransportDsnDumpTest extends TestCase
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
             environment: 'test',
+            modules: $modules,
             transports: $transports,
             failureTransport: 'failed',
         );
@@ -210,12 +318,12 @@ final class StandaloneTransportDsnDumpTest extends TestCase
     }
 
     /**
-     * @return array<string, string> path => contents of every file of the dump
+     * @return array<string, string> path => contents of every file the application wrote under var/
      */
     private function dumpedFiles(): array
     {
-        $root = self::APP . '/var/cache/test/container';
-        self::assertDirectoryExists($root, 'the container was dumped');
+        self::assertDirectoryExists(self::APP . '/var/cache/test/container', 'the container was dumped');
+        $root = self::APP . '/var';
         $files = [];
 
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
