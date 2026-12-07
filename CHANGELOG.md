@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.0-rc.17](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.16...v2.0.0-rc.17) (2026-12-07)
+
+
+### Features
+
+* add conformance kits for the failed-module registry and the loader failure policy ([7d61739](https://github.com/middag-io/middag-php-framework/commit/7d617392616348d56d3e283873f7502e94beb4f8))
+
+
+### Bug Fixes
+
+* let a host that keeps the session per entry fulfil the CSRF verifier kit ([4122bc2](https://github.com/middag-io/middag-php-framework/commit/4122bc221dbe42ba44809a5b2cfe36d6a09d7a45))
+
 ## [2.0.0-rc.16](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.15...v2.0.0-rc.16) (2026-12-07)
 
 
