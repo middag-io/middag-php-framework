@@ -32,7 +32,7 @@ final class RedactionProcessorTest extends TestCase
         $redactor = new DefaultSecretRedactor();
 
         $clean = $redactor->redact([
-            'user' => 'paulo',
+            'user' => 'jdoe',
             'password' => 'hunter2',
             'API_KEY' => 'abc',
             'payload' => [
@@ -41,7 +41,7 @@ final class RedactionProcessorTest extends TestCase
             ],
         ]);
 
-        self::assertSame('paulo', $clean['user']);
+        self::assertSame('jdoe', $clean['user']);
         self::assertSame(DefaultSecretRedactor::REDACTED, $clean['password']);
         self::assertSame(DefaultSecretRedactor::REDACTED, $clean['API_KEY']);
         self::assertSame(DefaultSecretRedactor::REDACTED, $clean['payload']['authorizationHeader']);
@@ -77,13 +77,13 @@ final class RedactionProcessorTest extends TestCase
             'core/system',
             Level::Info,
             'login attempt',
-            ['user' => 'paulo', 'password' => 'hunter2'],
+            ['user' => 'jdoe', 'password' => 'hunter2'],
             ['origin' => 'cli'],
         );
 
         $out = $processor($record);
 
-        self::assertSame('paulo', $out->context['user']);
+        self::assertSame('jdoe', $out->context['user']);
         self::assertSame(DefaultSecretRedactor::REDACTED, $out->context['password']);
         self::assertSame('login attempt', $out->message);
         self::assertSame(['origin' => 'cli'], $out->extra);
