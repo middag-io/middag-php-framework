@@ -22,9 +22,10 @@ use Throwable;
  * (FW-021): {@see self::isRequestValid()} is written once, here.
  *
  * 1. A safe request ({@see SafeRequest}) is valid.
- * 2. Without a cookie session of the host and without HTTP Basic credentials,
- *    the stateless hook (below): `true` accepts, `false` refuses, `null` goes
- *    on. With HTTP Basic the hook runs after the origin check instead.
+ * 2. Without a cookie session of the host and without an ambient credential
+ *    (HTTP Basic or another server-side scheme), the stateless hook (below):
+ *    `true` accepts, `false` refuses, `null` goes on. With one, the hook runs
+ *    after the origin check instead.
  * 3. The same-origin check ({@see RequestOriginChecker}): `false` is a refusal.
  * 4. {@see self::candidates()} lists the values the client sent. The request is
  *    valid when any candidate validates, so the `X-XSRF-TOKEN` that an axios
@@ -47,9 +48,10 @@ use Throwable;
  * private, so a host cannot widen it. As with a stateless firewall in Symfony,
  * a request the hook accepts skips the origin check: its credential is not
  * ambient, so a cross-origin page cannot make the browser send it. A request
- * with HTTP Basic credentials (the `Authorization` scheme, or `PHP_AUTH_USER`)
- * always passes the origin check first, whatever the hook answers, because the
- * browser keeps and sends those credentials by itself.
+ * with an ambient credential (an `Authorization` scheme other than `Bearer`,
+ * or `PHP_AUTH_USER`, `PHP_AUTH_DIGEST`, `AUTH_TYPE`, `REMOTE_USER` from the
+ * server) always passes the origin check first, whatever the hook answers,
+ * because the browser keeps and sends those credentials by itself.
  *
  * @api
  */
@@ -88,11 +90,11 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
         }
 
         $stateless = !$this->cookieSessionAuthenticated();
-        // HTTP Basic is a credential the browser keeps and sends by itself:
-        // with it, the origin check always runs before the hook.
-        $basic = $this->carriesBasicCredentials($request);
+        // HTTP Basic and the other server-side schemes are credentials the browser
+        // keeps and sends by itself: with one, the origin check runs before the hook.
+        $ambient = $this->carriesAmbientCredentials($request);
 
-        if ($stateless && !$basic && null !== ($answer = $this->statelessRequestIsValid($request, $tokenId))) {
+        if ($stateless && !$ambient && null !== ($answer = $this->statelessRequestIsValid($request, $tokenId))) {
             return $answer;
         }
 
@@ -100,7 +102,7 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
             return false;
         }
 
-        if ($stateless && $basic && null !== ($answer = $this->statelessRequestIsValid($request, $tokenId))) {
+        if ($stateless && $ambient && null !== ($answer = $this->statelessRequestIsValid($request, $tokenId))) {
             return $answer;
         }
 
@@ -122,7 +124,7 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
      *
      * Return `true` only for a credential the browser never attaches on its
      * own: an `Authorization: Bearer` header, or a token parameter such as the
-     * Moodle `wstoken`. Never for a cookie, and never for HTTP Basic, which the
+     * Moodle `wstoken`. Never for a cookie, and never for HTTP Basic or another server-side scheme, which the
      * browser keeps and sends again by itself.
      */
     protected function statelessRequestIsValid(Request $request, string $tokenId): ?bool
@@ -170,19 +172,27 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
     }
 
     /**
-     * Whether the request carries HTTP Basic credentials: an `Authorization`
-     * header with the `Basic` scheme (any case, surrounding spaces ignored), or
-     * the `PHP_AUTH_USER` the server filled in when it took the header away.
+     * Whether the request carries a credential the browser can attach on its
+     * own: an `Authorization` header with any scheme but `Bearer` (Basic,
+     * Digest, Negotiate, NTLM; any case, surrounding spaces ignored), or the
+     * `PHP_AUTH_USER`, `PHP_AUTH_DIGEST`, `AUTH_TYPE` or `REMOTE_USER` a server
+     * fills in, sometimes after taking the header away.
      */
-    private function carriesBasicCredentials(Request $request): bool
+    private function carriesAmbientCredentials(Request $request): bool
     {
         $authorization = $request->headers->get('Authorization');
 
-        if (\is_string($authorization) && 1 === preg_match('/^\s*basic(?:\s|$)/i', $authorization)) {
+        if (\is_string($authorization) && '' !== trim($authorization) && 1 !== preg_match('/^\s*bearer(?:\s|$)/i', $authorization)) {
             return true;
         }
 
-        return null !== $request->server->get('PHP_AUTH_USER');
+        foreach (['PHP_AUTH_USER', 'PHP_AUTH_DIGEST', 'AUTH_TYPE', 'REMOTE_USER'] as $name) {
+            if (null !== $request->server->get($name) && '' !== $request->server->get($name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -165,6 +165,7 @@ final class StandaloneApp
         // Step 1: process-wide state, set once and identically on every boot.
         self::applyTrustedNetwork($trustedProxies, $trustedHeaders, $trustedHosts);
         self::applySessionIni($cookie);
+        Environment::reportHostHint($resolved);
 
         $parameters = [
             StandaloneBootstrap::PREFIX . 'cookie' => $cookie->toArray(),
@@ -384,23 +385,32 @@ final class StandaloneApp
     }
 
     /**
-     * Refuses a process whose environment signal (`MIDDAG_ENV`, `APP_ENV` or
-     * the `PHPUNIT_TEST` constant, read by {@see Environment::getEnvironment()}
-     * before the host hint) names another environment than the composition.
-     * The composition's environment decides the container, the discovery and
-     * the test-services locator, so the two may never disagree.
+     * Refuses a process whose environment signal names another environment
+     * than the composition: the `PHPUNIT_TEST` constant, or `MIDDAG_ENV` or
+     * `APP_ENV` from the process environment, `$_SERVER` or `$_ENV` (where a
+     * dotenv loader writes them). The composition's environment decides the
+     * container, the discovery and the test-services locator, so the two may
+     * never disagree. Nothing is written: the host hint is reported once every
+     * option passed.
      *
      * @throws InvalidArgumentException
      */
     private static function checkEnvironment(string $resolved): void
     {
-        Environment::reportHostHint($resolved);
-        $process = Environment::getEnvironment();
+        $signals = \defined('PHPUNIT_TEST') && PHPUNIT_TEST ? ['PHPUNIT_TEST' => Environment::ENV_TEST] : [];
 
-        if ($process !== $resolved) {
-            Environment::reset();
+        foreach (['MIDDAG_ENV', 'APP_ENV'] as $name) {
+            foreach ([getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null] as $value) {
+                if (\is_string($value) && '' !== $value) {
+                    $signals[$name . '=' . $value] = DiscoveryConditions::normalize($value) ?? Environment::ENV_PROD;
+                }
+            }
+        }
 
-            throw new InvalidArgumentException(sprintf('The composition environment is "%s", but MIDDAG_ENV, APP_ENV or PHPUNIT_TEST says "%s": make them agree, or unset the variable.', $resolved, $process));
+        foreach ($signals as $signal => $environment) {
+            if ($environment !== $resolved) {
+                throw new InvalidArgumentException(sprintf('The composition environment is "%s", but %s says "%s": make them agree, or unset the variable.', $resolved, $signal, $environment));
+            }
         }
     }
 

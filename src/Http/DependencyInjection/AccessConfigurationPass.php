@@ -90,8 +90,7 @@ final class AccessConfigurationPass implements CompilerPassInterface
         $this->bindDerivedValues($container, $authenticator, $sessionBound);
         $this->bindHostSession($container);
 
-        // The compile check reads whether CSRF applies, never the token id.
-        $reader = new AccessRequirementReader(applicationId: 'access_configuration_check');
+        $reader = new AccessRequirementReader();
 
         foreach (array_keys($container->findTaggedServiceIds(self::CONTROLLER_TAG)) as $id) {
             $definition = $container->findDefinition($id);

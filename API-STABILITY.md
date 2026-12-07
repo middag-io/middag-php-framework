@@ -1575,9 +1575,11 @@ host's own protection through `DestinationGuardInterface`. A redirect hop from
 HTTPS to HTTP is refused with a `TransportException`, even to the same host,
 and there is no option to allow it: a client that needs HTTP calls the HTTP URL
 itself. A host written with percent-encoding is checked, pinned and connected
-to in its decoded form. A proxy given as an IP literal passes the guard's proxy
-policy before any request; the default refuses a proxy at a link-local, metadata,
-multicast or unspecified address, and accepts a private or loopback one.
+to in its decoded form. With a proxy the checked address is still pinned, and a
+numeric proxy host that is not a canonical IP literal is refused. A proxy given
+as an IP literal passes the guard's proxy policy before any request; the default
+refuses a proxy at a link-local, metadata, multicast or unspecified address, and
+accepts a private or loopback one.
 
 On a redirect to another origin (another scheme, host or port, whatever the
 status), `Authorization` and `Cookie` are dropped, as in Symfony; every other

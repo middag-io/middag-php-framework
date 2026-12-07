@@ -22,7 +22,6 @@ use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Http\Routing\ActionPath;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
-use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Psr\Log\LoggerInterface;
 use ReflectionAttribute;
 use ReflectionClass;
@@ -66,7 +65,7 @@ final readonly class AccessRequirementReader
     /**
      * @param null|HostComponentContextInterface $component     the host component, whose name is the default CSRF token id
      * @param null|string                        $applicationId the application id of the standalone composition, used without a host component
-     * @param null|LoggerInterface               $logger        warned once per process when neither is known and the default id is {@see Csrf::DEFAULT_ID}; the PHP error log by default
+     * @param null|LoggerInterface               $logger        warned once per process when neither is known and the default id is {@see Csrf::DEFAULT_ID}; the container wiring passes one, a reader built by hand (a compile check) passes none and warns nothing
      */
     public function __construct(
         ?HostComponentContextInterface $component = null,
@@ -76,8 +75,8 @@ final readonly class AccessRequirementReader
         $this->path = new ActionPath();
         $id = ComponentIdentity::resolve($component, $applicationId);
 
-        if (null === $id) {
-            ComponentIdentity::warnFallbackOnce($logger ?? new ErrorLogFallbackLogger(), Csrf::DEFAULT_ID);
+        if (null === $id && $logger instanceof LoggerInterface) {
+            ComponentIdentity::warnFallbackOnce($logger, Csrf::DEFAULT_ID);
         }
 
         $this->defaultCsrfId = $id ?? Csrf::DEFAULT_ID;

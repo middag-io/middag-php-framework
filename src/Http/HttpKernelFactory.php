@@ -67,6 +67,7 @@ use Middag\Framework\Kernel\Container\RouteMiddlewareLocatorPass;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
@@ -682,6 +683,8 @@ final readonly class HttpKernelFactory
                 // Registered by the adapter's configure(), before this point; the standalone binds none.
                 '$component' => $container->has(HostComponentContextInterface::class) ? $optional(HostComponentContextInterface::class) : null,
                 '$applicationId' => $container->hasParameter(ComponentIdentity::PARAMETER) ? '%' . ComponentIdentity::PARAMETER . '%' : null,
+                // A composition with no identity says so once, through PHP's error log.
+                '$logger' => $container->has(HostComponentContextInterface::class) || $container->hasParameter(ComponentIdentity::PARAMETER) ? null : new Definition(ErrorLogFallbackLogger::class),
             ]);
         $container->register(self::ACCESS_GATE_ID, AccessGate::class)
             ->setArguments([

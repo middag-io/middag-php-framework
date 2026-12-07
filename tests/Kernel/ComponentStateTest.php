@@ -167,6 +167,21 @@ final class ComponentStateTest extends TestCase
 
         self::assertInstanceOf(AccessRequirementReader::class, $reader);
         self::assertSame(Csrf::DEFAULT_ID, $reader->defaultCsrfTokenId());
+
+        // The composition reported it: the once-per-process warning is spent.
+        $logger = $this->logger();
+        ComponentIdentity::warnFallbackOnce($logger, Csrf::DEFAULT_ID);
+        self::assertSame([], $logger->records);
+    }
+
+    #[Test]
+    public function aReaderBuiltByHandWarnsNothing(): void
+    {
+        self::assertSame(Csrf::DEFAULT_ID, (new AccessRequirementReader())->defaultCsrfTokenId());
+
+        $logger = $this->logger();
+        ComponentIdentity::warnFallbackOnce($logger, Csrf::DEFAULT_ID);
+        self::assertCount(1, $logger->records, 'a hand-built reader spent the warning');
     }
 
     #[Test]

@@ -181,6 +181,18 @@ final class CsrfStatelessHookTest extends TestCase
         yield 'leading spaces' => [['Authorization' => '   bAsIc dXNlcjpwdw=='], []];
 
         yield 'PHP_AUTH_USER without the header' => [[], ['PHP_AUTH_USER' => 'user', 'PHP_AUTH_PW' => 'pw']];
+
+        yield 'Digest' => [['Authorization' => 'Digest username="u"'], []];
+
+        yield 'Negotiate' => [['Authorization' => 'Negotiate YIIB'], []];
+
+        yield 'NTLM' => [['Authorization' => 'NTLM TlRMTVNT'], []];
+
+        yield 'REMOTE_USER from the server' => [[], ['REMOTE_USER' => 'sso-user']];
+
+        yield 'AUTH_TYPE from the server' => [[], ['AUTH_TYPE' => 'Negotiate']];
+
+        yield 'PHP_AUTH_DIGEST from the server' => [[], ['PHP_AUTH_DIGEST' => 'username="u"']];
     }
 
     #[Test]

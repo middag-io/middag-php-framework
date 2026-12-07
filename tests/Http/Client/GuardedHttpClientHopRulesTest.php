@@ -215,13 +215,38 @@ final class GuardedHttpClientHopRulesTest extends TestCase
 
     #[Test]
     #[DataProvider('proxySchemes')]
-    public function theResolvePinFollowsWhereTheProxyResolves(string $proxy, bool $pinned): void
+    public function withAProxyTheCheckedAddressIsStillPinned(string $proxy, bool $localResolution): void
     {
+        // Whatever the proxy, the pin is set: unused when the proxy resolves, and it keeps
+        // the address when the transport connects directly (a no_proxy entry it reads differently).
         $client = new GuardedHttpClient($this->inner([], 302, '10.0.0.9'), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
 
         $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
 
-        self::assertSame($pinned ? ['public.example' => self::PUBLIC_IP] : [], $this->reached[0][1]['resolve'] ?? []);
+        self::assertSame(['public.example' => self::PUBLIC_IP], $this->reached[0][1]['resolve'] ?? [], $localResolution ? 'local resolution' : 'remote resolution');
+    }
+
+    #[Test]
+    #[DataProvider('proxySchemes')]
+    public function aGuardThatGivesNoAddressForAProxiedHostIsAcceptedOnlyWhenTheProxyResolves(string $proxy, bool $localResolution): void
+    {
+        $guard = new class implements DestinationGuardInterface {
+            public function pin(string $host, string $url): string
+            {
+                return '';
+            }
+
+            public function assertConnected(string $ip, string $url): void {}
+        };
+        $client = new GuardedHttpClient($this->inner([], 302, '10.0.0.9'), $guard);
+
+        if ($localResolution) {
+            $this->expectException(TransportExceptionInterface::class);
+        }
+
+        $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+
+        self::assertSame([], $this->reached[0][1]['resolve'] ?? []);
     }
 
     /**
@@ -240,6 +265,35 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         yield 'http resolves at the proxy' => ['http://10.0.0.9:3128', false];
 
         yield 'upper-case SOCKS5' => ['SOCKS5://10.0.0.9:1080', true];
+    }
+
+    #[Test]
+    #[DataProvider('ambiguousNumericProxies')]
+    public function anAmbiguousNumericProxyHostIsRefusedBeforeAnyRequest(string $proxy): void
+    {
+        $client = new GuardedHttpClient($this->inner([]), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+
+        $this->expectException(TransportExceptionInterface::class);
+
+        try {
+            $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+        } finally {
+            self::assertSame([], $this->reached);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function ambiguousNumericProxies(): iterable
+    {
+        yield 'decimal' => ['http://2852039166:3128'];
+
+        yield 'octal' => ['http://0251.0376.0251.0376:3128'];
+
+        yield 'hex' => ['http://0xa9fea9fe:3128'];
+
+        yield 'short' => ['http://169.254:3128'];
     }
 
     #[Test]

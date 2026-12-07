@@ -53,6 +53,7 @@ final class StandaloneEnvironmentTest extends TestCase
         foreach (['MIDDAG_ENV', 'APP_ENV'] as $name) {
             $this->saved[$name] = getenv($name);
             putenv($name);
+            unset($_SERVER[$name], $_ENV[$name]);
         }
 
         Environment::reset();
@@ -63,6 +64,7 @@ final class StandaloneEnvironmentTest extends TestCase
     {
         foreach ($this->saved as $name => $value) {
             putenv(false === $value ? $name : $name . '=' . $value);
+            unset($_SERVER[$name], $_ENV[$name]);
         }
 
         Environment::reset();
@@ -130,6 +132,34 @@ final class StandaloneEnvironmentTest extends TestCase
         yield 'dev without a variable' => [null, '', 'dev', true, 'dev'];
 
         yield 'no option without debug and no variable' => [null, '', null, false, 'prod'];
+    }
+
+    #[Test]
+    public function aValueADotenvLoaderWroteToServerOrEnvIsReadToo(): void
+    {
+        foreach (['_SERVER', '_ENV'] as $bag) {
+            $GLOBALS[$bag]['APP_ENV'] = 'dev';
+
+            try {
+                $this->create('prod', false);
+                self::fail('The ' . $bag . ' value was ignored.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertStringContainsString('APP_ENV=dev', $exception->getMessage());
+            } finally {
+                unset($GLOBALS[$bag]['APP_ENV']);
+            }
+        }
+    }
+
+    #[Test]
+    public function aCompositionThatFailsALaterCheckLeavesNoHint(): void
+    {
+        try {
+            StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::RequireLogin, environment: 'test');
+            self::fail('The disagreeing access default was accepted.');
+        } catch (InvalidArgumentException) {
+            self::assertSame(Environment::ENV_PROD, Environment::getEnvironment());
+        }
     }
 
     private function create(?string $environment, bool $debug): StandaloneApp

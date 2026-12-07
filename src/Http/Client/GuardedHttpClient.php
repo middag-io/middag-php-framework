@@ -58,10 +58,14 @@ use Symfony\Contracts\Service\ResetInterface;
  *
  * With a proxy active (the `proxy` option: factory default, `withOptions()` or
  * per request) the destination URL host is still checked by the guard on every
- * hop, so a private destination is refused whatever the proxy is. The `resolve`
- * pin does not apply when the proxy resolves the destination (HTTP,
- * `socks4a://`, `socks5h://`); it still applies to `socks4://` and `socks5://`,
- * where the client resolves. The connected address equal to the proxy's own is
+ * hop, so a private destination is refused whatever the proxy is. The address
+ * the guard returns is still pinned: the pin is unused when the proxy resolves
+ * the destination, and it holds when the transport connects directly (a
+ * `no_proxy` entry the transport reads differently) or resolves for a
+ * `socks4://` or `socks5://` proxy. A guard that returns no address for a
+ * proxied host is accepted only with a proxy that resolves the destination
+ * itself (HTTP, `socks4a://`, `socks5h://`). A numeric proxy host that is not
+ * a canonical IP literal (decimal, octal, hex, short forms) is refused. The connected address equal to the proxy's own is
  * accepted; any other connected address still goes through
  * {@see DestinationGuardInterface::assertConnected()}. The proxy's addresses
  * come from {@see ProxyResolvingDestinationGuardInterface::resolveProxy()},
@@ -272,13 +276,22 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $ip = $this->guard->pin($bare, $url);
         $proxyHost = $this->proxyHost($options, $bare);
 
+        if (null !== $proxyHost && 1 === preg_match('/^(?:0x[0-9a-f]*|\d+)(?:\.(?:0x[0-9a-f]*|\d+)){0,3}$/i', $proxyHost) && false === filter_var($proxyHost, \FILTER_VALIDATE_IP)) {
+            // A decimal, octal, hex or short numeric proxy host is an address the guard would read as a name.
+            throw new TransportException(\sprintf('The proxy host "%s" is an ambiguous numeric address and is refused.', $proxyHost));
+        }
+
         if (null !== $proxyHost && false !== filter_var($proxyHost, \FILTER_VALIDATE_IP) && $this->guard instanceof ProxyResolvingDestinationGuardInterface) {
             // A proxy given as an IP literal passes the guard's proxy policy before any connection.
             $this->guard->resolveProxy($proxyHost);
         }
 
-        if (null !== $proxyHost && !$this->resolvesLocally($options['proxy'])) {
-            // The proxy resolves the destination: the URL host was checked above, but there is nothing to pin.
+        if (null !== $proxyHost && false === filter_var($ip, \FILTER_VALIDATE_IP)) {
+            // The guard gave no address for a proxied destination: the proxy must resolve it.
+            if ($this->resolvesLocally($options['proxy'])) {
+                throw new TransportException(\sprintf('The destination guard returned "%s" for "%s", but the proxy leaves name resolution to the client, so the connection cannot be pinned.', $ip, $url));
+            }
+
             $options['resolve'] = [];
 
             return;
