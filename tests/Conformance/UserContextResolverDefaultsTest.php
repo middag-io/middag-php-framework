@@ -15,14 +15,19 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
-use Middag\Framework\Http\Auth\SessionUserContextResolver;
+use Middag\Framework\Runtime\Internal\StandaloneUserContextResolver;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
 
 /**
- * The user context kit run against the standalone default,
- * {@see SessionUserContextResolver}, over an in-memory session.
+ * The user context kit run against what the standalone composition binds for
+ * an authenticated application, {@see StandaloneUserContextResolver} over the
+ * session authenticator with the request stack, on an in-memory session. A
+ * user acts inside a request; system work is the same process with no request
+ * on the stack (a CLI command, a worker), the user still in the session.
  *
  * @internal
  */
@@ -33,25 +38,48 @@ final class UserContextResolverDefaultsTest extends UserContextResolverConforman
 
     private ?SessionAuthenticator $authenticator = null;
 
+    private RequestStack $requests;
+
+    protected function setUp(): void
+    {
+        $this->requests = new RequestStack();
+    }
+
     protected function createResolver(): UserContextResolverInterface
     {
-        return new SessionUserContextResolver($this->authenticator());
+        return new StandaloneUserContextResolver($this->requests, $this->authenticator(...));
     }
 
     protected function actAsAnonymous(): void
     {
+        $this->inRequest();
         $this->authenticator()->logout();
     }
 
     protected function actAsUser(int|string $id): void
     {
+        $this->inRequest();
         $this->authenticator()->login($id);
+    }
+
+    protected function actAsSystemWork(): void
+    {
+        while ($this->requests->pop() instanceof Request) {
+            // A CLI command or a worker: no request, the session keeps its user.
+        }
+    }
+
+    private function inRequest(): void
+    {
+        if (!$this->requests->getMainRequest() instanceof Request) {
+            $this->requests->push(Request::create('/'));
+        }
     }
 
     private function authenticator(): SessionAuthenticator
     {
         $this->session ??= StandaloneSession::session();
 
-        return $this->authenticator ??= StandaloneSession::authenticator($this->session);
+        return $this->authenticator ??= new SessionAuthenticator($this->session, StandaloneSession::storage($this->session), '/login', $this->requests);
     }
 }

@@ -519,7 +519,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 
 ## Consumer impact
 
-**All hosts (user context).** A message sent while a user acts now carries that user's id where it used to carry no stamp, so where the host applies the stamp it runs as the user who asked for it. The host reads `null` and no stamp as no user, never as the cron or administrator user.
+**All hosts (user context).** A message sent while a user acts now carries that user's id where it used to carry no stamp, so where the host applies the stamp it runs as the user who asked for it. The host reads `null` and no stamp as no user, never as the cron or administrator user. Code that asks `UserContextResolverInterface::getCurrentUserId()` outside the bus handles its two other answers: `null` for work no user asked for (a CLI command, a cron or scheduler run), even while the process holds an authenticated user, and an exception an adapter throws to refuse the work, which propagates. The user-context kit proves the `null` with `actAsSystemWork()` (FW-024).
 
 **middag-io/moodle**
 - Provides the host transport over `adhoc_task` as a Symfony `TransportInterface` and registers it as `messenger.transport.<name>`; `send()` maps `DelayStamp` to the next run time.

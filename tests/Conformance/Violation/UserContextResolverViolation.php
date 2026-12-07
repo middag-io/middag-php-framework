@@ -19,7 +19,9 @@ use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
- * A host resolver that casts the id to an integer, so a string id is lost.
+ * A host resolver that casts the id to an integer, so a string id is lost, and
+ * that answers the user the process holds for work no user asked for, as a
+ * resolver reading Moodle's cron user would.
  *
  * @internal
  */
@@ -30,7 +32,7 @@ final class UserContextResolverViolation extends UserContextResolverConformanceT
 
     public static function brokenClauses(): array
     {
-        return ['aLargeIdOrAStringIdComesBackWithItsType'];
+        return ['aLargeIdOrAStringIdComesBackWithItsType', 'systemWorkHasNoUserEvenWithAUserInTheProcess'];
     }
 
     protected function createResolver(): UserContextResolverInterface
@@ -57,6 +59,11 @@ final class UserContextResolverViolation extends UserContextResolverConformanceT
     protected function actAsUser(int|string $id): void
     {
         $this->authenticator()->login($id);
+    }
+
+    protected function actAsSystemWork(): void
+    {
+        // Nothing changes: the resolver keeps reading the session's user.
     }
 
     private function authenticator(): SessionAuthenticator
