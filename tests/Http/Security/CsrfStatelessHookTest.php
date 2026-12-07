@@ -193,6 +193,68 @@ final class CsrfStatelessHookTest extends TestCase
         yield 'AUTH_TYPE from the server' => [[], ['AUTH_TYPE' => 'Negotiate']];
 
         yield 'PHP_AUTH_DIGEST from the server' => [[], ['PHP_AUTH_DIGEST' => 'username="u"']];
+
+        yield 'REDIRECT_REMOTE_USER after a rewrite' => [[], ['REDIRECT_REMOTE_USER' => 'sso-user']];
+
+        yield 'REDIRECT_AUTH_TYPE after a rewrite' => [[], ['REDIRECT_AUTH_TYPE' => 'Basic']];
+
+        yield 'a verified client certificate' => [[], ['SSL_CLIENT_VERIFY' => 'SUCCESS']];
+
+        yield 'a verified client certificate after a rewrite' => [[], ['REDIRECT_SSL_CLIENT_VERIFY' => 'SUCCESS']];
+    }
+
+    #[Test]
+    #[DataProvider('globalBags')]
+    public function aCrossOriginRequestIsRefusedWhenTheCredentialIsOnlyInAGlobalBag(string $bag, string $name, string $value): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+        $GLOBALS[$bag][$name] = $value;
+
+        try {
+            self::assertFalse($verifier->isRequestValid($this->crossOrigin(), 'id'));
+            self::assertSame(0, $verifier->hookCalls);
+        } finally {
+            unset($GLOBALS[$bag][$name]);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function globalBags(): iterable
+    {
+        yield 'REMOTE_USER only in $_ENV' => ['_ENV', 'REMOTE_USER', 'sso-user'];
+
+        yield 'REDIRECT_REMOTE_USER only in $_SERVER' => ['_SERVER', 'REDIRECT_REMOTE_USER', 'sso-user'];
+
+        yield 'SSL_CLIENT_VERIFY only in $_ENV' => ['_ENV', 'SSL_CLIENT_VERIFY', 'SUCCESS'];
+    }
+
+    #[Test]
+    #[DataProvider('unverifiedCertificates')]
+    public function aClientCertificateThatWasNotVerifiedIsNoCredential(string $value): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(false));
+
+        $request = $this->crossOrigin();
+        $request->server->set('SSL_CLIENT_VERIFY', $value);
+
+        self::assertTrue($verifier->isRequestValid($request, 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unverifiedCertificates(): iterable
+    {
+        yield 'NONE' => ['NONE'];
+
+        yield 'FAILED' => ['FAILED:certificate has expired'];
+
+        yield 'GENEROUS' => ['GENEROUS'];
     }
 
     #[Test]

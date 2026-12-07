@@ -86,7 +86,7 @@ final class ComponentStateTest extends TestCase
     }
 
     #[Test]
-    public function twoNamesThatNormalizeAlikeShareTheIdBecauseTheHostKeepsSlugsUnique(): void
+    public function twoNamesThatNormalizeAlikeShareTheId(): void
     {
         self::assertSame(ComponentIdentity::normalize('Acme-Shop'), ComponentIdentity::normalize('acme_shop'));
     }
