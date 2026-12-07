@@ -10,7 +10,7 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Contract\Fixture;
+namespace Middag\Framework\Tests\Conformance\Fixture;
 
 use Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface;
 use Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface;
@@ -18,21 +18,22 @@ use Throwable;
 
 /**
  * A loader failure policy over a failed-module registry, as a host binds one:
- * a class belongs to the module named by the segment after `Modules\`; a
- * failure of a module in an isolated distribution is recorded and isolated,
- * any other failure is rethrown.
+ * a class belongs to the module named by the segment after `Modules\`, each
+ * module has a distribution, and a failure of a module in an isolated
+ * distribution is recorded and isolated; any other failure is rethrown.
  *
  * @internal
  */
 final readonly class SlugLoaderFailurePolicy implements LoaderFailurePolicyInterface
 {
     /**
-     * @param list<string> $isolatedDistributions
+     * @param array<string, string> $distributions module slug => distribution
+     * @param list<string>          $isolated      the distributions whose failures are isolated
      */
     public function __construct(
         private FailedModuleRegistryInterface $registry,
-        private array $isolatedDistributions,
-        private string $distribution,
+        private array $distributions,
+        private array $isolated,
     ) {}
 
     public function shouldSkipClass(string $class): bool
@@ -45,12 +46,13 @@ final readonly class SlugLoaderFailurePolicy implements LoaderFailurePolicyInter
     public function isolateOrThrow(string $artifact, string $class, Throwable $throwable): bool
     {
         $slug = $this->slugOf($class);
+        $distribution = null === $slug ? null : ($this->distributions[$slug] ?? null);
 
-        if (null === $slug || !\in_array($this->distribution, $this->isolatedDistributions, true)) {
+        if (null === $slug || null === $distribution || !\in_array($distribution, $this->isolated, true)) {
             throw $throwable;
         }
 
-        $this->registry->register($slug, $throwable, $this->distribution);
+        $this->registry->register($slug, $throwable, $distribution);
 
         return true;
     }

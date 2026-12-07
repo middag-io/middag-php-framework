@@ -10,7 +10,7 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Contract\Fixture;
+namespace Middag\Framework\Tests\Conformance\Fixture;
 
 use Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface;
 use Throwable;
