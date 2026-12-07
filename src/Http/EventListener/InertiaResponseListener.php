@@ -85,7 +85,10 @@ final class InertiaResponseListener
 
     private function locationResponse(Request $request, Response $original): Response
     {
-        $response = new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $request->getUri()]);
+        // The URL the browser is on, the same source as the page's `url`, so a
+        // request a host routed (an admin page, a plugin entry script) reloads
+        // the host's URL, not the route's path.
+        $response = new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $request->getSchemeAndHttpHost() . $request->getRequestUri()]);
 
         // Keep what the rest of the pipeline attached to the original answer:
         // a session cookie must not be lost to the full page visit.
