@@ -77,6 +77,8 @@ abstract class Relation
      * A new query for the related rows of this relation's parent, constrained
      * to that parent; a parent without its key gets a query that reads no row.
      * Each call answers a fresh query, so a clause added to one stays there.
+     * Or-conditions added by the caller must be grouped in a closure; an
+     * ungrouped orWhere() escapes the parent constraint, as in Eloquent.
      *
      * @return ModelQuery<Model>
      */

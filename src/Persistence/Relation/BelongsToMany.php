@@ -51,9 +51,9 @@ final class BelongsToMany extends Relation
             return $this->query->getModel()->newCollection();
         }
 
-        // A fresh clone each call: the relation's query stays unconstrained, so
-        // getResults() can run any number of times (Eloquent builds a new Relation
-        // per access).
+        // getQuery() constrains a fresh clone each call: the relation's own query
+        // stays unconstrained for eager loading, so getResults() can run any
+        // number of times (Eloquent builds a new Relation per access).
         return $this->getQuery()->get();
     }
 
