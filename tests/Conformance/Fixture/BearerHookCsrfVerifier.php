@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Fixture;
 
 use Middag\Framework\Http\Security\AbstractCsrfTokenVerifier;
+use Middag\Framework\Http\Session\HostSessionStorage;
 use Symfony\Component\HttpFoundation\Request;
 use WeakMap;
 
@@ -32,18 +33,21 @@ final class BearerHookCsrfVerifier extends AbstractCsrfTokenVerifier
     /** bearer token => user id */
     public const array TOKENS = ['good-bearer' => 'alice', 'mallory-bearer' => 'mallory'];
 
-    public readonly CookieHostSessionStorage $storage;
+    public readonly HostSessionStorage $storage;
 
     /** @var WeakMap<Request, true> the requests the host authenticated, as a host adopts the physical request */
     private WeakMap $adopted;
 
     private readonly string $token;
 
-    public function __construct()
+    /**
+     * @param null|HostSessionStorage $storage the host's storage; a cookie-reading one by default
+     */
+    public function __construct(?HostSessionStorage $storage = null)
     {
         $this->token = bin2hex(random_bytes(16));
         $this->adopted = new WeakMap();
-        $this->storage = new CookieHostSessionStorage(self::SESSION_COOKIE);
+        $this->storage = $storage ?? new CookieHostSessionStorage(self::SESSION_COOKIE);
         $this->useHostSession($this->storage);
     }
 

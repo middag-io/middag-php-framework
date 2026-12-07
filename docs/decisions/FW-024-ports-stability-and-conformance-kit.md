@@ -249,6 +249,7 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 | Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | coded |
 | CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | coded |
 | CSRF verifier kit, the stateless hook's contract: a request that rides the cookie session never opens the hook, and a stateless request with an ambient credential stays on the origin check (`aCookieSessionKeepsTheStatelessHookClosed`, `anAmbientCredentialKeepsAStatelessRequestOnTheOriginCheck`); a host with a hook returns a request from `statelessRequest()` and overrides `withCookieSession()` | `tests/Conformance/CsrfTokenVerifierStatelessHookTest` | coded |
+| CSRF verifier kit in the per-entry mode (`hostSessionIsPerEntry()`): the cookie opens no session on the stateless entry and does not change the verdict for another user's credential | `tests/Conformance/CsrfTokenVerifierPerEntryHookTest` | coded |
 | Access kit | `tests/Conformance/AccessDefaultsTest` | coded |
 | The access-order kit drives the kernel `createKernel()` returns, and a host kernel without the access listener fails its order clauses | `tests/Conformance/AccessInvariantHostKernelTest` | coded |
 | Mail transport kit | `tests/Conformance/MailTransportDefaultsTest` | coded |
@@ -279,6 +280,7 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 
 - **middag-io/moodle:**
   - extends the failed-module registry kit on `Runtime\Kernel`, its registry of failed modules;
+  - runs the CSRF verifier kit on the sesskey verifier with `hostSessionIsPerEntry()` true: its stateless entry (`NO_MOODLE_COOKIES`, `WS_SERVER`) never reads the session cookie, which its storage proves;
   - labels its own ports by the same classes. Its `RouterInterface` keeps `register()` with the `$methods` argument and an empty list meaning any method (not GET), `generateUrl()` that throws, implements `UrlGeneratorInterface`, and makes `getContext()` return a non-null `RequestContext`;
   - adds one `final` subclass per kit piece it implements: session storage, CSRF verifier (sesskey), access, mail transport, HTTP decorator with its guard and a resolver seam, MUC cache adapter, translator, emitter, connection and dialect, config, filesystem, version tracker, user context, maintenance gate, hookfile loader, host component context, bootstrap, host receiver, host task failure, router;
 - **middag-io/wordpress:**
