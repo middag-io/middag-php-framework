@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.0.0-rc.18](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.17...v2.0.0-rc.18) (2026-12-07)
+
+
+### Features
+
+* promote AbstractHookRegister to `[@api](https://github.com/api)` with a behaviour test ([1a80eff](https://github.com/middag-io/middag-php-framework/commit/1a80eff9c26f1689f0c8a9e92f17f5ffbd8714c6))
+
+
+### Bug Fixes
+
+* connect to a proxy given by name at the address the guard checked ([fc81611](https://github.com/middag-io/middag-php-framework/commit/fc816110dc00130e1eff2c2f3135c0a3b3065d41))
+* keep the serializer where the routing checks read it and read a transport DSN with the container's grammar ([8b72d9a](https://github.com/middag-io/middag-php-framework/commit/8b72d9a968c3ff3268bb8c27670f9a0a91cd7568))
+* keep the standalone transport DSNs out of the dumped container ([cffb920](https://github.com/middag-io/middag-php-framework/commit/cffb920a0107522ca58bef093bb64a8942f6c427))
+* pin the proxy once per request, read no_proxy as curl and refuse a proxy name without a resolver ([03410ad](https://github.com/middag-io/middag-php-framework/commit/03410ade72090e09a17d8b1bbdca35a7146a6117))
+* read a transport DSN from left to right as the parameter bag does and name a scheme only before :// ([277ec2e](https://github.com/middag-io/middag-php-framework/commit/277ec2eb4d750f1149518f6e135165417808f4ed))
+
 ## [2.0.0-rc.17](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.16...v2.0.0-rc.17) (2026-12-07)
 
 
