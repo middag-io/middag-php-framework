@@ -107,8 +107,10 @@ final class KernelPasses
         self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);
 
-        // The test-services locator exists in the test environment only.
-        TestServiceContainerPass::register($container, Environment::getEnvironment());
+        // The test-services locator exists in the test environment only: the
+        // container's own kernel.environment when the composition set one.
+        $environment = $container->hasParameter('kernel.environment') ? $container->getParameter('kernel.environment') : null;
+        TestServiceContainerPass::register($container, \is_string($environment) ? $environment : Environment::getEnvironment());
 
         // The worker factory reads the shared dispatcher and the default bus, so it
         // is bound once both exist; a container with no messenger bus has no worker.

@@ -98,6 +98,16 @@ final class TestServiceContainerPassTest extends TestCase
     }
 
     #[Test]
+    public function theLocatorFollowsTheKernelEnvironmentOverTheProcessSignal(): void
+    {
+        putenv('MIDDAG_ENV=test');
+        self::assertFalse($this->kernelContainer(Environment::ENV_PROD)->has(TestServiceContainerPass::ID), 'kernel.environment prod wins over MIDDAG_ENV=test');
+
+        putenv('MIDDAG_ENV=prod');
+        self::assertTrue($this->kernelContainer(Environment::ENV_TEST)->has(TestServiceContainerPass::ID), 'kernel.environment test wins over MIDDAG_ENV=prod');
+    }
+
+    #[Test]
     public function theModulePassWindowStillRefusesAProductPass(): void
     {
         putenv('MIDDAG_ENV=test');
@@ -108,9 +118,14 @@ final class TestServiceContainerPassTest extends TestCase
         (new ModuleLoader([TestLocatorModule::class]))->applyTo(new ContainerBuilder());
     }
 
-    private function kernelContainer(): ContainerBuilder
+    private function kernelContainer(?string $kernelEnvironment = null): ContainerBuilder
     {
         $container = new ContainerBuilder();
+
+        if (null !== $kernelEnvironment) {
+            $container->setParameter('kernel.environment', $kernelEnvironment);
+        }
+
         KernelPasses::register($container);
         $container->compile();
 

@@ -103,7 +103,7 @@ final class StandaloneApp
      * @param bool                                                                        $debug            required, as for Symfony's kernel
      * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator    an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
      * @param AccessDefault                                                               $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
-     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise
+     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
      * @param list<string>                                                                $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
      * @param int                                                                         $trustedHeaders   a `Request::HEADER_*` bit set
      * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
@@ -149,6 +149,7 @@ final class StandaloneApp
         $authenticatorClass = self::authenticatorClass($authenticator);
         $authenticated = null !== $authenticatorClass;
         $resolved = self::environment($environment, $debug);
+        self::checkEnvironment($resolved);
 
         self::checkAccess($authenticated, $accessDefault);
         self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
@@ -161,7 +162,6 @@ final class StandaloneApp
         // Step 1: process-wide state, set once and identically on every boot.
         self::applyTrustedNetwork($trustedProxies, $trustedHeaders, $trustedHosts);
         self::applySessionIni($cookie);
-        Environment::reportHostHint($resolved);
 
         $parameters = [
             StandaloneBootstrap::PREFIX . 'cookie' => $cookie->toArray(),
@@ -343,6 +343,27 @@ final class StandaloneApp
         }
 
         return rtrim($storageDirectory, '/\\') ?: '/';
+    }
+
+    /**
+     * Refuses a process whose environment signal (`MIDDAG_ENV`, `APP_ENV` or
+     * the `PHPUNIT_TEST` constant, read by {@see Environment::getEnvironment()}
+     * before the host hint) names another environment than the composition.
+     * The composition's environment decides the container, the discovery and
+     * the test-services locator, so the two may never disagree.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function checkEnvironment(string $resolved): void
+    {
+        Environment::reportHostHint($resolved);
+        $process = Environment::getEnvironment();
+
+        if ($process !== $resolved) {
+            Environment::reset();
+
+            throw new InvalidArgumentException(sprintf('The composition environment is "%s", but MIDDAG_ENV, APP_ENV or PHPUNIT_TEST says "%s": make them agree, or unset the variable.', $resolved, $process));
+        }
     }
 
     private static function environment(?string $environment, bool $debug): string
