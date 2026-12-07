@@ -161,6 +161,17 @@ final class StandaloneAppHttpTest extends TestCase
         self::assertMatchesRegularExpression('/;\s*path=\//i', $xsrf);
     }
 
+    #[Test]
+    public function theXsrfCookieTakesTheNameOfTheCookieOption(): void
+    {
+        $response = $this->request('named-xsrf', 'GET', '/session');
+
+        $xsrf = $this->cookie($response, 'BILLING-XSRF-TOKEN');
+        self::assertNotNull($xsrf, 'the XSRF cookie is sent under the name the application gave');
+        self::assertMatchesRegularExpression('/;\s*path=\//i', $xsrf);
+        self::assertNull($this->cookie($response, 'XSRF-TOKEN'), 'and not under the default name');
+    }
+
     /**
      * @param list<string> $headers
      *
@@ -233,6 +244,7 @@ final class StandaloneAppHttpTest extends TestCase
             'limited' => ['public/secure.php', ['FIXTURE_RATE_LIMIT' => '3']],
             'strict-cookie' => ['public/secure.php', ['FIXTURE_COOKIE' => 'strict']],
             'samesite-none' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1', 'FIXTURE_COOKIE' => 'none']],
+            'named-xsrf' => ['public/secure.php', ['FIXTURE_COOKIE' => 'named-xsrf']],
         };
 
         $port = $this->freePort();

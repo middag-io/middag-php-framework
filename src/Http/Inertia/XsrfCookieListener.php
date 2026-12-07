@@ -36,6 +36,11 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * `middag.session.cookie_path`, `middag.session.cookie_domain`,
  * `middag.session.cookie_secure` and `middag.session.cookie_samesite` parameters.
  *
+ * The name is {@see self::COOKIE} unless the composition passes another one
+ * (`middag.session.xsrf_cookie_name`): two applications on one origin and one
+ * cookie path would otherwise overwrite each other's cookie. A client then
+ * reads the cookie by that name; the header it echoes stays `X-XSRF-TOKEN`.
+ *
  * @api
  */
 final readonly class XsrfCookieListener
@@ -47,6 +52,7 @@ final readonly class XsrfCookieListener
         private ?string $sameSite = Cookie::SAMESITE_LAX,
         private ?string $domain = null,
         private ?bool $secure = null,
+        private string $name = self::COOKIE,
     ) {}
 
     #[AsEventListener(event: KernelEvents::RESPONSE, priority: -100)]
@@ -64,7 +70,7 @@ final readonly class XsrfCookieListener
         }
 
         $event->getResponse()->headers->setCookie(
-            Cookie::create(self::COOKIE, $token, 0, $this->path, $this->domain, $this->secure ?? $request->isSecure(), false, false, $this->sameSite),
+            Cookie::create($this->name, $token, 0, $this->path, $this->domain, $this->secure ?? $request->isSecure(), false, false, $this->sameSite),
         );
     }
 }

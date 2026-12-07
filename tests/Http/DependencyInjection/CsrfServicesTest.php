@@ -79,7 +79,7 @@ final class CsrfServicesTest extends TestCase
         CsrfServices::register($container);
 
         self::assertSame('_csrf', $container->getDefinition(CsrfServices::STORAGE_ID)->getArgument(1));
-        self::assertSame(['/', 'lax', null, null], $container->getDefinition('middag.listener.xsrf_cookie')->getArguments());
+        self::assertSame(['/', 'lax', null, null, 'XSRF-TOKEN'], $container->getDefinition('middag.listener.xsrf_cookie')->getArguments());
     }
 
     #[Test]
@@ -91,6 +91,7 @@ final class CsrfServicesTest extends TestCase
         $container->setParameter(CsrfServices::COOKIE_SAMESITE_PARAMETER, 'strict');
         $container->setParameter(CsrfServices::COOKIE_DOMAIN_PARAMETER, 'example.test');
         $container->setParameter(CsrfServices::COOKIE_SECURE_PARAMETER, true);
+        $container->setParameter(CsrfServices::XSRF_COOKIE_NAME_PARAMETER, 'COMPONENT-XSRF-TOKEN');
         $container->register(SessionInterface::class, Session::class)->setSynthetic(true)->setPublic(true);
 
         CsrfServices::register($container);
@@ -106,7 +107,7 @@ final class CsrfServicesTest extends TestCase
         $storage->setToken('middag', 'v');
         self::assertSame('v', $session->get('component_csrf/middag'));
         self::assertInstanceOf(XsrfCookieListener::class, $container->get('middag.listener.xsrf_cookie'));
-        self::assertSame(['/app', 'strict', 'example.test', true], $container->getDefinition('middag.listener.xsrf_cookie')->getArguments());
+        self::assertSame(['/app', 'strict', 'example.test', true, 'COMPONENT-XSRF-TOKEN'], $container->getDefinition('middag.listener.xsrf_cookie')->getArguments());
     }
 
     #[Test]

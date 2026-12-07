@@ -197,6 +197,7 @@ final readonly class SessionCookieOptions
         public ?string $domain = null,
         public ?bool $secure = null,   // null: Secure when the request is secure
         public string $sameSite = Cookie::SAMESITE_LAX,
+        public string $xsrfCookieName = 'XSRF-TOKEN',
     ) {}
 }
 ```
@@ -205,6 +206,7 @@ final readonly class SessionCookieOptions
 - `secure: null` means the flag follows `Request::isSecure()`, which honours the trusted proxies.
 - `sameSite` is `lax`, `strict` or `none`. `none` requires `secure: true`.
 - The `XSRF-TOKEN` cookie of FW-021 takes `path`, `domain`, `secure` and `sameSite` from the same object. It is the only cookie that is not `HttpOnly`, because the front end reads it.
+- `xsrfCookieName` names that cookie, `XSRF-TOKEN` by default, the name the axios client reads. Change it only when two applications share an origin and a cookie path, where one cookie would overwrite the other, and give the client the same name (axios `xsrfCookieName`). It holds only letters, digits, `_` and `-`, and it cannot be the session cookie's name.
 - The composition layers these values over the current ini and passes them to the `SessionOptionsResolver` of FW-021, which never loosens a hardened ini value. `name` becomes the storage's session name. `secure: true` becomes the resolver's `$secure` argument. `secure: false` only means do not force the flag, and is refused unless `debug` is true.
 - The storage comes from `SessionStorageFactory` of FW-021: native on a web SAPI (the built-in server included), and `MockArraySessionStorage` only when the resolved environment is `test`. A request handled through `handle()` on the CLI SAPI in any other environment throws a `LogicException`, because one shared mock session would carry a user's data to the next request.
 
