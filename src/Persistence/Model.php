@@ -49,8 +49,10 @@ use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use ReflectionClass;
 use ReflectionMethod;
+use ReflectionObject;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as ListenerDispatcher;
 use Throwable;
+use UnitEnum;
 
 /**
  * Vanilla Eloquent-like Active Record base (OSS).
@@ -980,7 +982,7 @@ abstract class Model implements JsonSerializable
      */
     public function syncOriginal(): static
     {
-        $this->original = $this->attributes;
+        $this->original = self::detached($this->attributes);
 
         return $this;
     }
@@ -998,7 +1000,7 @@ abstract class Model implements JsonSerializable
     {
         $model = new static(); // @phpstan-ignore-line — runtime class of $this is concrete
         $model->attributes = $attributes;
-        $model->original = $attributes;
+        $model->original = self::detached($attributes);
         $model->exists = true;
 
         return $model;
@@ -1647,6 +1649,26 @@ abstract class Model implements JsonSerializable
         }
 
         return [];
+    }
+
+    /**
+     * `$attributes` with every object cloned, so a mutable value changed in
+     * place after the read or the save (a `DateTime`) still reads as dirty.
+     *
+     * @param array<string, mixed> $attributes
+     *
+     * @return array<string, mixed>
+     */
+    private static function detached(array $attributes): array
+    {
+        foreach ($attributes as $key => $value) {
+            // An enum is immutable and cannot be cloned, nor can an object whose class forbids it.
+            if (\is_object($value) && !$value instanceof UnitEnum && (new ReflectionObject($value))->isCloneable()) {
+                $attributes[$key] = clone $value;
+            }
+        }
+
+        return $attributes;
     }
 
     /**

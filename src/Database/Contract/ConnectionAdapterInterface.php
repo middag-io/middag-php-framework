@@ -45,6 +45,12 @@ interface ConnectionAdapterInterface extends RecordConnectionInterface
      *
      * Lets callers gate behaviour (e.g. fall back when RETURNING or
      * JSON_WHERE is unavailable) instead of emitting SQL the host rejects.
+     *
+     * supports() must be total: it answers a boolean for every case of the
+     * open {@see Capability} enum, including a case added in a later MINOR, so
+     * an implementation ends its `match` with `default => false` and never
+     * throws. The connection kit's `supportsAnswersForEveryCapabilityAndNeverOverClaims`
+     * asserts it.
      */
     public function supports(Capability $feature): bool;
 

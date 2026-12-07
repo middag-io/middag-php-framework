@@ -23,7 +23,6 @@ use Middag\Framework\Database\SqlIdentifier;
 use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Persistence\Contract\QueryBuilderInterface;
 use Middag\Framework\Shared\Enum\Operator;
-use UnhandledMatchError;
 
 /**
  * Eloquent-like fluent query builder with OFF/ON modes.
@@ -766,7 +765,7 @@ final class QueryBuilder implements QueryBuilderInterface
             array_push($bindings, ...$whereBindings);
         }
 
-        if ($this->limit !== null && $this->claims($connection, Capability::UpdateLimit)) {
+        if ($this->limit !== null && $connection->supports(Capability::UpdateLimit)) {
             $sql .= $dialect->limitOffset($this->limit, null);
         }
 
@@ -1057,21 +1056,6 @@ final class QueryBuilder implements QueryBuilderInterface
             $group = new self($this->table, $this->connection);
             $group->wheres = $slice;
             $this->wheres[] = ['type' => 'nested', 'boolean' => 'and', 'query' => $group];
-        }
-    }
-
-    /**
-     * Whether the connection claims `$capability`. The enum is open: an
-     * adapter written before a case existed may match exhaustively with no
-     * `default => false` arm, against the enum's contract, and throw
-     * `UnhandledMatchError` for the new case; that reads as "not supported".
-     */
-    private function claims(ConnectionAdapterInterface $connection, Capability $capability): bool
-    {
-        try {
-            return $connection->supports($capability);
-        } catch (UnhandledMatchError) {
-            return false;
         }
     }
 

@@ -12,12 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence;
 
+use DateTime;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
-use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
 use Middag\Framework\Tests\Persistence\Fixture\GadgetDatabase;
-use Middag\Framework\Tests\Persistence\Query\Fixture\ExhaustiveMatchConnection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -130,13 +129,16 @@ final class ModelDirtyUpdateTest extends TestCase
     }
 
     #[Test]
-    public function anAdapterThatDoesNotKnowUpdateLimitReadsAsUnsupported(): void
+    public function aMutableValueChangedInPlaceAfterTheSyncIsDirty(): void
     {
-        $this->adapter->execute("UPDATE gadgets SET name = 'twin' WHERE id IN (1, 2)");
-        $connection = new ExhaustiveMatchConnection($this->adapter);
+        $gadget = Gadget::findOrFail(1);
+        $when = new DateTime('2026-01-01 00:00:00');
+        $gadget->setAttribute('name', $when);
+        $gadget->syncOriginal();
+        self::assertFalse($gadget->isDirty('name'));
 
-        self::assertTrue(QueryBuilder::on($connection, 'gadgets')->updateOrInsert(['name' => 'twin'], ['tenant' => 7]));
+        $when->modify('+1 day');
 
-        self::assertSame(2, (int) $this->adapter->fetch('SELECT COUNT(*) AS n FROM gadgets WHERE tenant = 7')['n'], 'without the claim every matching row is updated');
+        self::assertTrue($gadget->isDirty('name'), 'the original kept a reference to the same object');
     }
 }
