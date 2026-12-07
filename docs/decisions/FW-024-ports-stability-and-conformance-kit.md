@@ -291,6 +291,7 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
   - implements the same router surface (it has no `$methods` argument today) and extends the router kit;
   - implements the framework ports for parity with Moodle, `TransactionManagerInterface` and `ComponentNameResolverInterface` included (amendment of 2026-12-06; done before this framework's 2.0.0-rc.15);
   - extends the kit for the pieces it implements: session storage (over its own persistence), CSRF verifier (nonce), access, mail transport, HTTP decorator (CA bundle, `https_ssl_verify`, `wp_http_validate_url`), cache adapter (object cache or transients, never a per-request cache alone), translator, emitter, connection and dialect, config, filesystem, version tracker, user context, maintenance gate, hookfile loader, host component context, bootstrap, host receiver, host task failure, router;
+  - runs the user context kit with WP-Cron as the system work (`WpUserContextConformanceTest`) and with WP-CLI in isolated processes (`WpUserContextCliConformanceTest`), both with integer user ids (`supportsStringIds()` false);
   - labels `TransactionManagerInterface` and `ComponentNameResolverInterface` in its matrix as class B.
 - **Demo:**
   - `domain/` depends only on class A and C ports through their Symfony contracts or framework interfaces, never on a class D concept or an `@experimental` type;
