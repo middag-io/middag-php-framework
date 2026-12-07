@@ -15,6 +15,8 @@ namespace Middag\Framework\Cache;
 use InvalidArgumentException;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface as Psr16CacheInterface;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -139,11 +141,19 @@ final class CacheBindings
      * fallback directory carry the component's id, read when the pool is
      * built.
      *
+     * A pool built without either identity falls back to `middag`, and the
+     * first such pool of a process is reported through `$logger`; the
+     * container wiring passes one only when it knows neither identity.
+     *
      * @internal the factory of the default pool
      */
-    public static function createComponentFilesystemAdapter(?string $cacheDirectory, ?HostComponentContextInterface $component, ?string $applicationId): FilesystemAdapter
+    public static function createComponentFilesystemAdapter(?string $cacheDirectory, ?HostComponentContextInterface $component, ?string $applicationId, ?LoggerInterface $logger = null): FilesystemAdapter
     {
         $id = ComponentIdentity::resolve($component, $applicationId);
+
+        if (null === $id && $logger instanceof LoggerInterface) {
+            ComponentIdentity::warnFallbackOnce($logger, self::FALLBACK_ID);
+        }
 
         return self::createFilesystemAdapter(self::poolDirectory($cacheDirectory, $id), $id ?? self::FALLBACK_ID);
     }
@@ -160,6 +170,7 @@ final class CacheBindings
                 $cacheDirectory,
                 $container->has(HostComponentContextInterface::class) ? new Reference(HostComponentContextInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE) : null,
                 $container->hasParameter(ComponentIdentity::PARAMETER) ? '%' . ComponentIdentity::PARAMETER . '%' : null,
+                $container->has(HostComponentContextInterface::class) || $container->hasParameter(ComponentIdentity::PARAMETER) ? null : new Definition(ErrorLogFallbackLogger::class),
             ]);
     }
 

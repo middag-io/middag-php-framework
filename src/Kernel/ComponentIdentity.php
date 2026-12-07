@@ -51,7 +51,7 @@ final class ComponentIdentity
         }
 
         self::$fallbackWarned = true;
-        $logger->warning(\sprintf('The container knows no component identity, so a route without a CSRF token id uses "%s", which every such component shares; the adapter binds a HostComponentContextInterface.', $fallback));
+        $logger->warning(\sprintf('The container knows no component identity, so the defaults that carry it (the CSRF token id of a route without one, the namespace and directory of the default cache pool) use "%s", which every such component shares; the adapter binds a HostComponentContextInterface, or the standalone composition sets the application id.', $fallback));
     }
 
     /**
