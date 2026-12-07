@@ -17,7 +17,7 @@ enforced_by:
 
 ## Context
 
-Every product on the framework (standalone runtime, Moodle plugin, WordPress plugin) turns a request into a response through one kernel. The kernel has five jobs: match the route, decide access, run per-route middleware, resolve action arguments, and finish the response.
+Every component on the framework (standalone runtime, Moodle plugin, WordPress plugin) turns a request into a response through one kernel. The kernel has five jobs: match the route, decide access, run per-route middleware, resolve action arguments, and finish the response.
 
 Symfony's `HttpKernel` already does these jobs, with a documented event order and attributes that act through its events. Dispatch code of the framework's own would copy it, and a copy has costs:
 
@@ -65,7 +65,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 
 | Event | Priority | Listener | Job |
 |---|---|---|---|
-| `kernel.request` | 384 | `Middag\Framework\Http\Inertia\InertiaRequestListener` (FW-016) | every composition that renders Inertia pages (the standalone one with its `inertia` option, FW-025), main request only (on a host, the serving product's), from the `InertiaConfiguration` service: resets the Inertia configuration, flushes the shared props, binds the request stack and writes the product's configuration and the props of its `SharedPropsProviderInterface` services, before any listener that can answer |
+| `kernel.request` | 384 | `Middag\Framework\Http\Inertia\InertiaRequestListener` (FW-016) | every composition that renders Inertia pages (the standalone one with its `inertia` option, FW-025), main request only (on a host, the serving plugin's), from the `InertiaConfiguration` service: resets the Inertia configuration, flushes the shared props, binds the request stack and writes the plugin's configuration and the props of its `SharedPropsProviderInterface` services, before any listener that can answer |
 | `kernel.request` | 256 | `ValidateRequestListener` (FW-025) | trusted hosts and trusted proxies |
 | `kernel.request` | 252 | `Middag\Framework\Http\EventListener\RateLimitListener` (FW-025) | throttling before CORS, session, router and access |
 | `kernel.request` | 250 | `Middag\Framework\Http\EventListener\CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication |
@@ -206,7 +206,7 @@ An adapter that needs to act before the gate has two ways. A listener on `kernel
 ### PSR-15 edge (optional)
 
 - `Middag\Framework\Http\Psr15\Psr15RequestHandler implements Psr\Http\Server\RequestHandlerInterface`. It converts the PSR-7 request to HttpFoundation, calls `HttpKernelInterface::handle()` with the main request type and `catch: true`, and converts the response back.
-- It exists for one case: a product that composes PSR-15 middleware around the kernel. The product composes its own PSR-15 middleware around `Psr15RequestHandler`. No host entry point goes through it.
+- It exists for one case: a plugin that composes PSR-15 middleware around the kernel. The plugin composes its own PSR-15 middleware around `Psr15RequestHandler`. No host entry point goes through it.
 - A PSR-7 response cannot stream. `StreamedResponse` and `BinaryFileResponse` reach the PSR-7 edge buffered. The documentation says so and points streaming code to the HttpFoundation entry.
 - `Psr15RequestHandler` does not call `terminate()`. The code that emits owns it.
 
@@ -224,17 +224,17 @@ An adapter that needs to act before the gate has two ways. A listener on `kernel
 
   | Host | Signature |
   |---|---|
-  | Moodle `Kernel::handle(?string $baseUrl = null): void` | builds the HttpFoundation request, calls the product's framework kernel, emits through the host emitter, calls `terminate()` |
+  | Moodle `Kernel::handle(?string $baseUrl = null): void` | builds the HttpFoundation request, calls the plugin's framework kernel, emits through the host emitter, calls `terminate()` |
   | Moodle `Kernel::handleReturning(?string $baseUrl = null)` | returns `Symfony\Component\HttpFoundation\Response`; no PSR-7 type and no PSR-7 factory built from globals appear in the signature |
   | Moodle `Kernel::handleRequest(...)` | takes `Symfony\Component\HttpFoundation\Request` and returns `Response` |
   | Moodle response emission | the host's `ResponseEmitterInterface` implementation |
-  | WordPress `WpRestKernel::handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response` | keeps the WordPress types at its edge; it builds an HttpFoundation request, calls the product's framework kernel and converts the `Response` to `WP_REST_Response`; it has no argument resolution, middleware chain or invocation of its own |
+  | WordPress `WpRestKernel::handle(string $controllerClass, string $action, WP_REST_Request $request): WP_REST_Response` | keeps the WordPress types at its edge; it builds an HttpFoundation request, calls the plugin's framework kernel and converts the `Response` to `WP_REST_Response`; it has no argument resolution, middleware chain or invocation of its own |
   | WordPress `WpRestKernel::authorize(...): true\|WP_Error` | stays as the `permission_callback` adapter; it calls the single access decision function of FW-020, so the callback and the gate cannot disagree |
   | WordPress `WpHttpKernel` | does not extend a framework kernel class; the platform checks move to the authenticator, capability and CSRF ports (FW-020, FW-021); the entry takes and returns HttpFoundation types |
   | WordPress `PhpSapiEmitter` and its `status/header/redirect/write/terminate` interface | implement the framework `ResponseEmitterInterface` |
 
 - The host builds the `Request` with its base path and trusted proxies. The kernel has no base path option.
-- On a host, only the serving product's host entry (FW-016), decided from the request the host received, handles as `HttpKernelInterface::MAIN_REQUEST`. The host entry is `Kernel::handle()`, or `handleReturning()` when the entry emits the response itself. Every other `handle()`, `handleRequest()` or `handleReturning()` in the request, of any product and also of the serving one, passes `HttpKernelInterface::SUB_REQUEST`, with the product's `Session` attached by the adapter, so its main-request-only listeners write nothing. A request of no product has no main request. The Moodle `Kernel::handle()`, which emits and calls `terminate()`, throws a `LogicException` outside the host entry.
+- On a host, only the serving plugin's host entry (FW-016), decided from the request the host received, handles as `HttpKernelInterface::MAIN_REQUEST`. The host entry is `Kernel::handle()`, or `handleReturning()` when the entry emits the response itself. Every other `handle()`, `handleRequest()` or `handleReturning()` in the request, of any plugin and also of the serving one, passes `HttpKernelInterface::SUB_REQUEST`, with the plugin's `Session` attached by the adapter, so its main-request-only listeners write nothing. A request of no plugin has no main request. The Moodle `Kernel::handle()`, which emits and calls `terminate()`, throws a `LogicException` outside the host entry.
 
 ### The standalone runtime has no kernel class of its own and no PSR-15 pipeline
 
@@ -324,7 +324,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | Host emitters replace the first value of each header. | Moodle and WordPress send their own headers before the plugin runs. Symfony's `sendHeaders()` appends every header except `Content-Type`, which would duplicate them. |
 | Host emitters do not call `fastcgi_finish_request()` or `flush()`. | `Response::send()` does both. The host runs code after the plugin and owns the end of the request. |
 | Inertia listeners (303 promotion, `Vary: X-Inertia`) have no Symfony equivalent. | The Inertia protocol needs a 303 after PUT, PATCH or DELETE on an Inertia request and a `Vary` on every response, errors included. They are named listeners, not kernel code. |
-| WordPress keeps `WP_Error` for authorization and `WP_REST_Response` at its edge. | WordPress REST requires a `permission_callback` result and a REST response type. The product's framework kernel does the work in between. |
+| WordPress keeps `WP_Error` for authorization and `WP_REST_Response` at its edge. | WordPress REST requires a `permission_callback` result and a REST response type. The plugin's framework kernel does the work in between. |
 | `RouteMiddlewareInterface::after()` cannot catch an exception. | An exception is a `kernel.exception` concern. Catching it in a middleware would need the onion rejected above. |
 | The framework does not use `framework-bundle`. | It copies the bundle's service wiring (`HttpKernelFactory`) and keeps the ids, tags and priorities. Hosts do not run a Symfony application kernel. |
 | Reserved priority range on `kernel.controller`. | The gate and the route middleware must not be reordered by an adapter listener. FW-020 fixes the gate at 128; this record fixes the middleware at 64. Symfony allows any priority. The pass is a compile-time guard of the order, and a listener added at runtime escapes it. |
@@ -334,42 +334,42 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 
 | Clause | Test | State |
 |---|---|---|
-| The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest; session and CSRF listener priorities: tests/Http/Session/RequestSessionListenerTest (128), tests/Http/Session/SaveSessionListenerTest (-1001), tests/Http/Session/SessionCacheControlListenerTest (-1000), tests/Http/DependencyInjection/CsrfServicesTest (118, -90, -100) | implemented |
-| No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | implemented |
-| `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | implemented |
+| The kernel is Symfony `HttpKernel`; services, tags and priorities as in the wiring table | tests/Http/HttpKernelWiringTest; session and CSRF listener priorities: tests/Http/Session/RequestSessionListenerTest (128), tests/Http/Session/SaveSessionListenerTest (-1001), tests/Http/Session/SessionCacheControlListenerTest (-1000), tests/Http/DependencyInjection/CsrfServicesTest (118, -90, -100) | coded |
+| No framework class shares a short name with a class of the HttpKernel component | tests/Architecture/NoVendorNameCollisionTest | coded |
+| `\Error` in a controller renders as a 500 envelope (`handleAllThrowables`) | tests/Http/KernelThrowableHandlingTest | coded |
 | `RequestExceptionInterface` is a 400: invalid host, malformed JSON, invalid method override; 404 and 405 with `Allow` | tests/Http/KernelRequestErrorMappingTest | coded |
 | Route matching, trailing-slash and scheme redirects, request context | tests/Http/KernelRouterParityTest | coded |
-| A sub-request runs the gate and the route middleware | tests/Http/KernelSubRequestTest | implemented |
-| `terminate()` dispatches `kernel.terminate` after the response is emitted | tests/Http/KernelTerminateTest | implemented |
-| Order gate, route middleware, arguments: a refusing middleware leaves an uncoercible route value, a DTO and a service argument untouched | tests/Http/EventListener/RouteMiddlewareOrderTest (`aRefusingMiddlewareRunsNoResolverNoServiceConstructionNoDeserialization`) | implemented |
-| A gate refusal stops the middleware and the lifecycle listener | tests/Http/EventListener/RefuseControllerTest | implemented |
-| A capability the logged-in user lacks is refused by the gate before any middleware runs | tests/Http/EventListener/RouteAccessOrderTest (`aLoggedInUserWithoutTheCapabilityIsRefusedByTheGateBeforeAnyMiddleware`) | implemented |
-| A shared controller gets the parent request back when a sub-request finishes | tests/Http/EventListener/ControllerListenersTest (`aSharedControllerGetsTheParentRequestBackWhenASubRequestFinishes`) | implemented |
-| The controller is built before the gate, so a refused request still builds its constructor dependencies (the order the clause states) | tests/Http/EventListener/RouteAccessOrderTest (`theControllerIsBuiltBeforeTheGate`) | implemented |
-| `RefuseController` replaces the controller, clears its attributes on 7.4 and 8.1, stops propagation and skips argument resolution | tests/Http/EventListener/RefuseControllerTest | implemented |
-| Two-phase contract: `before` outermost first, `after` innermost first, outer `after` on a refusal, `after` on error responses, request changes reach arguments | tests/Http/EventListener/RouteMiddlewareOrderTest | implemented |
+| A sub-request runs the gate and the route middleware | tests/Http/KernelSubRequestTest | coded |
+| `terminate()` dispatches `kernel.terminate` after the response is emitted | tests/Http/KernelTerminateTest | coded |
+| Order gate, route middleware, arguments: a refusing middleware leaves an uncoercible route value, a DTO and a service argument untouched | tests/Http/EventListener/RouteMiddlewareOrderTest (`aRefusingMiddlewareRunsNoResolverNoServiceConstructionNoDeserialization`) | coded |
+| A gate refusal stops the middleware and the lifecycle listener | tests/Http/EventListener/RefuseControllerTest | coded |
+| A capability the logged-in user lacks is refused by the gate before any middleware runs | tests/Http/EventListener/RouteAccessOrderTest (`aLoggedInUserWithoutTheCapabilityIsRefusedByTheGateBeforeAnyMiddleware`) | coded |
+| A shared controller gets the parent request back when a sub-request finishes | tests/Http/EventListener/ControllerListenersTest (`aSharedControllerGetsTheParentRequestBackWhenASubRequestFinishes`) | coded |
+| The controller is built before the gate, so a refused request still builds its constructor dependencies (the order the clause states) | tests/Http/EventListener/RouteAccessOrderTest (`theControllerIsBuiltBeforeTheGate`) | coded |
+| `RefuseController` replaces the controller, clears its attributes on 7.4 and 8.1, stops propagation and skips argument resolution | tests/Http/EventListener/RefuseControllerTest | coded |
+| Two-phase contract: `before` outermost first, `after` innermost first, outer `after` on a refusal, `after` on error responses, request changes reach arguments | tests/Http/EventListener/RouteMiddlewareOrderTest | coded |
 | `#[Middleware]` accumulation along ancestors and traits, single run per class, interface refused | tests/Http/Routing/RouteMiddlewareStackTest | coded |
-| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest | implemented |
-| Adapter listeners at priority 64 or above on `kernel.controller` fail the compile, whether tagged with `event`, tagged with no `event` and typed on `ControllerEvent`, or from a subscriber; a listener added at runtime is not seen | tests/Http/DependencyInjection/ReservedListenerPriorityPassTest | implemented |
-| Adapter listener, subscriber and value resolver tags take effect, with priority | tests/Http/AdapterExtensionPointTest | implemented |
-| The controller resolver uses the locator, refuses an unregistered class, checks the container of controller bases, accepts route closures | tests/Http/Controller/LocatorControllerResolverTest | implemented |
-| A static action is refused at route load with a `LogicException` | tests/Http/Controller/LocatorControllerResolverTest (`aStaticActionIsRefusedAtRouteLoad`) | implemented |
-| A route with no `_controller` is the 404 envelope; an unregistered controller class fails at boot | tests/Http/ControllerNotFoundTest | implemented |
-| `LocaleListener` sets the request locale from the route's `_locale` after the router and restores the parent locale on `kernel.finish_request` | tests/Http/KernelLocaleTest | implemented |
-| The kernel matches the Symfony `HttpKernelTest` cases that apply: a controller that does not return a `Response`, `kernel.view`, an exception in a listener | tests/Http/HttpKernelParityTest | implemented |
+| An unknown, wrong-type or unregistered middleware class fails at route load with route and class named | tests/Http/Routing/RouteMiddlewareLoadTest | coded |
+| Adapter listeners at priority 64 or above on `kernel.controller` fail the compile, whether tagged with `event`, tagged with no `event` and typed on `ControllerEvent`, or from a subscriber; a listener added at runtime is not seen | tests/Http/DependencyInjection/ReservedListenerPriorityPassTest | coded |
+| Adapter listener, subscriber and value resolver tags take effect, with priority | tests/Http/AdapterExtensionPointTest | coded |
+| The controller resolver uses the locator, refuses an unregistered class, checks the container of controller bases, accepts route closures | tests/Http/Controller/LocatorControllerResolverTest | coded |
+| A static action is refused at route load with a `LogicException` | tests/Http/Controller/LocatorControllerResolverTest (`aStaticActionIsRefusedAtRouteLoad`) | coded |
+| A route with no `_controller` is the 404 envelope; an unregistered controller class fails at boot | tests/Http/ControllerNotFoundTest | coded |
+| `LocaleListener` sets the request locale from the route's `_locale` after the router and restores the parent locale on `kernel.finish_request` | tests/Http/KernelLocaleTest | coded |
+| The kernel matches the Symfony `HttpKernelTest` cases that apply: a controller that does not return a `Response`, `kernel.view`, an exception in a listener | tests/Http/HttpKernelParityTest | coded |
 | Array, `JsonSerializable` and plain object become JSON; `null` and scalars are a `LogicException` | tests/Http/KernelControllerReturnTest | coded |
-| `#[Cache]` applies etag, last-modified, `if` and 304 on 7.4 and 8.1 | tests/Http/CacheAttributeWiringTest | implemented |
-| `#[Cache]` with an expression and no `symfony/expression-language` fails at route load with a clear message | tests/Http/CacheAttributeExpressionTest | implemented |
+| `#[Cache]` applies etag, last-modified, `if` and 304 on 7.4 and 8.1 | tests/Http/CacheAttributeWiringTest | coded |
+| `#[Cache]` with an expression and no `symfony/expression-language` fails at route load with a clear message | tests/Http/CacheAttributeExpressionTest | coded |
 | `Vary: X-Inertia` on every response, error responses included | tests/Http/KernelVaryTest | coded |
-| A redirect after PUT, PATCH or DELETE is promoted to 303 on an Inertia request only; a POST redirect and a non-Inertia request keep their status | tests/Http/Inertia/InertiaProtocolConformanceTest (`redirectAfterPutPatchDeleteIs303`, `otherRedirectsAreUntouched`) | implemented |
+| A redirect after PUT, PATCH or DELETE is promoted to 303 on an Inertia request only; a POST redirect and a non-Inertia request keep their status | tests/Http/Inertia/InertiaProtocolConformanceTest (`redirectAfterPutPatchDeleteIs303`, `otherRedirectsAreUntouched`) | coded |
 | CORS preflight with the route policy before authentication; CORS and cache headers on error responses | tests/Http/KernelResponseFinalizationTest | coded |
-| The PSR-15 handler converts both ways and does not call `terminate()` | tests/Http/Psr15/Psr15RequestHandlerTest | implemented |
-| The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | implemented |
+| The PSR-15 handler converts both ways and does not call `terminate()` | tests/Http/Psr15/Psr15RequestHandlerTest | coded |
+| The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | coded |
 | Host emitter rules: first-value replace, `Set-Cookie` append, `sendContent()`, no finish-request, headers already sent (kit `Http\Conformance\ResponseEmitterConformanceTestCase` in `src/Http/Conformance`, FW-024) | tests/Conformance/ResponseEmitterDefaultsTest | coded |
-| `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/Emitter/StreamedResponseEmitTest | implemented |
-| The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | implemented |
-| No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | implemented |
-| A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | implemented |
+| `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/Emitter/StreamedResponseEmitTest | coded |
+| The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | coded |
+| No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | coded |
+| A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | coded |
 | The vendor dependency set stays closed | `deptrac.yaml` run by `composer check:portability` | coded |
 
 ## Consumer impact
@@ -382,10 +382,10 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 - `preHandle()` is declared by Moodle's `MoodleControllerInterface`, not by the generic controller contract. The Moodle adapter registers its own `kernel.controller` listener below priority 64 that calls it after the gate, and the course and page-context checks of `require_login($course, $cm)` move there. A controller constructor has no side effect, because the controller is built before the gate.
 
 **middag-io/wordpress**
-- `WpRestKernel` and `WpHttpKernel` own no argument resolution, middleware chain or invocation. They convert at the edge and call the product's framework kernel (table in Host entry and emission).
+- `WpRestKernel` and `WpHttpKernel` own no argument resolution, middleware chain or invocation. They convert at the edge and call the plugin's framework kernel (table in Host entry and emission).
 - `permission_callback` keeps returning `true|WP_Error` from the single access decision function, so it cannot disagree with the gate.
 - The adapter's emitter implements the framework's `ResponseEmitterInterface`, with the host replace policy.
-- Each product that runs its own kernel in the process registers listeners on its own container. Priority 64 and above on `kernel.controller` is reserved here too.
+- Each plugin that runs its own kernel in the process registers listeners on its own container. Priority 64 and above on `kernel.controller` is reserved here too.
 
 **Demo**
 - The standalone shell enters through Symfony's `HttpKernel`, `emit()` and `terminate()`. It has no kernel class of its own and no PSR-15 session or CSRF middleware. `domain/` uses `#[Middleware]`, `#[Cache]`, `#[MapRequestPayload]` and Symfony DI attributes with no host class.

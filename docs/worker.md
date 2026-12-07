@@ -61,7 +61,7 @@ A host (Moodle task, Action Scheduler action) drains its own queue per tick: it 
 
 - The receiver is Symfony's `TransportInterface` (receiver and sender: retries are sent back through it; the kit hook is `createReceiver(): TransportInterface`) and does not yield a message whose delay has not passed.
 - A failure transport that is a `ListableReceiverInterface` is named in `MessengerOptions::$failureTransport`.
-- The task never rethrows, except when the retry or failure send fails (the original stays unacknowledged and is redelivered) or when the host cannot boot the product (it rethrows and logs one `critical` line).
+- The task never rethrows, except when the retry or failure send fails (the original stays unacknowledged and is redelivered) or when the host cannot boot the plugin (it rethrows and logs one `critical` line).
 - An undecodable row is rejected by the receiver and logged; it must not stop the tick.
 
 Prove it in the host's own suite by extending `Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase` and `HostTaskFailureSemanticsConformanceTestCase`, and supplying the hooks (see the class docblocks).

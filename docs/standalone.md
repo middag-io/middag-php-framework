@@ -1,6 +1,6 @@
 # Standalone application
 
-A product that runs without Moodle or WordPress is composed by one class, `Middag\Framework\Runtime\StandaloneApp` (FW-025). This page builds one end to end: a page, login, a form that posts, a module, the console, a queue, and the settings for production. The complete example application of this guide lives in [`tests/Fixtures/App`](../tests/Fixtures/App), and the test suite serves it over PHP's built-in server.
+An application that runs without Moodle or WordPress is composed by one class, `Middag\Framework\Runtime\StandaloneApp` (FW-025). This page builds one end to end: a page, login, a form that posts, a module, the console, a queue, and the settings for production. The complete example application of this guide lives in [`tests/Fixtures/App`](../tests/Fixtures/App), and the test suite serves it over PHP's built-in server.
 
 ## 1. Install
 

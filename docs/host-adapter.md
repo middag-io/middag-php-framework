@@ -17,9 +17,9 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | C | A service the standalone provides. The host already solves the matter: override it, or keep the default. |
 | D | A concept both hosts have and the framework has no port for (the router, host CSRF attributes, settings screens). Keep your own, labelled "host-specific". |
 
-The framework has no `@experimental` tier since 2.0.0-rc.14 (FW-024, amendment of 2026-12-06): every port above is `@api`.
+The framework has no `@experimental` tier (FW-024, amendment of 2026-12-06): every port above is `@api`.
 
-Every port has a working default in the framework, or is on the short list of ports the composition or the host binds (the authenticator with its capability checker, the CSRF token verifier, the host session storage, the class B ports and the module and service loaders). An adapter supplies implementations, never product wiring, and never imports proprietary code.
+Every port has a working default in the framework, or is on the short list of ports the composition or the host binds (the authenticator with its capability checker, the CSRF token verifier, the host session storage, the class B ports and the module and service loaders). An adapter supplies implementations, never plugin wiring, and never imports proprietary code.
 
 Bind your implementations in your `BootstrapInterface::configure()`. The framework registers its own defaults after it, and every default is guarded: an id you already defined wins.
 
@@ -101,7 +101,7 @@ A listed id that is not registered is skipped. To read one of your own services 
 
 ### Reading private services in a test
 
-In the `test` environment (`Environment::getEnvironment()` returns `test`), `KernelPasses::register()` adds `Kernel\Container\TestServiceContainerPass`, which gives the container one more public id, `test.service_container` (`TestServiceContainerPass::ID`): a service locator of the private services that survive removal, as Symfony's `test.service_container`. A product or adapter test reads a private service through it, without tagging it a host entry:
+In the `test` environment (`Environment::getEnvironment()` returns `test`), `KernelPasses::register()` adds `Kernel\Container\TestServiceContainerPass`, which gives the container one more public id, `test.service_container` (`TestServiceContainerPass::ID`): a service locator of the private services that survive removal, as Symfony's `test.service_container`. A plugin or adapter test reads a private service through it, without tagging it a host entry:
 
 ```php
 $mailer = $container->get(TestServiceContainerPass::ID)->get(MailerInterface::class);

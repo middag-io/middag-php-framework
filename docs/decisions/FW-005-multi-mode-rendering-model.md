@@ -65,9 +65,9 @@ Difference between 7.4 and 8.1: none that changes the framework's behaviour. The
 |---|---|---|
 | Page and API controller bases | tests/Http/Controller/AbstractControllerTest, tests/Http/Controller/AbstractApiControllerTest | coded |
 | Return value picks the response: array and object become JSON, a `Response` passes through | tests/Http/KernelControllerReturnTest | coded |
-| `response()` follows the single JSON-client detection; `AbstractApiController` answers JSON for a request that does not ask for it | tests/Http/Controller/AbstractControllerTest (`isJsonHonoursTheAcceptHeader`, `responseReturnsJsonWhenTheClientWantsJson`), tests/Http/Controller/AbstractApiControllerTest (`isJsonIsAlwaysTrue`) | implemented |
+| `response()` follows the single JSON-client detection; `AbstractApiController` answers JSON for a request that does not ask for it | tests/Http/Controller/AbstractControllerTest (`isJsonHonoursTheAcceptHeader`, `responseReturnsJsonWhenTheClientWantsJson`), tests/Http/Controller/AbstractApiControllerTest (`isJsonIsAlwaysTrue`) | coded |
 | The three modes mix in one extension | tests/Http/Controller/AbstractControllerTest (`responseReturnsJsonForArrayData`, `responseReturnsPlainResponseForScalarHtmlRequests`), tests/Http/Inertia/InertiaFactoryTest | coded |
-| No template engine dependency (`twig/twig`, `symfony/twig-bundle`, `symfony/twig-bridge`, `illuminate/view`, `mustache/mustache`, `smarty/smarty`, `latte/latte`) in `composer.json` | tests/Tooling/NoTemplateEngineDependencyTest | implemented |
+| No template engine dependency (`twig/twig`, `symfony/twig-bundle`, `symfony/twig-bridge`, `illuminate/view`, `mustache/mustache`, `smarty/smarty`, `latte/latte`) in `composer.json` | tests/Tooling/NoTemplateEngineDependencyTest | coded |
 
 ## Consumer impact
 

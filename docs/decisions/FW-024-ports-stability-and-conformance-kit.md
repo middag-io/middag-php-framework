@@ -21,7 +21,7 @@ FW-015 says a host enters only through adapters that implement framework ports. 
 
 - **Which ports promise what.** Every contract is `@api` in the same way. The contracts differ a lot. Some have three implementations (the standalone default, Moodle, WordPress). Some have one. Some have none in the framework. A promise of "never breaks in a MINOR" is true for the first kind and a guess for the last.
 - **A third stability level.** `@api` and `@internal` leave no place for a type that is public and documented but whose shape depends on a second implementation that does not exist yet.
-- **A contract an adapter can run.** An adapter author cannot tell whether a transport, a cache adapter or a session storage is right. The only test is the product in production. The failures that matter are quiet ones: a cache adapter that never persists, a mail transport that drops a recipient, an HTTP decorator that checks an address and then connects to another.
+- **A contract an adapter can run.** An adapter author cannot tell whether a transport, a cache adapter or a session storage is right. The only test is the plugin in production. The failures that matter are quiet ones: a cache adapter that never persists, a mail transport that drops a recipient, an HTTP decorator that checks an address and then connects to another.
 - **The router.** Moodle and WordPress each have a `RouterInterface` with the same name and the same job. The framework has none. Their `register()` and `generateUrl()` have to agree, and nothing makes them.
 
 The kit has to be reachable from an adapter's own test suite. A test class under `tests/` is not (`autoload-dev` does not ship), so the kit lives in `src/`.
@@ -36,13 +36,9 @@ Every type under `src/` carries exactly one of three class-level annotations:
 |---|---|
 | `@api` | Public and supported. Changes follow the rules in `API-STABILITY.md`: additive in a MINOR, breaking only in a MAJOR after deprecation. |
 | `@internal` | Implementation detail. May change in any release. |
-| `@experimental` | (superseded by the amendment of 2026-12-06) Public and documented. May change in an incompatible way in a MINOR, never in a PATCH. Not covered by the deprecation cycle. |
 
 - A type with no annotation is `@internal`.
 - A type never carries two annotations.
-- (superseded by the amendment of 2026-12-06) `@experimental` types are a **closed list**. It is kept in `API-STABILITY.md` under "Experimental types", and a test fails when the list and the tags in `src/` differ.
-- (superseded by the amendment of 2026-12-06) Entering or leaving the list is announced in the CHANGELOG under the release that does it. Entering is allowed only for a type that has never been `@api` in a stable release. Leaving is promotion to `@api` and ships in a MINOR.
-- (superseded by the amendment of 2026-12-06) A parameter name of an `@experimental` method is not part of the contract. The rule for `@api` parameter names does not apply.
 - An adapter labels its own ports by the same rule, in its own `API-STABILITY.md`.
 
 ### Port classes
@@ -61,7 +57,7 @@ A **port** is a contract the framework calls, or whose result a host hands to th
 Rules that follow from the table:
 
 - A class A or two-ended class B port needs two independent implementations before it is `@api`. A null stub is not one.
-- (superseded by the amendment of 2026-12-06) The closed `@experimental` list is exactly the class E types and the one-ended class B types. Since the amendment there is no such list: `ExperimentalListTest` fails on any `@experimental` tag in `src/`.
+- There is no `@experimental` list: `ExperimentalListTest` fails on any `@experimental` tag in `src/` (amendment of 2026-12-06).
 - A one-ended class B port's second independent implementation, with its kit test or (for a port with no kit piece) a named test in the implementing package, must exist before 2.0.0 (amendment of 2026-12-06; it no longer has to ship in the same release as an `@api` mark). The matrix in `API-STABILITY.md` ("Ports") is the one place that says which class a contract is in, and a test keeps it complete.
 - A class D concept becomes a port only through a new record. An adapter does not move it by itself.
 - The adapter's own wrappers around a host API stay a second tier (not extension points), as `API-STABILITY.md` already says.
@@ -148,7 +144,7 @@ public function getRoutes(): RouteCollection;
 
 ### Where the lists live
 
-- (superseded by the amendment of 2026-12-06) `API-STABILITY.md` gains the `@experimental` row in "Stability levels", the section "Experimental types" (the six types above) and the section "Ports" (the matrix of classes A to E, with each contract, its class, its promise and the default the standalone binds).
+- `API-STABILITY.md` has the section "Ports" (the matrix of classes A to E, with each contract, its class, its promise and the default the standalone binds).
 - `ApiStabilityListTest` checks the `@api` list. `ExperimentalListTest` checks that no `@experimental` tag remains (amendment of 2026-12-06; it checked the closed list before). `PortMatrixTest` checks that every interface under a `Contract` namespace, and every Symfony contract named in the table above, is in the matrix with a class.
 
 ## Symfony/Laravel reference
@@ -204,12 +200,12 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 - **The router has no interface in the framework.** Each adapter keeps its own `RouterInterface` (class D). A new framework interface would have one consumer per adapter and no second user. The shared test fixes the one part that matters. The cost is that the framework cannot type-hint a router, and does not need to.
 - **`getRoutes()` is in the common surface** only so the test can read the stored `Route`. It is the same in both adapters today.
 - **Kit classes carry no `@experimental` mark.** A clause set that can change in a MINOR would defeat its purpose. The kit is `@api`, with the clause rule above. Since the amendment of 2026-12-06 no type carries the mark.
-- **`FacadeLoaderInterface` was `@experimental` although a product package depended on it (until the amendment of 2026-12-06).** Up to 2.0.0-rc.13 only the Moodle adapter implemented it, and `KernelPasses::register()` takes an `iterable` of facade classes, so one end gave no second user to fix the shape. The WordPress adapter's `WpFacadeLoader` is that second implementation, and the amendment moved the interface to `@api`.
+- **`FacadeLoaderInterface` was `@experimental` although a plugin package depended on it (until the amendment of 2026-12-06).** Up to 2.0.0-rc.13 only the Moodle adapter implemented it, and `KernelPasses::register()` takes an `iterable` of facade classes, so one end gave no second user to fix the shape. The WordPress adapter's `WpFacadeLoader` is that second implementation, and the amendment moved the interface to `@api`.
 - **`ModuleLoaderInterface` and `ServiceLoaderInterface` were `@experimental` although they existed (until the amendment of 2026-12-06).** `ModuleLoaderInterface` has one OSS implementation, `ModuleLoader` (closed list, FW-025), and the host loaders shape their module rows differently. The amendment settled the row shape as five required keys and an open remainder. `ServiceLoaderInterface` (`Middag\Framework\Kernel\Contract`, extends `LoaderInterface`) is the contract of a host's discovery loader and has no OSS implementation. Both are `@api` in class E.
 
 ## Amendment of 2026-12-06: the experimental tier is retired
 
-**Decision.** Leadership decided that the libraries do not use `@experimental`: every decided type is stable. From 2.0.0-rc.14 the framework has two stability levels, `@api` and `@internal`, and every type of the closed list moves to `@api`: `HostKernelInterface`, `FacadeLoaderInterface`, `ComponentNameResolverInterface`, `TransactionManagerInterface`, `ModuleLoaderInterface` and `ServiceLoaderInterface`. The adapters can then mark their own kernel bases, and the pieces that implement these ports, `@api` before 2.0.0. This amendment replaces the parts of this record that define the tier or list its members. Those parts are kept above for the record and marked as superseded.
+**Decision.** Leadership decided that the libraries do not use `@experimental`: every decided type is stable. The framework has two stability levels, `@api` and `@internal`, and every type of the closed list moves to `@api`: `HostKernelInterface`, `FacadeLoaderInterface`, `ComponentNameResolverInterface`, `TransactionManagerInterface`, `ModuleLoaderInterface` and `ServiceLoaderInterface`. The adapters can then mark their own kernel bases, and the pieces that implement these ports, `@api` before 2.0.0. This amendment replaces the parts of this record that defined the tier or listed its members, and they are removed from it.
 
 **The promotion rule becomes a 2.0.0 gate.** A host port's second independent implementation must exist before 2.0.0, with a named test in the implementing package. It no longer has to ship in the same release as the promotion. For a port with no kit piece, that named test stands for the kit test, the rule WP-006 already follows. Still owed before 2.0.0:
 
@@ -253,17 +249,17 @@ Until they ship, these two ports stay in class B1 ("second implementation owed")
 | No type has two stability annotations; no `@experimental` tag remains in `src/` (amendment of 2026-12-06) | `tests/Tooling/ExperimentalListTest` | coded |
 | Every `Contract` interface and every kit-covered Symfony contract is in the port matrix with a class; every port the framework owns is `@api` (amendment of 2026-12-06) | `tests/Tooling/PortMatrixTest` | coded |
 | Kit classes sit in a `Conformance` namespace under `src/`, are abstract, extend `TestCase`, have `final` test methods, and are not under `autoload-dev` | `tests/Architecture/ConformanceKitLayoutTest` | coded |
-| No framework class depends on the `Conformance` layer | deptrac layer rule in `composer check:portability` | implemented |
+| No framework class depends on the `Conformance` layer | deptrac layer rule in `composer check:portability` | coded |
 | Every kit class has one subclass in `tests/Conformance/` that passes on the OSS default or a fixture | `tests/Conformance/KitCoverageTest` | coded |
 | Every kit class fails against a deliberately wrong fixture | `tests/Conformance/KitDetectsViolationsTest` | coded |
-| Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | implemented |
-| CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | implemented |
-| Access kit | `tests/Conformance/AccessDefaultsTest` | implemented |
+| Session storage kit | `tests/Conformance/HostSessionStorageDefaultsTest` | coded |
+| CSRF verifier kit | `tests/Conformance/CsrfTokenVerifierDefaultsTest` | coded |
+| Access kit | `tests/Conformance/AccessDefaultsTest` | coded |
 | The access-order kit drives the kernel `createKernel()` returns, and a host kernel without the access listener fails its order clauses | `tests/Conformance/AccessInvariantHostKernelTest` | coded |
-| Mail transport kit | `tests/Conformance/MailTransportDefaultsTest` | implemented |
-| HTTP decorator kit (SSRF, `resolve` on every hop) | `tests/Conformance/HttpClientDecoratorDefaultsTest` | implemented |
-| Cache adapter kit | `tests/Conformance/CacheAdapterDefaultsTest` | implemented |
-| Translator kit (`trans()` and `has()`) | `tests/Conformance/TranslatorDefaultsTest` | implemented |
+| Mail transport kit | `tests/Conformance/MailTransportDefaultsTest` | coded |
+| HTTP decorator kit (SSRF, `resolve` on every hop) | `tests/Conformance/HttpClientDecoratorDefaultsTest` | coded |
+| Cache adapter kit | `tests/Conformance/CacheAdapterDefaultsTest` | coded |
+| Translator kit (`trans()` and `has()`) | `tests/Conformance/TranslatorDefaultsTest` | coded |
 | Emitter kit | `tests/Conformance/ResponseEmitterDefaultsTest` | coded |
 | Connection and dialect kit | `tests/Conformance/ConnectionDialectDefaultsTest` | coded |
 | The connection kit hands the logical table name to the query builder and the physical one to raw SQL | `tests/Conformance/ConnectionDialectPrefixedTablesTest` | coded |
@@ -276,8 +272,8 @@ Until they ship, these two ports stay in class B1 ("second implementation owed")
 | Hookfile loader kit | `tests/Conformance/HookfileLoaderDefaultsTest` | coded |
 | Host component context kit | `tests/Conformance/HostComponentContextDefaultsTest` | coded |
 | Bootstrap kit | `tests/Conformance/BootstrapDefaultsTest` | coded |
-| Host receiver kit | `tests/Conformance/HostReceiverDefaultsTest` | implemented |
-| Host task failure kit | `tests/Conformance/HostTaskFailureSemanticsDefaultsTest` | implemented |
+| Host receiver kit | `tests/Conformance/HostReceiverDefaultsTest` | coded |
+| Host task failure kit | `tests/Conformance/HostTaskFailureSemanticsDefaultsTest` | coded |
 | Router surface: signatures, empty `methods` means any method, the three exceptions, never `''`, `UrlGeneratorInterface` and `RequestContextAwareInterface`; extends `Http\Routing\Conformance\RouterSignatureConformanceTestCase` on a fixture router in `tests/Conformance/Fixture/` | `tests/Conformance/RouterSignatureDefaultsTest` | coded |
 
 ## Consumer impact
@@ -285,10 +281,9 @@ Until they ship, these two ports stay in class B1 ("second implementation owed")
 - **middag-io/moodle:**
   - labels its own ports by the same classes. Its `RouterInterface` keeps `register()` with the `$methods` argument and an empty list meaning any method (not GET), `generateUrl()` that throws, implements `UrlGeneratorInterface`, and makes `getContext()` return a non-null `RequestContext`;
   - adds one `final` subclass per kit piece it implements: session storage, CSRF verifier (sesskey), access, mail transport, HTTP decorator with its guard and a resolver seam, MUC cache adapter, translator, emitter, connection and dialect, config, filesystem, version tracker, user context, maintenance gate, hookfile loader, host component context, bootstrap, host receiver, host task failure, router;
-  - (superseded by the amendment of 2026-12-06) tags `TransactionManagerInterface` and `ComponentNameResolverInterface` as `@experimental` in its own list until a second implementation and a kit test for them ship.
 - **middag-io/wordpress:**
   - implements the same router surface (it has no `$methods` argument today) and extends the router kit;
-  - implements the framework ports for parity with Moodle, `TransactionManagerInterface` and `ComponentNameResolverInterface` included, before 2.0.0 (amendment of 2026-12-06). (superseded by the amendment of 2026-12-06) They stay `@experimental` (class B, one end) until its implementation and a kit test ship, and the promotion rule above then applies;
+  - implements the framework ports for parity with Moodle, `TransactionManagerInterface` and `ComponentNameResolverInterface` included, before 2.0.0 (amendment of 2026-12-06).;
   - extends the kit for the pieces it implements: session storage (over its own persistence), CSRF verifier (nonce), access, mail transport, HTTP decorator (CA bundle, `https_ssl_verify`, `wp_http_validate_url`), cache adapter (object cache or transients, never a per-request cache alone), translator, emitter, connection and dialect, config, filesystem, version tracker, user context, maintenance gate, hookfile loader, host component context, bootstrap, host receiver, host task failure, router;
   - labels `TransactionManagerInterface` and `ComponentNameResolverInterface` in its matrix by the class that applies today.
 - **Demo:**

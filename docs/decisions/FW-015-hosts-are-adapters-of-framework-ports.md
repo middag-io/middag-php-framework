@@ -6,7 +6,7 @@ last-updated: 2026-12-06
 lang: en
 domains: [framework, adapters, portability]
 deciders: [leadership]
-decision: 'Hosts enter only through adapters that implement framework ports (a Symfony contract where one fits); every port has an OSS default or is on a closed list of ports that the composition or the host binds; the consumer owns the composition root and injects identity; defaults carry no product name.'
+decision: 'Hosts enter only through adapters that implement framework ports (a Symfony contract where one fits); every port has an OSS default or is on a closed list of ports that the composition or the host binds; the consumer owns the composition root and injects identity; defaults carry no plugin name.'
 related: [FW-001, FW-002, FW-004, FW-007, FW-008, FW-009, FW-011, FW-014, FW-016, FW-017, FW-018, FW-021, FW-022, FW-023, FW-024, FW-025, middag-php-moodle:MDL-001, middag-php-wordpress:WP-002, middag-php-wordpress:WP-003]
 enforced_by:
   mdgstan: []
@@ -17,14 +17,14 @@ enforced_by:
 
 ## Context
 
-The same domain code has to run inside Moodle, inside WordPress and on a plain PHP host. Each host has its own database API, users and capabilities, configuration, translation, mail, file storage, session, log destination and error reporting. The domain must not see any of them, and more than one product may share a host process. The question is how a host enters the code.
+The same domain code has to run inside Moodle, inside WordPress and on a plain PHP host. Each host has its own database API, users and capabilities, configuration, translation, mail, file storage, session, log destination and error reporting. The domain must not see any of them, and more than one plugin may share a host process. The question is how a host enters the code.
 
 The options that fail:
 
 - a `framework/moodle/` subtree inside the framework, with a whitelist of host calls it may make;
 - host calls spread through framework and domain code behind runtime checks;
-- adapters that also carry product infrastructure and product wiring;
-- defaults that carry a product's own identity, such as its names and prefixes.
+- adapters that also carry component infrastructure and component wiring;
+- defaults that carry a component's own identity, such as its names and prefixes.
 
 The decision below avoids all four.
 
@@ -35,15 +35,15 @@ The decision below avoids all four.
 - Every host capability the framework needs is a **port**: an interface the framework defines, or a Symfony contract when one does the job (mail transport, translator, cache adapter, HTTP client, session storage, password hasher).
 - A host enters only through a separate OSS adapter package that implements those ports. The framework has no adapter directory and never names a host namespace or calls a host function.
 - Every port has a working OSS default, so the same code runs standalone with no adapter, or it is on a closed list of ports that the composition or the host binds. The list is the one in FW-024: the authenticator with its capability checker, which the composition passes in (FW-020); the CSRF token verifier (FW-021); the host session storage (FW-021); the class B ports and `ServiceLoaderInterface`, which need a host by nature (a transaction manager over the host database); and the bootstrap and the component context, which the consumer's composition root supplies. A port on the list has no default, and the framework works without the ones that are optional. Two defaults follow an option instead of the bare composition: the database ports follow `databaseUrl`, and the profile collector is bound only when profiling is on, because its binding is what turns profiling on.
-- Adapters supply implementations, not product wiring. An adapter never imports proprietary code.
+- Adapters supply implementations, not component wiring. An adapter never imports proprietary code.
 - When a Symfony contract is the port, the adapter promise falls on the part a host writes: the mail **transport**, the **translator**, the cache **adapter**, the HTTP client **decorator** and the session **storage**. The framework builds the rest (the `Mailer`, the PSR-16 view of the cache, the PSR-18 client) from them.
 - The five port classes (A to E) and what each promises are in FW-024. Since the amendment of 2026-12-06 no type is `@experimental`. The kit that proves an adapter implements a port is in FW-024 too.
 
 ### Composition root and identity
 
-- The consumer, a product plugin or an application, owns the composition root and decides what to bind. The host-facing libraries ship no composition root. `Middag\Framework\Runtime\StandaloneApp` is the one standalone composition, with closed options (FW-025), and it is optional.
-- Component identity (name, version, base path, prefixes) reaches the libraries only through `HostComponentContextInterface`, injected by the consumer. The process-wide `HostContext` slot models one component per process, which only the standalone runtime has, and no library reads it (FW-016). Every host product boots its own kernel and injects its own context, on Moodle and on WordPress, and never reads the slot. A static host entry point takes the context from the container of its product's kernel.
-- Framework and adapter defaults stay neutral. A default may carry only a name the framework owns: the reserved `_middag_` prefix of its internal keys (session, request attributes, schema table), the `middag.` namespace of its container ids (tags, locators and parameters, and the `.middag.facade.inner.` decorator ids), the `middag_profiling` middleware id (FW-008), the environment variable `MIDDAG_ENV`, and two framework protocol names: the problem type prefix `urn:middag:error:` and the `middag:*` console command namespace. It never carries the name of a consumer product, a plugin, a customer or a brand. Where a default needs a name, it is `app`, or a framework-neutral word (`core`, `system`, `framework`). The fallback error-log logger's channel is `app`.
+- The consumer, a plugin or an application, owns the composition root and decides what to bind. The host-facing libraries ship no composition root. `Middag\Framework\Runtime\StandaloneApp` is the one standalone composition, with closed options (FW-025), and it is optional.
+- Component identity (name, version, base path, prefixes) reaches the libraries only through `HostComponentContextInterface`, injected by the consumer. The process-wide `HostContext` slot models one component per process, which only the standalone runtime has, and no library reads it (FW-016). Every host plugin boots its own kernel and injects its own context, on Moodle and on WordPress, and never reads the slot. A static host entry point takes the context from the container of its plugin's kernel.
+- Framework and adapter defaults stay neutral. A default may carry only a name the framework owns: the reserved `_middag_` prefix of its internal keys (session, request attributes, schema table), the `middag.` namespace of its container ids (tags, locators and parameters, and the `.middag.facade.inner.` decorator ids), the `middag_profiling` middleware id (FW-008), the environment variable `MIDDAG_ENV`, and two framework protocol names: the problem type prefix `urn:middag:error:` and the `middag:*` console command namespace. It never carries the name of a consumer plugin, a plugin, a customer or a brand. Where a default needs a name, it is `app`, or a framework-neutral word (`core`, `system`, `framework`). The fallback error-log logger's channel is `app`.
 
 ### Logging and observability
 
@@ -97,9 +97,9 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 ## Deliberate exceptions
 
 - **The framework keeps its own interfaces for host concepts no Symfony contract covers.** `ConnectionAdapterInterface`, `SqlDialectInterface`, `FilesystemInterface`, `ConfigResolverInterface`, `MaintenanceGateInterface`, `HookfileLoaderInterface`, `HostComponentContextInterface` and `BootstrapInterface` have no Symfony equivalent. Inventing one would not help a host.
-- **`HostContext` is a process-wide slot.** It is kept for the standalone runtime, where one component runs per process. FW-016 bounds it, and the per-product injection above keeps it out of every host process; a static host entry point takes the context from its product's kernel.
-- **`_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV` are allowed names.** The framework's internal keys need a reserved prefix that cannot clash with a host key, and its container ids need a namespace that cannot clash with a product's services. The names identify the framework, not a product, and the guard test holds the list closed.
-- **The problem type prefix `urn:middag:error:` and the `middag:*` console command namespace are allowed names:** framework protocol, not product identity. A client matches the problem type, and a scheduler calls the command by name; both name the framework that defines them.
+- **`HostContext` is a process-wide slot.** It is kept for the standalone runtime, where one component runs per process. FW-016 bounds it, and the per-plugin injection above keeps it out of every host process; a static host entry point takes the context from its plugin's kernel.
+- **`_middag_` keys, the `middag.` container namespace, `middag_profiling` and `MIDDAG_ENV` are allowed names.** The framework's internal keys need a reserved prefix that cannot clash with a host key, and its container ids need a namespace that cannot clash with a plugin's services. The names identify the framework, not a plugin, and the guard test holds the list closed.
+- **The problem type prefix `urn:middag:error:` and the `middag:*` console command namespace are allowed names:** framework protocol, not component identity. A client matches the problem type, and a scheduler calls the command by name; both name the framework that defines them.
 - **Class B ports and the class E loader `ServiceLoaderInterface` have no OSS default.** Host-side ports that cannot work without the host (transaction manager, component name resolver, facade loader) are left unbound, and the framework does not call them unless a consumer binds them. The ports that the composition or the host binds in class A (authenticator, CSRF token verifier, host session storage) are on the same closed list, which matches the matrix in FW-024.
 - **Adapters stay in other repositories.** An `Adapter/` directory in the framework would dissolve the boundary, even for a standalone one. The standalone runtime is host-free and lives in `Runtime/`.
 
@@ -110,33 +110,32 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 | No adapter directory in `src/` | `tests/Architecture/NoHostAdapterDirectoryTest` (`thereIsNoAdapterDirectoryInSrc`) | coded |
 | No source file names a host namespace | `tests/Architecture/NoHostAdapterDirectoryTest` (`noSourceFileReferencesAHostNamespace`) | coded |
 | No host layer dependency, no host global or function | deptrac `Host` layer and `bin/portability-scan.php`, both in `composer check:portability` | coded |
-| The framework runs standalone: a command goes through the bus with no adapter | `tests/Runtime/StandaloneCompositionTest` (`commandThroughTheBus`) | coded |
+| The framework runs standalone: a command goes through the bus with no adapter | `tests/Kernel/PrivateByDefaultTest` (`aHandlerWithoutInjectionIsStillFoundByTheBus`) | coded |
 | The standalone composition resolves the OSS default of every class A and class C port that is not on the closed list and follows no option, with no adapter bound | `tests/Runtime/StandaloneCompositionTest` (`portDefaults`) | coded |
 | Every class C port has a default binding, and every other port has one or is on the closed list of ports bound by the composition or the host (authenticator and capability checker, CSRF token verifier, bootstrap, component context, class B ports with `HostSessionStorage`, `ServiceLoaderInterface`) | `tests/Architecture/PortDefaultsTest` | coded |
 | Each logging and observability port resolves to its OSS default, and an adapter's binding replaces it | `tests/Logging/LoggingPortsDefaultsTest` | coded |
 | Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | coded |
 | Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | coded |
 | Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | coded |
-
 | A string literal of `src/` names the framework only through the closed list; the open items below are listed by file and fail the test when they change | `tests/Architecture/NoProductIdentityDefaultTest` | coded |
 
-**Open.** The scan of the string literals of `src/` still finds framework-named literals outside the closed list. The decision of 2026-12-06 kept the error type prefix `urn:middag:error:` and the console command prefix `middag:` on the closed list and settled the product state below; the rest stay as they are until a later decision:
+**Open.** The scan of the string literals of `src/` still finds framework-named literals outside the closed list. The decision of 2026-12-06 kept the error type prefix `urn:middag:error:` and the console command prefix `middag:` on the closed list and settled the component state below; the rest stay as they are until a later decision:
 
-- **Product state, first mandatory item of the next release candidate.** The session cookie `MIDDAGSESSID`, the default CSRF token id `middag` (`Csrf::DEFAULT_ID`) and the cache namespace `middag` (with the pool directory `middag-cache`) must derive from the product identity (component name or app name), overridable by the option, with a test that two products in one process do not collide. They are wire or storage values a host and a client already read, so the change is not small and does not land in this release candidate.
+- **Component state, first mandatory item of the next release candidate.** The session cookie `MIDDAGSESSID`, the default CSRF token id `middag` (`Csrf::DEFAULT_ID`) and the cache namespace `middag` (with the pool directory `middag-cache`) must derive from the plugin identity (component name or app name), overridable by the option, with a test that two plugins in one process do not collide. They are wire or storage values a host and a client already read, so the change is not small and does not land in this release candidate.
 - **Framework wire and internal defaults, not decided on 2026-12-06.** The console application name `middag`, the dumped container class `MiddagContainer`, the package prefix `middag-io/` of the version guard, the framework namespace prefix of the reserved listener priority pass, the rate limiter id `middag_http_`, the target path session key `_middag.target_path` and the conformance kit table `middag_kit_items`. They keep their current values; renaming each or adding it to the closed list waits on a later decision of this ADR.
 
 ## Consumer impact
 
 - **middag-io/moodle:**
   - implements the class A ports it has a host answer for, and the host ports of class B, through the Symfony contracts where the table above names one (mail transport, translator, cache adapter, HTTP decorator, session storage);
-  - injects component identity through `HostComponentContextInterface`, one per product, and never reads `HostContext`; a `lib.php` callback takes it from its product's kernel;
-  - sets no product name in any default.
+  - injects plugin identity through `HostComponentContextInterface`, one per plugin, and never reads `HostContext`; a `lib.php` callback takes it from its plugin's kernel;
+  - sets no plugin name in any default.
 - **middag-io/wordpress:**
-  - the same, with one `HostComponentContextInterface` per product, never the process-wide slot;
-  - its adapter defaults carry no product prefix.
+  - the same, with one `HostComponentContextInterface` per plugin, never the process-wide slot;
+  - its adapter defaults carry no plugin prefix.
 - **Demo:**
   - `domain/` depends on ports and Symfony contracts only;
   - each target binds its own adapter, and the standalone target binds none.
 - **Boilerplates:**
-  - bind identity from the product's own constants in the composition root;
-  - a default that names the product is the product's to set, in its own code.
+  - bind identity from the plugin's own constants in the composition root;
+  - a default that names the plugin is the plugin's to set, in its own code.

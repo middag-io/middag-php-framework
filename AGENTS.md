@@ -140,7 +140,7 @@ vocabulary live downstream:
 
 The framework is **public** (Apache-2.0). It crosses
 `2.0.0` with the whole `middag-php-*` version family (shared MAJOR only), on a cut
-the product owner decides — the public surface is in [`API-STABILITY.md`](API-STABILITY.md), the support rules on
+the maintainers decide — the public surface is in [`API-STABILITY.md`](API-STABILITY.md), the support rules on
 [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility). Technical documentation lives on
 **docs.middag.dev** (`docs-middag-dev`, `docs/framework/`); this repository keeps only the README,
 `API-STABILITY.md` and `docs/decisions/`, and every other file under `docs/` is a one-line pointer.

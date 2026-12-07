@@ -23,7 +23,7 @@ Code that produces markup for a host page (a text-macro or shortcode handler is 
 |---|---|
 | Output trusted by default | One forgotten escape is an XSS hole, on every host. |
 | A trust marker defined by each adapter | The same handler would mean different things on each host. |
-| A shortcode or macro engine shipped in the framework | Whether a host offers macro syntax is a product choice, and the framework would own a parser for it. |
+| A shortcode or macro engine shipped in the framework | Whether a host offers macro syntax is the plugin's choice, and the framework would own a parser for it. |
 | Output sanitized by default, one framework-owned attribute as the only opt-out, honoured by adapters; macro engines are not a framework decision | Chosen. |
 
 ## Decision
@@ -31,7 +31,7 @@ Code that produces markup for a host page (a text-macro or shortcode handler is 
 - Output is sanitized by default. The host adapter sanitizes what a handler returns before it reaches the page, with the host's own sanitizer.
 - A handler that has to emit trusted markup declares it with `Middag\Framework\Shared\Attribute\TrustedOutput` (`@api`, `final readonly`, targets class, function and method). Responsibility for XSS then moves to that handler's author: the handler escapes everything that comes from the content author or the request.
 - The framework owns the marker and applies it nowhere. Each host adapter reads it and skips its sanitizer for a marked handler. The marker has no arguments and no levels: a handler is trusted or it is not.
-- The framework ships no shortcode or macro engine and no class that parses macro syntax. Whether a host offers one is an adapter or product decision.
+- The framework ships no shortcode or macro engine and no class that parses macro syntax. Whether a host offers one is an adapter or plugin decision.
 - A host that wants macro syntax over prose content builds it in its adapter and applies the same marker to its handlers.
 
 ## Symfony/Laravel reference
@@ -57,9 +57,9 @@ There is no Symfony attribute that marks a handler's output as trusted. The near
 
 | Clause | Test | State |
 |---|---|---|
-| `TrustedOutput` is a final readonly marker with no arguments, targets class, function and method, and is not repeatable | tests/Shared/Attribute/TrustedOutputTest | implemented |
+| `TrustedOutput` is a final readonly marker with no arguments, targets class, function and method, and is not repeatable | tests/Shared/Attribute/TrustedOutputTest | coded |
 | `TrustedOutput` is listed as `@api` | tests/Tooling/ApiStabilityListTest | coded |
-| No shortcode or macro engine in `src/`: no type, function call or hook registration for shortcodes (comments and docblocks are not scanned), and no composer dependency that provides one | tests/Architecture/NoMacroEngineTest | implemented |
+| No shortcode or macro engine in `src/`: no type, function call or hook registration for shortcodes (comments and docblocks are not scanned), and no composer dependency that provides one | tests/Architecture/NoMacroEngineTest | coded |
 
 The clauses below run in a host adapter, so their tests live in each adapter's repository and not in this table, which lists only tests of this repository. The adapter release that ships the host side carries them.
 
