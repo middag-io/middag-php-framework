@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.0.0-rc.16](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.15...v2.0.0-rc.16) (2026-12-07)
+
+
+### Features
+
+* add the stateless hook contract to the CSRF verifier kit ([f0965f3](https://github.com/middag-io/middag-php-framework/commit/f0965f351c87356f67ef9a71c5919c06253b867e))
+* check facade slots in FacadeSwapPass through the middag.facade_base parameter ([fd50c97](https://github.com/middag-io/middag-php-framework/commit/fd50c9716c8c1d5b2a057c782367a5720da16c0e))
+* transports with options, a draining consume, a recurring run command and compile-time readers ([6c57eff](https://github.com/middag-io/middag-php-framework/commit/6c57eff414e5805c97b7ec0ed78ef04aa7eba2c7))
+
+
+### Bug Fixes
+
+* **deps:** declare conflict floors for the optional packages api types depend on ([9e3c139](https://github.com/middag-io/middag-php-framework/commit/9e3c139f88f9257124ff4f254be451b05bfc04d4))
+* keep interfaces and enums out of the standalone entity type registry ([0d83eeb](https://github.com/middag-io/middag-php-framework/commit/0d83eeb13c8cc02e4ac04e88a6c68a2ac973f80c))
+* keep transport DSNs out of the compiled container and fail a recurring read made too early ([7c3a9be](https://github.com/middag-io/middag-php-framework/commit/7c3a9be70594dae04f1fb710da69867dbc7df14b))
+* leave hidden ids out of the test-services locator ([889897e](https://github.com/middag-io/middag-php-framework/commit/889897e5a42a32bea9881203a24f4a97c68c0536))
+* let the CSRF kit accept a host that ties the stateless verdict to the request instance ([75e6d8a](https://github.com/middag-io/middag-php-framework/commit/75e6d8aa7c676027c8171c2aea00222ca397e8c4))
+* make the CSRF kit prove a verifier's stateless hook and refuse another user's credential ([ef3237f](https://github.com/middag-io/middag-php-framework/commit/ef3237fc96fe9a88672b5209aaf198264701cefb))
+* make the transport topology reader fail closed ([519c2b2](https://github.com/middag-io/middag-php-framework/commit/519c2b2c8d1006230545a7b494a8950050550178))
+* name the recurring run argument so the console application does not take it ([e4e636c](https://github.com/middag-io/middag-php-framework/commit/e4e636c4caec38995a36c9b9fe39b14d925778de))
+* read an adapter that does not know UpdateLimit as not supporting it ([83f662e](https://github.com/middag-io/middag-php-framework/commit/83f662ee4d478f8135fb149f6f2c1ccff976a3e1))
+* report the default cache pool that falls back to the shared id ([7b718b9](https://github.com/middag-io/middag-php-framework/commit/7b718b9a7611ce95668b0dda103a758646099797))
+* require a total supports() instead of catching an unhandled match, and detach the original attributes ([05e0632](https://github.com/middag-io/middag-php-framework/commit/05e06329b096e9153e2d589b5b71d379d2c94c93))
+* require the CSRF token id of access requirements ([b293ef9](https://github.com/middag-io/middag-php-framework/commit/b293ef94d16342ca53617d26ba3b2994fe85e37b))
+* say component in the facade slot refusal and its docs ([e2443a9](https://github.com/middag-io/middag-php-framework/commit/e2443a9936f9af5554e9f92b46fe11de26249010))
+* tell a late topology read by a marker that survives the build parameter ([1984234](https://github.com/middag-io/middag-php-framework/commit/198423470ff873b2d6153c4d7a2fb7c3da6153dc))
+* write only the dirty attributes when a model is updated ([0ff4fcd](https://github.com/middag-io/middag-php-framework/commit/0ff4fcd82d2666ba91435184c49704c8533a0345))
+
 ## [2.0.0-rc.15](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.14...v2.0.0-rc.15) (2026-12-07)
 
 
