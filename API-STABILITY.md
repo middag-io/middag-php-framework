@@ -1070,7 +1070,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 
 **Project configuration wins.** The composition registers its replaceable defaults after discovery and the project's `config/services.php`, and only for an id the project has not defined, as an application's configuration wins over a bundle's in Symfony: `cache.app`, `Psr\Log\LoggerInterface`, `HttpClientInterface`, the mailer `TransportInterface`, the DBAL `Connection`, `ConnectionAdapterInterface` and `UrlGeneratorInterface`. A `LoggerInterface` the project defines becomes the inner logger, still wrapped in `RedactingLogger`; defining it in `config/services.php` and passing the `logger` option fails with a `LogicException`. The listeners of the fixed order are not replaceable this way.
 
-**Dump.** The compiled container is dumped under `<projectDir>/var/cache/<environment>/container/<key>`, where the key hashes every option except the four objects set as synthetic services. The database URL and the mailer DSN reach the container only through a synthetic service set on every boot, never as a parameter.
+**Dump.** The compiled container is dumped under `<projectDir>/var/cache/<environment>/container/<key>`, where the key hashes every option except the four objects set as synthetic services. The database URL, the mailer DSN and the transport DSNs reach the container only through a synthetic service set on every boot, never as a parameter or a definition argument, so the dumped files hold none of them. A transport DSN that references an environment variable (`%env(MESSENGER_DSN)%`) stays a reference the container resolves, as in Symfony.
 
 **What stays out.**
 

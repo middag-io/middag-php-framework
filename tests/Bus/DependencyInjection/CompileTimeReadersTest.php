@@ -126,8 +126,10 @@ final class CompileTimeReadersTest extends TestCase
         self::assertSame('in-memory://user:secret@host', $pass->transports[0]->dsn, 'the reader still sees it at compile time');
         // Gone after the compile: neither getParameter() nor the dumped
         // container, the one a host or the standalone composition loads,
-        // holds it. The DSN stays only as the transport factory's argument,
-        // as under FrameworkBundle.
+        // holds it. On a builder the configurator alone fills (a host
+        // adapter's), the DSN stays only as the transport factory's argument,
+        // as under FrameworkBundle; the standalone composition moves even that
+        // out of the dump (StandaloneTransportDsnDumpTest).
         self::assertFalse($container->hasParameter(MessengerConfigurator::TRANSPORTS_PARAMETER));
         $dumped = (string) (new PhpDumper($container))->dump(['class' => 'CompileTimeReadersDumpedContainer']);
         self::assertStringNotContainsString(MessengerConfigurator::TRANSPORTS_PARAMETER, $dumped);

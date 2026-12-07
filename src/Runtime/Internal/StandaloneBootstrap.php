@@ -425,6 +425,26 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         }
 
         MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport));
+
+        // The DSN reaches the transport from the synthetic secrets service on
+        // every boot, never as a definition argument, so the dumped container
+        // holds no DSN. A DSN that references an environment variable or a
+        // container parameter (`%env(MESSENGER_DSN)%`, `%queue_dsn%`) stays a
+        // definition argument, resolved by the container as before: the dump
+        // holds the reference, not its value.
+        foreach ($transports as $name => $transport) {
+            $definition = $builder->getDefinition('messenger.transport.' . $name);
+            $factory = $definition->getFactory();
+
+            if (1 === preg_match('/%env\(|%[A-Za-z_][\w.]*%/', $transport->dsn) || !\is_array($factory) || !$factory[0] instanceof Reference || 'messenger.transport_factory' !== (string) $factory[0]) {
+                continue;
+            }
+
+            [, $options, $serializer] = $definition->getArguments();
+            $definition
+                ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'messengerTransport'])
+                ->setArguments([$factory[0], $name, $options, $serializer]);
+        }
     }
 
     private function registerConsole(ContainerBuilder $builder): void
