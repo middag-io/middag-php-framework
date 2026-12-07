@@ -24,7 +24,7 @@ use Psr\Http\Server\RequestHandlerInterface;
  * Composes a stack of {@see MiddlewareInterface} in front of an inner
  * {@see RequestHandlerInterface} (the {@see Psr15RequestHandler} over Symfony's
  * `HttpKernel`). Each middleware wraps the next; the innermost delegate is the kernel. This is
- * the PSR-15 seam of the edge: a product's own cross-cutting concerns (for
+ * the PSR-15 seam of the edge: a component's own cross-cutting concerns (for
  * example request logging or a body parser) live here, in front of the kernel.
  * Session, flash, access and CSRF are listeners on Symfony's kernel, not
  * middleware.

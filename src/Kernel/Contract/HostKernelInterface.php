@@ -35,7 +35,7 @@ use Psr\Container\ContainerInterface;
  * - {@see init()} is idempotent: a second call in the same process boots
  *   nothing again;
  * - the adapter base keeps one kernel instance per `static::class`, so several
- *   product kernels live in one process without sharing a container (FW-016).
+ *   plugin kernels live in one process without sharing a container (FW-016).
  *
  * Host-defined, stated by each adapter in its own documentation:
  *

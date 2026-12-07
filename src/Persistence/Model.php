@@ -231,8 +231,8 @@ abstract class Model implements JsonSerializable
      * Set (or clear, with null) the connection resolver of this slot.
      *
      * A slot that already holds another resolver gets the new one and a
-     * warning, never an exception (FW-016): two products sharing a slot is
-     * usually one that did not declare its own `ProductModel`.
+     * warning, never an exception (FW-016): two plugins sharing a slot is
+     * usually one that did not declare its own `PluginModel`.
      */
     public static function setConnectionResolver(?ConnectionResolverInterface $resolver): void
     {
@@ -1410,7 +1410,7 @@ abstract class Model implements JsonSerializable
     {
         try {
             (new ErrorLogFallbackLogger())->warning(
-                'The Model slot {slot} already held another {member}; it was replaced. A product with its own kernel declares its own ProductModel that uses OwnsModelSlot.',
+                'The Model slot {slot} already held another {member}; it was replaced. A plugin with its own kernel declares its own PluginModel that uses OwnsModelSlot.',
                 ['slot' => static::class, 'member' => $member],
             );
         } catch (Throwable) {

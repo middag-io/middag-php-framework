@@ -15,7 +15,7 @@ namespace Middag\Framework\Kernel\Contract;
 /**
  * Contract for module loaders.
  *
- * The framework ships `Kernel\Module\ModuleLoader` (FW-025); host products
+ * The framework ships `Kernel\Module\ModuleLoader` (FW-025); host plugins
  * ship their own loaders.
  *
  * @api

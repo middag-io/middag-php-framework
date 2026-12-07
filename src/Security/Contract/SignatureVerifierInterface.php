@@ -70,7 +70,7 @@ interface SignatureVerifierInterface
      *
      * Replay limit: a request replayed inside `$toleranceSeconds` verifies
      * again, because nothing here remembers what it has seen. For exactly-once
-     * handling keep a unique key on the provider's event id in the product's
+     * handling keep a unique key on the provider's event id in the component's
      * own database; a cache entry is best effort, not a lock.
      *
      * Providers that send no timestamp (GitHub `X-Hub-Signature-256`, Jira) must

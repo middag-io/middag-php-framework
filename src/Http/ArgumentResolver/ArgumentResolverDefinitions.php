@@ -59,7 +59,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * | 120 | `RequestValueResolver`, `SessionValueResolver` |
  * | 110 | {@see InertiaValueResolver}, {@see FormRequestValueResolver}, {@see FormValueResolver} |
  * | 100 | `BackedEnumValueResolver`, `UidValueResolver`, `DateTimeValueResolver`, then {@see RouteScalarValueResolver} |
- * | 0 | resolvers a product adds |
+ * | 0 | resolvers a component adds |
  * | -50 | `ServiceValueResolver` |
  * | -100 | `DefaultValueResolver` |
  * | -150 | `VariadicValueResolver` |

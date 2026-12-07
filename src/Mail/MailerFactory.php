@@ -24,7 +24,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * Builds the Symfony mailer the framework binds (FW-023): `Mailer` over a
  * transport, `null://null` by default so mail is dropped without an error on
  * the standalone. The framework never reads mail credentials from the
- * environment; a product passes its own DSN.
+ * environment; a component passes its own DSN.
  *
  * @api
  */

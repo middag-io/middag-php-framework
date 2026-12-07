@@ -87,11 +87,11 @@ final class InertiaAdapter
      * Build an Inertia page for the controller to return.
      *
      * Returns the {@see InertiaResponse} unconverted: the controller returns it
-     * and {@see InertiaRequestListener::onView} of the product's own kernel turns
+     * and {@see InertiaRequestListener::onView} of the plugin's own kernel turns
      * it into the HTTP response, only for the main request that listener
-     * recorded. Any other request (a sub-request, a guest product) gets a
+     * recorded. Any other request (a sub-request, a guest plugin) gets a
      * `LogicException` before the shared props are read, so a guest's page never
-     * carries the serving product's props, identity, version or mount id. There
+     * carries the serving plugin's props, identity, version or mount id. There
      * is no path that converts the page outside the listener.
      *
      * @param array<string, mixed> $props

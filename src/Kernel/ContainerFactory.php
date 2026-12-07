@@ -44,7 +44,7 @@ use Throwable;
  *
  * Builds the Symfony DI container through a multi-phase process:
  * 1. Register synthetic service placeholders.
- * 2. Discover the product's services with {@see ServiceDiscovery}.
+ * 2. Discover the component's services with {@see ServiceDiscovery}.
  * 3. Configure via platform-specific BootstrapInterface (its definitions win).
  * 4. Register the guarded {@see FrameworkDefaults} and the framework passes.
  * 5. Compile the container (freeze the dependency graph).
@@ -88,7 +88,7 @@ final class ContainerFactory
 
     /**
      * @param null|BootFailurePolicyInterface $failurePolicy  the policy for a module that fails to boot
-     * @param class-string<Model>             $modelSlot      the Model slot of the product: its `ProductModel` (a class that
+     * @param class-string<Model>             $modelSlot      the Model slot of the plugin: its `PluginModel` (a class that
      *                                                        uses {@see OwnsModelSlot}), whose event dispatcher
      *                                                        {@see self::build()} sets; the default is the standalone
      *                                                        slot of `Model` itself
@@ -124,7 +124,7 @@ final class ContainerFactory
      * @param null|string                $projectRoot          Base path for service discovery (the directory that holds the source directory)
      * @param null|string                $namespace            PSR-4 prefix of the source directory; read from its composer.json when null
      * @param string                     $sourceDirectory      the directory under $projectRoot that discovery reads (`classes` on a Moodle plugin)
-     * @param null|class-string          $facadeBase           the product's facade base, whose slot is bound here and cleared by
+     * @param null|class-string          $facadeBase           the plugin's facade base, whose slot is bound here and cleared by
      *                                                         reset(); null is the default slot, for the standalone runtime only
      *
      * @return SymfonyContainerInterface the compiled container (resolve services through it; do not configure it)
@@ -133,7 +133,7 @@ final class ContainerFactory
      * @throws LogicException                    when the slot of the facade base is not the base itself, or, with a
      *                                           facade base, when a facade class reaching the compile (`HookFacade`
      *                                           without a subclass included) is on another slot: the default one or
-     *                                           another product's
+     *                                           another plugin's
      */
     public function build(
         BootstrapInterface $bootstrap,
@@ -165,7 +165,7 @@ final class ContainerFactory
         $this->facadeBase::setFacadeContainer($container);
 
         // Model events are delivered by the container's own dispatcher, set
-        // on the product's slot after the compile and before any module boots.
+        // on the plugin's slot after the compile and before any module boots.
         // The alias by type is private (EventDispatcherRegistrar keeps the
         // dispatcher the one public entry), so the public service id is read
         // through the registrar's constant and checked by type.
@@ -278,11 +278,11 @@ final class ContainerFactory
 
     /**
      * Refuse, in a composition with its own facade base, every facade class
-     * whose slot is not that base: the default slot or another product's.
+     * whose slot is not that base: the default slot or another plugin's.
      *
      * @param list<class-string> $facades
      *
-     * @throws LogicException naming the product's facade base, the class and the slot of the class
+     * @throws LogicException naming the plugin's facade base, the class and the slot of the class
      */
     private function refuseForeignSlots(string $facadeBase, array $facades): void
     {
@@ -294,7 +294,7 @@ final class ContainerFactory
             }
 
             throw new LogicException(sprintf(
-                "The product with the facade base [%s] has the facade [%s] on %s, not on the product's slot [%s]; declare it in the product's slot%s.",
+                "The plugin with the facade base [%s] has the facade [%s] on %s, not on the plugin's slot [%s]; declare it in the plugin's slot%s.",
                 $facadeBase,
                 $class,
                 $slot === AbstractFacade::class
@@ -395,7 +395,7 @@ final class ContainerFactory
         // service class plus a hash of (salt, class, proxy tags) only, so with
         // an empty salt every dump names the ghost of one class the same, and
         // a second container dumped in this process (a refreshed dump, or a
-        // second product) fatals on redeclaring it. A guard would be sound in
+        // second plugin) fatals on redeclaring it. A guard would be sound in
         // a single process (the ghost body is generated from the reflection of
         // the one declared class), but it cannot be added from here: the
         // dumper writes the declaration itself. Salting with the container

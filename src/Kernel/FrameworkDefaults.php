@@ -70,7 +70,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 /**
  * The framework's default bindings: clock, cache, hook manager, form pipeline,
  * message bus and scheduler, entity-type registry and logging, each guarded so a binding
- * the host or the product already made wins.
+ * the host or the component already made wins.
  *
  * The HTTP kernel services are not registered here: they need the event
  * dispatcher and the compiler passes that {@see KernelPasses::register()} owns,
@@ -93,17 +93,17 @@ final class FrameworkDefaults
      * the container can serve.
      *
      * Call it after discovery and after the host's own definitions: every
-     * binding is guarded, so an id the host or the product already defined
+     * binding is guarded, so an id the host or the component already defined
      * wins.
      *
      * The hook manager of FW-007 is bound for every host under
      * `HookManagerInterface`, unless the id is already bound: a host or
-     * product binding wins.
+     * component binding wins.
      *
      * `HookFacade` is returned when a hook manager is bound, unless
-     * `$facadeClasses` already holds a subclass of it: a product's own hook
+     * `$facadeClasses` already holds a subclass of it: a plugin's own hook
      * facade, in its own slot, replaces the default one. A composition off the
-     * default slot (`$defaultSlot` false: a product with its own facade base)
+     * default slot (`$defaultSlot` false: a plugin with its own facade base)
      * is not handed `HookFacade` for the hook manager this method registers,
      * so the default binding never forces it to declare a hook facade; when
      * the composition bound the hook manager itself, `HookFacade` is returned
@@ -330,7 +330,7 @@ final class FrameworkDefaults
      *
      * One bus, `messenger.bus.default`, assembled by definitions that mirror
      * FrameworkBundle ({@see MessengerServices}): a message with no route is
-     * handled inline. A product that wants transports calls
+     * handled inline. A component that wants transports calls
      * `MessengerDefinitions::register()` and `MessengerConfigurator::configure()`
      * itself, before this method; every step is guarded, so it wins.
      */
@@ -345,7 +345,7 @@ final class FrameworkDefaults
      * its own `#[EntityType]` (or `EntityTypeInterface`) classes and have the
      * entity picker resolve them.
      *
-     * The registry is framework code, outside any product's discovery, so it
+     * The registry is framework code, outside any component's discovery, so it
      * is bound here explicitly. Guarded — an adapter/core that owns its own registry wins.
      */
     private static function registerPersistenceDefaults(ContainerBuilder $container): void

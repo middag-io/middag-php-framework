@@ -58,7 +58,7 @@ final class HttpClientFactory
      * a POST may be repeated after it was sent.
      *
      * The stack ignores the proxy variables of the environment (`HTTP_PROXY`,
-     * `http_proxy`, `ALL_PROXY`). A product that needs a proxy passes the
+     * `http_proxy`, `ALL_PROXY`). A component that needs a proxy passes the
      * `proxy` option in `$options`: a proxy given only per request is ignored by
      * this stack (it sets `no_proxy` to `*` when `$options` has no proxy). With a
      * proxy active the guard still checks the destination URL host on every hop, so a private destination is

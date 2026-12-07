@@ -54,6 +54,7 @@ final class SecurityDefaultsTest extends TestCase
         'A path outside the filesystem root is refused' => 'tests/Filesystem/LocalFilesystemTest::testTraversalOutsideRootIsBlockedOnRead',
         'The HTTP client refuses private destinations' => 'tests/Http/Client/HttpClientSsrfTest::aRefusedDestinationNeverReachesTheServer',
         'A replayed HMAC signature under a fresh timestamp fails' => 'tests/Security/HmacVerifyFreshTest::replayingAnOldSignatureUnderAFreshHeaderTimestampFails',
+        'A payload builder that ignores the timestamp is refused' => 'tests/Security/HmacVerifyFreshTest::aBuilderThatIgnoresTheTimestampIsRefused',
     ];
 
     #[Test]

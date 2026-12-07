@@ -48,9 +48,9 @@ final class InertiaFactory
      * DOM id of the SPA mount element and the Inertia page-data <script>.
      *
      * Shared JS↔PHP contract: must equal the consumer's `createInertiaApp({ id })`.
-     * Defaults to Inertia's conventional `"app"`; a product composition root
+     * Defaults to Inertia's conventional `"app"`; a component composition root
      * overrides it (e.g. `setAppId('middag-app')`) so the generic framework/host
-     * adapters stay product-agnostic and each product owns its own mount id.
+     * adapters stay component-agnostic and each component owns its own mount id.
      */
     private static string $appId = 'app';
 
@@ -63,7 +63,7 @@ final class InertiaFactory
 
     /**
      * Whether `$requestStack` is the stack bound now, so a container unbinds
-     * only its own stack and never the one another product bound.
+     * only its own stack and never the one another plugin bound.
      *
      * @internal
      */
@@ -162,7 +162,7 @@ final class InertiaFactory
     /**
      * Set the SPA mount id (must match the consumer's createInertiaApp id).
      *
-     * Called by the product composition root during bootstrap, alongside the
+     * Called by the component composition root during bootstrap, alongside the
      * other host configuration seams.
      *
      * The id is written into the HTML bootstrap (the mount element's `id` and

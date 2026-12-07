@@ -297,8 +297,8 @@ final readonly class HttpKernelFactory
      * CSRF verifier port when the composition provides one, and registers the
      * CSRF services when the framework ships them.
      *
-     * The session bag keys are options, so a host, where the products share the
-     * user's session, passes the keys of its product (FW-021) without changing a
+     * The session bag keys are options, so a host, where the plugins share the
+     * user's session, passes the keys of its plugin (FW-021) without changing a
      * class. The standalone keeps Symfony's keys. They are exposed as
      * parameters: `middag.session.attributes_key` (`_sf2_attributes`),
      * `middag.session.flash_key` (`_symfony_flashes`),

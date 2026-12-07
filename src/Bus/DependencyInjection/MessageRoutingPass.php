@@ -46,7 +46,7 @@ use Symfony\Component\DependencyInjection\Reference;
  */
 final class MessageRoutingPass implements CompilerPassInterface
 {
-    /** The pass priority in TYPE_BEFORE_OPTIMIZATION: below Symfony's autoconfiguration (100), above the module and product tag consumers (0). */
+    /** The pass priority in TYPE_BEFORE_OPTIMIZATION: below Symfony's autoconfiguration (100), above the module and component tag consumers (0). */
     public const int PRIORITY = 10;
 
     public function process(ContainerBuilder $container): void

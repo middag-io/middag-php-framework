@@ -22,7 +22,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * already called {@see MessengerDefinitions::register()} or
  * {@see MessengerConfigurator::configure()} on the builder keeps its own.
  *
- * A product that wants transports calls the two registrars itself, before the
+ * A component that wants transports calls the two registrars itself, before the
  * defaults.
  *
  * @api
