@@ -14,10 +14,12 @@ namespace Middag\Framework\Tests\Http\EventListener;
 
 use Closure;
 use JsonSerializable;
+use LogicException;
 use Middag\Framework\Http\Contract\RequestHandlingInterface;
 use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
 use Middag\Framework\Http\EventListener\ControllerResultListener;
 use Middag\Framework\Http\EventListener\RefuseController;
+use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -31,6 +33,7 @@ use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ControllerResolver;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\FinishRequestEvent;
+use Symfony\Component\HttpKernel\Event\ViewEvent;
 use Symfony\Component\HttpKernel\Exception\ControllerDoesNotReturnResponseException;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -99,6 +102,35 @@ final class ControllerListenersTest extends TestCase
         yield 'float' => [1.5];
 
         yield 'bool' => [true];
+    }
+
+    #[Test]
+    public function anInertiaResponseWithoutConfigurationIsALogicException(): void
+    {
+        $builder = (new KernelBuilder())->route('x', '/x', static fn (Request $request): InertiaResponse => new InertiaResponse('Orders/Index', ['secret' => 'not-json'], $request))->withViewListener();
+
+        try {
+            $builder->build()->handle(Request::create('/x'), HttpKernelInterface::MAIN_REQUEST, false);
+            self::fail('An Inertia response without Inertia configuration must not become a response.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('the kernel has no Inertia configuration', $logicException->getMessage());
+            self::assertStringNotContainsString('not-json', $logicException->getMessage());
+        }
+    }
+
+    #[Test]
+    public function theListenerRefusesAnInertiaResultBeforeSettingAResponse(): void
+    {
+        $request = Request::create('/x');
+        $kernel = new HttpKernel(new EventDispatcher(), new ControllerResolver(), null, new ArgumentResolver());
+        $event = new ViewEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, new InertiaResponse('Orders/Index', [], $request));
+
+        try {
+            (new ControllerResultListener())($event);
+            self::fail('The listener must refuse an Inertia response.');
+        } catch (LogicException) {
+            self::assertFalse($event->hasResponse(), 'no JSON response is set');
+        }
     }
 
     #[Test]
