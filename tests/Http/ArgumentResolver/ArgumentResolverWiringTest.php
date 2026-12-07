@@ -55,7 +55,7 @@ use Symfony\Component\Validator\ConstraintViolation;
 
 /**
  * The resolver list and its priorities are the table the framework documents,
- * and a plugin resolver is added by interface or by tag.
+ * and a component resolver is added by interface or by tag.
  *
  * @internal
  */
@@ -110,7 +110,7 @@ final class ArgumentResolverWiringTest extends TestCase
     }
 
     #[Test]
-    public function aPluginResolverIsAddedByTheInterface(): void
+    public function aComponentResolverIsAddedByTheInterface(): void
     {
         $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
             $container->register(GreeterValueResolver::class, GreeterValueResolver::class)->setAutoconfigured(true);
@@ -118,12 +118,12 @@ final class ArgumentResolverWiringTest extends TestCase
 
         $arguments = $harness->argumentResolver()->getArguments(new Request(), static fn (Greeter $greeter): Response => new Response());
 
-        // No Greeter service exists, so only the plugin resolver can have supplied it.
+        // No Greeter service exists, so only the component resolver can have supplied it.
         self::assertInstanceOf(Greeter::class, $arguments[0]);
     }
 
     #[Test]
-    public function aPluginResolverRunsBeforeTheServiceResolverAndAfterTheRouteScalars(): void
+    public function aComponentResolverRunsBeforeTheServiceResolverAndAfterTheRouteScalars(): void
     {
         $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
             $container->register(GreeterValueResolver::class, GreeterValueResolver::class)

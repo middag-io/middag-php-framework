@@ -18,7 +18,7 @@ use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
- * A transport factory a plugin (or a bridge) would install: tagged by its
+ * A transport factory a component (or a bridge) would install: tagged by its
  * interface alone.
  *
  * @implements TransportFactoryInterface<InMemoryTransport>

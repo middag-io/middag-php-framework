@@ -10,19 +10,21 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Fixture\SlottedPlugin;
+namespace Middag\Framework\Tests\Fixture\PrivateDefaults\src;
 
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
- * The facade base of a plugin: its own slot.
+ * A component facade over the private greeting.
+ *
+ * @method static string greet()
  *
  * @internal
  */
-abstract class SlottedFacade extends AbstractFacade
+final class ComponentFacade extends AbstractFacade
 {
-    protected static function facadeSlot(): string
+    public static function getFacadeAccessor(): string
     {
-        return self::class;
+        return GreetingInterface::class;
     }
 }

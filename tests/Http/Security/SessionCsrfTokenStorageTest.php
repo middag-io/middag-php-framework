@@ -93,10 +93,10 @@ final class SessionCsrfTokenStorageTest extends TestCase
     public function theNamespaceIsAnOptionWithTheStandaloneDefault(): void
     {
         $session = new Session(new MockArraySessionStorage());
-        $storage = new SessionCsrfTokenStorage($session, 'plugin_csrf');
+        $storage = new SessionCsrfTokenStorage($session, 'component_csrf');
         $storage->setToken('middag', 'v');
 
-        self::assertSame('v', $session->get('plugin_csrf/middag'));
+        self::assertSame('v', $session->get('component_csrf/middag'));
         self::assertNull($session->get('_csrf/middag'));
         self::assertSame('_csrf', SessionCsrfTokenStorage::DEFAULT_NAMESPACE);
 

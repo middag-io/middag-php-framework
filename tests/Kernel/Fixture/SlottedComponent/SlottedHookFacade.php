@@ -10,12 +10,12 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Fixture\SlottedPlugin;
+namespace Middag\Framework\Tests\Kernel\Fixture\SlottedComponent;
 
 use Middag\Framework\Kernel\Facade\HookFacade;
 
 /**
- * The hook facade of the plugin, in its slot.
+ * The hook facade of the component, in its slot.
  *
  * @internal
  */

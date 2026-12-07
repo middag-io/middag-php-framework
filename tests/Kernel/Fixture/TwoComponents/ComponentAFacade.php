@@ -10,19 +10,19 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Fixture\TwoPlugins;
+namespace Middag\Framework\Tests\Kernel\Fixture\TwoComponents;
 
-use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
- * The hook facade of plugin B, in the plugin slot.
+ * The facade base of component A: its own slot.
  *
  * @internal
  */
-final class PluginBHookFacade extends HookFacade
+abstract class ComponentAFacade extends AbstractFacade
 {
     protected static function facadeSlot(): string
     {
-        return PluginBFacade::class;
+        return self::class;
     }
 }

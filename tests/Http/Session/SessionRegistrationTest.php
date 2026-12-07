@@ -75,14 +75,14 @@ final class SessionRegistrationTest extends TestCase
     {
         $container = $this->container(SessionTarget::Standalone, [
             'mock_storage' => true,
-            'flash_key' => 'plugin_flash',
-            'errors_key' => 'plugin_errors',
-            'csrf_namespace' => 'plugin_csrf',
+            'flash_key' => 'component_flash',
+            'errors_key' => 'component_errors',
+            'csrf_namespace' => 'component_csrf',
         ]);
 
-        $this->assertSame('plugin_flash', $container->getParameter('middag.session.flash_key'));
-        $this->assertSame('plugin_errors', $container->getParameter('middag.session.errors_key'));
-        $this->assertSame('plugin_csrf', $container->getParameter('middag.session.csrf_namespace'));
+        $this->assertSame('component_flash', $container->getParameter('middag.session.flash_key'));
+        $this->assertSame('component_errors', $container->getParameter('middag.session.errors_key'));
+        $this->assertSame('component_csrf', $container->getParameter('middag.session.csrf_namespace'));
     }
 
     #[Test]

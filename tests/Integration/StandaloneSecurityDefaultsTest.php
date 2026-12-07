@@ -41,7 +41,7 @@ use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
 
 /**
- * The standalone composition, built the way a plugin builds it (a container,
+ * The standalone composition, built the way a component builds it (a container,
  * the kernel services, the session of the standalone target, the session
  * authenticator and capability checker, Symfony's `HttpKernel`), keeps the
  * security defaults end to end: login by default, a failing boot for a missing
@@ -227,7 +227,7 @@ final class StandaloneSecurityDefaultsTest extends TestCase
     }
 
     /**
-     * Builds the standalone as a plugin does, with no framework kernel class
+     * Builds the standalone as a component does, with no framework kernel class
      * of its own.
      */
     private function standalone(bool $withChecker = true, ?string $controller = null): HttpKernelInterface

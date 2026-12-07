@@ -10,21 +10,19 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Fixture\PrivateDefaults\src;
+namespace Middag\Framework\Tests\Kernel\Fixture\TwoComponents;
 
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 
 /**
- * A plugin facade over the private greeting.
- *
- * @method static string greet()
+ * The facade base of component B: its own slot.
  *
  * @internal
  */
-final class PluginFacade extends AbstractFacade
+abstract class ComponentBFacade extends AbstractFacade
 {
-    public static function getFacadeAccessor(): string
+    protected static function facadeSlot(): string
     {
-        return GreetingInterface::class;
+        return self::class;
     }
 }

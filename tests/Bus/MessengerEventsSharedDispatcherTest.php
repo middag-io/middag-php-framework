@@ -34,7 +34,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 /**
  * Messenger and Worker events go through the shared `event_dispatcher` service
  * (FW-007): the send middleware holds it, the official retry and failure
- * listeners are subscribed on it, and a listener a plugin adds to it hears the
+ * listeners are subscribed on it, and a listener a component adds to it hears the
  * send and the worker events.
  *
  * @internal

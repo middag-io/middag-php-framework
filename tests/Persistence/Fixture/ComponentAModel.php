@@ -16,11 +16,11 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
 
 /**
- * Base model of plugin B: its own Model slot (FW-016).
+ * Base model of component A: its own Model slot (FW-016).
  *
  * @internal
  */
-abstract class PluginBModel extends Model
+abstract class ComponentAModel extends Model
 {
     use OwnsModelSlot;
 }

@@ -32,13 +32,13 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
-use Middag\Framework\Tests\Kernel\Fixture\TwoPlugins\Plugin;
-use Middag\Framework\Tests\Kernel\Fixture\TwoPlugins\PluginAFacade;
-use Middag\Framework\Tests\Kernel\Fixture\TwoPlugins\PluginAHookFacade;
-use Middag\Framework\Tests\Kernel\Fixture\TwoPlugins\PluginBFacade;
-use Middag\Framework\Tests\Kernel\Fixture\TwoPlugins\PluginBHookFacade;
-use Middag\Framework\Tests\Persistence\Fixture\PluginAModel;
-use Middag\Framework\Tests\Persistence\Fixture\PluginBModel;
+use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\Component;
+use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\ComponentAFacade;
+use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\ComponentAHookFacade;
+use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\ComponentBFacade;
+use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\ComponentBHookFacade;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentBModel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -52,17 +52,17 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * Two plugins, each with its own kernel, in one PHP process, interleaved:
+ * Two components, each with its own kernel, in one PHP process, interleaved:
  * A is inside handle() when B boots and runs a callback, then A continues.
  *
  * @internal
  */
 #[CoversClass(InertiaRequestListener::class)]
 #[CoversClass(ContainerFactory::class)]
-final class TwoPluginsOneProcessTest extends TestCase
+final class TwoComponentsOneProcessTest extends TestCase
 {
-    /** @var list<Plugin> */
-    private array $plugins = [];
+    /** @var list<Component> */
+    private array $components = [];
 
     protected function setUp(): void
     {
@@ -71,11 +71,11 @@ final class TwoPluginsOneProcessTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->plugins as $plugin) {
-            $plugin->shutdown();
+        foreach ($this->components as $component) {
+            $component->shutdown();
         }
 
-        $this->plugins = [];
+        $this->components = [];
         $this->clearInertia();
         HostContext::reset();
     }
@@ -88,8 +88,8 @@ final class TwoPluginsOneProcessTest extends TestCase
         $a = $this->bootA(['/page' => function () use (&$seenByA, &$seenByB): Response {
             $b = $this->bootB(['/hook' => static function () use (&$seenByB): Response {
                 $seenByB = [
-                    'hooks' => PluginBHookFacade::getFacadeRoot(),
-                    'dispatcher' => PluginBModel::getEventDispatcher(),
+                    'hooks' => ComponentBHookFacade::getFacadeRoot(),
+                    'dispatcher' => ComponentBModel::getEventDispatcher(),
                 ];
 
                 return new Response('b');
@@ -98,8 +98,8 @@ final class TwoPluginsOneProcessTest extends TestCase
             $seenByB['own'] = [$b->hooks(), $b->dispatcher(), $b->context()->componentName()];
 
             $seenByA = [
-                'hooks' => PluginAHookFacade::getFacadeRoot(),
-                'dispatcher' => PluginAModel::getEventDispatcher(),
+                'hooks' => ComponentAHookFacade::getFacadeRoot(),
+                'dispatcher' => ComponentAModel::getEventDispatcher(),
             ];
 
             return new Response('a');
@@ -120,51 +120,51 @@ final class TwoPluginsOneProcessTest extends TestCase
     }
 
     #[Test]
-    public function aHookOfOnePluginDoesNotFireInTheOther(): void
+    public function aHookOfOneComponentDoesNotFireInTheOther(): void
     {
         $this->bootA();
         $this->bootB();
         $fired = [];
 
-        PluginBHookFacade::addAction('init', static function () use (&$fired): void {
+        ComponentBHookFacade::addAction('init', static function () use (&$fired): void {
             $fired[] = 'b';
         });
 
-        PluginAHookFacade::doAction('init');
+        ComponentAHookFacade::doAction('init');
         self::assertSame([], $fired);
 
-        PluginBHookFacade::doAction('init');
+        ComponentBHookFacade::doAction('init');
         self::assertSame(['b'], $fired);
     }
 
     #[Test]
-    public function aFacadeSwapStaysInItsPlugin(): void
+    public function aFacadeSwapStaysInItsComponent(): void
     {
         $this->bootA();
         $b = $this->bootB();
         $fake = new HookManager();
 
-        PluginAHookFacade::swap($fake);
+        ComponentAHookFacade::swap($fake);
 
-        self::assertSame($fake, PluginAHookFacade::getFacadeRoot());
-        self::assertSame($b->hooks(), PluginBHookFacade::getFacadeRoot());
+        self::assertSame($fake, ComponentAHookFacade::getFacadeRoot());
+        self::assertSame($b->hooks(), ComponentBHookFacade::getFacadeRoot());
     }
 
     #[Test]
-    public function terminateOfOnePluginKeepsTheOther(): void
+    public function terminateOfOneComponentKeepsTheOther(): void
     {
         $a = $this->bootA();
         $b = $this->bootB();
         $served = Request::create('/callback');
         $bResponse = $b->kernel->handle($served);
-        PluginBHookFacade::addAction('later', static fn (): null => null);
+        ComponentBHookFacade::addAction('later', static fn (): null => null);
 
         // A ran as a guest inside B's request, then terminated.
         $guest = Request::create('/callback');
         $a->kernel->terminate($guest, $a->kernel->handle($guest, HttpKernelInterface::SUB_REQUEST));
 
         self::assertSame('user-of-b', $this->resolvedShared()['identity']);
-        self::assertTrue(PluginBHookFacade::hasAction('later'));
+        self::assertTrue(ComponentBHookFacade::hasAction('later'));
 
         $b->kernel->terminate($served, $bResponse);
         self::assertSame([], InertiaManager::getShared());
@@ -180,14 +180,14 @@ final class TwoPluginsOneProcessTest extends TestCase
     }
 
     #[Test]
-    public function twoPluginsNeverResolveAFacadeFromTheOtherContainer(): void
+    public function twoComponentsNeverResolveAFacadeFromTheOtherContainer(): void
     {
         $a = $this->bootA();
         $b = $this->bootB();
 
-        self::assertSame($a->hooks(), PluginAHookFacade::getFacadeRoot());
-        self::assertSame($b->hooks(), PluginBHookFacade::getFacadeRoot());
-        self::assertNotSame(PluginAHookFacade::getFacadeRoot(), PluginBHookFacade::getFacadeRoot());
+        self::assertSame($a->hooks(), ComponentAHookFacade::getFacadeRoot());
+        self::assertSame($b->hooks(), ComponentBHookFacade::getFacadeRoot());
+        self::assertNotSame(ComponentAHookFacade::getFacadeRoot(), ComponentBHookFacade::getFacadeRoot());
 
         $default = new ReflectionMethod(AbstractFacade::class, 'slot');
         $state = $default->invoke(null, AbstractFacade::class);
@@ -196,7 +196,7 @@ final class TwoPluginsOneProcessTest extends TestCase
     }
 
     #[Test]
-    public function aRequestStackBuiltByAnotherPluginKeepsTheCurrentRequest(): void
+    public function aRequestStackBuiltByAnotherComponentKeepsTheCurrentRequest(): void
     {
         $current = [];
         $a = $this->bootA(['/page' => function () use (&$current): Response {
@@ -219,7 +219,7 @@ final class TwoPluginsOneProcessTest extends TestCase
     {
         $current = [];
         $a = $this->bootA(['/page' => static function () use (&$current): Response {
-            $factory = new ContainerFactory(modelSlot: PluginBModel::class);
+            $factory = new ContainerFactory(modelSlot: ComponentBModel::class);
             $container = $factory->build(new class implements BootstrapInterface {
                 public function configure(ContainerBuilder $builder): void {}
 
@@ -252,7 +252,7 @@ final class TwoPluginsOneProcessTest extends TestCase
     }
 
     #[Test]
-    public function aResetOfAGuestPluginKeepsTheSharedPropsOfTheServingOne(): void
+    public function aResetOfAGuestComponentKeepsTheSharedPropsOfTheServingOne(): void
     {
         // B serves a request of its own first, so its resetter is built
         // (Symfony resets only the services already built); then it forgets it.
@@ -276,12 +276,12 @@ final class TwoPluginsOneProcessTest extends TestCase
     }
 
     #[Test]
-    public function aGuestPluginLeavesNoSharedPropAndNoInertiaSettingInThePageOfTheServingPlugin(): void
+    public function aGuestComponentLeavesNoSharedPropAndNoInertiaSettingInThePageOfTheServingComponent(): void
     {
         $a = $this->bootA(['/page' => function (Request $request): InertiaResponse {
             $b = $this->bootB();
             $b->kernel->handle(Request::create('/callback'), HttpKernelInterface::SUB_REQUEST);
-            PluginBHookFacade::doAction('init');
+            ComponentBHookFacade::doAction('init');
 
             return InertiaFactory::render('Dashboard', [], $request);
         }]);
@@ -292,11 +292,11 @@ final class TwoPluginsOneProcessTest extends TestCase
         self::assertIsArray($page);
         self::assertSame('v-a', $page['version']);
         self::assertSame('user-of-a', $page['props']['identity']);
-        self::assertSame('plugin-a', InertiaFactory::getAppId());
+        self::assertSame('component-a', InertiaFactory::getAppId());
     }
 
     #[Test]
-    public function theProviderOfOnePluginNeverReachesThePageOfTheOther(): void
+    public function theProviderOfOneComponentNeverReachesThePageOfTheOther(): void
     {
         $b = null;
         $a = $this->bootA(['/page' => function (Request $request) use (&$b): InertiaResponse {
@@ -316,7 +316,7 @@ final class TwoPluginsOneProcessTest extends TestCase
         self::assertArrayNotHasKey('only-b', $pageA['props']);
 
         // B then serves its own page in the same process.
-        self::assertInstanceOf(Plugin::class, $b);
+        self::assertInstanceOf(Component::class, $b);
         $pageB = json_decode((string) $b->kernel->handle(InertiaKernel::inertiaRequest('/page'))->getContent(), true);
 
         self::assertIsArray($pageB);
@@ -326,7 +326,7 @@ final class TwoPluginsOneProcessTest extends TestCase
     }
 
     #[Test]
-    public function aGuestPluginThatRendersThroughTheAdapterGetsNoPropOfTheServingOne(): void
+    public function aGuestComponentThatRendersThroughTheAdapterGetsNoPropOfTheServingOne(): void
     {
         $thrown = null;
         $guestBody = null;
@@ -344,13 +344,13 @@ final class TwoPluginsOneProcessTest extends TestCase
 
         $a->kernel->handle(InertiaKernel::inertiaRequest('/page'));
 
-        self::assertNull($guestBody, "the guest page must not be built with the serving plugin's props");
+        self::assertNull($guestBody, "the guest page must not be built with the serving component's props");
         self::assertInstanceOf(LogicException::class, $thrown);
         self::assertStringContainsString('did not serve as its main request', $thrown->getMessage());
     }
 
     #[Test]
-    public function aNestedHandleOfAnotherPluginWritesNoInertiaState(): void
+    public function aNestedHandleOfAnotherComponentWritesNoInertiaState(): void
     {
         $state = [];
         $a = $this->bootA(['/page' => function () use (&$state): Response {
@@ -364,17 +364,17 @@ final class TwoPluginsOneProcessTest extends TestCase
 
         $a->kernel->handle(Request::create('/page'));
 
-        self::assertSame(['version' => 'v-a', 'appId' => 'plugin-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
+        self::assertSame(['version' => 'v-a', 'appId' => 'component-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
     }
 
     #[Test]
-    public function aNestedHandleOfTheServingPluginWritesNoInertiaState(): void
+    public function aNestedHandleOfTheServingComponentWritesNoInertiaState(): void
     {
         $state = [];
         $recorded = null;
         $a = null;
         $a = $this->bootA(['/page' => function (Request $request) use (&$state, &$recorded, &$a): Response {
-            \assert($a instanceof Plugin);
+            \assert($a instanceof Component);
             $a->kernel->handle(Request::create('/callback'), HttpKernelInterface::SUB_REQUEST);
             $state = $this->inertiaState();
             $recorded = $a->kernel->listener()->isRecorded($request);
@@ -384,12 +384,12 @@ final class TwoPluginsOneProcessTest extends TestCase
 
         $a->kernel->handle(Request::create('/page'));
 
-        self::assertSame(['version' => 'v-a', 'appId' => 'plugin-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
+        self::assertSame(['version' => 'v-a', 'appId' => 'component-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
         self::assertTrue($recorded);
     }
 
     #[Test]
-    public function flashOfOnePluginIsNotConsumedByTheOther(): void
+    public function flashOfOneComponentIsNotConsumedByTheOther(): void
     {
         $storageA = new ArrayHostSessionStorage(save: true);
         $a = $this->hostSession('a', $storageA);
@@ -420,17 +420,17 @@ final class TwoPluginsOneProcessTest extends TestCase
     /**
      * @param array<string, Closure> $routes
      */
-    private function bootA(array $routes = []): Plugin
+    private function bootA(array $routes = []): Component
     {
-        return $this->plugins[] = Plugin::boot('a', PluginAFacade::class, PluginAHookFacade::class, PluginAModel::class, $routes);
+        return $this->components[] = Component::boot('a', ComponentAFacade::class, ComponentAHookFacade::class, ComponentAModel::class, $routes);
     }
 
     /**
      * @param array<string, Closure> $routes
      */
-    private function bootB(array $routes = []): Plugin
+    private function bootB(array $routes = []): Component
     {
-        return $this->plugins[] = Plugin::boot('b', PluginBFacade::class, PluginBHookFacade::class, PluginBModel::class, $routes);
+        return $this->components[] = Component::boot('b', ComponentBFacade::class, ComponentBHookFacade::class, ComponentBModel::class, $routes);
     }
 
     /**
@@ -454,17 +454,17 @@ final class TwoPluginsOneProcessTest extends TestCase
         ];
     }
 
-    private function hostSession(string $plugin, ArrayHostSessionStorage $storage): Session
+    private function hostSession(string $component, ArrayHostSessionStorage $storage): Session
     {
         $kernel = ContainerKernel::build(
             new RouteCollection(),
-            configure: static function (ContainerBuilder $container) use ($plugin, $storage): void {
+            configure: static function (ContainerBuilder $container) use ($component, $storage): void {
                 $container->set('test.host_storage', $storage);
                 $container->register('test.host_storage')->setSynthetic(true)->setPublic(true);
                 $container->setAlias(HostSessionStorage::class, 'test.host_storage')->setPublic(true);
                 HttpKernelFactory::registerSession($container, SessionTarget::Host, [
-                    'attributes_key' => '_middag_' . $plugin . '_attributes',
-                    'flash_key' => '_middag_' . $plugin . '_flashes',
+                    'attributes_key' => '_middag_' . $component . '_attributes',
+                    'flash_key' => '_middag_' . $component . '_flashes',
                 ]);
             },
         );

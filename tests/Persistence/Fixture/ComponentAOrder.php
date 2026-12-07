@@ -12,15 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence\Fixture;
 
-use Middag\Framework\Persistence\Model;
-use Middag\Framework\Persistence\OwnsModelSlot;
-
 /**
- * Base model of plugin A: its own Model slot (FW-016).
- *
  * @internal
  */
-abstract class PluginAModel extends Model
+final class ComponentAOrder extends ComponentAModel
 {
-    use OwnsModelSlot;
+    protected string $table = 'orders';
 }

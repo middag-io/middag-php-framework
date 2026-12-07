@@ -27,10 +27,10 @@ use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Kernel\Fixture\ForeignSlot\ForeignHookFacade;
 use Middag\Framework\Tests\Kernel\Fixture\InheritedSlot\InheritingFacade;
-use Middag\Framework\Tests\Kernel\Fixture\SlottedPlugin\SlottedFacade;
-use Middag\Framework\Tests\Kernel\Fixture\SlottedPlugin\SlottedHookFacade;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedComponent\SlottedFacade;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedComponent\SlottedHookFacade;
 use Middag\Framework\Tests\Kernel\Fixture\StraySlot\StrayFacade;
-use Middag\Framework\Tests\Kernel\Fixture\TwoPlugins\PluginAFacade;
+use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\ComponentAFacade;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -146,10 +146,10 @@ final class ContainerFactoryLifecycleTest extends TestCase
     }
 
     #[Test]
-    public function aFacadeOnAnotherPluginsSlotIsRefusedNamingBothSlots(): void
+    public function aFacadeOnAnotherComponentsSlotIsRefusedNamingBothSlots(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('[' . ForeignHookFacade::class . '] on the slot [' . PluginAFacade::class . "], not on the plugin's slot [" . SlottedFacade::class . ']');
+        $this->expectExceptionMessage('[' . ForeignHookFacade::class . '] on the slot [' . ComponentAFacade::class . "], not on the plugin's slot [" . SlottedFacade::class . ']');
 
         (new ContainerFactory())->build(
             $this->hookBootstrap(),
@@ -167,7 +167,7 @@ final class ContainerFactoryLifecycleTest extends TestCase
         self::assertSame([HookFacade::class], FrameworkDefaults::register($this->hookBuilder(), [SlottedFacade::class]));
 
         // Through build(): the discovered subclass is the only hook facade, so
-        // the plugin composition compiles and resolves through its own slot.
+        // the component composition compiles and resolves through its own slot.
         $container = $this->buildSlotted(new ContainerFactory());
         self::assertSame($container->get(HookManagerInterface::class), SlottedHookFacade::getFacadeRoot());
     }
@@ -352,8 +352,8 @@ final class ContainerFactoryLifecycleTest extends TestCase
         return $factory->build(
             $this->hookBootstrap(),
             projectRoot: __DIR__,
-            namespace: 'Middag\Framework\Tests\Kernel\Fixture\SlottedPlugin',
-            sourceDirectory: 'Fixture/SlottedPlugin',
+            namespace: 'Middag\Framework\Tests\Kernel\Fixture\SlottedComponent',
+            sourceDirectory: 'Fixture/SlottedComponent',
             facadeBase: SlottedFacade::class,
         );
     }

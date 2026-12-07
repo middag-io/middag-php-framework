@@ -15,10 +15,10 @@ namespace Middag\Framework\Tests\Persistence;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\Relation\HasMany;
 use Middag\Framework\Persistence\Scope\ScopedBy;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
+use Middag\Framework\Tests\Persistence\Fixture\ComponentAOrder;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
 use Middag\Framework\Tests\Persistence\Fixture\GadgetDatabase;
-use Middag\Framework\Tests\Persistence\Fixture\PluginAModel;
-use Middag\Framework\Tests\Persistence\Fixture\PluginAOrder;
 use Middag\Framework\Tests\Persistence\Fixture\ScopedGadget;
 use Middag\Framework\Tests\Persistence\Fixture\TenantScope;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -27,7 +27,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * FW-013 declaration: `#[ScopedBy]` on the class, `addGlobalScope()` on a base
- * that its subclasses inherit, and the per-plugin slot.
+ * that its subclasses inherit, and the per-component slot.
  *
  * @internal
  */
@@ -38,16 +38,16 @@ final class GlobalScopeDeclarationTest extends TestCase
     protected function setUp(): void
     {
         Model::resetSlot();
-        PluginAModel::resetSlot();
+        ComponentAModel::resetSlot();
         $adapter = GadgetDatabase::create();
         Model::setConnection($adapter);
-        PluginAModel::setConnection($adapter);
+        ComponentAModel::setConnection($adapter);
     }
 
     protected function tearDown(): void
     {
         Model::resetSlot();
-        PluginAModel::resetSlot();
+        ComponentAModel::resetSlot();
     }
 
     #[Test]
@@ -67,11 +67,11 @@ final class GlobalScopeDeclarationTest extends TestCase
     }
 
     #[Test]
-    public function aScopeAddedToAPluginBaseStaysInThatPluginSlot(): void
+    public function aScopeAddedToAComponentBaseStaysInThatComponentSlot(): void
     {
-        PluginAModel::addGlobalScope(new TenantScope(2));
+        ComponentAModel::addGlobalScope(new TenantScope(2));
 
-        self::assertSame([TenantScope::class], array_keys(PluginAOrder::getGlobalScopes()));
+        self::assertSame([TenantScope::class], array_keys(ComponentAOrder::getGlobalScopes()));
         self::assertSame([], Gadget::getGlobalScopes(), 'another slot is untouched');
         self::assertSame([], Model::getGlobalScopes());
     }

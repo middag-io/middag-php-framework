@@ -322,7 +322,7 @@ final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
     }
 
     /**
-     * A composition as a plugin builds it, compiled. Without the session
+     * A composition as a component builds it, compiled. Without the session
      * registration the authenticator alone makes the CSRF step apply.
      */
     private function composition(bool $withSession): ContainerBuilder

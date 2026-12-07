@@ -10,16 +10,16 @@ declare(strict_types=1);
  * @license     Apache-2.0
  */
 
-namespace Middag\Framework\Tests\Kernel\Fixture\TwoPlugins;
+namespace Middag\Framework\Tests\Kernel\Fixture\TwoComponents;
 
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 
 /**
- * The component context of one plugin.
+ * The component context of one component.
  *
  * @internal
  */
-final readonly class PluginContext implements HostComponentContextInterface
+final readonly class ComponentContext implements HostComponentContextInterface
 {
     public function __construct(private string $name) {}
 

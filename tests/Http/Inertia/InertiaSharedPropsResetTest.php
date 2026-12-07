@@ -65,7 +65,7 @@ final class InertiaSharedPropsResetTest extends TestCase
     }
 
     #[Test]
-    public function theResetterOfAPluginThatWroteNothingKeepsTheProps(): void
+    public function theResetterOfAComponentThatWroteNothingKeepsTheProps(): void
     {
         InertiaManager::share('identity', 'serving');
         $guest = new InertiaRequestListener(new RequestStack(), new InertiaConfiguration());

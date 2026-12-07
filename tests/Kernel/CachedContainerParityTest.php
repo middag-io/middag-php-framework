@@ -33,7 +33,7 @@ use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterInterface;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\LoudGreeter;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\RealGreeter;
-use Middag\Framework\Tests\Kernel\Fixture\SlottedPlugin\SlottedFacade;
+use Middag\Framework\Tests\Kernel\Fixture\SlottedComponent\SlottedFacade;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -484,13 +484,13 @@ final class CountingBootstrap implements BootstrapInterface
 }
 
 /**
- * A second bootstrap of the parity tests: another plugin, without kernel.debug.
+ * A second bootstrap of the parity tests: another component, without kernel.debug.
  *
  * @internal
  */
 final class OtherCountingBootstrap implements BootstrapInterface
 {
-    public const string ENTRY = 'other.plugin.entry';
+    public const string ENTRY = 'other.component.entry';
 
     public int $configured = 0;
 

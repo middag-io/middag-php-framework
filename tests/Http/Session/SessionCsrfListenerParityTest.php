@@ -352,7 +352,7 @@ final class SessionCsrfListenerParityTest extends TestCase
     }
 
     /**
-     * The standalone composition as a plugin builds it: a container, the
+     * The standalone composition as a component builds it: a container, the
      * kernel services, the standalone session and Symfony's `HttpKernel`.
      */
     private function standalone(): HttpKernelInterface

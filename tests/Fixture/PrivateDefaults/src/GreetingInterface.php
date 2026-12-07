@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Fixture\PrivateDefaults\src;
 
 /**
- * A greeting the plugin facade fronts.
+ * A greeting the component facade fronts.
  *
  * @internal
  */

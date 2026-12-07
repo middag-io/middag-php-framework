@@ -128,7 +128,7 @@ final class TestServiceContainerPassTest extends TestCase
     }
 
     #[Test]
-    public function theModulePassWindowStillRefusesAPluginPass(): void
+    public function theModulePassWindowStillRefusesAComponentPass(): void
     {
         putenv('MIDDAG_ENV=test');
 

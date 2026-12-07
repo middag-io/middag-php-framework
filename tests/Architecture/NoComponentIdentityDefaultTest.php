@@ -32,7 +32,7 @@ use SplFileInfo;
  * @internal
  */
 #[CoversNothing]
-final class NoPluginIdentityDefaultTest extends TestCase
+final class NoComponentIdentityDefaultTest extends TestCase
 {
     /**
      * The closed list: each pattern is a name the framework owns.
@@ -44,8 +44,8 @@ final class NoPluginIdentityDefaultTest extends TestCase
         'container namespace' => '/(?<!\w)\.?middag\.[\w.]*/',
         'profiling middleware id' => '/middag_profiling/',
         'environment variable' => '/MIDDAG_ENV/',
-        'problem type prefix (framework protocol, not plugin identity)' => '/urn:middag:error:/',
-        'console command namespace (framework protocol, not plugin identity)' => '/^middag:[a-z-]+:[a-z-]+$/',
+        'problem type prefix (framework protocol, not component identity)' => '/urn:middag:error:/',
+        'console command namespace (framework protocol, not component identity)' => '/^middag:[a-z-]+:[a-z-]+$/',
     ];
 
     /**

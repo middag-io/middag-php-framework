@@ -117,7 +117,7 @@ No Laravel name is used in this record. The per-port reasoning and the rest of t
 | Identity reaches libraries only through `HostComponentContextInterface`: no library class reads `HostContext` | `tests/Architecture/NoHostContextReadTest` | coded |
 | Each port a host implements is proven by the conformance kit | the kit classes and `tests/Conformance/KitCoverageTest` of FW-024 | coded |
 | Bootstrap contract an adapter implements | `tests/Conformance/BootstrapDefaultsTest` | coded |
-| A string literal of `src/` names the framework only through the closed list; the open items below are listed by file and fail the test when they change | `tests/Architecture/NoPluginIdentityDefaultTest` | coded |
+| A string literal of `src/` names the framework only through the closed list; the open items below are listed by file and fail the test when they change | `tests/Architecture/NoComponentIdentityDefaultTest` | coded |
 | The component id is the host component name, then the application id, normalized to `[a-z0-9_]`; two components in one process get their own default CSRF token id and cache pool namespace in one cache directory; a container without a component falls back to `middag` and reports it once, from the CSRF reader or the default cache pool, whichever is built first | `tests/Kernel/ComponentStateTest` | coded |
 | The standalone application id comes from the `composer.json` name, names the session cookie unless one is given, prefixes the cache pools and is the default CSRF token id; a project without a name is refused | `tests/Runtime/StandaloneIdentityTest` | coded |
 
