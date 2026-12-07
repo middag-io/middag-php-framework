@@ -1077,7 +1077,6 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - `run()` takes the request: the entry script builds it from the PHP globals, so no class of the framework reads them.
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
-- Not yet in this release: the guarantees pass that fails the compile when a module removes a guaranteed listener, and keeping the Messenger transport DSNs out of the dump.
 - The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; an application schedules it, because a filesystem pool deletes an expired entry only when it reads it.
 
 ### Consumer breaks in `2.0.0`
