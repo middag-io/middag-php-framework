@@ -70,11 +70,11 @@ final class LibraryVersionGuardTest extends TestCase
         self::assertCount(1, $results);
         $result = $results[0];
         self::assertSame(LibraryVersionMismatch::KIND_MISMATCH, $result->kind);
-        self::assertSame('acme/a', $result->product);
+        self::assertSame('acme/a', $result->component);
         self::assertSame('middag-io/framework', $result->package);
         self::assertSame('2.1.0.0', $result->expected);
         self::assertSame('2.0.0.0', $result->found);
-        self::assertSame('acme/b', $result->lowerProduct);
+        self::assertSame('acme/b', $result->lowerComponent);
         self::assertSame($b, $result->otherVendorDir);
     }
 
@@ -160,7 +160,7 @@ final class LibraryVersionGuardTest extends TestCase
         $results = $this->guard()->check('acme/b', $b);
 
         self::assertCount(1, $results);
-        self::assertSame('acme/b', $results[0]->lowerProduct);
+        self::assertSame('acme/b', $results[0]->lowerComponent);
     }
 
     #[Test]
@@ -222,7 +222,7 @@ final class LibraryVersionGuardTest extends TestCase
         $results = $this->guard()->check('acme/a', $a);
 
         self::assertCount(1, $results);
-        self::assertNull($results[0]->lowerProduct);
+        self::assertNull($results[0]->lowerComponent);
         self::assertCount(1, $this->errorLogs());
     }
 
@@ -248,7 +248,7 @@ final class LibraryVersionGuardTest extends TestCase
         self::assertCount(1, $results);
         self::assertSame('symfony/http-kernel', $results[0]->package);
         self::assertSame('v7.4.25', $results[0]->expected);
-        self::assertSame('acme/a', $results[0]->lowerProduct);
+        self::assertSame('acme/a', $results[0]->lowerComponent);
         self::assertCount(1, $this->errorLogs());
     }
 
@@ -339,7 +339,7 @@ final class LibraryVersionGuardTest extends TestCase
         $results = $this->guard()->check('acme/b', $this->dir('b'));
 
         self::assertCount(1, $results);
-        self::assertSame('acme/b', $results[0]->lowerProduct);
+        self::assertSame('acme/b', $results[0]->lowerComponent);
         self::assertCount(1, $this->errorLogs());
     }
 
@@ -496,7 +496,7 @@ final class LibraryVersionGuardTest extends TestCase
 
         self::assertSame('dev-main@1a2b3c4', $results[0]->expected);
         self::assertSame('2.0.0', $results[0]->found);
-        self::assertNull($results[0]->lowerProduct);
+        self::assertNull($results[0]->lowerComponent);
     }
 
     #[Test]
@@ -521,7 +521,7 @@ final class LibraryVersionGuardTest extends TestCase
 
         self::assertCount(1, $results);
         self::assertTrue($results[0]->isUnverifiable());
-        self::assertSame('acme/a', $results[0]->product);
+        self::assertSame('acme/a', $results[0]->component);
     }
 
     #[Test]
@@ -573,7 +573,7 @@ final class LibraryVersionGuardTest extends TestCase
 
         $result = $this->guard()->check("acme/\x07a", $a)[0];
 
-        self::assertSame('acme/a', $result->product);
+        self::assertSame('acme/a', $result->component);
         self::assertStringStartsWith('2.1.0[31m', (string) $result->expected);
         self::assertSame(64, mb_strlen((string) $result->expected));
         self::assertDoesNotMatchRegularExpression('/[\x00-\x1F\x7F]/', (string) $result->expected);
