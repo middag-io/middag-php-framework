@@ -15,6 +15,8 @@ namespace Middag\Framework\Http\Auth;
 use InvalidArgumentException;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Session\SessionRegenerationFailedException;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
 
@@ -28,6 +30,14 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  * …) against its own user store, then calls {@see self::login()} with the
  * resolved id. The session is the Symfony {@see SessionInterface}; the storage
  * backend (native, mock) is chosen by the composition.
+ *
+ * With a request stack, reading the identity never starts a session: {@see self::id()}
+ * and {@see self::user()} answer null while the session is not started and the
+ * main request carries no session cookie, and null when there is no request
+ * (a CLI, a worker), so a stateless route or a bus dispatch asking "who is
+ * acting?" does not open one (FW-008). An error of the storage of a session
+ * that exists still propagates. Without a request stack the session is read as
+ * before, which may start it.
  *
  * This is the standalone path only. A host rotates its own session and token
  * and does not use this class.
@@ -45,6 +55,7 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
         private SessionInterface $session,
         private ClearableTokenStorageInterface $csrfStorage,
         private string $loginPath = '/login',
+        private ?RequestStack $requestStack = null,
     ) {}
 
     /**
@@ -107,6 +118,10 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
 
     public function id(): int|string|null
     {
+        if (!$this->hasSession()) {
+            return null;
+        }
+
         $record = $this->session->get(self::SESSION_KEY);
 
         if (is_array($record) && (is_int($record['id'] ?? null) || (is_string($record['id'] ?? null) && '' !== $record['id']))) {
@@ -118,6 +133,10 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
 
     public function user(): ?array
     {
+        if (!$this->hasSession()) {
+            return null;
+        }
+
         $record = $this->session->get(self::SESSION_KEY);
 
         return is_array($record) ? $record : null;
@@ -126,5 +145,22 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
     public function loginPath(): string
     {
         return $this->loginPath;
+    }
+
+    /**
+     * Whether reading the session may hold an identity: it is started, or the
+     * main request carries its cookie (what `Request::hasPreviousSession()`
+     * checks, read against this session's name). With no request stack, true,
+     * as before.
+     */
+    private function hasSession(): bool
+    {
+        if (!$this->requestStack instanceof RequestStack || $this->session->isStarted()) {
+            return true;
+        }
+
+        $request = $this->requestStack->getMainRequest();
+
+        return $request instanceof Request && $request->cookies->has($this->session->getName());
     }
 }
