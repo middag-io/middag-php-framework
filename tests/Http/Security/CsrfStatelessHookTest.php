@@ -94,15 +94,32 @@ final class CsrfStatelessHookTest extends TestCase
     }
 
     #[Test]
-    public function aCrossOriginRequestIsRefusedBeforeTheHook(): void
+    public function withoutAHostCookieSessionACrossOriginRequestTheHookAcceptsIsAccepted(): void
     {
         $verifier = new StatelessProbeVerifier(true);
         $verifier->useHostSession($this->storage(false));
 
-        $request = $this->post();
-        $request->headers->set('Origin', 'https://evil.example');
+        self::assertTrue($verifier->isRequestValid($this->crossOrigin(), 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
 
-        self::assertFalse($verifier->isRequestValid($request, 'id'));
+    #[Test]
+    public function aCrossOriginRequestTheHookDoesNotClaimIsRefusedByTheOriginCheck(): void
+    {
+        $verifier = new StatelessProbeVerifier();
+        $verifier->useHostSession($this->storage(false));
+
+        self::assertFalse($verifier->isRequestValid($this->crossOrigin('good-token'), 'id'));
+        self::assertSame(1, $verifier->hookCalls);
+    }
+
+    #[Test]
+    public function withAHostCookieSessionACrossOriginRequestIsRefusedAndTheHookIsNeverConsulted(): void
+    {
+        $verifier = new StatelessProbeVerifier(true);
+        $verifier->useHostSession($this->storage(true));
+
+        self::assertFalse($verifier->isRequestValid($this->crossOrigin('good-token'), 'id'));
         self::assertSame(0, $verifier->hookCalls);
     }
 
@@ -138,6 +155,14 @@ final class CsrfStatelessHookTest extends TestCase
         if (null !== $token) {
             $request->headers->set(AbstractCsrfTokenVerifier::HEADER, $token);
         }
+
+        return $request;
+    }
+
+    private function crossOrigin(?string $token = null): Request
+    {
+        $request = $this->post($token);
+        $request->headers->set('Origin', 'https://evil.example');
 
         return $request;
     }

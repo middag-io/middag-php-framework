@@ -22,8 +22,10 @@ use Throwable;
  * (FW-021): {@see self::isRequestValid()} is written once, here.
  *
  * 1. A safe request ({@see SafeRequest}) is valid.
- * 2. The same-origin check ({@see RequestOriginChecker}): `false` is a refusal.
- * 3. {@see self::candidates()} lists the values the client sent. The request is
+ * 2. Without a cookie session of the host, the stateless hook (below): `true`
+ *    accepts, `false` refuses, `null` goes on.
+ * 3. The same-origin check ({@see RequestOriginChecker}): `false` is a refusal.
+ * 4. {@see self::candidates()} lists the values the client sent. The request is
  *    valid when any candidate validates, so the `X-XSRF-TOKEN` that an axios
  *    client sends on its own (the token of another id) does not hide a correct
  *    `_token`. No candidate, or none that validates, is a refusal.
@@ -33,14 +35,17 @@ use Throwable;
  * {@see self::isTokenValid()} over its own check. A host verifier that holds
  * one value per session ignores the token id.
  *
- * A host request that carries no cookie session (a web service token, an
- * application password) is checked by {@see self::statelessRequestIsValid()}.
- * The hook is consulted only after the safe-method and origin checks, and only
- * when the container gave the verifier a {@see HostSessionStorage} through
+ * A host request that carries no cookie session (a web service token) is
+ * checked by {@see self::statelessRequestIsValid()}. The hook is consulted
+ * after the safe-method check and before the origin check, and only when the
+ * container gave the verifier a {@see HostSessionStorage} through
  * {@see self::useHostSession()} and that storage says the host has no session
  * open. Without the storage, or with the host session open, the hook is never
- * consulted and the token decides. The decision of when to consult it is
- * private, so a host cannot widen it.
+ * consulted, and the origin check and the token decide, even when the request
+ * also carries an explicit token. The decision of when to consult it is
+ * private, so a host cannot widen it. As with a stateless firewall in Symfony,
+ * a request the hook accepts skips the origin check: its credential is not
+ * ambient, so a cross-origin page cannot make the browser send it.
  *
  * @api
  */
@@ -78,16 +83,16 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
             return true;
         }
 
-        if (false === RequestOriginChecker::check($request)) {
-            return false;
-        }
-
         if (!$this->cookieSessionAuthenticated()) {
             $stateless = $this->statelessRequestIsValid($request, $tokenId);
 
             if (null !== $stateless) {
                 return $stateless;
             }
+        }
+
+        if (false === RequestOriginChecker::check($request)) {
+            return false;
         }
 
         foreach ($this->candidates($request) as $candidate) {
@@ -101,9 +106,15 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
 
     /**
      * The host's own check of a request that carries no cookie session: `true`
-     * accepts it, `false` refuses it, `null` says it is not a stateless request
-     * of this host and the token path decides. Consulted only when the host
-     * session storage says no session is open.
+     * accepts it without the origin check, `false` refuses it, `null` says it
+     * is not a stateless request of this host and the origin check and the
+     * token decide. Consulted only when the host session storage says no
+     * session is open.
+     *
+     * Return `true` only for a credential the browser never attaches on its
+     * own: an `Authorization: Bearer` header, or a token parameter such as the
+     * Moodle `wstoken`. Never for a cookie, and never for HTTP Basic, which the
+     * browser keeps and sends again by itself.
      */
     protected function statelessRequestIsValid(Request $request, string $tokenId): ?bool
     {

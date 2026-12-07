@@ -69,18 +69,6 @@ final class StandaloneEnvironmentTest extends TestCase
         $this->releaseSlots();
     }
 
-    /**
-     * @return iterable<string, array{string, string, ?string, bool}>
-     */
-    public static function divergences(): iterable
-    {
-        yield 'prod against APP_ENV=dev' => ['APP_ENV', 'dev', 'prod', false];
-        yield 'prod against APP_ENV=testing' => ['APP_ENV', 'testing', 'prod', false];
-        yield 'prod against MIDDAG_ENV=ci' => ['MIDDAG_ENV', 'ci', 'prod', false];
-        yield 'test against MIDDAG_ENV=production' => ['MIDDAG_ENV', 'production', 'test', true];
-        yield 'no option with debug against APP_ENV=prod' => ['APP_ENV', 'prod', null, true];
-    }
-
     #[Test]
     #[DataProvider('divergences')]
     public function aProcessSignalThatNamesAnotherEnvironmentIsRefused(string $variable, string $value, ?string $environment, bool $debug): void
@@ -100,14 +88,19 @@ final class StandaloneEnvironmentTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{?string, string, ?string, bool, string}>
+     * @return iterable<string, array{string, string, ?string, bool}>
      */
-    public static function agreements(): iterable
+    public static function divergences(): iterable
     {
-        yield 'test and MIDDAG_ENV=ci' => ['MIDDAG_ENV', 'ci', 'test', true, 'test'];
-        yield 'prod and APP_ENV=production' => ['APP_ENV', 'production', 'prod', false, 'prod'];
-        yield 'dev without a variable' => [null, '', 'dev', true, 'dev'];
-        yield 'no option without debug and no variable' => [null, '', null, false, 'prod'];
+        yield 'prod against APP_ENV=dev' => ['APP_ENV', 'dev', 'prod', false];
+
+        yield 'prod against APP_ENV=testing' => ['APP_ENV', 'testing', 'prod', false];
+
+        yield 'prod against MIDDAG_ENV=ci' => ['MIDDAG_ENV', 'ci', 'prod', false];
+
+        yield 'test against MIDDAG_ENV=production' => ['MIDDAG_ENV', 'production', 'test', true];
+
+        yield 'no option with debug against APP_ENV=prod' => ['APP_ENV', 'prod', null, true];
     }
 
     #[Test]
@@ -123,6 +116,20 @@ final class StandaloneEnvironmentTest extends TestCase
         self::assertSame($expected, Environment::getEnvironment());
         self::assertSame($expected, $app->container()->getParameter('kernel.environment'));
         self::assertSame(Environment::ENV_TEST === $expected, $app->container()->has(TestServiceContainerPass::ID));
+    }
+
+    /**
+     * @return iterable<string, array{?string, string, ?string, bool, string}>
+     */
+    public static function agreements(): iterable
+    {
+        yield 'test and MIDDAG_ENV=ci' => ['MIDDAG_ENV', 'ci', 'test', true, 'test'];
+
+        yield 'prod and APP_ENV=production' => ['APP_ENV', 'production', 'prod', false, 'prod'];
+
+        yield 'dev without a variable' => [null, '', 'dev', true, 'dev'];
+
+        yield 'no option without debug and no variable' => [null, '', null, false, 'prod'];
     }
 
     private function create(?string $environment, bool $debug): StandaloneApp

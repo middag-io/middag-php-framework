@@ -17,6 +17,7 @@ namespace Middag\Framework\Tests\Http\DependencyInjection {
     use LogicException;
     use Middag\Framework\Http\DependencyInjection\ReservedListenerPriorityPass;
     use Middag\Framework\Http\EventListener\ControllerLifecycleListener;
+    use Middag\FrameworkX\NeighbourControllerListener;
     use PHPUnit\Framework\Attributes\CoversClass;
     use PHPUnit\Framework\Attributes\Test;
     use PHPUnit\Framework\TestCase;
@@ -132,7 +133,7 @@ namespace Middag\Framework\Tests\Http\DependencyInjection {
         public function aListenerInANeighbouringNamespaceIsForeign(): void
         {
             $container = $this->container();
-            $container->register('neighbour.listener', \Middag\FrameworkX\NeighbourControllerListener::class)
+            $container->register('neighbour.listener', NeighbourControllerListener::class)
                 ->addTag('kernel.event_listener', ['event' => KernelEvents::CONTROLLER, 'method' => 'onController', 'priority' => 100]);
 
             $this->expectException(LogicException::class);
