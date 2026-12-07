@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.0.0-rc.15](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.14...v2.0.0-rc.15) (2026-12-07)
+
+
+### Bug Fixes
+
+* a stateless host request the verifier hook accepts skips the origin check ([79c069c](https://github.com/middag-io/middag-php-framework/commit/79c069c8312cb51ea153421851e95a25830d76fe))
+* close the gaps the security review found in the proxy pin, the ambient credentials and the environment check ([246161d](https://github.com/middag-io/middag-php-framework/commit/246161d2bdab78eb676632c63de382f14c82d919))
+* **deps:** require the contracts packages that src imports ([89b335c](https://github.com/middag-io/middag-php-framework/commit/89b335c357296d6559324fd7e2a93eb63a761491))
+* derive the session cookie, the default CSRF token id and the default cache pool from the component identity ([b6be73f](https://github.com/middag-io/middag-php-framework/commit/b6be73f2c4048dc38b9f031d8c6d13fb98c12b93))
+* detect rewritten and certificate credentials in the CSRF stateless order ([eea932f](https://github.com/middag-io/middag-php-framework/commit/eea932fa1000f6cf53b998658222287bec080169))
+* HTTP Basic credentials always pass the origin check before the stateless hook ([23fb73d](https://github.com/middag-io/middag-php-framework/commit/23fb73d45bebb12b507fc4b6704281712a829f0a))
+* refuse HTTPS to HTTP redirects and harden the guarded client hops ([805dc40](https://github.com/middag-io/middag-php-framework/commit/805dc40bdd7371d367958ba7f871170fcf3881a2))
+* refuse to build SentryErrorReporter without sentry/sentry ([6822e0c](https://github.com/middag-io/middag-php-framework/commit/6822e0cc4ea69c6075121f8a79aba2bd22fbe85d))
+* stop suggesting the internal Flysystem filesystem adapter ([41b8784](https://github.com/middag-io/middag-php-framework/commit/41b878435865a074394e19296391ff88be323f90))
+* the standalone composition refuses a process environment that disagrees with it ([c01913f](https://github.com/middag-io/middag-php-framework/commit/c01913f77f8cbb3245d231a17e5e186d82e31cb4))
+
+
+### Refactoring
+
+* rename product to component in the library version guard `[@api](https://github.com/api)` names ([839b547](https://github.com/middag-io/middag-php-framework/commit/839b547b8fe18df367c9393e43ceea0b86fa8524))
+
+
+### Documentation
+
+* HTTPS downgrade refusal, redirect header parity and proxy policy in FW-023 and API-STABILITY ([bf34f9d](https://github.com/middag-io/middag-php-framework/commit/bf34f9d4d03f16191786a602972c54226fac44d3))
+* move the transaction manager and component name resolver ports to class B ([df18bb1](https://github.com/middag-io/middag-php-framework/commit/df18bb19cceb6c181b152aef4b82af638859ce10))
+* plugin and application wording, ADR test-state vocabulary, threat model ([782965a](https://github.com/middag-io/middag-php-framework/commit/782965a2928de486481c56664d8c9a72bdf4630d))
+* say plugin, application or component instead of product in src ([df27710](https://github.com/middag-io/middag-php-framework/commit/df2771036380fdae91122ff08e2a8a11a55a9dbd))
+
 ## [2.0.0-rc.14](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.13...v2.0.0-rc.14) (2026-12-06)
 
 
