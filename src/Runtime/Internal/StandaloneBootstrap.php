@@ -450,26 +450,31 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     /**
      * Whether the DSN names an environment variable or a container parameter,
-     * read with the container's grammar: `%%` is a literal percent sign, and
-     * `%name%` or `%env(NAME)%` a reference. A DSN with a reference is the
-     * reference alone, or a literal scheme followed by one reference
+     * read from left to right with the grammar of the container's parameter
+     * bag (`%%|%name%`): `%%` is a literal percent sign, and `%name%` or
+     * `%env(NAME)%` a reference. A DSN with a reference is the reference
+     * alone, or a literal scheme followed by one reference
      * (`redis://%env(REDIS)%`); any other literal text beside a reference,
      * such as a user and password, would be written into the dump, so it is
-     * refused.
+     * refused. So is a lone `%` that the container would read as the start of
+     * a reference (`p%40ss%21`), which would otherwise fail later naming a
+     * piece of the DSN.
      *
      * @throws LogicException when a reference stands beside other literal text
      */
     private function referencesTheContainer(string $name, string $dsn): bool
     {
-        if (1 !== preg_match('/%[^%\s]+%/', str_replace('%%', '', $dsn))) {
+        preg_match_all('/%%|%([^%\s]+)%/', $dsn, $tokens);
+
+        if ([] === array_filter($tokens[1], static fn (string $reference): bool => '' !== $reference)) {
             return false;
         }
 
         if (1 !== preg_match('/^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/)?%[^%\s]+%$/', $dsn)) {
             throw new LogicException(\sprintf(
-                'The DSN of the transport "%s" (%s) puts literal text beside an environment variable or a parameter, and the dumped container would hold it. Give the whole DSN as one reference (`%%env(NAME)%%`), or a literal scheme followed by one reference (`redis://%%env(NAME)%%`).',
+                'The DSN of the transport "%s" (%s) puts literal text beside what the container reads as an environment variable or a parameter, and the dumped container would hold it. Write a literal percent sign of the DSN, such as one of a percent-encoding, as `%%%%`; give the whole DSN as one reference (`%%env(NAME)%%`), or a literal scheme followed by one reference (`redis://%%env(NAME)%%`).',
                 $name,
-                1 === preg_match('/^([A-Za-z][A-Za-z0-9+.-]*):/', $dsn, $scheme) ? 'scheme "' . $scheme[1] . '"' : 'no scheme',
+                1 === preg_match('/^([A-Za-z][A-Za-z0-9+.-]*):\/\//', $dsn, $scheme) ? 'scheme "' . $scheme[1] . '"' : 'no scheme',
             ));
         }
 

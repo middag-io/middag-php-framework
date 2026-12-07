@@ -211,6 +211,7 @@ final class StandaloneTransportDsnDumpTest extends TestCase
             self::assertStringContainsString('The DSN of the transport "async"', $logicException->getMessage());
             self::assertStringNotContainsString('mixed-secret-6e1', $logicException->getMessage());
             self::assertStringNotContainsString(self::ENV, $logicException->getMessage());
+            self::assertStringContainsString('as `%%`', $logicException->getMessage(), 'the message says how to write a literal percent sign');
         }
 
         self::assertDirectoryDoesNotExist(self::APP . '/var/cache/test/container', 'nothing was dumped');
@@ -228,6 +229,33 @@ final class StandaloneTransportDsnDumpTest extends TestCase
         yield 'two references' => ['redis://%env(' . self::ENV . ')%:%env(' . self::ENV . ')%'];
 
         yield 'a literal query after a parameter' => ['%queue_dsn%?mixed-secret-6e1=1'];
+
+        yield 'an unescaped percent-encoding the container reads as a reference' => ['in-memory://u:p%40ssmixed-secret-6e1%%21@queue.example.test'];
+    }
+
+    #[Test]
+    #[DataProvider('refusedDsnsAndTheirScheme')]
+    public function theRefusalNamesTheSchemeOnlyWhenItIsFollowedByTwoSlashes(string $dsn, string $named): void
+    {
+        try {
+            $this->create(['async' => $dsn, 'failed' => 'in-memory://']);
+            self::fail('a DSN with literal text beside a reference is refused');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString('"async" (' . $named . ')', $logicException->getMessage());
+            self::assertStringNotContainsString('secretuser', $logicException->getMessage());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function refusedDsnsAndTheirScheme(): iterable
+    {
+        yield 'a scheme' => ['redis://u:mixed-secret-6e1@%env(' . self::ENV . ')%', 'scheme "redis"'];
+
+        yield 'a user and no scheme' => ['secretuser:mixed-secret-6e1@%env(' . self::ENV . ')%', 'no scheme'];
+
+        yield 'a scheme without slashes' => ['secretuser:%env(' . self::ENV . ')%', 'no scheme'];
     }
 
     #[Test]
