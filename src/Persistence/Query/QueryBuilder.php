@@ -732,8 +732,16 @@ final class QueryBuilder implements QueryBuilderInterface
      * Update all rows matching the current WHERE and return the affected count.
      *
      * A {@see self::limit()} applies only when the connection supports
-     * {@see Capability::UpdateLimit} (MySQL and MariaDB); elsewhere every
-     * matching row is updated, because the engine has no LIMIT on UPDATE.
+     * {@see Capability::UpdateLimit} (MySQL and MariaDB), which also takes the
+     * builder's {@see self::orderBy()} before the LIMIT, so
+     * `->orderBy('id')->limit(1)->update()` changes the first row by id.
+     * Without an orderBy() the row the limit picks is not specified. Elsewhere
+     * the engine has no LIMIT on UPDATE: every matching row is updated, and a
+     * limit together with an orderBy() throws, because the order could not
+     * choose the row.
+     *
+     * An {@see self::offset()} or a join throws: an UPDATE writes neither, so
+     * the statement would change other rows than the ones the builder names.
      *
      * Returns the number of rows affected as reported by the driver; 0 means
      * no row matched or changed; MySQL-family drivers report changed rows, not
@@ -743,6 +751,8 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     public function update(array $values): int
     {
+        $this->assertSingleTableWrite('update');
+
         if ($values === []) {
             return 0;
         }
@@ -766,7 +776,9 @@ final class QueryBuilder implements QueryBuilderInterface
         }
 
         if ($this->limit !== null && $connection->supports(Capability::UpdateLimit)) {
-            $sql .= $dialect->limitOffset($this->limit, null);
+            $sql .= $this->compileOrders($dialect) . $dialect->limitOffset($this->limit, null);
+        } elseif ($this->limit !== null && $this->orders !== []) {
+            throw new LogicException('update() with limit() and orderBy() needs a connection that supports UPDATE ... ORDER BY ... LIMIT (Capability::UpdateLimit); this one would update every matching row.');
         }
 
         return $connection->execute($sql, $bindings);
@@ -775,12 +787,17 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Delete all rows matching the current WHERE and return the affected count.
      *
+     * An {@see self::offset()} or a join throws: a DELETE writes neither, so
+     * the statement would remove other rows than the ones the builder names.
+     *
      * Returns the number of rows affected as reported by the driver; 0 means
      * no row matched or changed; MySQL-family drivers report changed rows, not
      * matched rows, as Doctrine does.
      */
     public function delete(): int
     {
+        $this->assertSingleTableWrite('delete');
+
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
 
@@ -1458,6 +1475,22 @@ final class QueryBuilder implements QueryBuilderInterface
         [$body, $bindings] = $scoped->compileWheresBody($dialect);
 
         return ['(' . $body . ')', $bindings];
+    }
+
+    /**
+     * An UPDATE or DELETE of this builder writes its table and its WHERE only:
+     * an offset or a join would be dropped from the statement, which would
+     * then reach other rows than the builder names.
+     */
+    private function assertSingleTableWrite(string $terminal): void
+    {
+        if ($this->offset !== null) {
+            throw new LogicException(sprintf('%s() does not take an offset(): the statement has no OFFSET, so it would reach other rows than the builder names.', $terminal));
+        }
+
+        if ($this->joins !== []) {
+            throw new LogicException(sprintf('%s() does not take a join: the statement writes one table, so a condition on a joined column cannot run. Select the ids first, then %s whereIn() them.', $terminal, $terminal));
+        }
     }
 
     private function compileOrders(SqlDialectInterface $dialect): string
