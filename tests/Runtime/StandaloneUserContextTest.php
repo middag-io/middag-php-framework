@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Runtime;
 
 use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -26,6 +27,8 @@ use Middag\Framework\Runtime\Internal\StandaloneUserContextResolver;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Bus\Fixture\UserContext\InlineMessage;
+use Middag\Framework\Tests\Bus\Fixture\UserContext\Sync\UserContextHandlersModule;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\Throwing\ThrowingResolverModule;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\ThrowingUserContextResolver;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\UserContextModule;
@@ -35,11 +38,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\NoHandlerForMessageException;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
@@ -148,6 +153,54 @@ final class StandaloneUserContextTest extends TestCase
         self::assertSame(['module-user'], $this->send($app));
     }
 
+    #[Test]
+    public function aHandlerASyncTransportRunsInARequestSeesTheUserOfTheMessage(): void
+    {
+        $app = $this->app(new StubAuthenticator(authenticated: true), AccessDefault::RequireLogin, [UserContextHandlersModule::class]);
+        $this->duringARequest($app);
+
+        // Signed in as 1; a message sent for system work, for another user, and for the request's user.
+        self::assertSame([null], $this->handledInline($app, new UserContextStamp(null)));
+        self::assertSame(['sender'], $this->handledInline($app, new UserContextStamp('sender')));
+        self::assertSame([1], $this->handledInline($app, null));
+    }
+
+    #[Test]
+    public function theRequestUserActsAgainOnceASyncHandlerReturns(): void
+    {
+        $app = $this->app(new StubAuthenticator(authenticated: true), AccessDefault::RequireLogin, [UserContextHandlersModule::class]);
+        $this->duringARequest($app);
+
+        $this->handledInline($app, new UserContextStamp(null));
+
+        self::assertSame(1, $this->resolver($app)->getCurrentUserId());
+    }
+
+    #[Test]
+    public function theRequestUserActsAgainOnceASyncHandlerThrows(): void
+    {
+        $app = $this->app(new StubAuthenticator(authenticated: true), AccessDefault::RequireLogin, [UserContextHandlersModule::class]);
+        $this->duringARequest($app);
+        $bus = $app->container()->get('messenger.bus.default');
+        self::assertInstanceOf(MessageBus::class, $bus);
+        $resolver = $this->resolver($app);
+        $seen = [];
+
+        try {
+            $bus->dispatch(new InlineMessage(static function () use ($resolver, &$seen): never {
+                $seen[] = $resolver->getCurrentUserId();
+
+                throw new RuntimeException('the handler fails');
+            }), [new TransportNamesStamp(['inline']), new UserContextStamp(null)]);
+            self::fail('the handler failure reaches the dispatcher');
+        } catch (HandlerFailedException) {
+            // The failure of the handler, as the bus reports it.
+        }
+
+        self::assertSame([null], $seen);
+        self::assertSame(1, $resolver->getCurrentUserId());
+    }
+
     /**
      * @param list<class-string>        $modules
      * @param null|class-string<object> $resolver bound in place of the composition's, by a module of the test
@@ -163,9 +216,43 @@ final class StandaloneUserContextTest extends TestCase
             accessDefault: $access,
             environment: 'test',
             modules: null === $resolver ? $modules : [...$modules, ThrowingResolverModule::class],
-            transports: ['async' => 'in-memory://', 'failed' => 'in-memory://'],
+            transports: ['async' => 'in-memory://', 'inline' => 'sync://', 'failed' => 'in-memory://'],
             failureTransport: 'failed',
         );
+    }
+
+    /**
+     * Sends a message on the sync:// transport, whose handler asks the resolver who is acting.
+     *
+     * @return list<null|int|string> what the resolver answered inside the handler
+     */
+    private function handledInline(StandaloneApp $app, ?UserContextStamp $stamp): array
+    {
+        $resolver = $this->resolver($app);
+        $seen = [];
+        $bus = $app->container()->get('messenger.bus.default');
+        self::assertInstanceOf(MessageBus::class, $bus);
+        $stamps = [new TransportNamesStamp(['inline'])];
+
+        if ($stamp instanceof UserContextStamp) {
+            $stamps[] = $stamp;
+        }
+
+        $bus->dispatch(new InlineMessage(static function () use ($resolver, &$seen): void {
+            $seen[] = $resolver->getCurrentUserId();
+        }), $stamps);
+
+        return $seen;
+    }
+
+    private function resolver(StandaloneApp $app): UserContextResolverInterface
+    {
+        $locator = $app->container()->get(TestServiceContainerPass::ID);
+        self::assertInstanceOf(ContainerInterface::class, $locator);
+        $resolver = $locator->get(UserContextResolverInterface::class);
+        self::assertInstanceOf(UserContextResolverInterface::class, $resolver);
+
+        return $resolver;
     }
 
     /**
