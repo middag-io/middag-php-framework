@@ -28,7 +28,8 @@ use Symfony\Component\HttpFoundation\RequestStack;
  *
  * While the bus handles a message, the user of that message's stamp wins over
  * the request's: a handler that a sync:// transport runs inside a request sees
- * the user the message was sent for, null for system work, as a worker would.
+ * the user the message was sent for, null for system work, as on Moodle and
+ * WordPress, where the stamp is applied on receipt.
  *
  * @internal
  */

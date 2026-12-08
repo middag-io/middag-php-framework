@@ -38,11 +38,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\NoHandlerForMessageException;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
@@ -172,6 +174,31 @@ final class StandaloneUserContextTest extends TestCase
         $this->handledInline($app, new UserContextStamp(null));
 
         self::assertSame(1, $this->resolver($app)->getCurrentUserId());
+    }
+
+    #[Test]
+    public function theRequestUserActsAgainOnceASyncHandlerThrows(): void
+    {
+        $app = $this->app(new StubAuthenticator(authenticated: true), AccessDefault::RequireLogin, [UserContextHandlersModule::class]);
+        $this->duringARequest($app);
+        $bus = $app->container()->get('messenger.bus.default');
+        self::assertInstanceOf(MessageBus::class, $bus);
+        $resolver = $this->resolver($app);
+        $seen = [];
+
+        try {
+            $bus->dispatch(new InlineMessage(static function () use ($resolver, &$seen): never {
+                $seen[] = $resolver->getCurrentUserId();
+
+                throw new RuntimeException('the handler fails');
+            }), [new TransportNamesStamp(['inline']), new UserContextStamp(null)]);
+            self::fail('the handler failure reaches the dispatcher');
+        } catch (HandlerFailedException) {
+            // The failure of the handler, as the bus reports it.
+        }
+
+        self::assertSame([null], $seen);
+        self::assertSame(1, $resolver->getCurrentUserId());
     }
 
     /**
