@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.23](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.22...v2.0.0-rc.23) (2026-12-08)
+
+
+### Bug Fixes
+
+* let the standalone resolver answer with the user of the message being handled ([53ebac1](https://github.com/middag-io/middag-php-framework/commit/53ebac11e5f41b518f4891f253fe34cd96edb158))
+
 ## [2.0.0-rc.22](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.21...v2.0.0-rc.22) (2026-12-07)
 
 
