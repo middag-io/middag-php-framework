@@ -19,6 +19,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
+use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
@@ -555,6 +556,8 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $defaults[UserContextResolverInterface::class] = new Definition(StandaloneUserContextResolver::class, [
                 new Reference(RequestStack::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
                 new ServiceClosureArgument(new Reference(AuthenticatorInterface::class)),
+                // The frame of the message being handled, when the bus has one.
+                new Reference(UserContextMiddlewarePass::FRAME_ID, ContainerInterface::NULL_ON_INVALID_REFERENCE),
             ]);
         }
 

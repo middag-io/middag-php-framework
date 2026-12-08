@@ -14,6 +14,7 @@ namespace Middag\Framework\Runtime\Internal;
 
 use Closure;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -25,6 +26,10 @@ use Symfony\Component\HttpFoundation\RequestStack;
  * scheduler) without building the authenticator, whose session the CLI SAPI
  * refuses.
  *
+ * While the bus handles a message, the user of that message's stamp wins over
+ * the request's: a handler that a sync:// transport runs inside a request sees
+ * the user the message was sent for, null for system work, as a worker would.
+ *
  * @internal
  */
 final readonly class StandaloneUserContextResolver implements UserContextResolverInterface
@@ -35,10 +40,15 @@ final readonly class StandaloneUserContextResolver implements UserContextResolve
     public function __construct(
         private ?RequestStack $requestStack,
         private Closure $authenticator,
+        private ?UserContextFrame $frame = null,
     ) {}
 
     public function getCurrentUserId(): int|string|null
     {
+        if ($this->frame instanceof UserContextFrame && $this->frame->isOpen()) {
+            return $this->frame->current();
+        }
+
         if (!$this->requestStack?->getMainRequest() instanceof Request) {
             return null;
         }
