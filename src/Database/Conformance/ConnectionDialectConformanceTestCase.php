@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database\Conformance;
 
+use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Persistence\Query\QueryBuilder;
@@ -220,6 +221,58 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
 
             $this->assertSame(1, $connection->execute("UPDATE {$table} SET name = ? WHERE name = ?" . $connection->dialect()->limitOffset(1, null), ['changed', 'same']), 'UpdateLimit is claimed but the limit clause changed more than one row.');
         }
+    }
+
+    #[Test]
+    final public function aLimitedUpdateFollowsTheOrderOrRefusesIt(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+
+        foreach ([1, 2, 3] as $id) {
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (?, ?)", [$id, 'same']);
+        }
+
+        $ordered = static fn (string $direction): QueryBuilder => QueryBuilder::on($connection, self::TABLE)->where('name', 'same')->orderBy('id', $direction)->limit(1);
+
+        if (!$connection->supports(Capability::UpdateLimit)) {
+            $this->expectException(LogicException::class);
+            $ordered('desc')->update(['name' => 'changed']);
+
+            return;
+        }
+
+        $this->assertSame(1, $ordered('desc')->update(['name' => 'last']));
+        $this->assertSame(1, $ordered('asc')->update(['name' => 'first']));
+
+        $names = array_column($connection->fetchAll("SELECT id, name FROM {$table} ORDER BY id"), 'name', 'id');
+        $this->assertSame(['first', 'same', 'last'], array_values(array_map(strval(...), $names)), 'The order chose the row the limit changed.');
+    }
+
+    #[Test]
+    final public function anUpdateOrDeleteWithAnOffsetOrAJoinIsRefusedBeforeItRuns(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'kept')");
+
+        $writes = [
+            'update with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->limit(1)->offset(1)->update(['name' => 'changed']),
+            'delete with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->offset(1)->delete(),
+            'update with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->update(['name' => 'changed']),
+            'delete with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->delete(),
+        ];
+
+        foreach ($writes as $write => $run) {
+            try {
+                $run();
+                $this->fail($write . ' ran instead of throwing.');
+            } catch (LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame(['kept'], array_column($connection->fetchAll("SELECT name FROM {$table}"), 'name'), 'No refused write touched the table.');
     }
 
     #[Test]
