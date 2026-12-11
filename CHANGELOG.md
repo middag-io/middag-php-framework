@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-rc.24](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.23...v2.0.0-rc.24) (2026-12-11)
+
+
+### Bug Fixes
+
+* order a limited update and refuse an update or delete with an offset or a join ([62622c0](https://github.com/middag-io/middag-php-framework/commit/62622c0c3de23ebcf23904dfc3aec6c7e08b7608))
+* refuse in-memory:// with serialize at compile time ([29e3f14](https://github.com/middag-io/middag-php-framework/commit/29e3f14b2c13e2fcfd72dcd543698f939bd50f06))
+
 ## [2.0.0-rc.23](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.22...v2.0.0-rc.23) (2026-12-08)
 
 
