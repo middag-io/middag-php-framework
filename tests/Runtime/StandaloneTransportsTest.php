@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Runtime;
 
 use InvalidArgumentException;
+use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
@@ -92,6 +93,56 @@ final class StandaloneTransportsTest extends TestCase
         yield 'options in prod with in-memory' => ['prod', ['async' => new TransportOptions('in-memory://')], null, null, 'loses every message in prod'];
 
         yield 'options naming a missing failure transport' => ['test', ['async' => new TransportOptions('in-memory://', failureTransport: 'gone')], null, null, 'The failure transport "gone" of the "transports" option "async"'];
+
+        yield 'in-memory serializing under the command serializer' => ['test', ['async' => 'in-memory://?serialize=true'], null, null, 'The "transports" option "async" uses in-memory:// with serialize'];
+
+        // Symfony reads the flag with FILTER_VALIDATE_BOOL, so every spelling
+        // that turns the round-trip on is refused, not just "true".
+        yield 'in-memory serializing, written as 1' => ['test', ['async' => 'in-memory://?serialize=1'], null, null, 'uses in-memory:// with serialize'];
+
+        yield 'in-memory serializing, written as on' => ['test', ['async' => 'in-memory://?serialize=on'], null, null, 'uses in-memory:// with serialize'];
+
+        yield 'options with in-memory serializing' => ['test', ['async' => new TransportOptions('in-memory://?serialize=true')], null, null, 'uses in-memory:// with serialize'];
+
+        yield 'in-memory serializing, naming the command serializer' => ['test', ['async' => new TransportOptions('in-memory://?serialize=true', serializer: CommandSerializer::class)], null, null, 'uses in-memory:// with serialize'];
+    }
+
+    /**
+     * The refusal is about the command serializer losing the stamp the
+     * in-memory ack needs, so everything that does not hit that case still
+     * compiles.
+     *
+     * @param array<string, string|TransportOptions> $transports
+     */
+    #[Test]
+    #[DataProvider('acceptedInMemoryOptions')]
+    public function anInMemoryTransportThatKeepsItsAckCompiles(array $transports): void
+    {
+        $app = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+            transports: $transports + ['failed' => 'in-memory://'],
+            failureTransport: 'failed',
+        );
+
+        self::assertInstanceOf(StandaloneApp::class, $app);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string|TransportOptions>}>
+     */
+    public static function acceptedInMemoryOptions(): iterable
+    {
+        yield 'in-memory without serialize' => [['async' => 'in-memory://']];
+
+        yield 'in-memory with serialize off' => [['async' => 'in-memory://?serialize=false']];
+
+        yield 'sync' => [['async' => 'sync://']];
+
+        yield 'options with in-memory without serialize' => [['async' => new TransportOptions('in-memory://')]];
     }
 
     #[Test]

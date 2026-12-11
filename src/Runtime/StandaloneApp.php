@@ -14,6 +14,7 @@ namespace Middag\Framework\Runtime;
 
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Http\Attribute\Cors;
@@ -536,6 +537,10 @@ final class StandaloneApp
                 throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory://, which loses every message in prod.', $name));
             }
 
+            if (str_starts_with($dsn, 'in-memory://') && self::serializesInMemory($dsn) && self::usesCommandSerializer($transport)) {
+                throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory:// with serialize, which the command serializer cannot acknowledge: it writes a closed list of stamps and TransportMessageIdStamp is not one of them, so the id the in-memory transport acks by is lost on the round trip. Drop serialize, or give the transport a serializer of its own.', $name));
+            }
+
             if (str_starts_with($dsn, DoctrineTransportFactory::SCHEME)) {
                 if (null === $databaseUrl) {
                     throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine:// and needs the "databaseUrl" option.', $name));
@@ -560,6 +565,36 @@ final class StandaloneApp
         if ($durable && null === $failureTransport) {
             throw new InvalidArgumentException('The "failureTransport" option is required when a durable transport is configured.');
         }
+    }
+
+    /**
+     * Whether an `in-memory://` DSN turns its serializer round trip on, read
+     * the way `InMemoryTransportFactory` reads it, so every spelling the
+     * factory accepts is seen here too.
+     */
+    private static function serializesInMemory(string $dsn): bool
+    {
+        $query = [];
+
+        if ($queryAsString = strstr($dsn, '?')) {
+            parse_str(ltrim($queryAsString, '?'), $query);
+        }
+
+        return filter_var($query['serialize'] ?? false, \FILTER_VALIDATE_BOOL);
+    }
+
+    /**
+     * Whether a transport is serialized by {@see CommandSerializer}: the
+     * default serializer is an alias of it, and a transport may also name it.
+     */
+    private static function usesCommandSerializer(string|TransportOptions $transport): bool
+    {
+        if (!$transport instanceof TransportOptions) {
+            return true;
+        }
+
+        return TransportOptions::DEFAULT_SERIALIZER === $transport->serializer
+            || CommandSerializer::class === $transport->serializer;
     }
 
     /**

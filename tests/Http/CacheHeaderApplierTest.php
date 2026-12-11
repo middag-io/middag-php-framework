@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use Composer\InstalledVersions;
 use Middag\Framework\Tests\Http\Fixture\CachedController;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -139,9 +140,10 @@ final class CacheHeaderApplierTest extends TestCase
         self::assertSame('60', $response->headers->getCacheControlDirective('stale-if-error'));
 
         // 7.4 merges the class's vary into the method's; 8.x dispatches one event
-        // per attribute (method first) and skips a vary once the response has one.
+        // per attribute (method first), so until it merged the vary of an
+        // attribute into the one the response carries it kept only the method's.
         self::assertSame(
-            class_exists(ControllerAttributesListener::class) ? ['Accept-Language'] : ['Accept-Language', 'Accept-Encoding'],
+            class_exists(ControllerAttributesListener::class) && !$this->symfonyMergesTheVaryOfAnAttribute() ? ['Accept-Language'] : ['Accept-Language', 'Accept-Encoding'],
             $this->varyWithoutInertia($response),
         );
     }
@@ -171,11 +173,14 @@ final class CacheHeaderApplierTest extends TestCase
         self::assertFalse($response->headers->hasCacheControlDirective('public'));
     }
 
-    public function testVaryIsLeftAloneWhenTheResponseAlreadyVaries(): void
+    public function testTheVaryOfTheAttributeReachesAResponseThatAlreadyVaries(): void
     {
         $response = $this->call(CacheProbe::class, 'alreadyVaries');
 
-        self::assertSame(['Cookie'], $this->varyWithoutInertia($response));
+        self::assertSame(
+            $this->symfonyMergesTheVaryOfAnAttribute() ? ['Cookie', 'Accept-Encoding'] : ['Cookie'],
+            $this->varyWithoutInertia($response),
+        );
     }
 
     public function testAnExpressionThatCannotBeEvaluatedStopsTheRequestBeforeTheAction(): void
@@ -188,6 +193,21 @@ final class CacheHeaderApplierTest extends TestCase
 
         self::assertSame(500, $response->getStatusCode());
         self::assertSame(0, self::$actionCalls, 'the action never ran');
+    }
+
+    /**
+     * Symfony used to drop the `vary` of a `#[Cache]` attribute whenever the
+     * response already carried a Vary header, and merges it in since 7.4.26 and
+     * 8.1.14 (symfony/symfony#69143). The framework wraps neither listener, so
+     * the test follows the installed line.
+     */
+    private function symfonyMergesTheVaryOfAnAttribute(): bool
+    {
+        $version = (string) InstalledVersions::getVersion('symfony/http-kernel');
+
+        return version_compare($version, '8.0', '<')
+            ? version_compare($version, '7.4.26', '>=')
+            : version_compare($version, '8.1.14', '>=');
     }
 
     /**
