@@ -102,12 +102,17 @@ final class RateLimitPolicyTest extends TestCase
     #[Test]
     public function theLimitAndTheIntervalReachTheWindowOfTheApp(): void
     {
-        $short = $this->app(new RateLimitPolicy(1, '1 second'));
+        // The two requests have to land in the same window, and the limiter
+        // reads the time from `microtime()`: the interval is the budget the
+        // test has to make them both. A short interval only has to be short
+        // enough to tell a Retry-After apart from the long window below, so it
+        // buys that budget rather than spending it.
+        $short = $this->app(new RateLimitPolicy(1, '10 seconds'));
         self::assertSame(200, $short->handle(Request::create('http://localhost/'))->getStatusCode());
 
         $refused = $short->handle(Request::create('http://localhost/'));
         self::assertSame(429, $refused->getStatusCode(), 'the second request is over a limit of 1');
-        self::assertLessThanOrEqual(2, (int) $refused->headers->get('Retry-After'), 'a one-second window frees the client within two seconds');
+        self::assertLessThanOrEqual(11, (int) $refused->headers->get('Retry-After'), 'a ten-second window frees the client within eleven seconds');
 
         $long = $this->app(new RateLimitPolicy(1, '1 hour'));
         self::assertSame(200, $long->handle(Request::create('http://localhost/'))->getStatusCode());
@@ -117,13 +122,15 @@ final class RateLimitPolicyTest extends TestCase
     #[Test]
     public function theClientIsServedAgainOnceTheIntervalHasElapsed(): void
     {
-        $app = $this->app(new RateLimitPolicy(1, '1 second'));
+        // As above: the interval is the budget for the two requests that have
+        // to share a window, and ageing the window is what moves the clock on.
+        $app = $this->app(new RateLimitPolicy(1, '10 seconds'));
         self::assertSame(200, $app->handle(Request::create('http://localhost/'))->getStatusCode());
         self::assertSame(429, $app->handle(Request::create('http://localhost/'))->getStatusCode());
 
         // Two intervals later, without waiting for them: the hit of the first
         // window has fully left the sliding window.
-        $this->ageTheWindowOf($app, '127.0.0.1', 1, '1 second', 2.0);
+        $this->ageTheWindowOf($app, '127.0.0.1', 1, '10 seconds', 20.0);
 
         self::assertSame(200, $app->handle(Request::create('http://localhost/'))->getStatusCode());
     }
