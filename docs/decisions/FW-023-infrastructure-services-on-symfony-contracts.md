@@ -2,7 +2,7 @@
 title: 'Infrastructure services over Symfony contracts: hasher, mail, HTTP client, cache, translation, HMAC'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-13
 lang: en
 domains: [framework, security, infrastructure, ports]
 deciders: [leadership]
@@ -226,6 +226,15 @@ Laravel is `laravel/framework` v13.45.0 (`src/Illuminate`). `UriSigner` and Lara
 | Host cache adapters extend `AbstractAdapter`, whose abstract methods live in an `@internal` trait. | `doFetch`, `doHave`, `doClear`, `doDelete` and `doSave` are the only way Symfony and third parties write a backend. The conformance test runs against both vendor lines, so a change shows up in CI. |
 | The Moodle cache area can expire entries sooner than the item TTL. | The admin sets the MUC area's expiry. The adapter documents it as its one exception. |
 | The WordPress HTTP client does not fire `pre_http_request`, `http_request_args` or `http_response`. | The client is Symfony's, not `WP_Http`. A client built on `WP_Http` would keep those filters but lose streaming and concurrency, and would hide the guard and the `resolve` pin behind a host API. That option was evaluated and discarded. Tests use `MockHttpClient`. |
+
+## Revisit at the next MAJOR
+
+On 2026-12-11 the leadership decided that the console, the scheduler and the rate limiter stay in the framework (FW-025, FW-008). How a host or an application switches those features off was left open. On 2026-12-13 the leadership decided that nothing changes before the 2.0.0 cut.
+
+Measured on 2026-12-11: the full `vendor/` is 24.4 MB; without the 11 infrastructure packages it is 19.0 MB, about 22% less. A feature that is installed and not used costs almost nothing per request. The exception is the rate limiter of the standalone application, which is on by default.
+
+- **After 2.0.0, without a break.** Configuration keys that switch the console, the scheduler and the rate limiter off, added only when there is a real request for them.
+- **At the next MAJOR.** Making a required package optional is a break, so it waits for the next MAJOR: either the rate limiter and the scheduler move to `suggest` and the framework detects them with `class_exists`, or they move to satellite packages. This decision is revisited then.
 
 ## Tests that prove it
 
