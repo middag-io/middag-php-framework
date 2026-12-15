@@ -1351,8 +1351,7 @@ form.
   `#[MapRequestPayload]` no longer maps the browser's `datetime-local` value
   (`2026-12-11T10:00`, no offset): the form engine accepts it, the mapping is
   a 422. Supported paths: have the client send the value with its offset
-  (`2026-12-11T10:00-03:00`, what the React client does once it knows the
-  zone), or read the form through the form engine (`FormValueResolver` and
+  (`2026-12-11T10:00-03:00`), or read the form through the form engine (`FormValueResolver` and
   the form's validated data), where the value without an offset is read in
   the input time zone. A `#[Context(datetime_format: ...)]` on the property
   maps it again, but in the server time zone, without the input time zone.
