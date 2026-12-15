@@ -140,7 +140,7 @@ final class InertiaResponseTest extends TestCase
         // client built for another contract reloads instead of rendering it.
         $request = Request::create('/dashboard', 'GET', server: [
             'HTTP_X_INERTIA' => 'true',
-            'HTTP_X_INERTIA_VERSION' => ((int) ContractEnvelopeInterface::VERSION - 1) . '.v2',
+            'HTTP_X_INERTIA_VERSION' => 'x' . ContractEnvelopeInterface::VERSION . '.v2',
         ]);
 
         $response = (new InertiaResponse('Dashboard', [], $request))->toResponse();

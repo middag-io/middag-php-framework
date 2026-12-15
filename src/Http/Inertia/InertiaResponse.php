@@ -140,7 +140,7 @@ final class InertiaResponse
             $page['matchPropsOn'] = $this->matchPropsOn;
         }
 
-        // Every Inertia response carries the asset version in a
+        // Every Inertia response carries the version ({contract}.{build}) in a
         // header (not only the page-object body) and `Vary: X-Inertia`, so a
         // shared cache/CDN never serves a JSON page object to a document
         // navigation (or vice versa) for the same URL.

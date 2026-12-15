@@ -15,15 +15,16 @@ namespace Middag\Framework\Http\Inertia;
 use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 
 /**
- * Manages the Inertia asset version hash.
+ * Manages the Inertia version, `{contract}.{build}`.
  *
  * The version is `{contract}.{build}`: the page contract version of
  * middag-io/ui ({@see ContractEnvelopeInterface::VERSION}) and the build part
- * (the manual override, the bundle hash or `dev`). A client whose page or
- * build no longer matches the server gets the protocol's 409 and reloads the
- * whole page: a client holding a page from another contract or build reloads
- * instead of continuing on it. This is an integrity check, not a security
- * boundary.
+ * (the manual override, the bundle hash or `dev`). A client holding a page
+ * from before a change of either part gets the protocol's 409 and reloads the
+ * whole page instead of continuing on a stale page. The reload refreshes the
+ * page, not the bundle: a bundle that does not know the server's contract
+ * (the ui library upgraded without a rebuild) is the client's own guard to
+ * catch. This is an integrity check, not a security boundary.
  *
  * Platform-agnostic: supports manual overrides and an optional
  * adapter-supplied bundle path for hash-based cache busting. The framework

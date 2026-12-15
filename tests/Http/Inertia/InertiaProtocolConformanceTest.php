@@ -115,7 +115,8 @@ final class InertiaProtocolConformanceTest extends TestCase
     #[Test]
     public function staleAssetVersionOnGetIsA409WithLocation(): void
     {
-        $response = $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'old']);
+        // Same contract, another build: the build part alone makes it stale.
+        $response = $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v0']);
 
         self::assertSame(409, $response->getStatusCode());
         self::assertSame('http://localhost/users', $response->headers->get('X-Inertia-Location'));
@@ -127,7 +128,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     #[Test]
     public function anotherContractVersionWithTheSameBuildIsA409(): void
     {
-        $response = $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ((int) ContractEnvelopeInterface::VERSION + 1) . '.v1']);
+        $response = $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'x' . ContractEnvelopeInterface::VERSION . '.v1']);
 
         self::assertSame(409, $response->getStatusCode());
         self::assertSame('http://localhost/users', $response->headers->get('X-Inertia-Location'));

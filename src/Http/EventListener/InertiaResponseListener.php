@@ -29,7 +29,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *   promoted to 303, so the client follows with a GET; a redirect after a POST
  *   keeps its status;
  * - on an Inertia GET whose `X-Inertia-Version` no longer matches the server's
- *   asset version, the answer is a 409 with `X-Inertia-Location`, so the client
+ *   version (`{contract}.{build}`), the answer is a 409 with `X-Inertia-Location`, so the client
  *   does a full page visit.
  *
  * {@see self::addVary()} (priority -20, after `#[Cache]` on both Symfony lines):
