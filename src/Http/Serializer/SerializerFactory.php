@@ -25,6 +25,7 @@ use Symfony\Component\Serializer\Mapping\ClassDiscriminatorFromClassMetadata;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactoryInterface;
 use Symfony\Component\Serializer\Mapping\Loader\AttributeLoader;
+use Symfony\Component\Serializer\Mapping\Loader\LoaderChain;
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Serializer\NameConverter\NameConverterInterface;
 use Symfony\Component\Serializer\Normalizer\ArrayDenormalizer;
@@ -46,7 +47,9 @@ use Symfony\Component\Serializer\Serializer;
  *
  * - class metadata is read from the Symfony serializer attributes
  *   (`#[Ignore]`, `#[SerializedName]`, `#[Groups]`, `#[MaxDepth]`,
- *   `#[Context]`, `#[DiscriminatorMap]`) through an {@see AttributeLoader};
+ *   `#[Context]`, `#[DiscriminatorMap]`) through an {@see AttributeLoader},
+ *   then {@see FieldDateInputLoader} marks a `#[Field]` date property as
+ *   human input (the form rule of the date input rule);
  * - names go through a {@see MetadataAwareNameConverter}, so a
  *   `#[SerializedName]` wins over the fallback converter;
  * - property types come from PropertyInfo: the PHP docblock first (so a
@@ -132,6 +135,6 @@ final class SerializerFactory
 
     private static function metadataFactory(): ClassMetadataFactoryInterface
     {
-        return self::$metadataFactory ??= new ClassMetadataFactory(new AttributeLoader());
+        return self::$metadataFactory ??= new ClassMetadataFactory(new LoaderChain([new AttributeLoader(), new FieldDateInputLoader()]));
     }
 }

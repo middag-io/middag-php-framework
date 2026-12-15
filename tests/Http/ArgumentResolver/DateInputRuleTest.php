@@ -16,16 +16,25 @@ use DateTime;
 use DateTimeImmutable;
 use DateTimeZone;
 use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Form\ConditionEvaluator;
+use Middag\Framework\Form\FieldFactory;
+use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Schema\FieldSchemaReader;
+use Middag\Framework\Form\Validation\ServerConstraints;
+use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
+use Middag\Framework\Http\Serializer\FieldDateInputLoader;
 use Middag\Framework\Http\Serializer\IsoDateTimeNormalizer;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\FieldDateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\IsoDateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use Middag\Framework\Tests\Shared\Fixture\FixedInputTimeZone;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
+use Middag\Ui\Shared\Enum\FieldType;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -36,17 +45,21 @@ use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
+use Symfony\Component\Validator\Validation;
 
 /**
  * The date input rule on a request DTO (machine to machine): a date property
  * with no declared format takes ISO 8601 only, a date-time must carry an
  * offset, and everything else is a 422 field error under the wire name. A
+ * `#[Field]` date property is human input: a date-time without an offset is
+ * read in the input time zone, as the form engine reads it. A
  * calendar date is 00:00 in the bound input time zone, which no part of the
  * request can change.
  *
  * @internal
  */
 #[CoversClass(IsoDateTimeNormalizer::class)]
+#[CoversClass(FieldDateInputLoader::class)]
 final class DateInputRuleTest extends TestCase
 {
     #[Test]
@@ -168,6 +181,66 @@ final class DateInputRuleTest extends TestCase
     }
 
     #[Test]
+    public function aFieldDtoDateTimeWithoutAnOffsetIsReadInTheInputTimeZoneAsTheFormEngineReadsIt(): void
+    {
+        $value = '2026-12-11T10:00';
+        $zone = 'America/Sao_Paulo';
+
+        // The form engine: the field read from the same DTO accepts the value,
+        // and a DATETIME field bounded to exactly 13:00Z proves the instant.
+        $field = (new FieldSchemaReader())->read(FieldDateDto::class)[0];
+        self::assertSame(FieldType::DateTime, $field->toDefinition()->type);
+        $bounded = FieldFactory::datetime('starts_at')->minDate('2026-12-11T13:00Z')->maxDate('2026-12-11T13:00Z');
+
+        $formValidator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()), timeZones: new FixedInputTimeZone($zone));
+        self::assertSame([], $formValidator->validate([$field], ['starts_at' => $value]));
+        self::assertSame([], $formValidator->validate([$bounded], ['starts_at' => $value]));
+        $fromForm = ServerConstraints::parseDate(FieldType::DateTime, $value, new DateTimeZone($zone));
+        self::assertInstanceOf(DateTimeImmutable::class, $fromForm);
+        self::assertSame('2026-12-11T13:00:00Z', $this->utc($fromForm));
+
+        // The #[Field] DTO mapped by #[MapRequestPayload], whatever the content type: the same instant.
+        foreach ([$this->json($value), Request::create('/', 'POST', ['starts_at' => $value])] as $request) {
+            $dto = $this->fieldMapped($request, $zone);
+            self::assertInstanceOf(DateTimeImmutable::class, $dto->startsAt);
+            self::assertSame('2026-12-11T13:00:00Z', $this->utc($dto->startsAt));
+            self::assertSame($fromForm->format('U.u'), $dto->startsAt->format('U.u'));
+        }
+
+        // An offset still wins over the input time zone.
+        $dto = $this->fieldMapped($this->json('2026-12-11T10:00Z'), $zone);
+        self::assertInstanceOf(DateTimeImmutable::class, $dto->startsAt);
+        self::assertSame('2026-12-11T10:00:00Z', $this->utc($dto->startsAt));
+    }
+
+    #[Test]
+    public function aFieldDtoDateKeepsTheGrammar(): void
+    {
+        foreach (['next monday', '11/12/2026', '2026-02-30T10:00', '2026-03-08T02:30'] as $value) {
+            self::assertSame(['starts_at'], array_keys($this->fieldErrors($this->json($value), 'fieldDate', 'America/New_York')), $value);
+        }
+    }
+
+    #[Test]
+    public function aPlainPropertyOfTheSameDtoKeepsTheMachineRule(): void
+    {
+        $request = Request::create('/', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], (string) json_encode(['synced_at' => '2026-12-11T10:00']));
+
+        self::assertSame(['synced_at'], array_keys($this->fieldErrors($request, 'fieldDate', 'America/Sao_Paulo')));
+        self::assertSame(['starts_at'], array_keys($this->fieldErrors($this->json('2026-12-11T10:00'), 'isoDate', 'America/Sao_Paulo')));
+    }
+
+    #[Test]
+    public function aFieldPropertyWithADeclaredFormatKeepsSymfonysParsing(): void
+    {
+        $request = Request::create('/', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], (string) json_encode(['legacy_at' => '11/12/2026 10:00']));
+        $dto = $this->fieldMapped($request, 'America/Sao_Paulo');
+
+        self::assertInstanceOf(DateTimeImmutable::class, $dto->legacyAt);
+        self::assertSame('2026-12-11 10:00', $dto->legacyAt->format('Y-m-d H:i'));
+    }
+
+    #[Test]
     public function aDeclaredFormatKeepsSymfonysParsing(): void
     {
         // DateFormatMappingTest covers `#[Context]`; here the output side: RFC 3339 with an offset.
@@ -210,13 +283,21 @@ final class DateInputRuleTest extends TestCase
         return $dto;
     }
 
+    private function fieldMapped(Request $request, string $zone): FieldDateDto
+    {
+        $dto = $this->dispatch($request, 'fieldDate', $zone)->received[0] ?? null;
+        self::assertInstanceOf(FieldDateDto::class, $dto);
+
+        return $dto;
+    }
+
     /**
      * @return array<string, mixed>
      */
-    private function fieldErrors(Request $request, string $action = 'isoDate'): array
+    private function fieldErrors(Request $request, string $action = 'isoDate', ?string $zone = null): array
     {
         try {
-            $this->dispatch($request, $action, null);
+            $this->dispatch($request, $action, $zone);
             self::fail('The date must be refused.');
         } catch (HttpException $httpException) {
             self::assertSame(422, $httpException->getStatusCode());

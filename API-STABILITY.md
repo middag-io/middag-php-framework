@@ -729,17 +729,30 @@ The decisions and their tests are in
   00:00 is skipped, it is the first instant of that day.
   - A **request DTO** is machine-to-machine: a date-time without an offset is
     refused; with one, the instant is kept. This applies to a date property
-    whose context declares no `datetime_format`; a `#[Context]` that declares
-    one keeps Symfony's parsing of that format. A `datetime_timezone` in the
-    context does not change how the value is read; the instant read is then
-    expressed in that zone (same instant, that zone's offset). The `@N`
-    timestamp of a route argument (`DateTimeValueResolver`) is unchanged. A
-    DTO is machine-to-machine even when its properties carry `#[Field]` and a
-    page renders it as a form: the rule follows the mapping, not the widget.
-  - A **form** a person fills in (the form engine, the React client included):
-    a date-time without an offset is read in the input time zone; one with an
-    offset is that instant. `IsoDateParser::parseFormInput()` gives the instant
-    of a posted value, and `parseApiInput()` that of a DTO value.
+    without `#[Field]`. A `datetime_timezone` in the context does not change
+    how the value is read; the instant read is then expressed in that zone
+    (same instant, that zone's offset). The `@N` timestamp of a route argument
+    (`DateTimeValueResolver`) is unchanged.
+  - A **form** a person fills in: a date-time without an offset is read in the
+    input time zone; one with an offset is that instant. This covers the form
+    engine (the React client included) and a DTO date property declared with
+    `#[Field]` that `#[MapRequestPayload]` or `#[MapQueryString]` maps: the
+    property is a form field, so it is human input whatever the content type
+    of the request (JSON or a form post). `2026-12-11T10:00` with
+    `America/Sao_Paulo` bound is 13:00Z through the form engine and through
+    the `#[Field]` DTO alike. The grammar is the same as the DTO one; only the
+    missing offset is treated differently. `IsoDateParser::parseFormInput()`
+    gives the instant of a posted value, and `parseApiInput()` that of a
+    machine DTO value.
+  - Two exceptions keep another parser, on purpose:
+    1. A DTO date property with an explicit `#[Context]` that declares a
+       `datetime_format` keeps Symfony's parsing of that format (with or
+       without `#[Field]`), in the server time zone unless the context sets
+       `datetime_timezone`; an impossible calendar date is still refused.
+    2. The `min_date` and `max_date` bounds a developer writes on a form field
+       keep PHP's date parser for a value outside the ISO grammar (`'today'`,
+       `'+1 week'`), read in the input time zone: they are configuration, not
+       input. An ISO bound is read as a posted value is.
   - A **calendar date** (`YYYY-MM-DD`) has no time zone; where an instant is
     needed it is 00:00 in the input time zone.
   - The **input time zone** comes only from the bound
@@ -1341,29 +1354,31 @@ form.
 - Break of this release candidate: a request DTO date without a declared
   `datetime_format` is read by the date input rule (see
   [Request input and forms](#request-input-and-forms)) instead of PHP's date
-  parser. `next monday`, `11/12/2026` and a date-time without an offset
-  (`2026-12-11T10:00`) are now a 422; send ISO 8601 with an offset
+  parser. `next monday` and `11/12/2026` are now a 422 on every such property.
+  On a property without `#[Field]`, a date-time without an offset
+  (`2026-12-11T10:00`) is a 422 too; send ISO 8601 with an offset
   (`2026-12-11T10:00-03:00` or `...Z`). A calendar date is 00:00 in the input
   time zone (UTC by default) instead of the server's time zone and the current
   time.
-- Break of this release candidate: a DTO whose `#[Field(type: FieldType::DateTime)]`
-  property is rendered as a form (`FieldSchemaReader`) and mapped by
-  `#[MapRequestPayload]` no longer maps the browser's `datetime-local` value
-  (`2026-12-11T10:00`, no offset): the form engine accepts it, the mapping is
-  a 422. Supported paths: have the client send the value with its offset
-  (`2026-12-11T10:00-03:00`), or read the form through the form engine (`FormValueResolver` and
-  the form's validated data), where the value without an offset is read in
-  the input time zone. A `#[Context(datetime_format: ...)]` on the property
-  maps it again, but in the server time zone, without the input time zone.
+- Break of this release candidate: a DTO `#[Field]` date property mapped by
+  `#[MapRequestPayload]` or `#[MapQueryString]` reads a date-time without an
+  offset (the browser's `datetime-local` value, `2026-12-11T10:00`) in the
+  input time zone, as the form engine does, instead of the server time zone.
+  It is UTC unless the plugin or the adapter binds
+  `InputTimeZoneProviderInterface`; a plugin whose server time zone was not
+  UTC and that relied on it binds the provider. A
+  `#[Context(datetime_format: ...)]` on the property keeps Symfony's parsing
+  of that format, in the server time zone.
 - Break of this release candidate: a `#[Context(datetime_timezone: ...)]`
   without a `datetime_format` no longer decides the time zone a DTO value
-  without an offset is read in (only a calendar date has none now, and it is
-  read in the input time zone). The zone still sets the offset the mapped
-  instant is expressed in.
+  without an offset is read in (a calendar date, and a date-time of a
+  `#[Field]` property, are read in the input time zone). The zone still sets
+  the offset the mapped instant is expressed in.
 - Break of this release candidate: a form DATETIME field also accepts a
   fraction of a second and an offset, and a value without an offset (and the
-  `min_date`/`max_date` bounds) is read in the input time zone, which is UTC
-  unless the plugin or the adapter binds `InputTimeZoneProviderInterface`.
+  `min_date`/`max_date` bounds, which keep PHP's date parser for a non-ISO
+  value because they are configuration) is read in the input time zone, which is UTC unless the
+  plugin or the adapter binds `InputTimeZoneProviderInterface`.
 
 **Additions a subclass can collide with**
 

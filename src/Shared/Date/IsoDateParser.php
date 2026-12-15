@@ -24,9 +24,10 @@ use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
  * dates and numbers are refused (null).
  *
  * - {@see self::parseApiInput()} is the machine-to-machine rule of a request
- *   DTO: a date-time without an offset is refused, one with an offset is that
- *   instant.
- * - {@see self::parseFormInput()} is the rule of a form a person filled in: a
+ *   DTO property without `#[Field]`: a date-time without an offset is refused,
+ *   one with an offset is that instant.
+ * - {@see self::parseFormInput()} is the rule of a form a person filled in
+ *   (the form engine, and a DTO property declared with `#[Field]`): a
  *   date-time without an offset is read in the input time zone.
  *
  * In both, a calendar date (`YYYY-MM-DD`) becomes 00:00 in the input time

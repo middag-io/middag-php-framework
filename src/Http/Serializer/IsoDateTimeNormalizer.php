@@ -27,8 +27,8 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * The serializer's date normalizer, with the framework's date input rule.
  *
  * A date string whose context declares no format (`datetime_format`) is read by
- * {@see IsoDateParser::parseApiInput()}, the machine-to-machine rule: ISO 8601
- * only (`YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` with optional seconds, fraction
+ * {@see IsoDateParser::parseApiInput()}, the machine-to-machine rule (unless
+ * the context carries {@see self::FORM_INPUT_KEY}, below): ISO 8601 only (`YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` with optional seconds, fraction
  * and offset), and a date-time must carry an offset (`Z` or `±HH:MM`). Relative
  * text (`next monday`), slashes (`11/12/2026`), a date-time without an offset,
  * an impossible date and a number are refused, which the request mapping turns
@@ -36,6 +36,12 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * {@see InputTimeZoneProviderInterface} (UTC by default); a client never sets
  * it. This is a deliberate exception to Symfony, whose normalizer falls
  * through to PHP's `new DateTime()` parser.
+ *
+ * A property declared with `#[Field]` is a form field a person fills in, and
+ * {@see FieldDateInputLoader} sets {@see self::FORM_INPUT_KEY} in its context:
+ * the value is read by {@see IsoDateParser::parseFormInput()}, so a date-time
+ * without an offset is read in the input time zone instead of being refused.
+ * The grammar is the same; only the missing offset is treated differently.
  *
  * A `datetime_timezone` in the context does not change how the value is read
  * (the provider is the one source of the input time zone): the instant read is
@@ -54,6 +60,13 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  */
 final readonly class IsoDateTimeNormalizer implements DenormalizerInterface, NormalizerInterface
 {
+    /**
+     * The denormalization context key that selects the form rule (human
+     * input) for a date property. {@see FieldDateInputLoader} sets it on a
+     * `#[Field]` date property.
+     */
+    public const string FORM_INPUT_KEY = self::class . '::form_input';
+
     private IsoDateParser $parser;
 
     public function __construct(
@@ -129,11 +142,14 @@ final readonly class IsoDateTimeNormalizer implements DenormalizerInterface, Nor
      */
     private function iso(string $data, string $type, array $context): DateTimeInterface
     {
-        $instant = $this->parser->parseApiInput($data);
+        $formInput = ($context[self::FORM_INPUT_KEY] ?? false) === true;
+        $instant = $formInput ? $this->parser->parseFormInput($data) : $this->parser->parseApiInput($data);
 
         if (!$instant instanceof DateTimeImmutable) {
             throw NotNormalizableValueException::createForUnexpectedDataType(
-                sprintf('The date "%s" is not an ISO 8601 date (YYYY-MM-DD) or date-time with an offset (YYYY-MM-DDTHH:MM[:SS[.fraction]] and Z or ±HH:MM).', $data),
+                $formInput
+                    ? sprintf('The date "%s" is not an ISO 8601 date (YYYY-MM-DD) or date-time (YYYY-MM-DDTHH:MM[:SS[.fraction]], optional Z or ±HH:MM).', $data)
+                    : sprintf('The date "%s" is not an ISO 8601 date (YYYY-MM-DD) or date-time with an offset (YYYY-MM-DDTHH:MM[:SS[.fraction]] and Z or ±HH:MM).', $data),
                 $data,
                 ['string'],
                 $context['deserialization_path'] ?? null,
