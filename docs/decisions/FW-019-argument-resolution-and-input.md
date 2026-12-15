@@ -2,7 +2,7 @@
 title: 'Argument resolution and request input on the Symfony ArgumentResolver'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-15
 lang: en
 domains: [framework, http, forms]
 deciders: [leadership]
@@ -284,11 +284,25 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 - **The request serializer has a `JsonEncoder` and no `XmlEncoder`.** Symfony's default configuration has both. XML bodies are not part of the framework's wire contract (JSON and form).
 - **No denormalizer for `''` to `null`.** The reasons are in the Decision section. The treatment is documented, and `AbstractFormRequest` covers the escalation.
 - **Date parsing is the component's explicit choice.** `#[Context]` on the property replaces a global default.
+- **Dates without a declared format follow the framework's input rule, not PHP's date parser** (amendment of 2026-12-15). Symfony, API Platform and Carbon accept `next monday` and read `11/12/2026` as November 12 because they fall through to `new DateTime()`. The framework accepts ISO 8601 only, as DRF, Jackson, Zod and OpenAPI do.
 - **`AbstractFormRequest` differs from Laravel in four ways** (constraints, `#[Auth]`, failure handling, files), and its normalization is scoped to its own input instead of being global middleware.
 - **`AbstractFormRequest` has no constructor.** Laravel builds a form request from the container and the request together. A Symfony service cannot take the `Request`, so `initialize()` carries it.
 - **A form is a non-shared service.** Symfony Form builds a form per call. A shared form would keep state across arguments and requests.
 - **The form engine is the framework's own**, with `required: false` by default, submission on any unsafe method with a flat or JSON payload, one global CSRF check and snake_case field names. Symfony Form submits a nested payload, defaults to required, and puts a CSRF token in each form.
 - **Uploads use POST.** `createFromGlobals()` on 7.4 with PHP below 8.4 does not parse a multipart body for PUT, PATCH or DELETE.
+
+## Amendment of 2026-12-15: the date input rule
+
+The "Dates from a form" section above stays for a property that declares its format. A date property without a `datetime_format` in its context, and a date field of the form engine, now follow one rule, fixed before 2.0.0 because tightening it after the stable release would be a break.
+
+- **Grammar.** `YYYY-MM-DD`, and `YYYY-MM-DDTHH:MM` with optional `:SS`, an optional fraction after the seconds and an optional `Z` or `±HH:MM`. Refused with a 422 field error: relative text, slash formats, a year that is not four digits, an impossible date or time, an offset on a calendar date, and a number in the body. The `@N` timestamp of a route argument (`DateTimeValueResolver`) is not input of this kind and is unchanged.
+- **Machine-to-machine (request DTOs).** A date-time without an offset is refused; with one, the instant is kept. `IsoDateTimeNormalizer` applies `IsoDateParser::parseApiInput()`.
+- **Forms filled in by a person** (the form engine, and what the React client posts to it). A date-time without an offset is read in the input time zone; with one, it is that instant. `IsoDateParser::parseFormInput()` gives the instant, and the form's `min_date`/`max_date`/`step` compare in that zone.
+- **Calendar dates** have no time zone; where an instant is needed it is 00:00 in the input time zone.
+- **One configuration point.** The input time zone is `Shared\Contract\InputTimeZoneProviderInterface` (port class C), bound to `UtcInputTimeZoneProvider` by `FrameworkDefaults` unless the plugin, the application or the adapter binds it. The request never chooses it, and there is no other setting. The Moodle adapter can offer the user's time zone (`core_date`) and the WordPress adapter the site time zone (`wp_timezone()`); neither imposes it.
+- **Output** stays RFC 3339 with an offset.
+
+Alternatives rejected: a time zone sent by the client (a header or a field), because the server would trust the client with how its own records are read; a configurable read time zone for DTOs too, because a machine caller can always send an offset and a silent guess hides a bug; keeping PHP's parser, because `11/12/2026` is read differently by a person in Brazil and by PHP.
 
 ## Tests that prove it
 
@@ -310,6 +324,7 @@ Versions: `symfony/http-kernel`, `symfony/http-foundation`, `symfony/serializer`
 | A 422 from `#[Map*]` is the JSON 422 body, or the Inertia flash and a 303 back; another status passes through; a 400 is not converted | `tests/Http/EventListener/ValidationFailedListenerTest` | coded |
 | The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | coded |
 | A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | coded |
+| The date input rule: each accepted format and each refused case (relative text, slash, short year, impossible date or time, number, offset on a calendar date); a DTO date-time without an offset is a 422 and one with an offset is that instant; a form value without an offset is read in the bound input time zone (`2026-12-11T10:00` in `America/Sao_Paulo` is 13:00Z); a header, query parameter or field never changes the zone; the form and the DTO give the same instant for the same input with an offset | `tests/Shared/Date/IsoDateParserTest`, `tests/Http/ArgumentResolver/DateInputRuleTest`, `tests/Form/FormDateInputTimeZoneTest` | coded |
 | `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | coded |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | coded |

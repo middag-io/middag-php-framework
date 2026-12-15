@@ -18,6 +18,7 @@ use Middag\Framework\Form\Input\InputNormalizer;
 use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Framework\Form\Validation\ServerConstraints;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -45,7 +46,10 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * - the bounds and shape the field declares ({@see ServerConstraints::forField()}):
  *   number `min`/`max`/`step`, text length, `pattern` (no delimiters, tested
  *   against the whole value), file `maxSize` and `accept`; and the date
- *   `min`/`max`/`step`, which exist on the server only;
+ *   `min`/`max`/`step`, which exist on the server only. A date or date-time
+ *   is ISO 8601 ({@see ServerConstraints::parseDate()}); without an offset it
+ *   is read in the input time zone of the bound
+ *   {@see InputTimeZoneProviderInterface} (UTC without one);
  * - the custom Symfony constraints attached with `AbstractField::rule()`;
  * - a select, native select, radio or multiselect with static options only
  *   accepts their values (`Choice`, compared as strings). Options from a loader
@@ -70,6 +74,7 @@ final readonly class FormValidator implements FormValidatorInterface
         private ValidatorInterface $validator,
         private ViolationMessages $messages,
         private InputNormalizer $normalizer = new InputNormalizer(),
+        private ?InputTimeZoneProviderInterface $timeZones = null,
     ) {}
 
     /**
@@ -151,8 +156,9 @@ final readonly class FormValidator implements FormValidatorInterface
         }
 
         if ($violations === [] && in_array($def->type, [FieldType::Date, FieldType::DateTime], true)) {
-            $date = ServerConstraints::parseDate($def->type, $value);
-            $bounds = $date instanceof DateTimeImmutable ? ServerConstraints::dateConstraints($def) : [];
+            $zone = $this->timeZones?->inputTimeZone();
+            $date = ServerConstraints::parseDate($def->type, $value, $zone);
+            $bounds = $date instanceof DateTimeImmutable ? ServerConstraints::dateConstraints($def, $zone) : [];
 
             if ($bounds !== []) {
                 array_push($violations, ...$this->validator->validate($date, $bounds));

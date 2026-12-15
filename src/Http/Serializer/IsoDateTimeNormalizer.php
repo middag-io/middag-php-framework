@@ -12,41 +12,58 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Serializer;
 
+use DateTime;
 use DateTimeImmutable;
 use DateTimeInterface;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Date\IsoDateParser;
 use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
 /**
- * The request serializer's date normalizer: a date string that carries no
- * format of its own in the context is parsed by PHP's date parser, as it always
- * was, so a form field `2026-12-24` becomes a date.
+ * The serializer's date normalizer, with the framework's date input rule.
  *
- * Symfony 8.1 deprecates that implicit loose parse (and 9.0 will reject it)
- * unless the context says `datetime_format => null`. This class says so, once,
- * for the framework's serializer; a `#[Context]` or a mapped argument that sets
- * its own `datetime_format` still wins.
- * A string that the format parses but only by rolling an impossible calendar date
- * over (`2026-13-45`, `2026-02-30`) is refused like an out-of-format one. Normalizing (a date to a string) is
- * untouched and keeps the RFC 3339 default.
+ * A date string whose context declares no format (`datetime_format`) is read by
+ * {@see IsoDateParser::parseApiInput()}, the machine-to-machine rule: ISO 8601
+ * only (`YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` with optional seconds, fraction
+ * and offset), and a date-time must carry an offset (`Z` or `±HH:MM`). Relative
+ * text (`next monday`), slashes (`11/12/2026`), a date-time without an offset,
+ * an impossible date and a number are refused, which the request mapping turns
+ * into a 422. A calendar date becomes 00:00 in the input time zone of
+ * {@see InputTimeZoneProviderInterface} (UTC by default); a client never sets
+ * it. This is a deliberate exception to Symfony, whose normalizer falls
+ * through to PHP's `new DateTime()` parser.
+ *
+ * A `#[Context]` or a mapped argument that sets its own `datetime_format` keeps
+ * Symfony's behaviour for that format, except that a string the format parses
+ * only by rolling an impossible calendar date over (`2026-13-45`,
+ * `2026-02-30`) is refused too. Normalizing (a date to a string) is untouched
+ * and keeps the RFC 3339 default.
  *
  * The class wraps the Symfony normalizer because that one is final.
  *
  * @internal
  */
-final readonly class LooseDateTimeNormalizer implements DenormalizerInterface, NormalizerInterface
+final readonly class IsoDateTimeNormalizer implements DenormalizerInterface, NormalizerInterface
 {
-    public function __construct(private DateTimeNormalizer $inner = new DateTimeNormalizer()) {}
+    private IsoDateParser $parser;
+
+    public function __construct(
+        private DateTimeNormalizer $inner = new DateTimeNormalizer(),
+        ?InputTimeZoneProviderInterface $timeZones = null,
+    ) {
+        $this->parser = new IsoDateParser($timeZones);
+    }
 
     /**
      * @param array<string, mixed> $context
      */
     public function denormalize(mixed $data, string $type, ?string $format = null, array $context = []): DateTimeInterface
     {
-        if (is_string($data) && !array_key_exists(DateTimeNormalizer::FORMAT_KEY, $context)) {
-            $context[DateTimeNormalizer::FORMAT_KEY] = null;
+        if (is_string($data) && '' !== trim($data) && !array_key_exists(DateTimeNormalizer::FORMAT_KEY, $context)) {
+            return $this->iso($data, $type, $context);
         }
 
         $date = $this->inner->denormalize($data, $type, $format, $context);
@@ -99,6 +116,34 @@ final readonly class LooseDateTimeNormalizer implements DenormalizerInterface, N
     public function getSupportedTypes(?string $format): array
     {
         return $this->inner->getSupportedTypes($format);
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function iso(string $data, string $type, array $context): DateTimeInterface
+    {
+        $instant = $this->parser->parseApiInput($data);
+
+        if (!$instant instanceof DateTimeImmutable) {
+            throw NotNormalizableValueException::createForUnexpectedDataType(
+                sprintf('The date "%s" is not an ISO 8601 date (YYYY-MM-DD) or date-time with an offset (YYYY-MM-DDTHH:MM[:SS[.fraction]] and Z or ±HH:MM).', $data),
+                $data,
+                ['string'],
+                $context['deserialization_path'] ?? null,
+                true,
+            );
+        }
+
+        if ($type === DateTimeInterface::class || $type === DateTimeImmutable::class) {
+            return $instant;
+        }
+
+        if (is_a($type, DateTime::class, true) || is_a($type, DateTimeImmutable::class, true)) {
+            return $type::createFromInterface($instant);
+        }
+
+        return $instant;
     }
 
     private function rolledOver(string $data, string $dateFormat): bool

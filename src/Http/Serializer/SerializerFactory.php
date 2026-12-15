@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Serializer;
 
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Persistence\CollectionNormalizer;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use phpDocumentor\Reflection\DocBlockFactory;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
@@ -80,15 +81,19 @@ final class SerializerFactory
      * @param list<DenormalizerInterface|NormalizerInterface> $normalizers           extra normalizers,
      *                                                                               tried before the
      *                                                                               object normalizer
+     * @param null|InputTimeZoneProviderInterface             $inputTimeZone         the time zone a
+     *                                                                               calendar date is
+     *                                                                               read in; UTC when
+     *                                                                               null
      */
-    public static function create(?NameConverterInterface $fallbackNameConverter = null, array $encoders = [], array $normalizers = []): Serializer
+    public static function create(?NameConverterInterface $fallbackNameConverter = null, array $encoders = [], array $normalizers = [], ?InputTimeZoneProviderInterface $inputTimeZone = null): Serializer
     {
         $metadataFactory = self::metadataFactory();
 
         return new Serializer([
             ...$normalizers,
             new UidNormalizer(),
-            new LooseDateTimeNormalizer(),
+            new IsoDateTimeNormalizer(timeZones: $inputTimeZone),
             new DateTimeZoneNormalizer(),
             new DateIntervalNormalizer(),
             new BackedEnumNormalizer(),

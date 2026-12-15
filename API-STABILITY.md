@@ -507,6 +507,9 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 - `Middag\Framework\Shared\Attribute\TrustedOutput`
 - `Middag\Framework\Shared\Contract\DtoInterface`
+- `Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface`
+- `Middag\Framework\Shared\Date\IsoDateParser`
+- `Middag\Framework\Shared\Date\UtcInputTimeZoneProvider`
 - `Middag\Framework\Shared\Dto\AbstractDto`
 - `Middag\Framework\Shared\Dto\SyncResult`
 - `Middag\Framework\Shared\Enum\DebugMode`
@@ -626,6 +629,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Observability\Contract\ErrorReporterInterface` | C | `@api`, full promise | `Observability\NullErrorReporter` |
 | `Middag\Framework\Observability\Contract\ProfileCollectorInterface` | C | `@api`, full promise | `Observability\ProfileCollector` |
 | `Middag\Framework\Security\Contract\SignatureVerifierInterface` | C | `@api`, full promise | `Security\HmacSignatureVerifier` |
+| `Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface` | C | `@api`, full promise | `Shared\Date\UtcInputTimeZoneProvider` (bound by the framework defaults) |
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
 | `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@api`, full promise; the five row keys are the required minimum and the row shape is open | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
@@ -711,6 +715,31 @@ The decisions and their tests are in
   `?string` from a form keeps `''`, and `?int`, `?float` and
   `?DateTimeImmutable` from `''` are `null`. An out-of-format or impossible
   calendar date is a field error.
+- **Dates** follow one input rule, a deliberate exception to Symfony (whose
+  date normalizer falls through to PHP's `new DateTime()` parser and reads
+  `next monday` or `11/12/2026`). Accepted: ISO 8601 `YYYY-MM-DD`, and
+  `YYYY-MM-DDTHH:MM` with optional seconds, an optional fraction of a second
+  and an optional `Z` or `±HH:MM` (upper-case `T` and `Z`). Refused with a 422
+  field error: relative text (`tomorrow`, `+1 day`), slash formats, a year that
+  is not four digits, an impossible date or time, and a number in the body.
+  - A **request DTO** is machine-to-machine: a date-time without an offset is
+    refused; with one, the instant is kept. This applies to a date property
+    whose context declares no `datetime_format`; a `#[Context]` that declares
+    one keeps Symfony's parsing of that format. The `@N` timestamp of a route
+    argument (`DateTimeValueResolver`) is unchanged.
+  - A **form** a person fills in (the form engine, the React client included):
+    a date-time without an offset is read in the input time zone; one with an
+    offset is that instant. `IsoDateParser::parseFormInput()` gives the instant
+    of a posted value, and `parseApiInput()` that of a DTO value.
+  - A **calendar date** (`YYYY-MM-DD`) has no time zone; where an instant is
+    needed it is 00:00 in the input time zone.
+  - The **input time zone** comes only from the bound
+    `Shared\Contract\InputTimeZoneProviderInterface`, UTC by default
+    (`UtcInputTimeZoneProvider`). The plugin or the adapter binds it at that
+    one point (the Moodle adapter can offer the user's time zone, the
+    WordPress adapter the site's); no header, query parameter or field of the
+    request changes it.
+  - Output stays RFC 3339 with an offset.
 - **`AbstractFormRequest`** works like Laravel's `FormRequest`: query and body
   are merged and the body wins; values are trimmed and then `''` becomes
   `null`, in nested arrays too (`password`, `current_password`,
@@ -1300,6 +1329,19 @@ form.
   one process with a `#[Lazy]` service no longer fails with "Cannot declare
   class ...Ghost...". No consumer change.
 
+- Break of this release candidate: a request DTO date without a declared
+  `datetime_format` is read by the date input rule (see
+  [Request input and forms](#request-input-and-forms)) instead of PHP's date
+  parser. `next monday`, `11/12/2026` and a date-time without an offset
+  (`2026-12-11T10:00`) are now a 422; send ISO 8601 with an offset
+  (`2026-12-11T10:00-03:00` or `...Z`). A calendar date is 00:00 in the input
+  time zone (UTC by default) instead of the server's time zone and the current
+  time.
+- Break of this release candidate: a form DATETIME field also accepts a
+  fraction of a second and an offset, and a value without an offset (and the
+  `min_date`/`max_date` bounds) is read in the input time zone, which is UTC
+  unless the plugin or the adapter binds `InputTimeZoneProviderInterface`.
+
 **Additions a subclass can collide with**
 
 - `AccessInvariantConformanceTestCase::createKernel(AccessGate $gate, callable $middleware, ValueResolverInterface $resolver): HttpKernelInterface`
@@ -1325,6 +1367,9 @@ form.
   must update it.
 - Lowered floor: `symfony/deprecation-contracts` `^2.5 || ^3.0` (it was
   `^3.5`); no project needs a change.
+- `Shared\Contract\InputTimeZoneProviderInterface`, `Shared\Date\UtcInputTimeZoneProvider`
+  and `Shared\Date\IsoDateParser` (`@api`, new). `FrameworkDefaults` binds
+  the provider to UTC and registers the parser when the container has neither.
 
 **Internal constructors (no promise)**
 

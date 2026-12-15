@@ -16,6 +16,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Exception;
 use LogicException;
+use Middag\Framework\Shared\Date\IsoDateGrammar;
 use Middag\Ui\Form\FieldConstraints;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Form\FileValue;
@@ -50,11 +51,6 @@ use Throwable;
  */
 final class ServerConstraints
 {
-    private const string DATE_FORMAT = 'Y-m-d';
-
-    /** @var list<string> */
-    private const array DATETIME_FORMATS = ['Y-m-d\TH:i', 'Y-m-d\TH:i:s'];
-
     private function __construct() {}
 
     /**
@@ -75,7 +71,11 @@ final class ServerConstraints
             FieldType::Checkbox, FieldType::Switch => [new Assert\Type('bool')],
             FieldType::Date => [self::scalarThen(new Assert\Date())],
             FieldType::DateTime => [self::scalarThen(new Assert\AtLeastOneOf(
-                array_map(static fn (string $format): Constraint => new Assert\DateTime(format: $format), self::DATETIME_FORMATS),
+                [new Callback(static function (mixed $value, ExecutionContextInterface $context): void {
+                    if (!(IsoDateGrammar::read($value, new DateTimeZone('UTC'))['time'] ?? false)) {
+                        $context->buildViolation('This value is not a valid date and time.')->addViolation();
+                    }
+                })],
                 message: 'This value is not a valid date and time.',
                 includeInternalMessages: false,
             ))],
@@ -140,17 +140,18 @@ final class ServerConstraints
      * The date `min_date`, `max_date` and `step`, as constraints on the parsed
      * {@see DateTimeImmutable} (see {@see self::parseDate()}). `step` counts
      * days for a DATE field and seconds for a DATETIME field, from `min_date`
-     * (or from the epoch).
+     * (or from the epoch). A bound without an offset is read in `$zone`, the
+     * input time zone (UTC when null), as the posted value is.
      *
      * @return list<Constraint>
      *
      * @throws LogicException when a configured bound is not a date
      */
-    public static function dateConstraints(FieldDefinition $def): array
+    public static function dateConstraints(FieldDefinition $def, ?DateTimeZone $zone = null): array
     {
         $attributes = $def->attributes;
-        $min = isset($attributes['min_date']) ? self::bound($def->type, (string) $attributes['min_date'], 'min_date') : null;
-        $max = isset($attributes['max_date']) ? self::bound($def->type, (string) $attributes['max_date'], 'max_date') : null;
+        $min = isset($attributes['min_date']) ? self::bound($def->type, (string) $attributes['min_date'], 'min_date', $zone) : null;
+        $max = isset($attributes['max_date']) ? self::bound($def->type, (string) $attributes['max_date'], 'max_date', $zone) : null;
         $out = [];
 
         if ($min instanceof DateTimeImmutable) {
@@ -180,26 +181,21 @@ final class ServerConstraints
     }
 
     /**
-     * A posted DATE or DATETIME string as a date (UTC), or null when it is not
-     * in the format the browser sends (`Y-m-d`, `Y-m-d\TH:i` or with seconds).
+     * A posted DATE or DATETIME string as an instant, or null when it is not an
+     * ISO 8601 value of the field's kind ({@see IsoDateGrammar}): a DATE field
+     * takes `YYYY-MM-DD` (00:00 in `$zone`), a DATETIME field takes
+     * `YYYY-MM-DDTHH:MM` with optional seconds, fraction and offset. Without an
+     * offset the value is read in `$zone`, the input time zone (UTC when null).
      */
-    public static function parseDate(FieldType $type, mixed $value): ?DateTimeImmutable
+    public static function parseDate(FieldType $type, mixed $value, ?DateTimeZone $zone = null): ?DateTimeImmutable
     {
-        if (!is_string($value)) {
+        $read = IsoDateGrammar::read($value, $zone ?? new DateTimeZone('UTC'));
+
+        if ($read === null || $read['time'] !== ($type === FieldType::DateTime)) {
             return null;
         }
 
-        $formats = $type === FieldType::Date ? [self::DATE_FORMAT] : self::DATETIME_FORMATS;
-
-        foreach ($formats as $format) {
-            $date = DateTimeImmutable::createFromFormat('!' . $format, $value, new DateTimeZone('UTC'));
-
-            if ($date instanceof DateTimeImmutable && $date->format($format) === $value) {
-                return $date;
-            }
-        }
-
-        return null;
+        return $read['instant'];
     }
 
     private static function scalarThen(Constraint $constraint): Sequentially
@@ -216,16 +212,18 @@ final class ServerConstraints
         return is_string($value) && is_numeric($value) ? $value + 0 : null;
     }
 
-    private static function bound(FieldType $type, string $value, string $attribute): DateTimeImmutable
+    private static function bound(FieldType $type, string $value, string $attribute, ?DateTimeZone $zone): DateTimeImmutable
     {
-        $date = self::parseDate($type, $value);
+        $date = self::parseDate($type, $value, $zone);
 
         if ($date instanceof DateTimeImmutable) {
             return $date;
         }
 
+        // A bound is the developer's configuration, not input: PHP's parser
+        // reads it (a relative bound such as `today` is allowed).
         try {
-            $date = new DateTimeImmutable($value, new DateTimeZone('UTC'));
+            $date = new DateTimeImmutable($value, $zone ?? new DateTimeZone('UTC'));
         } catch (Exception) {
             throw new LogicException(sprintf('The %s "%s" of a date field is not a date.', $attribute, $value));
         }

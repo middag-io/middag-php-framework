@@ -1,0 +1,232 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Http\ArgumentResolver;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use Middag\Framework\Exception\MiddagValidationException;
+use Middag\Framework\Http\EventListener\ValidationFailedListener;
+use Middag\Framework\Http\Serializer\IsoDateTimeNormalizer;
+use Middag\Framework\Http\Validation\ValidationErrorBag;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Date\IsoDateParser;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\IsoDateDto;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
+use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
+use Middag\Framework\Tests\Shared\Fixture\FixedInputTimeZone;
+use Middag\Framework\Translation\Resolver\ViolationKeyMap;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+
+/**
+ * The date input rule on a request DTO (machine to machine): a date property
+ * with no declared format takes ISO 8601 only, a date-time must carry an
+ * offset, and everything else is a 422 field error under the wire name. A
+ * calendar date is 00:00 in the bound input time zone, which no part of the
+ * request can change.
+ *
+ * @internal
+ */
+#[CoversClass(IsoDateTimeNormalizer::class)]
+final class DateInputRuleTest extends TestCase
+{
+    #[Test]
+    #[DataProvider('accepted')]
+    public function anIsoValueMapsToItsInstant(string $value, string $utc): void
+    {
+        foreach ([$this->json($value), Request::create('/', 'POST', ['starts_at' => $value])] as $request) {
+            self::assertSame($utc, $this->utc($this->mapped($request)->startsAt));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function accepted(): iterable
+    {
+        yield 'offset' => ['2026-12-11T10:00-03:00', '2026-12-11T13:00:00Z'];
+
+        yield 'Z' => ['2026-12-11T10:00Z', '2026-12-11T10:00:00Z'];
+
+        yield 'seconds and fraction' => ['2026-12-11T10:00:30.250+00:00', '2026-12-11T10:00:30Z'];
+
+        yield 'calendar date' => ['2026-12-11', '2026-12-11T00:00:00Z'];
+    }
+
+    #[Test]
+    #[DataProvider('refused')]
+    public function aRefusedValueIsA422FieldErrorUnderTheWireName(mixed $value): void
+    {
+        $errors = $this->fieldErrors($this->json($value));
+
+        self::assertSame(['starts_at'], array_keys($errors));
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function refused(): iterable
+    {
+        yield 'no offset' => ['2026-12-11T10:00'];
+
+        yield 'no offset, seconds' => ['2026-12-11T10:00:00'];
+
+        yield 'relative text' => ['next monday'];
+
+        yield 'tomorrow' => ['tomorrow'];
+
+        yield 'relative offset' => ['+1 day'];
+
+        yield 'slash' => ['11/12/2026'];
+
+        yield 'two-digit year' => ['26-12-11'];
+
+        yield 'impossible date' => ['2026-02-30'];
+
+        yield 'impossible time' => ['2026-12-11T25:00Z'];
+
+        yield 'number' => [1765447200];
+
+        yield 'numeric string' => ['1765447200'];
+    }
+
+    #[Test]
+    public function aFormPostToADtoFollowsTheMachineRuleToo(): void
+    {
+        self::assertSame(['starts_at'], array_keys($this->fieldErrors(Request::create('/', 'POST', ['starts_at' => '2026-12-11T10:00']))));
+        self::assertSame(['starts_at'], array_keys($this->fieldErrors(Request::create('/', 'POST', ['starts_at' => 'next monday']))));
+    }
+
+    #[Test]
+    public function aQueryDtoFollowsTheRule(): void
+    {
+        $dto = $this->mapped(Request::create('/', 'GET', ['starts_at' => '2026-12-11T10:00-03:00']), 'isoDateQuery');
+        self::assertSame('2026-12-11T13:00:00Z', $this->utc($dto->startsAt));
+
+        self::assertSame(['starts_at'], array_keys($this->fieldErrors(Request::create('/', 'GET', ['starts_at' => '11/12/2026']), 'isoDateQuery')));
+    }
+
+    #[Test]
+    public function aCalendarDateIsMidnightInTheBoundInputTimeZone(): void
+    {
+        $dto = $this->mapped($this->json('2026-12-11'), 'isoDate', 'America/Sao_Paulo');
+
+        self::assertSame('2026-12-11T03:00:00Z', $this->utc($dto->startsAt));
+    }
+
+    #[Test]
+    public function theClientCannotChooseTheTimeZoneThroughTheRequest(): void
+    {
+        $request = Request::create(
+            '/?timezone=Asia/Tokyo&tz=Asia/Tokyo',
+            'POST',
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json', 'HTTP_TIME_ZONE' => 'Asia/Tokyo', 'HTTP_X_TIMEZONE' => 'Asia/Tokyo'],
+            (string) json_encode(['starts_at' => '2026-12-11', 'timezone' => 'Asia/Tokyo', 'datetime_timezone' => 'Asia/Tokyo']),
+        );
+
+        self::assertSame('2026-12-11T00:00:00Z', $this->utc($this->mapped($request)->startsAt));
+
+        // Nor can it make a date-time without an offset acceptable.
+        $request = Request::create('/?timezone=UTC', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_TIMEZONE' => 'UTC'], (string) json_encode(['starts_at' => '2026-12-11T10:00', 'timezone' => 'UTC']));
+        self::assertSame(['starts_at'], array_keys($this->fieldErrors($request)));
+    }
+
+    #[Test]
+    public function theFormAndTheDtoGiveTheSameInstantForTheSameInputWithAnOffset(): void
+    {
+        $form = new IsoDateParser(new FixedInputTimeZone('America/Sao_Paulo'));
+
+        foreach (['2026-12-11T10:00-03:00', '2026-12-11T10:00:30.5Z', '2026-12-11T23:15+05:30'] as $value) {
+            $dto = $this->mapped($this->json($value), 'isoDate', 'America/Sao_Paulo');
+            $fromForm = $form->parseFormInput($value);
+
+            self::assertInstanceOf(DateTimeImmutable::class, $fromForm);
+            self::assertSame($fromForm->format('U.u'), $dto->startsAt->format('U.u'), $value);
+        }
+    }
+
+    #[Test]
+    public function aDeclaredFormatKeepsSymfonysParsing(): void
+    {
+        // DateFormatMappingTest covers `#[Context]`; here the output side: RFC 3339 with an offset.
+        $dto = $this->mapped($this->json('2026-12-11T10:00-03:00'));
+
+        self::assertSame('2026-12-11T10:00:00-03:00', $dto->startsAt->format(DATE_RFC3339));
+    }
+
+    private function json(mixed $value): Request
+    {
+        return Request::create('/', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], (string) json_encode(['starts_at' => $value]));
+    }
+
+    private function mapped(Request $request, string $action = 'isoDate', ?string $zone = null): IsoDateDto
+    {
+        $dto = $this->dispatch($request, $action, $zone)->received[0] ?? null;
+        self::assertInstanceOf(IsoDateDto::class, $dto);
+
+        return $dto;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function fieldErrors(Request $request, string $action = 'isoDate'): array
+    {
+        try {
+            $this->dispatch($request, $action, null);
+            self::fail('The date must be refused.');
+        } catch (HttpException $httpException) {
+            self::assertSame(422, $httpException->getStatusCode());
+            $event = new ExceptionEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST, $httpException);
+            (new ValidationFailedListener(new ValidationErrorBag(new ViolationKeyMap())))->onKernelException($event);
+
+            $converted = $event->getThrowable();
+            self::assertInstanceOf(MiddagValidationException::class, $converted);
+
+            return $converted->errors();
+        }
+    }
+
+    private function dispatch(Request $request, string $action, ?string $zone): ProbeController
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container) use ($zone): void {
+            $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
+
+            if ($zone !== null) {
+                $container->register(InputTimeZoneProviderInterface::class, FixedInputTimeZone::class)->setArguments([$zone]);
+            }
+        });
+
+        $harness->handle($request, ProbeController::class . '::' . $action);
+
+        $probe = $harness->container->get(ProbeController::class);
+        self::assertInstanceOf(ProbeController::class, $probe);
+
+        return $probe;
+    }
+
+    private function utc(DateTimeImmutable $date): string
+    {
+        return $date->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+    }
+}
