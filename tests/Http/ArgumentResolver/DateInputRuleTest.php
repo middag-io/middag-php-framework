@@ -29,6 +29,7 @@ use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\FieldDateDto;
+use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\InheritedFieldDateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\IsoDateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
@@ -211,6 +212,30 @@ final class DateInputRuleTest extends TestCase
         $dto = $this->fieldMapped($this->json('2026-12-11T10:00Z'), $zone);
         self::assertInstanceOf(DateTimeImmutable::class, $dto->startsAt);
         self::assertSame('2026-12-11T10:00:00Z', $this->utc($dto->startsAt));
+    }
+
+    #[Test]
+    public function aFieldDtoDateTimeMappedFromTheQueryStringIsReadInTheInputTimeZone(): void
+    {
+        $zone = 'America/Sao_Paulo';
+
+        $dto = $this->dispatch(Request::create('/', 'GET', ['starts_at' => '2026-12-11T10:00']), 'fieldDateQuery', $zone)->received[0] ?? null;
+        self::assertInstanceOf(FieldDateDto::class, $dto);
+        self::assertInstanceOf(DateTimeImmutable::class, $dto->startsAt);
+        self::assertSame('2026-12-11T13:00:00Z', $this->utc($dto->startsAt));
+
+        self::assertSame(['starts_at'], array_keys($this->fieldErrors(Request::create('/', 'GET', ['starts_at' => 'next monday']), 'fieldDateQuery', $zone)));
+    }
+
+    #[Test]
+    public function anInheritedFieldDtoDateTimeIsReadInTheInputTimeZone(): void
+    {
+        $zone = 'America/Sao_Paulo';
+
+        $dto = $this->dispatch($this->json('2026-12-11T10:00'), 'inheritedFieldDate', $zone)->received[0] ?? null;
+        self::assertInstanceOf(InheritedFieldDateDto::class, $dto);
+        self::assertInstanceOf(DateTimeImmutable::class, $dto->startsAt);
+        self::assertSame('2026-12-11T13:00:00Z', $this->utc($dto->startsAt));
     }
 
     #[Test]
