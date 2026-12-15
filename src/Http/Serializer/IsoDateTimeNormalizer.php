@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Serializer;
 use DateTime;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
@@ -35,6 +36,11 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * {@see InputTimeZoneProviderInterface} (UTC by default); a client never sets
  * it. This is a deliberate exception to Symfony, whose normalizer falls
  * through to PHP's `new DateTime()` parser.
+ *
+ * A `datetime_timezone` in the context does not change how the value is read
+ * (the provider is the one source of the input time zone): the instant read is
+ * then expressed in that zone, the same instant with a different offset, as
+ * Symfony's normalizer does with that key.
  *
  * A `#[Context]` or a mapped argument that sets its own `datetime_format` keeps
  * Symfony's behaviour for that format, except that a string the format parses
@@ -133,6 +139,16 @@ final readonly class IsoDateTimeNormalizer implements DenormalizerInterface, Nor
                 $context['deserialization_path'] ?? null,
                 true,
             );
+        }
+
+        $outputZone = $context[DateTimeNormalizer::TIMEZONE_KEY] ?? null;
+
+        if (is_string($outputZone) && $outputZone !== '') {
+            $outputZone = new DateTimeZone($outputZone);
+        }
+
+        if ($outputZone instanceof DateTimeZone) {
+            $instant = $instant->setTimezone($outputZone);
         }
 
         if ($type === DateTimeInterface::class || $type === DateTimeImmutable::class) {

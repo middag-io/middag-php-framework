@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\ArgumentResolver;
 
+use DateTime;
 use DateTimeImmutable;
 use DateTimeZone;
 use Middag\Framework\Exception\MiddagValidationException;
@@ -34,6 +35,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 
 /**
  * The date input rule on a request DTO (machine to machine): a date property
@@ -172,6 +174,27 @@ final class DateInputRuleTest extends TestCase
         $dto = $this->mapped($this->json('2026-12-11T10:00-03:00'));
 
         self::assertSame('2026-12-11T10:00:00-03:00', $dto->startsAt->format(DATE_RFC3339));
+    }
+
+    #[Test]
+    public function aContextTimeZoneExpressesTheInstantInThatZoneWithoutChangingIt(): void
+    {
+        $normalizer = new IsoDateTimeNormalizer(timeZones: new FixedInputTimeZone('America/Sao_Paulo'));
+
+        foreach (['Asia/Tokyo', new DateTimeZone('Asia/Tokyo')] as $zone) {
+            $context = [DateTimeNormalizer::TIMEZONE_KEY => $zone];
+
+            $instant = $normalizer->denormalize('2026-12-11T10:00-03:00', DateTimeImmutable::class, null, $context);
+            self::assertSame('2026-12-11T22:00:00+09:00', $instant->format(DATE_RFC3339));
+
+            // The calendar date is still read in the input time zone, not in the context one.
+            $date = $normalizer->denormalize('2026-12-11', DateTimeImmutable::class, null, $context);
+            self::assertSame('2026-12-11T12:00:00+09:00', $date->format(DATE_RFC3339));
+        }
+
+        $mutable = $normalizer->denormalize('2026-12-11T10:00Z', DateTime::class, null, [DateTimeNormalizer::TIMEZONE_KEY => 'Asia/Tokyo']);
+        self::assertInstanceOf(DateTime::class, $mutable);
+        self::assertSame('2026-12-11T19:00:00+09:00', $mutable->format(DATE_RFC3339));
     }
 
     private function json(mixed $value): Request

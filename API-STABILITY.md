@@ -730,8 +730,12 @@ The decisions and their tests are in
   - A **request DTO** is machine-to-machine: a date-time without an offset is
     refused; with one, the instant is kept. This applies to a date property
     whose context declares no `datetime_format`; a `#[Context]` that declares
-    one keeps Symfony's parsing of that format. The `@N` timestamp of a route
-    argument (`DateTimeValueResolver`) is unchanged.
+    one keeps Symfony's parsing of that format. A `datetime_timezone` in the
+    context does not change how the value is read; the instant read is then
+    expressed in that zone (same instant, that zone's offset). The `@N`
+    timestamp of a route argument (`DateTimeValueResolver`) is unchanged. A
+    DTO is machine-to-machine even when its properties carry `#[Field]` and a
+    page renders it as a form: the rule follows the mapping, not the widget.
   - A **form** a person fills in (the form engine, the React client included):
     a date-time without an offset is read in the input time zone; one with an
     offset is that instant. `IsoDateParser::parseFormInput()` gives the instant
@@ -1342,6 +1346,21 @@ form.
   (`2026-12-11T10:00-03:00` or `...Z`). A calendar date is 00:00 in the input
   time zone (UTC by default) instead of the server's time zone and the current
   time.
+- Break of this release candidate: a DTO whose `#[Field(type: FieldType::DateTime)]`
+  property is rendered as a form (`FieldSchemaReader`) and mapped by
+  `#[MapRequestPayload]` no longer maps the browser's `datetime-local` value
+  (`2026-12-11T10:00`, no offset): the form engine accepts it, the mapping is
+  a 422. Supported paths: have the client send the value with its offset
+  (`2026-12-11T10:00-03:00`, what the React client does once it knows the
+  zone), or read the form through the form engine (`FormValueResolver` and
+  the form's validated data), where the value without an offset is read in
+  the input time zone. A `#[Context(datetime_format: ...)]` on the property
+  maps it again, but in the server time zone, without the input time zone.
+- Break of this release candidate: a `#[Context(datetime_timezone: ...)]`
+  without a `datetime_format` no longer decides the time zone a DTO value
+  without an offset is read in (only a calendar date has none now, and it is
+  read in the input time zone). The zone still sets the offset the mapped
+  instant is expressed in.
 - Break of this release candidate: a form DATETIME field also accepts a
   fraction of a second and an offset, and a value without an offset (and the
   `min_date`/`max_date` bounds) is read in the input time zone, which is UTC
