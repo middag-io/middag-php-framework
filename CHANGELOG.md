@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.0.0-rc.25](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.24...v2.0.0-rc.25) (2026-12-15)
+
+
+### Features
+
+* ISO 8601 date input rule with one input time zone ([173cd45](https://github.com/middag-io/middag-php-framework/commit/173cd45b4cd880c204a05c8ae96a3398b73d8380))
+
+
+### Bug Fixes
+
+* **http:** keep honouring datetime_timezone on ISO date input ([6a06027](https://github.com/middag-io/middag-php-framework/commit/6a0602756464673780c12b2a7797c91377f9bdbb))
+* **http:** read a #[Field] DTO date-time without an offset in the input time zone ([65e4e44](https://github.com/middag-io/middag-php-framework/commit/65e4e445c037771ff8bcf8cfbb33536a456edf0f))
+* **shared:** refuse a local time skipped by a daylight saving change ([8d7451d](https://github.com/middag-io/middag-php-framework/commit/8d7451da64b647554a36bd0e7e9921d767a256d3))
+
+
+### Documentation
+
+* **api:** drop an unverified claim about the React client from the date break note ([a60f6a4](https://github.com/middag-io/middag-php-framework/commit/a60f6a41581f67ddbd540c699b20a72a52962cd3))
+
 ## [2.0.0-rc.24](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.23...v2.0.0-rc.24) (2026-12-11)
 
 
