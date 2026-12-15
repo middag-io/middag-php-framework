@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.27](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.26...v2.0.0-rc.27) (2026-12-15)
+
+
+### Features
+
+* **inertia:** resolve a route through the contract's URL seam ([92edfab](https://github.com/middag-io/middag-php-framework/commit/92edfabfad3d26566ebb0caa2b1b48cda4de102f))
+
 ## [2.0.0-rc.26](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.25...v2.0.0-rc.26) (2026-12-15)
 
 
