@@ -1386,8 +1386,9 @@ form.
 - Break of this release candidate: a form DATETIME field also accepts a
   fraction of a second and an offset, and a value without an offset (and the
   `min_date`/`max_date` bounds, which keep PHP's date parser for a non-ISO
-  value because they are configuration) is read in the input time zone, which is UTC unless the
-  plugin or the adapter binds `InputTimeZoneProviderInterface`.
+  value because they are configuration) is read in the input time zone,
+  which is UTC unless the plugin or the adapter binds
+  `InputTimeZoneProviderInterface`.
 
 **Additions a subclass can collide with**
 

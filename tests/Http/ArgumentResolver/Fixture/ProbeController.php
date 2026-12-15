@@ -190,6 +190,20 @@ final class ProbeController
         return new Response('ok');
     }
 
+    public function fieldDateQuery(#[MapQueryString(validationFailedStatusCode: 422)] FieldDateDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function inheritedFieldDate(#[MapRequestPayload] InheritedFieldDateDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
     public function isoDateQuery(#[MapQueryString(validationFailedStatusCode: 422)] IsoDateDto $dto): Response
     {
         $this->received = [$dto];
