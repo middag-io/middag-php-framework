@@ -25,6 +25,7 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -65,10 +66,10 @@ final class StandaloneInertiaTest extends TestCase
     {
         $app = $this->app(new InertiaConfiguration(version: 'v42', appId: 'shop'));
 
-        $response = $app->handle(Request::create('/page', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v42']));
+        $response = $app->handle(Request::create('/page', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v42']));
 
         self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
-        self::assertSame('v42', InertiaVersionManager::getVersion());
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v42', InertiaVersionManager::getVersion());
         self::assertSame('shop', InertiaFactory::getAppId());
         self::assertSame('Page', json_decode((string) $response->getContent(), true)['component'] ?? null);
     }

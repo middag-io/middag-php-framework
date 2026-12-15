@@ -39,6 +39,7 @@ use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\ComponentBFacade;
 use Middag\Framework\Tests\Kernel\Fixture\TwoComponents\ComponentBHookFacade;
 use Middag\Framework\Tests\Persistence\Fixture\ComponentAModel;
 use Middag\Framework\Tests\Persistence\Fixture\ComponentBModel;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -295,7 +296,7 @@ final class TwoComponentsOneProcessTest extends TestCase
         $page = json_decode((string) $response->getContent(), true);
 
         self::assertIsArray($page);
-        self::assertSame('v-a', $page['version']);
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v-a', $page['version']);
         self::assertSame('user-of-a', $page['props']['identity']);
         self::assertSame('component-a', InertiaFactory::getAppId());
     }
@@ -369,7 +370,7 @@ final class TwoComponentsOneProcessTest extends TestCase
 
         $a->kernel->handle(Request::create('/page'));
 
-        self::assertSame(['version' => 'v-a', 'appId' => 'component-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
+        self::assertSame(['version' => ContractEnvelopeInterface::VERSION . '.v-a', 'appId' => 'component-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
     }
 
     #[Test]
@@ -389,7 +390,7 @@ final class TwoComponentsOneProcessTest extends TestCase
 
         $a->kernel->handle(Request::create('/page'));
 
-        self::assertSame(['version' => 'v-a', 'appId' => 'component-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
+        self::assertSame(['version' => ContractEnvelopeInterface::VERSION . '.v-a', 'appId' => 'component-a', 'identity' => 'user-of-a', 'request' => '/page'], $state);
         self::assertTrue($recorded);
     }
 

@@ -18,6 +18,7 @@ use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Http\Serializer\ResponseNormalizer;
 use Middag\Framework\Http\Serializer\SerializerFactory;
 use Middag\Framework\Persistence\Model;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -55,7 +56,7 @@ final class ModelDateSerializationTest extends TestCase
         };
         $viaResponse = json_decode((string) $controller->json($model)->getContent(), true);
 
-        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
         InertiaVersionManager::setVersion('v1');
         $page = json_decode((string) (new InertiaResponse('Page', ['m' => $model], $request))->toResponse()->getContent(), true);
 

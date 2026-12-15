@@ -24,6 +24,7 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Http\Serializer\Fixture\Item;
 use Middag\Framework\Tests\Http\Serializer\Fixture\Order;
 use Middag\Framework\Tests\Persistence\Fixture\SerialWriter;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -69,7 +70,7 @@ final class SerializationParityTest extends TestCase
         };
         $viaResponse = json_decode((string) $controller->json($order)->getContent(), true);
 
-        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
         InertiaVersionManager::setVersion('v1');
         $page = json_decode((string) (new InertiaResponse('Page', ['order' => $order], $request))->toResponse()->getContent(), true);
         $viaProp = $page['props']['order'];
@@ -104,7 +105,7 @@ final class SerializationParityTest extends TestCase
                 return $this->jsonResponse($data);
             }
         };
-        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
         InertiaVersionManager::setVersion('v1');
         $page = json_decode((string) (new InertiaResponse('Page', ['writers' => $writers], $request))->toResponse()->getContent(), true);
 

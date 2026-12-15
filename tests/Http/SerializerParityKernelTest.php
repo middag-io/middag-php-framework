@@ -18,6 +18,7 @@ use Middag\Framework\Http\Serializer\SerializerFactory;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Tests\Http\Fixture\SerializerParityController;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -96,7 +97,7 @@ final class SerializerParityKernelTest extends TestCase
 
         $request = (new ServerRequest('GET', '/account'))
             ->withHeader('X-Inertia', 'true')
-            ->withHeader('X-Inertia-Version', 'v1');
+            ->withHeader('X-Inertia-Version', ContractEnvelopeInterface::VERSION . '.v1');
 
         $response = $this->kernel($routes)->handle($request);
 
