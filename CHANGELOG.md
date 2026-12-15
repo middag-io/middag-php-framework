@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.0-rc.26](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.25...v2.0.0-rc.26) (2026-12-15)
+
+
+### Features
+
+* **inertia:** carry the page contract version in the Inertia version ([88194c7](https://github.com/middag-io/middag-php-framework/commit/88194c7fefd2890f128a669824087bbffdd03760))
+
+
+### Documentation
+
+* **inertia:** say the version reload refreshes the page, not the bundle ([808d253](https://github.com/middag-io/middag-php-framework/commit/808d253cfcb20738ba2451300dff065d8f9e4387))
+
 ## [2.0.0-rc.25](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.24...v2.0.0-rc.25) (2026-12-15)
 
 
