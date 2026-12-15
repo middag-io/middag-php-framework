@@ -315,6 +315,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Routing\RouteEnvironment`
 - `Middag\Framework\Http\Routing\RouteLoader`
 - `Middag\Framework\Http\Routing\RouteMiddlewareStack`
+- `Middag\Framework\Http\Routing\RouterUrlResolver`
 - `Middag\Framework\Http\SapiResponseEmitter`
 - `Middag\Framework\Http\Security\AbstractCsrfTokenVerifier`
 - `Middag\Framework\Http\Security\AccessDefault`

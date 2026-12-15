@@ -37,7 +37,7 @@ Each key is the path under `src/`, without `.php`, plus the member. The same key
 
 | Point (key) | Kind | Override seam | Reset seam |
 |---|---|---|---|
-| `Http/Inertia/InertiaAdapter::$urlGenerator` | A: boot slot | `InertiaAdapter::setUrlGenerator(Closure)`, `useUrlGenerator(UrlGeneratorInterface)` | `InertiaAdapter::reset()` |
+| `Http/Inertia/InertiaAdapter::$urlResolver` | A: boot slot | `InertiaAdapter::useUrlResolver(UrlResolverInterface)`, `setUrlGenerator(Closure)`, `useUrlGenerator(UrlGeneratorInterface)` | `InertiaAdapter::reset()` |
 | `Http/Inertia/InertiaFactory::$htmlBootstrap`, `Http/Inertia/InertiaFactory::$appId`, `Http/Inertia/InertiaFactory::$requestStack` (the stack that `currentRequest()` reads for `InertiaResponse` and `InertiaAdapter`) | A: boot slot | `InertiaFactory::setHtmlBootstrap(Closure)`, `setAppId(string)`, `bindRequestStack(?RequestStack)` | `InertiaFactory::reset()` (clears all three) |
 | `Http/Inertia/InertiaVersionManager::$manualVersion`, `Http/Inertia/InertiaVersionManager::$bundlePath` | A: boot slot | `InertiaVersionManager::setVersion(string)`, `setBundlePath(string)` | `InertiaVersionManager::reset()` |
 | `Http/Inertia/InertiaManager::$shared` | B: request-scoped | `InertiaManager::share(string, mixed)` | `InertiaManager::flush()`, called by the kernel after every main request (see below) |
