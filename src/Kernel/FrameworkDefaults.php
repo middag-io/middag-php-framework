@@ -44,6 +44,9 @@ use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Date\IsoDateParser;
+use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Psr\Clock\ClockInterface;
@@ -289,9 +292,22 @@ final class FrameworkDefaults
 
         HttpKernelFactory::registerViolationKeyMap($container);
 
+        // The date input rule's single configuration point (UTC by default):
+        // the time zone a date-time typed without an offset is read in.
+        if (!$container->has(InputTimeZoneProviderInterface::class)) {
+            $container->register(UtcInputTimeZoneProvider::class, UtcInputTimeZoneProvider::class);
+            $container->setAlias(InputTimeZoneProviderInterface::class, UtcInputTimeZoneProvider::class);
+        }
+
+        if (!$container->has(IsoDateParser::class)) {
+            $container->register(IsoDateParser::class, IsoDateParser::class)
+                ->setArguments([new Reference(InputTimeZoneProviderInterface::class)]);
+        }
+
         if (!$container->has(FormValidator::class)) {
             $container->register(FormValidator::class, FormValidator::class)
                 ->setArguments([new Reference(ConditionEvaluator::class), new Reference(ValidatorInterface::class)])
+                ->setArgument('$timeZones', new Reference(InputTimeZoneProviderInterface::class))
                 // Messages re-rendered without a private value keep the locale.
                 ->setArgument('$messages', (new Definition(ViolationMessages::class))
                     ->setArgument('$keyMap', new Reference(ViolationKeyMap::class))

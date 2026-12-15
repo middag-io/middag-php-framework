@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Serializer;
 
 use Middag\Framework\Http\Validation\ContainerConstraintValidatorFactory;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -62,7 +63,8 @@ final class RequestSerializerDefinitions
     public static function register(ContainerBuilder $container): void
     {
         $container->register(self::SERIALIZER_ID, Serializer::class)
-            ->setFactory([self::class, 'createSerializer']);
+            ->setFactory([self::class, 'createSerializer'])
+            ->setArguments([new Reference(InputTimeZoneProviderInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
 
         self::registerValidator($container);
     }
@@ -100,11 +102,13 @@ final class RequestSerializerDefinitions
     }
 
     /**
-     * The service factory of `middag.request_serializer`.
+     * The service factory of `middag.request_serializer`. A calendar date of a
+     * DTO becomes 00:00 in the bound {@see InputTimeZoneProviderInterface}, UTC
+     * without one.
      */
-    public static function createSerializer(): Serializer
+    public static function createSerializer(?InputTimeZoneProviderInterface $inputTimeZone = null): Serializer
     {
-        return SerializerFactory::create(new CamelCaseToSnakeCaseNameConverter(), [new JsonEncoder()]);
+        return SerializerFactory::create(new CamelCaseToSnakeCaseNameConverter(), [new JsonEncoder()], [], $inputTimeZone);
     }
 
     /**

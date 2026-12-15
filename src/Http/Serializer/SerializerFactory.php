@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Serializer;
 
 use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Persistence\CollectionNormalizer;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use phpDocumentor\Reflection\DocBlockFactory;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
@@ -24,6 +25,7 @@ use Symfony\Component\Serializer\Mapping\ClassDiscriminatorFromClassMetadata;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactoryInterface;
 use Symfony\Component\Serializer\Mapping\Loader\AttributeLoader;
+use Symfony\Component\Serializer\Mapping\Loader\LoaderChain;
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Serializer\NameConverter\NameConverterInterface;
 use Symfony\Component\Serializer\Normalizer\ArrayDenormalizer;
@@ -45,7 +47,9 @@ use Symfony\Component\Serializer\Serializer;
  *
  * - class metadata is read from the Symfony serializer attributes
  *   (`#[Ignore]`, `#[SerializedName]`, `#[Groups]`, `#[MaxDepth]`,
- *   `#[Context]`, `#[DiscriminatorMap]`) through an {@see AttributeLoader};
+ *   `#[Context]`, `#[DiscriminatorMap]`) through an {@see AttributeLoader},
+ *   then {@see FieldDateInputLoader} marks a `#[Field]` date property as
+ *   human input (the form rule of the date input rule);
  * - names go through a {@see MetadataAwareNameConverter}, so a
  *   `#[SerializedName]` wins over the fallback converter;
  * - property types come from PropertyInfo: the PHP docblock first (so a
@@ -80,15 +84,19 @@ final class SerializerFactory
      * @param list<DenormalizerInterface|NormalizerInterface> $normalizers           extra normalizers,
      *                                                                               tried before the
      *                                                                               object normalizer
+     * @param null|InputTimeZoneProviderInterface             $inputTimeZone         the time zone a
+     *                                                                               calendar date is
+     *                                                                               read in; UTC when
+     *                                                                               null
      */
-    public static function create(?NameConverterInterface $fallbackNameConverter = null, array $encoders = [], array $normalizers = []): Serializer
+    public static function create(?NameConverterInterface $fallbackNameConverter = null, array $encoders = [], array $normalizers = [], ?InputTimeZoneProviderInterface $inputTimeZone = null): Serializer
     {
         $metadataFactory = self::metadataFactory();
 
         return new Serializer([
             ...$normalizers,
             new UidNormalizer(),
-            new LooseDateTimeNormalizer(),
+            new IsoDateTimeNormalizer(timeZones: $inputTimeZone),
             new DateTimeZoneNormalizer(),
             new DateIntervalNormalizer(),
             new BackedEnumNormalizer(),
@@ -127,6 +135,6 @@ final class SerializerFactory
 
     private static function metadataFactory(): ClassMetadataFactoryInterface
     {
-        return self::$metadataFactory ??= new ClassMetadataFactory(new AttributeLoader());
+        return self::$metadataFactory ??= new ClassMetadataFactory(new LoaderChain([new AttributeLoader(), new FieldDateInputLoader()]));
     }
 }

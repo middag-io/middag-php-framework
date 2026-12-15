@@ -176,6 +176,27 @@ final class ProbeController
         return new Response('ok');
     }
 
+    public function isoDate(#[MapRequestPayload] IsoDateDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function fieldDate(#[MapRequestPayload] FieldDateDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function isoDateQuery(#[MapQueryString(validationFailedStatusCode: 422)] IsoDateDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
     public function optionalFields(#[MapRequestPayload] OptionalFieldsDto $dto): Response
     {
         $this->received = [$dto];
