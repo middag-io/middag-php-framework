@@ -49,7 +49,7 @@ final class InertiaAdapterTest extends TestCase
 
         // The facade's URL resolver is static process state; start each test
         // with it unconfigured so the "not configured" branch is reachable.
-        $this->resetStaticProperty(InertiaAdapter::class, 'urlGenerator');
+        $this->resetStaticProperty(InertiaAdapter::class, 'urlResolver');
         InertiaFactory::bindRequestStack(null);
     }
 
@@ -57,7 +57,7 @@ final class InertiaAdapterTest extends TestCase
     {
         // Scrub every static seam this class mutates so sibling suites are not
         // contaminated (URL resolver, shared props, manual asset version, header).
-        $this->resetStaticProperty(InertiaAdapter::class, 'urlGenerator');
+        $this->resetStaticProperty(InertiaAdapter::class, 'urlResolver');
         $this->resetStaticProperty(InertiaVersionManager::class, 'manualVersion');
         InertiaManager::flush();
         InertiaFactory::bindRequestStack(null);
@@ -134,10 +134,10 @@ final class InertiaAdapterTest extends TestCase
     }
 
     #[Test]
-    public function resolveUrlThrowsWhenNoUrlGeneratorIsConfigured(): void
+    public function resolveUrlThrowsWhenNoUrlResolverIsConfigured(): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('URL generator not configured');
+        $this->expectExceptionMessage('URL resolver not configured');
 
         InertiaAdapter::redirect('anywhere');
     }

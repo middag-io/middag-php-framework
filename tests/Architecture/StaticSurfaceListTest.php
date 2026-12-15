@@ -50,7 +50,7 @@ final class StaticSurfaceListTest extends TestCase
      * @var array<string, array{class-string, list<string>}>
      */
     private const array LIST = [
-        'Http/Inertia/InertiaAdapter::$urlGenerator' => [InertiaAdapter::class, ['setUrlGenerator', 'useUrlGenerator', 'reset']],
+        'Http/Inertia/InertiaAdapter::$urlResolver' => [InertiaAdapter::class, ['useUrlResolver', 'setUrlGenerator', 'useUrlGenerator', 'reset']],
         'Http/Inertia/InertiaFactory::$htmlBootstrap' => [InertiaFactory::class, ['setHtmlBootstrap', 'reset']],
         'Http/Inertia/InertiaFactory::$appId' => [InertiaFactory::class, ['setAppId', 'reset']],
         'Http/Inertia/InertiaFactory::$requestStack' => [InertiaFactory::class, ['bindRequestStack', 'reset']],

@@ -13,7 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Inertia;
 
 use Closure;
+use Middag\Framework\Http\Routing\RouterUrlResolver;
+use Middag\Ui\Action\ActionTarget;
 use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
+use Middag\Ui\Routing\Contract\UrlResolverInterface;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -43,29 +46,57 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  */
 final class InertiaAdapter
 {
-    /** @var null|Closure(string, array<string, mixed>): string */
-    private static ?Closure $urlGenerator = null;
+    /**
+     * The one URL seam of the contract. A redirect of this adapter, the
+     * navigation tree and an action all resolve a route through the same
+     * object, so a host answers "where does this route live" once.
+     */
+    private static ?UrlResolverInterface $urlResolver = null;
 
     /**
-     * Restore the default: no URL generator.
+     * Restore the default: no URL resolver.
      */
     public static function reset(): void
     {
-        self::$urlGenerator = null;
+        self::$urlResolver = null;
     }
 
     /**
-     * Register the host-supplied URL generator.
+     * Register the host-supplied URL resolver, the contract's URL seam.
      *
-     * Signature: `fn(string $route, array $params): string` returning an
-     * absolute or root-relative URL string. Adapter (Moodle/WP) calls this
-     * during boot.
+     * Give the same instance to whatever else resolves a route — the
+     * navigation registry, a page author building an {@see ActionTarget}
+     * — so they cannot drift apart.
+     */
+    public static function useUrlResolver(UrlResolverInterface $resolver): void
+    {
+        self::$urlResolver = $resolver;
+    }
+
+    /**
+     * Register the host-supplied URL generator as a closure.
+     *
+     * Signature: `fn(string $route, array $params): string`, returning a
+     * root-relative URL. This is the per-request form of
+     * {@see self::useUrlResolver()}, not a second seam: it exists because a
+     * host may need to bind the current request into the resolution, which the
+     * contract's signature does not carry. The closure is wrapped and stored
+     * as the same {@see UrlResolverInterface} the rest of the stack reads.
      *
      * @param Closure(string, array<string, mixed>): string $generator
      */
     public static function setUrlGenerator(Closure $generator): void
     {
-        self::$urlGenerator = $generator;
+        self::$urlResolver = new readonly class($generator) implements UrlResolverInterface {
+            /** @param Closure(string, array<string, mixed>): string $generator */
+            public function __construct(private Closure $generator) {}
+
+            /** @param array<string, mixed> $params */
+            public function url(string $route, array $params = []): string
+            {
+                return ($this->generator)($route, $params);
+            }
+        };
     }
 
     /**
@@ -80,7 +111,7 @@ final class InertiaAdapter
      */
     public static function useUrlGenerator(UrlGeneratorInterface $generator): void
     {
-        self::$urlGenerator = static fn (string $route, array $params = []): string => $generator->generate($route, $params);
+        self::$urlResolver = new RouterUrlResolver($generator);
     }
 
     /**
@@ -242,13 +273,13 @@ final class InertiaAdapter
      */
     private static function resolveUrl(string $route, array $params): string
     {
-        if (!self::$urlGenerator instanceof Closure) {
+        if (!self::$urlResolver instanceof UrlResolverInterface) {
             throw new RuntimeException(
-                'InertiaAdapter URL generator not configured. Adapter must call '
-                . self::class . '::setUrlGenerator() (or ::useUrlGenerator()) during boot.'
+                'InertiaAdapter URL resolver not configured. Adapter must call '
+                . self::class . '::useUrlResolver() (or ::useUrlGenerator(), ::setUrlGenerator()) during boot.'
             );
         }
 
-        return (self::$urlGenerator)($route, $params);
+        return self::$urlResolver->url($route, $params);
     }
 }
