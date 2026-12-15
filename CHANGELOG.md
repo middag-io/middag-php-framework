@@ -5,7 +5,6 @@
 
 ### Features
 
-* **inertia:** carry the page contract version in the Inertia version ([461de2b](https://github.com/middag-io/middag-php-framework/commit/461de2b64c801696529a66caa94294ce5ba2fcf6))
 * **inertia:** carry the page contract version in the Inertia version ([88194c7](https://github.com/middag-io/middag-php-framework/commit/88194c7fefd2890f128a669824087bbffdd03760))
 
 
