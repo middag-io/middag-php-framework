@@ -20,6 +20,7 @@ use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
 use Middag\Framework\Tests\Http\Inertia\Support\HostRoutedRequest;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -73,7 +74,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     #[Test]
     public function inertiaRequestGetsJsonPageObjectWithTheProtocolHeaders(): void
     {
-        $response = $this->page('Users/Index', ['count' => 2], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+        $response = $this->page('Users/Index', ['count' => 2], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
         $page = json_decode((string) $response->getContent(), true);
 
         self::assertSame('true', $response->headers->get('X-Inertia'));
@@ -81,7 +82,7 @@ final class InertiaProtocolConformanceTest extends TestCase
         self::assertSame('Users/Index', $page['component']);
         self::assertSame(['count' => 2], $page['props']);
         self::assertSame('/users', $page['url']);
-        self::assertSame('v1', $page['version']);
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v1', $page['version']);
     }
 
     /**
@@ -102,7 +103,7 @@ final class InertiaProtocolConformanceTest extends TestCase
             self::assertStringContainsString('data-page="app"', (string) $plain->getContent());
 
             unset($_SERVER['HTTP_X_INERTIA']);
-            $visit = $this->page('Users/Index', ['count' => 2], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+            $visit = $this->page('Users/Index', ['count' => 2], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
 
             self::assertSame('true', $visit->headers->get('X-Inertia'));
         } finally {
@@ -120,6 +121,16 @@ final class InertiaProtocolConformanceTest extends TestCase
         self::assertSame('http://localhost/users', $response->headers->get('X-Inertia-Location'));
         self::assertContains('X-Inertia', $response->getVary());
         self::assertSame('', $response->getContent());
+    }
+
+    /** Spec "Asset versioning": the version carries the page contract, so another contract with the same build is stale too. */
+    #[Test]
+    public function anotherContractVersionWithTheSameBuildIsA409(): void
+    {
+        $response = $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ((int) ContractEnvelopeInterface::VERSION + 1) . '.v1']);
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('http://localhost/users', $response->headers->get('X-Inertia-Location'));
     }
 
     /** Spec "Asset versioning": on a request a host routed, the 409 reloads the URL the browser is on, not the route's path. */
@@ -143,7 +154,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     {
         self::assertSame(200, $this->handle('POST', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'old'])->getStatusCode());
         self::assertSame(200, $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true'])->getStatusCode());
-        self::assertSame(200, $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1'])->getStatusCode());
+        self::assertSame(200, $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1'])->getStatusCode());
         self::assertSame(200, $this->handle('GET', 200, ['HTTP_X_INERTIA_VERSION' => 'old'])->getStatusCode(), 'not an Inertia request');
     }
 
@@ -177,7 +188,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     {
         $response = $this->page('Users/Index', ['a' => 1, 'b' => 2, 'c' => 3], [
             'HTTP_X_INERTIA' => 'true',
-            'HTTP_X_INERTIA_VERSION' => 'v1',
+            'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1',
             'HTTP_X_INERTIA_PARTIAL_COMPONENT' => 'Users/Index',
             'HTTP_X_INERTIA_PARTIAL_DATA' => 'a,c',
         ]);
@@ -191,7 +202,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     {
         $response = $this->page('Users/Index', ['a' => 1, 'b' => 2], [
             'HTTP_X_INERTIA' => 'true',
-            'HTTP_X_INERTIA_VERSION' => 'v1',
+            'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1',
             'HTTP_X_INERTIA_PARTIAL_COMPONENT' => 'Users/Index',
             'HTTP_X_INERTIA_PARTIAL_EXCEPT' => 'b',
         ]);
@@ -205,7 +216,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     {
         $response = $this->page('Users/Index', ['a' => 1, 'b' => 2], [
             'HTTP_X_INERTIA' => 'true',
-            'HTTP_X_INERTIA_VERSION' => 'v1',
+            'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1',
             'HTTP_X_INERTIA_PARTIAL_COMPONENT' => 'Other/Page',
             'HTTP_X_INERTIA_PARTIAL_DATA' => 'a',
         ]);
@@ -255,7 +266,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     #[Test]
     public function theVaryEntryIsNotDuplicated(): void
     {
-        $response = $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1'], static fn (): Response => new Response('x', 200, ['Vary' => 'X-Inertia']));
+        $response = $this->handle('GET', 200, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1'], static fn (): Response => new Response('x', 200, ['Vary' => 'X-Inertia']));
 
         self::assertSame(['X-Inertia'], $response->getVary());
     }
@@ -267,7 +278,7 @@ final class InertiaProtocolConformanceTest extends TestCase
         $response = $this->page('Users/Index', [
             'users' => [1],
             'stats' => InertiaAdapter::defer(static fn (): array => [9], 'metrics'),
-        ], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+        ], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
         $page = json_decode((string) $response->getContent(), true);
 
         self::assertSame(['users' => [1]], $page['props']);
@@ -280,7 +291,7 @@ final class InertiaProtocolConformanceTest extends TestCase
     {
         $response = $this->page('Users/Index', [
             'feed' => InertiaAdapter::merge([1, 2]),
-        ], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+        ], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
         $page = json_decode((string) $response->getContent(), true);
 
         self::assertSame([1, 2], $page['props']['feed']);

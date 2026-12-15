@@ -24,6 +24,7 @@ use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -76,7 +77,7 @@ final class InertiaRequestListenerTest extends TestCase
 
         $kernel->handle(Request::create('/page'));
 
-        self::assertSame('v-a', $seen['version']);
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v-a', $seen['version']);
         self::assertSame('component-a', $seen['appId']);
         self::assertTrue($seen['bootstrap']);
         self::assertSame('/a/dashboard', $seen['url']);
@@ -155,7 +156,7 @@ final class InertiaRequestListenerTest extends TestCase
 
         $kernel->handle(Request::create('/page'));
 
-        self::assertSame('dev', $seen['version']);
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.dev', $seen['version']);
         self::assertSame('app', $seen['appId']);
         self::assertNull($seen['bootstrap']);
         self::assertArrayNotHasKey('otherProp', $seen['shared']);
@@ -226,7 +227,7 @@ final class InertiaRequestListenerTest extends TestCase
         $page = json_decode((string) $response->getContent(), true);
         self::assertIsArray($page);
         self::assertSame('Dashboard', $page['component']);
-        self::assertSame('v-a', $page['version']);
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v-a', $page['version']);
         self::assertSame('alice', $page['props']['identity']);
     }
 

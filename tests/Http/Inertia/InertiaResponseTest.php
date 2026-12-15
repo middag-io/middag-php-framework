@@ -23,6 +23,7 @@ use Middag\Framework\Http\Inertia\InertiaResponse;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Framework\Tests\Http\Inertia\Support\HostRoutedRequest;
 use Middag\Framework\Tests\Http\Inertia\Support\InertiaKernel;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -68,7 +69,7 @@ final class InertiaResponseTest extends TestCase
     {
         $request = Request::create('/dashboard', 'GET');
         $request->headers->set('X-Inertia', 'true');
-        $request->headers->set('X-Inertia-Version', 'v2');
+        $request->headers->set('X-Inertia-Version', ContractEnvelopeInterface::VERSION . '.v2');
 
         $response = (new InertiaResponse('Dashboard', ['count' => 5, 'label' => 'hi'], $request))->toResponse();
 
@@ -82,7 +83,7 @@ final class InertiaResponseTest extends TestCase
     {
         $request = Request::create('/dashboard', 'GET');
         $request->headers->set('X-Inertia', 'true');
-        $request->headers->set('X-Inertia-Version', 'v2');
+        $request->headers->set('X-Inertia-Version', ContractEnvelopeInterface::VERSION . '.v2');
 
         $props = [
             'scope' => new stdClass(),
@@ -112,7 +113,7 @@ final class InertiaResponseTest extends TestCase
 
         self::assertSame('BOOTSTRAP:Dashboard', $response->getContent());
         self::assertSame('X-Inertia', $response->headers->get('Vary'));
-        self::assertSame('v2', $response->headers->get('X-Inertia-Version'));
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v2', $response->headers->get('X-Inertia-Version'));
     }
 
     #[Test]
@@ -120,7 +121,7 @@ final class InertiaResponseTest extends TestCase
     {
         $request = Request::create('/dashboard', 'GET', server: [
             'HTTP_X_INERTIA' => 'true',
-            'HTTP_X_INERTIA_VERSION' => 'v1',
+            'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1',
         ]);
 
         $response = (new InertiaResponse('Dashboard', [], $request))->toResponse();
@@ -129,7 +130,36 @@ final class InertiaResponseTest extends TestCase
         self::assertSame('http://localhost/dashboard', $response->headers->get('X-Inertia-Location'));
         self::assertSame('X-Inertia', $response->headers->get('Vary'));
         // Every Inertia response carries the version header, the 409 included.
-        self::assertSame('v2', $response->headers->get('X-Inertia-Version'));
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v2', $response->headers->get('X-Inertia-Version'));
+    }
+
+    #[Test]
+    public function aClientOnAnotherContractVersionGetsA409EvenWithTheSameBuild(): void
+    {
+        // The build part matches; only the page contract version differs: a
+        // client built for another contract reloads instead of rendering it.
+        $request = Request::create('/dashboard', 'GET', server: [
+            'HTTP_X_INERTIA' => 'true',
+            'HTTP_X_INERTIA_VERSION' => ((int) ContractEnvelopeInterface::VERSION - 1) . '.v2',
+        ]);
+
+        $response = (new InertiaResponse('Dashboard', [], $request))->toResponse();
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('http://localhost/dashboard', $response->headers->get('X-Inertia-Location'));
+    }
+
+    #[Test]
+    public function aClientWithoutTheContractPartGetsA409(): void
+    {
+        // A client still on the build-only version (before the contract part
+        // was added) reloads once and then sends the composed version.
+        $request = Request::create('/dashboard', 'GET', server: [
+            'HTTP_X_INERTIA' => 'true',
+            'HTTP_X_INERTIA_VERSION' => 'v2',
+        ]);
+
+        self::assertSame(409, (new InertiaResponse('Dashboard', [], $request))->toResponse()->getStatusCode());
     }
 
     #[Test]
@@ -139,7 +169,7 @@ final class InertiaResponseTest extends TestCase
         // route in the query): the page's url and the 409 both name that URL.
         $request = HostRoutedRequest::create('/tickets/new', '/wp-admin/admin.php?page=helpdesk&route=%2Ftickets%2Fnew&step=2', [
             'HTTP_X_INERTIA' => 'true',
-            'HTTP_X_INERTIA_VERSION' => 'v1',
+            'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1',
         ]);
         self::assertSame('/tickets/new', $request->getPathInfo());
 
@@ -154,7 +184,7 @@ final class InertiaResponseTest extends TestCase
     {
         $request = Request::create('/dashboard', 'GET', server: [
             'HTTP_X_INERTIA' => 'true',
-            'HTTP_X_INERTIA_VERSION' => 'v2',
+            'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v2',
         ]);
 
         $response = (new InertiaResponse('Dashboard', [], $request))->toResponse();
@@ -182,7 +212,7 @@ final class InertiaResponseTest extends TestCase
 
         // The JSON response carries both the Vary and the version headers.
         self::assertSame('X-Inertia', $response->headers->get('Vary'));
-        self::assertSame('v2', $response->headers->get('X-Inertia-Version'));
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v2', $response->headers->get('X-Inertia-Version'));
     }
 
     #[Test]
@@ -193,7 +223,7 @@ final class InertiaResponseTest extends TestCase
         $response = (new InertiaResponse('Dashboard', [], $request))->toResponse();
 
         self::assertSame('X-Inertia', $response->headers->get('Vary'));
-        self::assertSame('v2', $response->headers->get('X-Inertia-Version'));
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v2', $response->headers->get('X-Inertia-Version'));
     }
 
     #[Test]
@@ -514,7 +544,7 @@ final class InertiaResponseTest extends TestCase
 
         self::assertSame('Dashboard', $page['component']);
         self::assertSame($request->getRequestUri(), $page['url']);
-        self::assertSame('v2', $page['version']);
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.v2', $page['version']);
         self::assertSame(['k' => 'v'], $page['props']);
     }
 

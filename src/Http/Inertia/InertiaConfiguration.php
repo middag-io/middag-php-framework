@@ -25,8 +25,9 @@ use Symfony\Component\HttpFoundation\Response;
  * this value, so a field this plugin does not set is never inherited from
  * another plugin that wrote before it in the same process.
  *
- * Either the version or the bundle path decides the asset version; with both
- * null it is `"dev"`.
+ * Either the version or the bundle path decides the build part of the
+ * Inertia version; with both null it is `"dev"`. The version itself is
+ * `{contract}.{build}` ({@see InertiaVersionManager::getVersion()}).
  *
  * The shared props are not part of this value: each one comes from a service
  * that implements {@see SharedPropsProviderInterface}. The two closures here

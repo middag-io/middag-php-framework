@@ -12,8 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Inertia;
 
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
+
 /**
  * Manages the Inertia asset version hash.
+ *
+ * The version is `{contract}.{build}`: the page contract version of
+ * middag-io/ui ({@see ContractEnvelopeInterface::VERSION}) and the build part
+ * (the manual override, the bundle hash or `dev`). A client whose page or
+ * build no longer matches the server gets the protocol's 409 and reloads the
+ * whole page: a client holding a page from another contract or build reloads
+ * instead of continuing on it. This is an integrity check, not a security
+ * boundary.
  *
  * Platform-agnostic: supports manual overrides and an optional
  * adapter-supplied bundle path for hash-based cache busting. The framework
@@ -44,7 +54,8 @@ final class InertiaVersionManager
     }
 
     /**
-     * Set the application version manually (useful for cache busting).
+     * Set the build part of the version manually (useful for cache busting).
+     * {@see self::getVersion()} returns it after the contract version.
      */
     public static function setVersion(string $version): void
     {
@@ -55,7 +66,8 @@ final class InertiaVersionManager
      * Configure the absolute path to the compiled frontend bundle.
      *
      * Adapter (Moodle/WP) calls this during boot. When set and the file
-     * exists, {@see self::getVersion()} returns an md5 hash of its contents.
+     * exists, the build part of {@see self::getVersion()} is an md5 hash of
+     * its contents.
      */
     public static function setBundlePath(string $path): void
     {
@@ -65,9 +77,18 @@ final class InertiaVersionManager
     /**
      * Get the current application version for Inertia payloads.
      *
-     * @return string Version string (manual override, bundle hash, or 'dev')
+     * @return string `{contract}.{build}`, the build being the manual override, the bundle hash or `dev`
      */
     public static function getVersion(): string
+    {
+        return ContractEnvelopeInterface::VERSION . '.' . self::buildVersion();
+    }
+
+    /**
+     * The build part of the version: the manual override, the md5 of the
+     * bundle when it exists, otherwise `dev`.
+     */
+    private static function buildVersion(): string
     {
         if (self::$manualVersion !== null) {
             return self::$manualVersion;

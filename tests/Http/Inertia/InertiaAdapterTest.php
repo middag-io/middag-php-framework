@@ -251,7 +251,7 @@ final class InertiaAdapterTest extends TestCase
     {
         InertiaAdapter::version('v9.9.9');
 
-        $this->assertSame('v9.9.9', InertiaVersionManager::getVersion());
+        $this->assertSame(ContractEnvelopeInterface::VERSION . '.v9.9.9', InertiaVersionManager::getVersion());
     }
 
     /**

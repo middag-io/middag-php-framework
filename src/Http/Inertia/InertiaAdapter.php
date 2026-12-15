@@ -184,7 +184,8 @@ final class InertiaAdapter
     }
 
     /**
-     * Override the current Inertia asset version.
+     * Override the build part of the Inertia version; the version stays
+     * `{contract}.{build}` ({@see InertiaVersionManager::getVersion()}).
      */
     public static function version(string $version): void
     {

@@ -21,6 +21,7 @@ use Middag\Framework\Http\Serializer\SerializerFactory;
 use Middag\Framework\Persistence\CollectionNormalizer;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Persistence\Fixture\SerialWriter;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -132,7 +133,7 @@ final class ModelRelationJsonResponseTest extends TestCase
 
     private function viaInertiaProp(mixed $data): mixed
     {
-        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'v1']);
+        $request = new Request(server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => ContractEnvelopeInterface::VERSION . '.v1']);
         InertiaVersionManager::setVersion('v1');
         $page = json_decode((string) (new InertiaResponse('Page', ['value' => $data], $request))->toResponse()->getContent(), true);
 

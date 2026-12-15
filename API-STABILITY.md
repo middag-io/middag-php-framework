@@ -1235,6 +1235,15 @@ form.
 
 **Changed behaviour**
 
+- The Inertia version is `{contract}.{build}`: `ContractEnvelopeInterface::VERSION`
+  of middag-io/ui, a dot, then the build part (the version given to
+  `InertiaVersionManager::setVersion()`, `InertiaAdapter::version()` or
+  `InertiaConfiguration::$version`, else the md5 of the bundle, else `dev`).
+  `InertiaVersionManager::getVersion()`, the page's `version` and the
+  `X-Inertia-Version` header carry it, so `getVersion()` no longer returns
+  the value `setVersion()` was given. A test that asserts a literal version
+  prefixes it with `ContractEnvelopeInterface::VERSION . '.'`. A client that
+  holds a page from before the change gets the 409 and reloads once.
 - `AbstractModule::boot()` no longer discovers controllers. `registerHooks()`
   runs only the hook registers the module lists in its `HOOKS` constant, read
   from the hook locator (services tagged `middag.hook_register`); a listed
@@ -2206,7 +2215,9 @@ section of the specification in its docblock:
   `upgradeRedirect` (priority 20) turns a 301 or 302 into a 303 after `PUT`,
   `PATCH` or `DELETE` on an Inertia request, and `addVary` (-20) adds
   `Vary: X-Inertia` to every response. A `409` with `X-Inertia-Location` answers
-  a `GET` whose `X-Inertia-Version` is stale; the location is the URL the
+  a `GET` whose `X-Inertia-Version` is stale (the version is
+  `{contract}.{build}`, so a page contract change of middag-io/ui is stale as
+  a build change is); the location is the URL the
   browser is on (scheme, host and request URI), as the page's `url` is. The access gate answers an
   unauthenticated Inertia visit with that 409 to the login path.
 - A page is built only on `kernel.view` by `InertiaRequestListener::onView`

@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Inertia;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Inertia\InertiaFactory;
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
+use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -56,13 +57,13 @@ final class InertiaStaticConfigResetTest extends TestCase
         file_put_contents($bundle, 'x');
 
         InertiaVersionManager::setBundlePath($bundle);
-        self::assertSame(md5('x'), InertiaVersionManager::getVersion());
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.' . md5('x'), InertiaVersionManager::getVersion());
         InertiaVersionManager::setVersion('v9');
 
         InertiaVersionManager::reset();
         unlink($bundle);
 
-        self::assertSame('dev', InertiaVersionManager::getVersion());
+        self::assertSame(ContractEnvelopeInterface::VERSION . '.dev', InertiaVersionManager::getVersion());
     }
 
     #[Test]
