@@ -722,6 +722,11 @@ The decisions and their tests are in
   and an optional `Z` or `±HH:MM` (upper-case `T` and `Z`). Refused with a 422
   field error: relative text (`tomorrow`, `+1 day`), slash formats, a year that
   is not four digits, an impossible date or time, and a number in the body.
+  A date-time without an offset whose time a daylight saving change skips in
+  the input time zone (`2026-03-08T02:30` in `America/New_York`) is an
+  impossible time and is refused, not moved forward; a time that happens twice
+  is the first of the two. A calendar date is never refused for that: where
+  00:00 is skipped, it is the first instant of that day.
   - A **request DTO** is machine-to-machine: a date-time without an offset is
     refused; with one, the instant is kept. This applies to a date property
     whose context declares no `datetime_format`; a `#[Context]` that declares

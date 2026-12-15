@@ -181,6 +181,34 @@ final class IsoDateParserTest extends TestCase
     }
 
     #[Test]
+    public function aFormTimeSkippedByADaylightSavingChangeIsRefused(): void
+    {
+        $newYork = $this->parser('America/New_York');
+
+        self::assertNull($newYork->parseFormInput('2026-03-08T02:30'));
+        self::assertNull($newYork->parseFormInput('2026-03-08T02:00:00.5'));
+        self::assertSame('2026-03-08T07:30:00.000000Z', $this->utc($newYork->parseFormInput('2026-03-08T03:30')));
+        // With an offset the instant exists, whatever the input time zone.
+        self::assertSame('2026-03-08T07:30:00.000000Z', $this->utc($newYork->parseFormInput('2026-03-08T02:30-05:00')));
+    }
+
+    #[Test]
+    public function aRepeatedFormTimeIsTheFirstOfTheTwo(): void
+    {
+        self::assertSame('2026-11-01T05:30:00.000000Z', $this->utc($this->parser('America/New_York')->parseFormInput('2026-11-01T01:30')));
+    }
+
+    #[Test]
+    public function aCalendarDateWhoseMidnightIsSkippedIsTheFirstInstantOfThatDay(): void
+    {
+        $saoPaulo = $this->parser('America/Sao_Paulo');
+
+        // Daylight saving started at 00:00 on 2018-11-04 in Sao Paulo.
+        self::assertSame('2018-11-04T03:00:00.000000Z', $this->utc($saoPaulo->parseApiInput('2018-11-04')));
+        self::assertNull($saoPaulo->parseFormInput('2018-11-04T00:30'));
+    }
+
+    #[Test]
     public function anOffsetWinsOverTheInputTimeZone(): void
     {
         self::assertSame('2026-12-11T10:00:00.000000Z', $this->utc($this->parser('America/Sao_Paulo')->parseFormInput('2026-12-11T10:00Z')));

@@ -30,6 +30,14 @@ use DateTimeZone;
  * A value with an offset is that instant. A value without one is read in
  * `$zone`; a calendar date becomes 00:00 there.
  *
+ * A date-time without an offset whose wall-clock time does not exist in
+ * `$zone`, because a daylight saving change skips it (`2026-03-08T02:30` in
+ * `America/New_York`), is refused rather than moved forward. A calendar date
+ * is never refused for that: where 00:00 is skipped (a zone whose change
+ * happens at midnight), it becomes the first instant of that day. A wall-clock
+ * time that happens twice (the hour repeated when daylight saving ends) is
+ * the first of the two.
+ *
  * @internal
  */
 final class IsoDateGrammar
@@ -75,13 +83,16 @@ final class IsoDateGrammar
             default => new DateTimeZone($offset),
         };
 
-        $instant = DateTimeImmutable::createFromFormat(
-            '!Y-m-d H:i:s.u',
-            sprintf('%04d-%02d-%02d %02d:%02d:%02d.%s', $year, $month, $day, $hour, $minute, $second, $fraction),
-            $readZone,
-        );
+        $wallClock = sprintf('%04d-%02d-%02d %02d:%02d:%02d.%s', $year, $month, $day, $hour, $minute, $second, $fraction);
+        $instant = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', $wallClock, $readZone);
 
         if (!$instant instanceof DateTimeImmutable) {
+            return null;
+        }
+
+        // PHP moves a wall-clock time skipped by a daylight saving change
+        // forward instead of failing: refuse a time that did not exist.
+        if ($time && $offset === '' && $instant->format('Y-m-d H:i:s.u') !== $wallClock) {
             return null;
         }
 
