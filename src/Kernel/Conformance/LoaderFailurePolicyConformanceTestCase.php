@@ -25,9 +25,11 @@ use Throwable;
  * policy of a fresh boot cycle and the classes it judges.
  *
  * It asserts the contract a loader relies on: before any failure no class is
- * skipped; a failure the policy isolates returns true and then skips the other
- * classes of the same module, never those of another module; and a failure it
- * does not isolate propagates, by returning false or by throwing.
+ * skipped; a failure the policy isolates returns true and then skips the class
+ * that failed and the other classes of the same module, never those of another
+ * module; meeting the same module again, in another artifact, is isolated once
+ * more and spreads to no other module; and a failure the policy does not
+ * isolate propagates, by returning false or by throwing.
  *
  * @api
  */
@@ -52,6 +54,29 @@ abstract class LoaderFailurePolicyConformanceTestCase extends TestCase
 
         $this->assertTrue($policy->shouldSkipClass($this->otherClassOfTheIsolatedModule()), 'another class of the failed module is still loaded');
         $this->assertFalse($policy->shouldSkipClass($this->classOfAnotherModule()), 'a class of another module is skipped');
+    }
+
+    #[Test]
+    final public function theClassWhoseFailureWasIsolatedIsItselfSkipped(): void
+    {
+        $policy = $this->createPolicy();
+        $class = $this->classOfAnIsolatedModule();
+
+        $this->assertTrue($policy->isolateOrThrow('services', $class, new RuntimeException('boom')));
+
+        $this->assertTrue($policy->shouldSkipClass($class), 'the class whose failure was isolated is offered to the loader again');
+    }
+
+    #[Test]
+    final public function theSameModuleMetAgainInAnotherArtifactIsIsolatedOnceMore(): void
+    {
+        $policy = $this->createPolicy();
+
+        $this->assertTrue($policy->isolateOrThrow('services', $this->classOfAnIsolatedModule(), new RuntimeException('boom')));
+        $this->assertTrue($policy->isolateOrThrow('hooks', $this->otherClassOfTheIsolatedModule(), new RuntimeException('boom again')), 'a second failure of a module already isolated was not isolated');
+
+        $this->assertTrue($policy->shouldSkipClass($this->otherClassOfTheIsolatedModule()), 'the module stopped being skipped after a second failure');
+        $this->assertFalse($policy->shouldSkipClass($this->classOfAnotherModule()), 'a repeated failure of one module spread to another');
     }
 
     #[Test]
