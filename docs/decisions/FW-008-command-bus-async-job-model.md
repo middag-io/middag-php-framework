@@ -139,6 +139,15 @@ A message with no route is handled inline: that is the sync path. 8.1 passes the
 
 `MessageBusFactory` is the same stack assembled in plain PHP, for code that has no compiled container. Its signature is `create(HandlersLocatorInterface $handlers, ?SendersLocatorInterface $senders = null, ?EventDispatcherInterface $dispatcher = null, iterable $middleware = [], ?UserContextResolverInterface $userContext = null): Symfony\Component\Messenger\MessageBus`. It passes the dispatcher to `SendMessageMiddleware` and omits that middleware when there are no senders. With senders and a resolver it adds `UserContextMiddleware` and `UserContextFrameMiddleware` at the places the container puts them, with a frame of that bus; without either, none, as before. The compiled container never calls it.
 
+### Extension seams of the transport layer
+
+An extension of the messenger layer uses the two seams Symfony offers, and the `2.0.0` contract promises only those (API-STABILITY.md, Bus and scheduler):
+
+1. The options declared for a transport in `TransportOptions::$options` reach the transport factory unchanged, plus `transport_name` (the options win when they already set it), as `framework.messenger.transports.<name>.options` does in FrameworkBundle.
+2. `messenger.transport_factory` is a decoratable id. It is Symfony's `TransportFactory` over `tagged_iterator('messenger.transport_factory')`; a decorator receives every `createTransport()` call before the chain chooses a factory by `supports()`, so it may change the DSN or add options for transports of any factory.
+
+The arguments of a built `messenger.transport.<name>` definition are not part of the contract. A consumer that needs another option declares it in `TransportOptions`; one that picks the broker or keeps a credential out of the dumped container at run time decorates the factory.
+
 ### Routing
 
 - Routing is `#[AsMessage(transport: 'async')]` on the message class, read by `SendersLocator::getSenders()`. The attribute is repeatable, so a class may name several transports. A class that cannot carry the attribute (a vendor message) is routed through `MessengerOptions::$routing`, which fills the first argument of `messenger.senders_locator`.
@@ -481,6 +490,7 @@ Versions: `symfony/messenger`, `symfony/framework-bundle`, `symfony/scheduler`, 
 | Autoconfiguration tags (handler, batch handler, transport factory, message on both lines with `transports`, command, schedule, tasks), all present after `MessengerDefinitions::register()` alone | tests/Bus/MessengerAutoconfigurationTest | coded |
 | Default stack and service ids equal the installed FrameworkBundle `messenger.php` and default middleware list; `MessageBusFactory` builds the same stack | tests/Bus/MessengerDefinitionsParityTest | coded |
 | Handler private, handler locator is the only reader, missing handler throws on sync and fails in the worker | tests/Bus/HandlerResolutionTest | coded |
+| The two seams: declared transport options reach the factory unchanged with `transport_name`; a decorator of `messenger.transport_factory` sees every creation for transports of several factories in one container, and may change the DSN and options before the chain chooses a factory | tests/Bus/MessengerSeamsContractTest | coded |
 | Routing by `#[AsMessage(transport:)]`, repeated attribute, `MessengerOptions::$routing`, unrouted message is sync | tests/Bus/MessageRoutingTest | coded |
 | Compile fails for an unknown transport, for a routed message that is not a `CommandInterface`, for a non-synchronous transport without a failure transport, and for `scheduler.task` `transports` on a `CommandSerializer` transport | tests/Bus/MessageRoutingPassTest | coded |
 | `DispatchAfterCurrentBusMiddleware` order in the default stack | tests/Bus/DispatchAfterCurrentBusTest | coded |
