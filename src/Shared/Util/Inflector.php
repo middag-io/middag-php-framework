@@ -58,12 +58,4 @@ final class Inflector
     {
         return ucfirst(strtolower($name));
     }
-
-    /**
-     * Route prefix (the lowercase pluralized slug): `Course` → `courses`.
-     */
-    public static function routePrefix(string $name): string
-    {
-        return self::slug($name);
-    }
 }

@@ -50,11 +50,4 @@ final class InflectorTest extends TestCase
         self::assertSame('Course', Inflector::singular('COURSE'));
         self::assertSame('Module', Inflector::singular('module'));
     }
-
-    #[Test]
-    public function routePrefixMatchesSlug(): void
-    {
-        self::assertSame('courses', Inflector::routePrefix('Course'));
-        self::assertSame(Inflector::slug('Enrolment'), Inflector::routePrefix('Enrolment'));
-    }
 }
