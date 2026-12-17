@@ -50,6 +50,16 @@ A failure at any step before the response is built goes to `kernel.exception`
 | 32 | `RouterListener` | Symfony's: matches the route with `RedirectingUrlMatcher`, sets `_route`, `_controller` and the route values on the request attributes; 404, and 405 with `Allow`. A trailing-slash or scheme redirect is matched as a route whose controller answers the 301 |
 | 16 | `LocaleListener::onKernelRequest` | Symfony's: the route's `_locale` reaches `Request::setLocale()` |
 
+**Routes are collected before any of this.** The table `RouterListener` matches
+against is built at warm-up, when the router is built, from the route sources of
+the composition: `RouteLoaderInterface` and the host adapter's loaders. No step
+of the request adds a route, and changing the `RouteCollection` after the router
+is built is not supported. The matcher is rebuilt on every request today, and a
+`2.x` MINOR may compile and cache it instead, as Symfony's full stack does: with
+`kernel.debug` true the router is rebuilt, so a change to a route source is seen
+on the next request. The contract is in
+[Route sources](../API-STABILITY.md#route-sources).
+
 The session listeners are registered by `HttpKernelFactory::registerSession()`
 (the decision record is [FW-021](decisions/FW-021-session-flash-and-csrf.md)).
 The two session listeners sit above the router (32) and the locale listeners, so

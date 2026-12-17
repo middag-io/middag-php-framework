@@ -46,6 +46,8 @@ Differences:
 
 `#[Route]` is Symfony's attribute, read by Symfony's `AttributeClassLoader` through `RouteLoader`, and every argument applies: `methods`, `requirements`, `defaults`, `host`, `schemes`, `condition`, `options`, `utf8`, `priority`, `alias`, a localized path and `env`. Class-level prefixes, generated route names, optional placeholders and invokable controllers follow Symfony's rules. Matching is Symfony's `RedirectableUrlMatcher`: 404, 405 with `Allow`, `HEAD` served by a `GET` route, the trailing-slash and `https` redirects.
 
+**Routes are collected at warm-up**, as in Symfony: the collection is built when the router is built, from `RouteLoaderInterface` and the host adapter's loaders, and the matcher is built from it. Symfony dumps a compiled matcher into the cache; this kernel rebuilds it on every request, and a `2.x` MINOR may dump it too without that being a break. As in Symfony, that means a route added to the live collection after the router is built is not supported, and `kernel.debug` rebuilds the router so a changed route source is seen on the next request. See [Route sources](../API-STABILITY.md#route-sources).
+
 Differences, all three deliberate and all stated in [Route attributes](../API-STABILITY.md#route-attributes):
 
 - **A route with a `condition` fails when the routes load** if `symfony/expression-language` is missing, instead of on the first request that reaches the matcher.
