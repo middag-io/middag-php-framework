@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Contract;
 
 use Middag\Framework\Http\Contract\RequestHandlingInterface;
-use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -22,7 +22,7 @@ use ReflectionMethod;
 /**
  * @internal
  */
-#[CoversClass(RequestHandlingInterface::class)]
+#[CoversNothing]
 final class RequestHandlingRoleTest extends TestCase
 {
     #[Test]
