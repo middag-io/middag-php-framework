@@ -63,7 +63,8 @@ final class IsoDateGrammar
 
         $time = isset($match[4]) && $match[4] !== '';
         $hour = $time ? (int) $match[4] : 0;
-        $minute = $time ? (int) $match[5] : 0;
+        // The pattern captures the minutes with the hours, never alone.
+        $minute = $time ? (int) ($match[5] ?? 0) : 0;
         $second = isset($match[6]) && $match[6] !== '' ? (int) $match[6] : 0;
 
         if ($hour > 23 || $minute > 59 || $second > 59) {

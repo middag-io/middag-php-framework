@@ -102,6 +102,10 @@ final class FieldConstraintsMap
     }
 
     /**
+     * The bounds are clamped to the range Assert\Length accepts (a minimum of
+     * at least 0, a maximum of at least 1): a field declaring a negative
+     * length constrains nothing, and the constraint rejects such a value.
+     *
      * @return list<Constraint>
      */
     public static function length(?int $min, ?int $max): array
@@ -109,11 +113,11 @@ final class FieldConstraintsMap
         $out = [];
 
         if ($min !== null) {
-            $out[] = new Assert\Length(min: $min);
+            $out[] = new Assert\Length(min: max(0, $min));
         }
 
         if ($max !== null) {
-            $out[] = new Assert\Length(max: $max);
+            $out[] = new Assert\Length(max: max(1, $max));
         }
 
         return $out;

@@ -242,7 +242,8 @@ final readonly class RouteLoader implements RouteLoaderInterface
      * are ignored — only a `class` declaration yields an FQCN. Anonymous
      * classes (`new class`) and the `::class` constant are skipped.
      *
-     * @return null|class-string
+     * The name is read from the source, not from the autoloader: the caller
+     * checks that a class answers it before reflecting on it.
      */
     private function fqcnFromFile(string $path): ?string
     {

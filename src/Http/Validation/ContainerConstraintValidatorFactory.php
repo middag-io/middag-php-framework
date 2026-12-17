@@ -33,7 +33,7 @@ use Symfony\Component\Validator\Exception\ValidatorException;
  */
 final class ContainerConstraintValidatorFactory implements ConstraintValidatorFactoryInterface
 {
-    /** @var array<class-string, ConstraintValidatorInterface> */
+    /** @var array<string, ConstraintValidatorInterface> keyed by what the constraint names: a validator class, or the id of a tagged service */
     private array $validators = [];
 
     public function __construct(private readonly ContainerInterface $validatorLocator) {}

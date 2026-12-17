@@ -635,7 +635,9 @@ final class StandaloneApp
             throw new LogicException('Trusted hosts were already set in this process to other values; one process runs one standalone configuration.');
         }
 
-        Request::setTrustedProxies($trustedProxies, [] === $trustedProxies ? -1 : $trustedHeaders);
+        // `& 63` keeps the mask inside the six headers Symfony defines, and
+        // turns the "every header" -1 into the same set of bits.
+        Request::setTrustedProxies($trustedProxies, ([] === $trustedProxies ? -1 : $trustedHeaders) & 63);
         Request::setTrustedHosts($trustedHosts);
     }
 

@@ -47,12 +47,13 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
     public function createTable(array $descriptor): void
     {
+        $tableName = $this->identifier((string) $descriptor['name'], 'table name');
+
         // Idempotent, mirroring the bespoke adapters' CREATE TABLE IF NOT EXISTS.
-        if ($this->tableExists((string) $descriptor['name'])) {
+        if ($this->tableExists($tableName)) {
             return;
         }
 
-        $tableName = (string) $descriptor['name'];
         $editor = Table::editor()->setQuotedName($tableName);
         $sequenceKey = null;
 
@@ -60,7 +61,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
             $editor->addColumn($this->buildColumn($col));
 
             if (!empty($col['sequence'])) {
-                $sequenceKey = (string) $col['name'];
+                $sequenceKey = $this->identifier((string) $col['name'], 'column name');
             }
         }
 
@@ -91,7 +92,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     public function addColumn(string $tableName, array $column): void
     {
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByQuotedName($tableName);
+        $current = $this->introspect($tableName);
 
         $schemaManager->alterTable(new TableDiff($current, addedColumns: [$this->buildColumn($column)]));
     }
@@ -99,7 +100,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     public function dropColumn(string $tableName, string $columnName): void
     {
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByQuotedName($tableName);
+        $current = $this->introspect($tableName);
 
         $column = $this->findColumn($current, $columnName);
 
@@ -113,7 +114,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     public function addIndex(string $tableName, array $index): void
     {
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByQuotedName($tableName);
+        $current = $this->introspect($tableName);
 
         $schemaManager->alterTable(new TableDiff($current, addedIndexes: [$this->buildIndex($tableName, $index)]));
     }
@@ -126,7 +127,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         // addIndex() emit); the other candidates match names stored before
         // names were fitted or qualified (see IndexName::dropCandidates()).
         $schemaManager = $this->connection->createSchemaManager();
-        $current = $schemaManager->introspectTableByQuotedName($tableName);
+        $current = $this->introspect($tableName);
 
         foreach (IndexName::dropCandidates($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES) as $candidate) {
             if ($current->hasIndex($candidate)) {
@@ -156,8 +157,6 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
     public function indexExistsOnColumns(string $tableName, array $columns): bool
     {
-        $schemaManager = $this->connection->createSchemaManager();
-
         if (!$this->tableExists($tableName)) {
             return false;
         }
@@ -167,7 +166,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         $fold = static fn (string $name): string => $caseSensitive ? $name : strtolower($name);
         $wanted = array_map($fold, $columns);
 
-        foreach ($schemaManager->introspectTableByQuotedName($tableName)->getIndexes() as $index) {
+        foreach ($this->introspect($tableName)->getIndexes() as $index) {
             $indexed = array_map(
                 static fn (IndexedColumn $column): string => $fold($column->getColumnName()->getIdentifier()->getValue()),
                 $index->getIndexedColumns(),
@@ -183,10 +182,40 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
     public function columnExists(string $tableName, string $columnName): bool
     {
-        $schemaManager = $this->connection->createSchemaManager();
-
         return $this->tableExists($tableName)
-            && $this->findColumn($schemaManager->introspectTableByQuotedName($tableName), $columnName) instanceof Column;
+            && $this->findColumn($this->introspect($tableName), $columnName) instanceof Column;
+    }
+
+    /**
+     * Introspect $tableName through the schema manager, with its name guarded.
+     *
+     * @throws MiddagPersistenceException when $tableName is empty
+     */
+    private function introspect(string $tableName): Table
+    {
+        return $this->connection->createSchemaManager()->introspectTableByQuotedName(
+            $this->identifier($tableName, 'table name'),
+        );
+    }
+
+    /**
+     * Guard an identifier a DBAL schema editor requires to be non-empty.
+     *
+     * The editors reject an empty name with a TypeError from inside DBAL; a
+     * descriptor (or a caller) that supplies one is malformed, so fail with the
+     * library's own exception and name the identifier that was empty.
+     *
+     * @return non-empty-string
+     *
+     * @throws MiddagPersistenceException when $value is empty
+     */
+    private function identifier(string $value, string $what): string
+    {
+        if ($value === '') {
+            throw new MiddagPersistenceException(sprintf('A %s cannot be empty.', $what));
+        }
+
+        return $value;
     }
 
     /**
@@ -244,7 +273,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     {
         $type = strtolower((string) ($col['type'] ?? 'text'));
         $editor = Column::editor()
-            ->setQuotedName((string) $col['name'])
+            ->setQuotedName($this->identifier((string) $col['name'], 'column name'))
             ->setTypeName($this->mapType($col))
             ->setNotNull(!empty($col['notnull']));
 
@@ -301,8 +330,11 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     {
         $fields = $this->indexFields($index);
         $unique = !empty($index['unique']);
-        $name = $this->qualifiedIndexName($tableName, $index)
-            ?? IndexName::generated($tableName, $fields, $unique, IndexName::POSTGRESQL_MAX_BYTES);
+        $name = $this->identifier(
+            $this->qualifiedIndexName($tableName, $index)
+                ?? IndexName::generated($tableName, $fields, $unique, IndexName::POSTGRESQL_MAX_BYTES),
+            'index name',
+        );
 
         return Index::editor()
             ->setUnquotedName($name)
@@ -319,7 +351,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
      *
      * @param array<string, mixed> $index
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      *
      * @throws MiddagPersistenceException when neither key yields columns
      */
@@ -335,7 +367,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
             ));
         }
 
-        return $fields;
+        return array_map(fn (string $field): string => $this->identifier($field, 'index column name'), $fields);
     }
 
     /**
@@ -350,7 +382,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
      *
      * @param array<string, mixed> $descriptor
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     private function primaryKeyColumns(array $descriptor): array
     {
@@ -365,7 +397,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
             $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
 
             if ($fields !== []) {
-                return $fields;
+                return array_map(fn (string $field): string => $this->identifier($field, 'primary key column name'), $fields);
             }
         }
 

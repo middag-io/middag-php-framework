@@ -251,7 +251,8 @@ final readonly class ValidationErrorBag
 
         foreach ($matches as $match) {
             $isIndex = !isset($match[2]);
-            $segment = $isIndex ? $match[1] : $match[2];
+            // $isIndex says the bracket alternative matched, which sets $match[1].
+            $segment = $isIndex ? ($match[1] ?? '') : $match[2];
 
             if ($segment === '') {
                 continue;
@@ -290,14 +291,18 @@ final readonly class ValidationErrorBag
             return null;
         }
 
-        return $type->getName();
+        $name = $type->getName();
+
+        // A non-builtin name that no class or interface answers (`self` on a
+        // property of a class read through a parent, for one) is "not a class".
+        return class_exists($name) || interface_exists($name) ? $name : null;
     }
 
     /**
      * Strip Symfony's `{{ … }}` / `%…%` placeholder delimiters from parameter
      * keys so the wire carries clean names (`{type:'numeric'}`).
      *
-     * @param array<string, mixed> $params
+     * @param array<array-key, mixed> $params
      *
      * @return array<string, mixed>
      */

@@ -335,6 +335,9 @@ final class ModelQuery
         $models = $this->hydrate($this->scoped()->get());
 
         if ($models !== [] && $this->eagerLoad !== []) {
+            // eagerLoadRelations() sets the relations on the models it was
+            // given and hands the same ones back, so the model type holds.
+            /** @var array<int, TModel> $models */
             $models = $this->eagerLoadRelations($models);
         }
 
@@ -592,10 +595,12 @@ final class ModelQuery
         $models = $this->hydrate($rows);
 
         if ($models !== [] && $this->eagerLoad !== []) {
+            // Same models, with their relations set: see get().
+            /** @var array<int, TModel> $models */
             $models = $this->eagerLoadRelations($models);
         }
 
-        return $models;
+        return array_values($models);
     }
 
     /**

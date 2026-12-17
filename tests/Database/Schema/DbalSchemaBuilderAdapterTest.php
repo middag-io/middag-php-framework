@@ -322,6 +322,33 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         ]);
     }
 
+    public function testCreateTableThrowsWhenTheTableNameIsEmpty(): void
+    {
+        $this->expectException(MiddagPersistenceException::class);
+        $this->expectExceptionMessage('A table name cannot be empty.');
+        $this->adapter->createTable([
+            'name' => '',
+            'columns' => [['name' => 'id', 'type' => 'bigint', 'sequence' => true]],
+        ]);
+    }
+
+    public function testCreateTableThrowsWhenAColumnNameIsEmpty(): void
+    {
+        $this->expectException(MiddagPersistenceException::class);
+        $this->expectExceptionMessage('A column name cannot be empty.');
+        $this->adapter->createTable([
+            'name' => 'middag_nameless',
+            'columns' => [['name' => '', 'type' => 'text']],
+        ]);
+    }
+
+    public function testAddColumnThrowsWhenTheTableNameIsEmpty(): void
+    {
+        $this->expectException(MiddagPersistenceException::class);
+        $this->expectExceptionMessage('A table name cannot be empty.');
+        $this->adapter->addColumn('', ['name' => 'title', 'type' => 'text']);
+    }
+
     public function testCreateTableMapsEveryColumnTypeIncludingDecimalPrecision(): void
     {
         $this->adapter->createTable([
