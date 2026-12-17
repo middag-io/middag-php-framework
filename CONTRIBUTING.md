@@ -84,6 +84,13 @@ composer fix:all  # style → rector → style (re-settles formatting after Rect
   `coverage-floor` of [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
   It is a ratchet: raise it when the real figure rises, never lower it to
   make a red run green.
+- The floor is **aggregate line coverage**: how much of `src/` runs under the
+  whole suite. `covers` attributes are **not** used to narrow it, because they
+  throw away every line a test runs outside its declared target, and the
+  `php_unit_test_class_requires_covers` rule of PHP-CS-Fixer is off for that
+  reason. Write `#[CoversNothing]` by hand only where it is true — a test that
+  reflects over an interface, say — and say why in a comment. The instrument
+  for "is this really tested" is mutation testing, not a covers list.
 
 ## Commit messages and branch
 
