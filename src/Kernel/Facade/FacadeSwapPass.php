@@ -141,7 +141,9 @@ final readonly class FacadeSwapPass implements CompilerPassInterface
             // per accessor, so two accessors of one service are both kept.
             $tags = array_values(array_filter(
                 $definition->getTag(self::TAG),
-                static fn (array $attributes): bool => isset($attributes['accessor']) && $attributes['accessor'] !== $id,
+                // A tag this pass wrote is an array of attributes; anything else
+                // is not one of ours and is dropped with the rest.
+                static fn (mixed $attributes): bool => is_array($attributes) && isset($attributes['accessor']) && $attributes['accessor'] !== $id,
             ));
             $definition->clearTag(self::TAG);
 

@@ -412,7 +412,10 @@ abstract class Model implements JsonSerializable
     {
         foreach (self::EVENT_CLASSES as $name => $eventClass) {
             if (method_exists($observer, $name)) {
-                static::registerModelEvent($eventClass, [$observer, $name]);
+                /** @var callable $callback the observer method method_exists() just found */
+                $callback = [$observer, $name];
+
+                static::registerModelEvent($eventClass, $callback);
             }
         }
     }
@@ -1239,6 +1242,8 @@ abstract class Model implements JsonSerializable
      * runs the callable only for this exact class, and translates a `false`
      * return of an `-ing` event into cancel(): `false` is never mapped onto
      * PSR-14 directly. Needs a dispatcher that can add listeners.
+     *
+     * @param class-string $eventClass
      */
     protected static function registerModelEvent(string $eventClass, callable $callback): void
     {

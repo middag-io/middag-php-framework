@@ -125,6 +125,9 @@ final class RecurringCommandPass implements CompilerPassInterface
         $messages = [];
 
         foreach ($container->findTaggedResourceIds(self::TAG) as $id => $tags) {
+            // A tagged resource is a class the discovery registered, so the
+            // definition's class (or, without one, the id) names it.
+            /** @var class-string $class */
             $class = $container->getDefinition($id)->getClass() ?? $id;
 
             foreach ($tags as $attributes) {

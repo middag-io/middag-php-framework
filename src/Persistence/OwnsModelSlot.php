@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Persistence;
 
+use Middag\Framework\Persistence\Contract\CastsAttributes;
 use Middag\Framework\Persistence\Contract\ConnectionResolverInterface;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -51,7 +52,7 @@ trait OwnsModelSlot
      * stateless and reused across every model, so each class is built at most
      * once per slot.
      *
-     * @var array<class-string, object>
+     * @var array<class-string<CastsAttributes>, CastsAttributes>
      */
     protected static array $castInstances = [];
 

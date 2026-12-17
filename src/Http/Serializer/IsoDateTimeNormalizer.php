@@ -118,7 +118,9 @@ final readonly class IsoDateTimeNormalizer implements DenormalizerInterface, Nor
      */
     public function normalize(mixed $data, ?string $format = null, array $context = []): string
     {
-        return $this->inner->normalize($data, $format, $context);
+        // The decorated normalizer handles date-times only, so it answers with
+        // the formatted string; the cast states that against its wider type.
+        return (string) $this->inner->normalize($data, $format, $context);
     }
 
     /**

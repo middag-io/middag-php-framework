@@ -141,15 +141,18 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             $options['headers'] = array_merge([], ...array_values($options['normalized_headers']));
         }
 
-        $redirectHeaders = parse_url($url['authority']);
+        // prepareRequest() has already resolved the authority, so it carries a
+        // host; the defaults only state that to the analyser.
+        $redirectHeaders = parse_url($url['authority']) ?: [];
+        $parsedHost = $redirectHeaders['host'] ?? '';
         $redirectHeaders['scheme'] = $url['scheme'];
-        $host = self::normalizeHost($redirectHeaders['host'], implode('', $url));
+        $host = self::normalizeHost($parsedHost, implode('', $url));
+        $redirectHeaders['host'] = $host;
 
-        if ($host !== $redirectHeaders['host']) {
+        if ($host !== $parsedHost) {
             // The transport gets the host the guard checked, not its percent-encoded form.
             $at = strrpos($url['authority'], '@');
-            $url['authority'] = false === $at ? '//' . $host . substr($url['authority'], 2 + \strlen($redirectHeaders['host'])) : substr($url['authority'], 0, $at + 1) . $host . substr($url['authority'], $at + 1 + \strlen($redirectHeaders['host']));
-            $redirectHeaders['host'] = $host;
+            $url['authority'] = false === $at ? '//' . $host . substr($url['authority'], 2 + \strlen($parsedHost)) : substr($url['authority'], 0, $at + 1) . $host . substr($url['authority'], $at + 1 + \strlen($parsedHost));
         }
 
         $url = implode('', $url);

@@ -26,7 +26,8 @@ final class WholeValuePatternValidator extends RegexValidator
         if ($constraint instanceof Regex && is_string($value) && $value !== '' && !mb_check_encoding($value, 'UTF-8')) {
             $this->context->buildViolation($constraint->message)
                 ->setParameter('{{ value }}', '"' . mb_scrub($value) . '"')
-                ->setParameter('{{ pattern }}', $constraint->pattern)
+                // A Regex built without a pattern never reaches a validator.
+                ->setParameter('{{ pattern }}', $constraint->pattern ?? '')
                 ->setCode(Regex::REGEX_FAILED_ERROR)
                 ->addViolation();
 

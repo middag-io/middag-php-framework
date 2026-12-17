@@ -436,8 +436,11 @@ final class EcmaScriptPattern
             }
 
             // Under "u"/"v" a back reference must name an existing group.
-            preg_match('/\G[0-9]*/', $pattern, $m, 0, $i + 1);
-            $number = (int) ($char . $m[0]);
+            // `[0-9]*` matches the empty string, so $m[0] is always set once
+            // preg_match() reports a match; the default keeps a failed match
+            // (an invalid offset) out of the concatenation.
+            $digits = preg_match('/\G[0-9]*/', $pattern, $m, 0, $i + 1) === 1 ? $m[0] : '';
+            $number = (int) ($char . $digits);
 
             if ($inClass) {
                 throw new PatternRefusal(sprintf('the back reference "\%d" inside a character class', $number));
@@ -451,7 +454,7 @@ final class EcmaScriptPattern
                 throw new PatternRefusal(sprintf('the back reference "\%d" to a group inside a repeated group', $number));
             }
 
-            $i += strlen($m[0]);
+            $i += strlen($digits);
 
             // Unset group: matches empty, as in ECMAScript.
             return '(?(' . $number . ')\g{' . $number . '})';
@@ -490,8 +493,16 @@ final class EcmaScriptPattern
     {
         $count = 0;
         $names = [];
+
+        /** @var list<int> $repeated */
         $repeated = [];
-        // One entry per open group: its own number (0 when it does not capture) and the numbers of the groups inside it.
+
+        /**
+         * One entry per open group: its own number (0 when it does not
+         * capture) and the numbers of the groups inside it.
+         *
+         * @var list<array{int, list<int>}> $open
+         */
         $open = [];
         $length = strlen($pattern);
         $inClass = false;
@@ -529,7 +540,8 @@ final class EcmaScriptPattern
                 }
 
                 if ($open !== []) {
-                    array_push($open[array_key_last($open)][1], ...$inside);
+                    $last = array_key_last($open);
+                    $open[$last] = [$open[$last][0], [...$open[$last][1], ...$inside]];
                 }
             }
         }

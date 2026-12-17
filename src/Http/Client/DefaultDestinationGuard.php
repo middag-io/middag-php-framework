@@ -154,7 +154,10 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
 
         foreach (self::BLOCKED as $cidr) {
             [$net, $bits] = explode('/', $cidr);
-            $netPacked = inet_pton($net);
+            // Every BLOCKED entry is a literal, valid CIDR, so inet_pton()
+            // cannot fail here; the cast states that, and an empty string
+            // could never match the packed length anyway.
+            $netPacked = (string) inet_pton($net);
 
             if (\strlen($netPacked) === \strlen($packed) && self::matches($packed, $netPacked, (int) $bits)) {
                 return false;

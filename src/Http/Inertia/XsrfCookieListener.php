@@ -47,6 +47,9 @@ final readonly class XsrfCookieListener
 {
     public const string COOKIE = 'XSRF-TOKEN';
 
+    /**
+     * @param null|''|'lax'|'none'|'strict' $sameSite the values Cookie accepts; it rejects any other
+     */
     public function __construct(
         private string $path = '/',
         private ?string $sameSite = Cookie::SAMESITE_LAX,

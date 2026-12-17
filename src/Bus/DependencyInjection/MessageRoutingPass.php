@@ -52,8 +52,12 @@ final class MessageRoutingPass implements CompilerPassInterface
     public function process(ContainerBuilder $container): void
     {
         $receivers = $this->receivers($container);
+
+        // MessengerConfigurator writes the parameter as a map of transport
+        // name => definition; the cast only restates that shape.
+        /** @var array<string, mixed> $transportParameter */
         $transportParameter = $container->hasParameter(MessengerConfigurator::TRANSPORTS_PARAMETER)
-            ? $container->getParameter(MessengerConfigurator::TRANSPORTS_PARAMETER)
+            ? (array) $container->getParameter(MessengerConfigurator::TRANSPORTS_PARAMETER)
             : [];
         $globalFailure = $container->hasParameter(MessengerConfigurator::FAILURE_PARAMETER)
             ? $container->getParameter(MessengerConfigurator::FAILURE_PARAMETER)

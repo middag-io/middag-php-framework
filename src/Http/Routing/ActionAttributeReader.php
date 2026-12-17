@@ -60,7 +60,7 @@ final readonly class ActionAttributeReader
     {
         $this->path->refuseInterfaceAttribute($controller, $method, Middleware::class);
 
-        $class = new ReflectionClass($controller);
+        $class = ControllerReflection::of($controller);
 
         // Root first: the lineage is nearest first, so it is walked in reverse.
         $declarations = [

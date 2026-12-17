@@ -14,9 +14,9 @@ namespace Middag\Framework\Http\EventListener;
 
 use Closure;
 use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Routing\ControllerReflection;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Psr\Container\ContainerInterface;
-use ReflectionClass;
 use ReflectionMethod;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
@@ -260,7 +260,7 @@ final readonly class CorsListener
             : [];
 
         if ($attributes === []) {
-            $attributes = (new ReflectionClass($controller))->getAttributes(Cors::class);
+            $attributes = ControllerReflection::of($controller)->getAttributes(Cors::class);
         }
 
         return $attributes === [] ? null : $attributes[0]->newInstance();

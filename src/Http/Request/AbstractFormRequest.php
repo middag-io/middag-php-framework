@@ -126,8 +126,15 @@ abstract class AbstractFormRequest implements FormRequestInterface
 
         $tracker = new BranchTracker();
 
+        // Assert\Collection reads each field's constraints as a list; a rule
+        // set written with explicit keys is the same set, re-indexed.
+        $fields = array_map(
+            static fn (array|Constraint $rule): array|Constraint => is_array($rule) ? array_values($rule) : $rule,
+            $rules,
+        );
+
         $violations = $this->validator()->validate($data, $tracker->instrument(new Assert\Collection(
-            fields: $rules,
+            fields: $fields,
             allowExtraFields: true,
             allowMissingFields: false,
         )));

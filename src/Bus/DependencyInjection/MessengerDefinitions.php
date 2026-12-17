@@ -28,6 +28,7 @@ use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -133,7 +134,11 @@ final class MessengerDefinitions
         return null;
     }
 
-    /** The `ResettableServicePass` of the installed line (8.1: dependency-injection; 7.4: http-kernel), or null when the line has none. */
+    /**
+     * The `ResettableServicePass` of the installed line (8.1: dependency-injection; 7.4: http-kernel), or null when the line has none.
+     *
+     * @return null|class-string<CompilerPassInterface>
+     */
     public static function resettableServicePassClass(): ?string
     {
         foreach ([

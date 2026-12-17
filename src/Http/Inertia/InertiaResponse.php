@@ -81,18 +81,26 @@ final class InertiaResponse
     private array $matchPropsOn = [];
 
     /**
+     * The dispatched request. Resolved once in the constructor, which rejects
+     * the absent case, so every read below is on a Request and not on null.
+     */
+    private readonly Request $request;
+
+    /**
      * @param array<string, mixed> $props the page's local props (closures resolved at render)
      */
     public function __construct(
         private readonly string $component,
         private readonly array $props = [],
-        private ?Request $request = null
+        ?Request $request = null
     ) {
-        $this->request ??= InertiaFactory::currentRequest();
+        $request ??= InertiaFactory::currentRequest();
 
-        if (!$this->request instanceof Request) {
+        if (!$request instanceof Request) {
             throw new LogicException('An Inertia response needs the dispatched request: render it while the kernel handles a request, or pass the request explicitly.');
         }
+
+        $this->request = $request;
     }
 
     /**

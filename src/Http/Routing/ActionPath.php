@@ -108,7 +108,7 @@ final class ActionPath
      */
     public function refuseInterfaceAttribute(object|string $controller, string $method, string $attribute): void
     {
-        foreach ((new ReflectionClass($controller))->getInterfaces() as $interface) {
+        foreach (ControllerReflection::of($controller)->getInterfaces() as $interface) {
             $onMethod = $interface->hasMethod($method) && $interface->getMethod($method)->getAttributes($attribute) !== [];
 
             if ($interface->getAttributes($attribute) !== [] || $onMethod) {

@@ -20,6 +20,7 @@ use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
 use Middag\Framework\Http\Routing\ActionPath;
+use Middag\Framework\Http\Routing\ControllerReflection;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Psr\Log\LoggerInterface;
@@ -140,7 +141,7 @@ final readonly class AccessRequirementReader
     {
         $this->path->refuseInterfaceAttribute($controller, $method, Auth::class);
 
-        $class = new ReflectionClass($controller);
+        $class = ControllerReflection::of($controller);
         $methods = $this->path->methodPrototypes($class, $method);
         $methodProtects = false;
 
@@ -293,7 +294,7 @@ final readonly class AccessRequirementReader
     {
         $this->path->refuseInterfaceAttribute($controller, $method, Csrf::class);
 
-        $class = new ReflectionClass($controller);
+        $class = ControllerReflection::of($controller);
         $methods = $this->path->methodPrototypes($class, $method);
         $id = null;
         $exempt = false;

@@ -198,10 +198,15 @@ final class ViolationPrivacy
     /**
      * The params without the private placeholders.
      *
-     * @param array<int|string, mixed> $params
-     * @param array<string, string>    $masks
+     * A filter: it drops entries and keeps the keys of those it returns, so a
+     * caller that passes a string-keyed map gets one back.
      *
-     * @return array<int|string, mixed>
+     * @template TKey of array-key
+     *
+     * @param array<TKey, mixed>    $params
+     * @param array<string, string> $masks
+     *
+     * @return array<TKey, mixed>
      */
     public static function withoutPrivate(array $params, array $masks): array
     {

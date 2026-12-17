@@ -180,13 +180,18 @@ final readonly class ValidationFailedListener implements EventSubscriberInterfac
         $order = array_flip(array_map(static fn (ReflectionProperty $property): string => $property->getName(), (new ReflectionClass($class))->getProperties()));
 
         // A stable sort: violations of the same property keep their order.
-        $indexed = array_map(null, array_keys($violations), $violations);
+        $indexed = [];
+
+        foreach ($violations as $position => $violation) {
+            $indexed[] = [$position, $violation];
+        }
+
         usort($indexed, static function (array $a, array $b) use ($order): int {
             $rank = static fn (ConstraintViolationInterface $violation): int => $order[strtok($violation->getPropertyPath(), '.[')] ?? PHP_INT_MAX;
 
             return [$rank($a[1]), $a[0]] <=> [$rank($b[1]), $b[0]];
         });
 
-        return array_column($indexed, 1);
+        return array_map(static fn (array $pair): ConstraintViolationInterface => $pair[1], $indexed);
     }
 }

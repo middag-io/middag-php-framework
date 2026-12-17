@@ -120,7 +120,7 @@ vocabulary live downstream:
 
 ## How to work here
 
-- **Gates (everything green before any delivery):** `composer check` (PHPStan L6 + PHP-CS-Fixer +
+- **Gates (everything green before any delivery):** `composer check` (PHPStan L8 + PHP-CS-Fixer +
   Rector, dry-run) **&&** `composer test` (PHPUnit). Auto-fix: `composer fix` (style+rector) or
   `composer fix:all` (style→rector→style; settles formatting after Rector).
 - **Style:** `declare(strict_types=1)` in every file; PSR-12 + camelCase; cover new behaviour with a
