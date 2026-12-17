@@ -329,7 +329,7 @@ Adopting the framework, building a custom adapter, or migrating a legacy plugin 
 
 ```bash
 composer test    # PHPUnit
-composer check   # PHPStan (level 6) + PHP-CS-Fixer + Rector, all dry-run
+composer check   # PHPStan (level 8) + PHP-CS-Fixer + Rector, all dry-run
 composer check:stan:ceiling   # PHPStan against PHP 8.6, the newest supported version
 composer fix     # auto-fix style and Rector (composer fix:all re-settles formatting afterwards)
 composer lint         # parse every file on the local PHP (php -l), no Docker

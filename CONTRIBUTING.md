@@ -65,15 +65,25 @@ An interface always ends in `*Interface` and never sits at the concern root.
 Everything green before you push:
 
 ```bash
-composer check    # PHPStan (level 6) + PHP-CS-Fixer + Rector, all dry-run
+composer check    # PHPStan (level 8) + PHP-CS-Fixer + Rector, all dry-run
 composer test     # PHPUnit
 composer fix      # auto-fix: PHP-CS-Fixer + Rector
 composer fix:all  # style → rector → style (re-settles formatting after Rector)
 ```
 
-- PHPStan runs at **level 6** with zero new errors. Use `@phpstan-ignore-line`
-  only with a comment that justifies it.
+- PHPStan runs at **level 8** with zero new errors, on the floor
+  (`.phpstan.neon`, PHP 8.3) and on the ceiling (`.phpstan-ceiling.neon`,
+  PHP 8.6, run by `composer check:stan:ceiling` on the `check (PHP 8.6,
+  ceiling)` job). The baseline (`phpstan-baseline.neon`) is **empty**: an
+  error is fixed, not baselined. An entry that cannot be fixed carries a
+  comment saying why, grouped with the others of its kind. Use
+  `@phpstan-ignore-line` only with a comment that justifies it. Level `max`
+  stays the target after 2.0.0.
 - PHP-CS-Fixer and Rector must be clean (the dry-run shows no diff).
+- CI measures line coverage once, on the floor, against the
+  `coverage-floor` of [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+  It is a ratchet: raise it when the real figure rises, never lower it to
+  make a red run green.
 
 ## Commit messages and branch
 
