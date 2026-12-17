@@ -2011,6 +2011,40 @@ adapter reports its raw host signal (a Moodle config value, the WordPress
 environment type) through the `Environment` hook, and the framework
 normalizes it; the adapter never maps it.
 
+## Route sources
+
+**Routes are born at warm-up.** Every route comes from a route source that is
+evaluated while the router is built: `Http\Contract\RouteLoaderInterface`
+(`@api`) and the loaders of the host adapter. Changing the `RouteCollection`
+after the router is built is **not supported**.
+
+- **A route source is the supported way to add a route.** A host adapter, an
+  extension package of a third party or a host hook file registers a loader,
+  and the loader is asked for its routes while the router is being built. How
+  it finds them is its own business: a `#[Route]` attribute, a table of its
+  own, a file the host reads. **The contract is the moment, not the
+  mechanism.**
+- **The matcher may be compiled and cached in a `2.x` MINOR.** Dumping the
+  matcher once at warm-up, next to the container `Kernel\ContainerFactory`
+  already dumps, breaks no `@api` signature and does not break this contract:
+  it is the reason the contract is written down. With `kernel.debug` true the
+  router is rebuilt, so a change to a route source is seen on the next
+  request, as in Symfony.
+- **Mutating the live `RouteCollection` after the router is built is
+  unsupported, and nothing stops it.** `HttpKernelFactory` rebuilds the
+  matcher on every request today, so a route written into the collection after
+  the container is compiled still matches. That it works is a property of the
+  current build, not a promise, and it is exactly what a cached matcher would
+  end silently. Code that relies on it is relying on an accident; move it to a
+  route source.
+
+Implementing the cache is **not** part of `2.0.0` and is out of this library's
+scope for now; a product may implement its own on top of this contract.
+`tests/Http/KernelRouteSourceContractTest.php` holds the contract to its word:
+the kernel answers the routing regression cases identically with the matcher it
+rebuilds today and with one compiled by Symfony's `CompiledUrlMatcherDumper`
+from the same warm-up collection, redirects and `Allow` lists included.
+
 ## Route arguments
 
 A route parameter reaches an argument of the same name, for a controller
