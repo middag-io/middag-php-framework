@@ -31,6 +31,15 @@ use Throwable;
  * more and spreads to no other module; and a failure the policy does not
  * isolate propagates, by returning false or by throwing.
  *
+ * A policy that propagates by throwing keeps **the failure it was given**, as
+ * {@see LoaderFailurePolicyInterface::isolateOrThrow()} says ("when the
+ * policy decides to rethrow"). The kit accepts two shapes: the same throwable
+ * rethrown as is, or another throwable that carries it as its cause, directly
+ * or further down the `getPrevious()` chain — a policy may well add the module
+ * and the artifact to the message, and that is worth more than a bare rethrow.
+ * What the kit refuses is a throwable that drops the original: the cause of a
+ * broken boot is then gone for whoever has to debug it.
+ *
  * @api
  */
 abstract class LoaderFailurePolicyConformanceTestCase extends TestCase
@@ -95,8 +104,16 @@ abstract class LoaderFailurePolicyConformanceTestCase extends TestCase
 
         try {
             $isolated = $policy->isolateOrThrow('services', $class, $failure);
-        } catch (Throwable) {
-            $isolated = false;
+        } catch (Throwable $throwable) {
+            // Propagating by throwing is the other half of the contract, and
+            // the failure that went in has to still be reachable from what
+            // comes out: the same object, or its cause.
+            $this->assertTrue(
+                $this->carriesTheFailure($throwable, $failure),
+                'the policy threw a throwable that neither is the failure it was given nor carries it as a cause, so the cause of the failure is lost',
+            );
+
+            return;
         }
 
         $this->assertFalse($isolated, 'a failure the policy does not isolate was reported as isolated');
@@ -128,4 +145,30 @@ abstract class LoaderFailurePolicyConformanceTestCase extends TestCase
      * or null when the host isolates every failure.
      */
     abstract protected function classOfAPropagatedFailure(): ?string;
+
+    /**
+     * Whether `$thrown` is `$failure` itself or carries it down its
+     * `getPrevious()` chain. A chain is walked with a seen-set, so a cycle
+     * ends the walk instead of hanging the suite.
+     */
+    private function carriesTheFailure(Throwable $thrown, Throwable $failure): bool
+    {
+        $seen = [];
+
+        for ($current = $thrown; $current instanceof Throwable; $current = $current->getPrevious()) {
+            if ($current === $failure) {
+                return true;
+            }
+
+            $id = spl_object_id($current);
+
+            if (isset($seen[$id])) {
+                break;
+            }
+
+            $seen[$id] = true;
+        }
+
+        return false;
+    }
 }
