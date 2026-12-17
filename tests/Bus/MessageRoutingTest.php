@@ -21,7 +21,6 @@ use Middag\Framework\Tests\Bus\Fixture\Handlers\InvokeHandler;
 use Middag\Framework\Tests\Bus\Fixture\MultiRoutedCommand;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -35,7 +34,6 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
  *
  * @internal
  */
-#[CoversNothing]
 final class MessageRoutingTest extends TestCase
 {
     protected function setUp(): void

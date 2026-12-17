@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Resolver;
 
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -31,7 +30,6 @@ use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
  *
  * @internal
  */
-#[CoversNothing]
 final class ArgumentResolverChainTest extends TestCase
 {
     #[Test]

@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Tests\Http\Support\ContainerKernel;
 use Nyholm\Psr7\ServerRequest;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -34,7 +33,6 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversNothing]
 final class DomainVendorAttributesTest extends TestCase
 {
     #[Test]

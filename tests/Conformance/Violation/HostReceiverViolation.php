@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 use Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase;
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayHostQueue;
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
@@ -24,7 +23,6 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class HostReceiverViolation extends HostReceiverConformanceTestCase implements ViolatesTheKit
 {
     private ?ArrayHostQueue $queue = null;

@@ -66,5 +66,13 @@ return (new Config())
 
         'comment_to_phpdoc' => ['ignored_tags' => ['var']],
         'no_superfluous_phpdoc_tags' => false,
+
+        // The coverage gate of this library is aggregate line coverage: how
+        // much of `src/` runs under the suite. This rule injects a covers
+        // marker into every test class without one, which `php_unit_attributes`
+        // renders as `#[CoversNothing]`, and PHPUnit then throws that test's
+        // coverage away: the code runs, the lines are not credited. A test
+        // that really covers nothing says so itself, by hand.
+        'php_unit_test_class_requires_covers' => false,
     ])
     ->setFinder($finder);

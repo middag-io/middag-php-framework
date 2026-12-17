@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Architecture;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -23,7 +22,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class CsrfDependencyConstraintTest extends TestCase
 {
     private const string CONSTRAINT = '^7.4 || ^8.1';

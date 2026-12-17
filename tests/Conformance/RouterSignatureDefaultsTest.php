@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Http\Routing\Conformance\RouterSignatureConformanceTestCase;
 use Middag\Framework\Tests\Conformance\Fixture\FixtureRouter;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
@@ -23,7 +22,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class RouterSignatureDefaultsTest extends RouterSignatureConformanceTestCase
 {
     protected function createRouter(): UrlGeneratorInterface

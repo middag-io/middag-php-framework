@@ -22,7 +22,6 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -40,7 +39,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class DateFormatMappingTest extends TestCase
 {
     #[Test]

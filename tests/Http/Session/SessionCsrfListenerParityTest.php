@@ -27,7 +27,6 @@ use Middag\Framework\Http\Session\RequestSessionListener;
 use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\KernelPasses;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -62,7 +61,6 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class SessionCsrfListenerParityTest extends TestCase
 {
     private const string ORIGIN = 'https://app.example.test';

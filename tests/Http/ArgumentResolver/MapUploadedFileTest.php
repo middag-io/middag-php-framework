@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Http\ArgumentResolver;
 
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -29,7 +28,6 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  *
  * @internal
  */
-#[CoversNothing]
 final class MapUploadedFileTest extends TestCase
 {
     #[Test]

@@ -16,7 +16,6 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
 use Nyholm\Psr7\Stream;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Response;
@@ -29,7 +28,6 @@ use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
  *
  * @internal
  */
-#[CoversNothing]
 final class RequestPayloadMappingTest extends TestCase
 {
     #[Test]

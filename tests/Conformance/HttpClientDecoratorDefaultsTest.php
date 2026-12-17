@@ -16,7 +16,6 @@ use Closure;
 use Middag\Framework\Http\Client\Conformance\HttpClientDecoratorConformanceTestCase;
 use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\GuardedHttpClient;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -29,7 +28,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class HttpClientDecoratorDefaultsTest extends HttpClientDecoratorConformanceTestCase
 {
     protected function createDecoratedClient(HttpClientInterface $inner, Closure $resolve): HttpClientInterface

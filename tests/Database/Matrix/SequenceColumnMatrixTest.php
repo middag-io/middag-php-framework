@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Database\Matrix;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\IndexName;
 use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -28,7 +27,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class SequenceColumnMatrixTest extends TestCase
 {
     private const string TABLE = 'middag_matrix_sequence';

@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Kernel\Conformance\LoaderFailurePolicyConformanceTestCase;
 use Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Throwable;
 
 /**
@@ -22,7 +21,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversNothing]
 final class LoaderFailurePolicyViolation extends LoaderFailurePolicyConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

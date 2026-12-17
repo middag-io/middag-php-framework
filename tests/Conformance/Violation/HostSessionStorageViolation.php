@@ -15,14 +15,12 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 use Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestCase;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host whose store never receives what the session writes.
  *
  * @internal
  */
-#[CoversNothing]
 final class HostSessionStorageViolation extends HostSessionStorageConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

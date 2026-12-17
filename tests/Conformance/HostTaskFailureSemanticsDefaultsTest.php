@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The task kit run against the reference host task of the framework
@@ -22,7 +21,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class HostTaskFailureSemanticsDefaultsTest extends HostTaskFailureSemanticsConformanceTestCase
 {
     use ReferenceHostTaskPorts;

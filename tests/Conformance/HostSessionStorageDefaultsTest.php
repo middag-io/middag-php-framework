@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestCase;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\HttpFoundation\Session\Attribute\AttributeBagInterface;
 use Symfony\Component\HttpFoundation\Session\SessionBagProxy;
 
@@ -27,7 +26,6 @@ use Symfony\Component\HttpFoundation\Session\SessionBagProxy;
  *
  * @internal
  */
-#[CoversNothing]
 final class HostSessionStorageDefaultsTest extends HostSessionStorageConformanceTestCase
 {
     protected function createStorage(): HostSessionStorage

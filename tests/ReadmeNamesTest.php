@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -31,7 +30,6 @@ use function trait_exists;
  *
  * @internal
  */
-#[CoversNothing]
 final class ReadmeNamesTest extends TestCase
 {
     #[Test]

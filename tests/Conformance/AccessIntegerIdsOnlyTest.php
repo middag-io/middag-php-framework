@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The access conformance kit run against a host that declares integer user ids
@@ -22,7 +21,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class AccessIntegerIdsOnlyTest extends AccessConformanceTestCase
 {
     use StandaloneAccessPorts {

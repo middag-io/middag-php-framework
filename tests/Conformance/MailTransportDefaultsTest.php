@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase;
 use Middag\Framework\Mail\Transport\AbstractHostTransport;
 use Middag\Framework\Tests\Mail\Support\RecordingHostTransport;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
 /**
@@ -23,7 +22,6 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class MailTransportDefaultsTest extends MailTransportConformanceTestCase
 {
     private ?RecordingHostTransport $transport = null;

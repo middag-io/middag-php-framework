@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Closure;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Filesystem\Filesystem;
@@ -29,7 +28,6 @@ use function uniqid;
  *
  * @internal
  */
-#[CoversNothing]
 final class CacheAdapterDefaultsTest extends CacheAdapterConformanceTestCase
 {
     private ?string $directory = null;

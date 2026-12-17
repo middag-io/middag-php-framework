@@ -20,7 +20,6 @@ use Middag\Framework\Tests\Bus\Fixture\Handlers\InvokeHandler;
 use Middag\Framework\Tests\Bus\Fixture\OtherMessage;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
@@ -41,7 +40,6 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
  *
  * @internal
  */
-#[CoversNothing]
 final class HandlerResolutionTest extends TestCase
 {
     protected function setUp(): void

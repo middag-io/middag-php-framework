@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Security;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -24,7 +23,6 @@ use RecursiveIteratorIterator;
  *
  * @internal
  */
-#[CoversNothing]
 final class NoSymfonyFirewallTest extends TestCase
 {
     #[Test]

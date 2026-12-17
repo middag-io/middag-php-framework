@@ -18,7 +18,6 @@ use Middag\Framework\Tests\Conformance\Fixture\DiscoveryServiceLoader;
 use Middag\Framework\Tests\Conformance\Fixture\ServiceLoaderProject\Catalog\Clock;
 use Middag\Framework\Tests\Conformance\Fixture\ServiceLoaderProject\Catalog\Greeter;
 use Middag\Framework\Tests\Conformance\Fixture\ServiceLoaderProject\Outside\Untouched;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -29,7 +28,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversClass(ServiceLoaderConformanceTestCase::class)]
 final class ServiceLoaderDefaultsTest extends ServiceLoaderConformanceTestCase
 {
     protected function createLoader(ContainerBuilder $container): ServiceLoaderInterface

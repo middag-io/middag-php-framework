@@ -24,7 +24,6 @@ use Middag\Framework\Database\StandardSqlDialect;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -35,7 +34,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class QueryBuilderMatrixTest extends TestCase
 {
     private const string TABLE = 'middag_matrix_people';

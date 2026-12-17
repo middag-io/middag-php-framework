@@ -17,7 +17,6 @@ use Middag\Framework\Kernel\Contract\ServiceLoaderInterface;
 use Middag\Framework\Tests\Conformance\Fixture\ServiceLoaderProject\Catalog\Clock;
 use Middag\Framework\Tests\Conformance\Fixture\ServiceLoaderProject\Catalog\Greeter;
 use Middag\Framework\Tests\Conformance\Fixture\ServiceLoaderProject\Outside\Untouched;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 
@@ -28,7 +27,6 @@ use Symfony\Component\DependencyInjection\Definition;
  *
  * @internal
  */
-#[CoversNothing]
 final class ServiceLoaderViolation extends ServiceLoaderConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Architecture;
 
 use FilesystemIterator;
 use Middag\Framework\Database\PdoConnectionAdapter;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -33,7 +32,6 @@ use const T_STRING;
  *
  * @internal
  */
-#[CoversNothing]
 final class PersistenceUsesConnectionSeamTest extends TestCase
 {
     private const array FORBIDDEN_NAMES = ['PDO', 'PDOStatement', 'PDOException', PdoConnectionAdapter::class];

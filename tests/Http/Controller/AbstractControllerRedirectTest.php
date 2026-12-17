@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Http\Controller;
 
 use LogicException;
 use Middag\Framework\Http\Controller\AbstractController;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -35,7 +34,6 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversNothing]
 final class AbstractControllerRedirectTest extends TestCase
 {
     #[Test]

@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Persistence;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -28,7 +27,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class StandaloneQueryTest extends TestCase
 {
     private PdoConnectionAdapter $connection;

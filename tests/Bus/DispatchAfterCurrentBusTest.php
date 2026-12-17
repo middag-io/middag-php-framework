@@ -17,7 +17,6 @@ use Middag\Framework\Tests\Bus\Fixture\Handlers\DispatchingHandler;
 use Middag\Framework\Tests\Bus\Fixture\Handlers\OtherMessageHandler;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Middleware\DispatchAfterCurrentBusMiddleware;
@@ -31,7 +30,6 @@ use Symfony\Component\Messenger\Middleware\RejectRedeliveredMessageMiddleware;
  *
  * @internal
  */
-#[CoversNothing]
 final class DispatchAfterCurrentBusTest extends TestCase
 {
     protected function setUp(): void

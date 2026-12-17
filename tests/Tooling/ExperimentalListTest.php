@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Tooling;
 
 use Middag\Framework\Tests\Tooling\Fixture\Stability\MarkedExperimental;
 use Middag\Framework\Tests\Tooling\Fixture\Stability\WithTwoMarks;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -26,7 +25,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class ExperimentalListTest extends TestCase
 {
     #[Test]

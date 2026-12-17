@@ -17,7 +17,6 @@ use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -28,7 +27,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class ModelWriteMatrixTest extends TestCase
 {
     private const string TABLE = 'middag_matrix_profiles';

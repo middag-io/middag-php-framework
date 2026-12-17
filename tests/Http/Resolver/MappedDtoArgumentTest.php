@@ -16,7 +16,6 @@ use Closure;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Tests\Http\Fixture\MappedTicketDto;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -32,7 +31,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversNothing]
 final class MappedDtoArgumentTest extends TestCase
 {
     private MappedDtoController $controller;

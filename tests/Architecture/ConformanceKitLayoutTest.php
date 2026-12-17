@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Architecture;
 use Composer\Autoload\ClassLoader;
 use Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase;
 use Middag\Framework\Tests\Conformance\Support\KitClasses;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -31,7 +30,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversNothing]
 final class ConformanceKitLayoutTest extends TestCase
 {
     #[Test]

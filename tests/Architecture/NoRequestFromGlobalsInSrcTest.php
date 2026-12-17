@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Architecture;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -26,7 +25,6 @@ use RecursiveIteratorIterator;
  *
  * @internal
  */
-#[CoversNothing]
 final class NoRequestFromGlobalsInSrcTest extends TestCase
 {
     #[Test]

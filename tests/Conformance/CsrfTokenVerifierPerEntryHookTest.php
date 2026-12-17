@@ -16,7 +16,6 @@ use Middag\Framework\Http\Security\Conformance\CsrfTokenVerifierConformanceTestC
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Tests\Conformance\Fixture\BearerHookCsrfVerifier;
 use Middag\Framework\Tests\Conformance\Fixture\PerEntryHostSessionStorage;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -26,7 +25,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversNothing]
 final class CsrfTokenVerifierPerEntryHookTest extends CsrfTokenVerifierConformanceTestCase
 {
     private ?BearerHookCsrfVerifier $verifier = null;

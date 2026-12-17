@@ -18,7 +18,6 @@ use Middag\Framework\Kernel\Contract\FacadeLoaderInterface;
 use Middag\Framework\Tests\Fixture\Discovery\src\WidgetFacade;
 use Middag\Framework\Tests\Kernel\Contract\Fixture\ShortNameFacadeLoader;
 use Middag\Framework\Tests\Kernel\Facade\Fixture\GreeterFacade;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -29,7 +28,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class FacadeLoaderContractTest extends TestCase
 {
     #[Test]

@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 use Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -23,7 +22,6 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class TranslatorViolation extends TranslatorConformanceTestCase implements ViolatesTheKit
 {
     private const string ID = 'This value should not be blank.';

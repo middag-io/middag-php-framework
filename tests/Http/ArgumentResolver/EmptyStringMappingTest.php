@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Http\ArgumentResolver;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\OptionalFieldsDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -33,7 +32,6 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
  *
  * @internal
  */
-#[CoversNothing]
 final class EmptyStringMappingTest extends TestCase
 {
     #[Test]

@@ -16,7 +16,6 @@ use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\DependencyInjection\CsrfServices;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -35,7 +34,6 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
  *
  * @internal
  */
-#[CoversNothing]
 final class CsrfWithoutAuthenticatorTest extends TestCase
 {
     private const string ORIGIN = 'https://app.example.test';
