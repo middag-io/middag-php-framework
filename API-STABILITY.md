@@ -574,9 +574,9 @@ Every port either has an open-source default in this package or is needed only b
 |---|---|
 | `Kernel\Contract\BootstrapInterface` | The consumer; the Moodle and WordPress adapters and the standalone demo ship one each |
 | `Kernel\Contract\HostKernelInterface` | The Moodle and WordPress adapters |
-| `Kernel\Contract\ServiceLoaderInterface` | The proprietary core, whose host implementation and its tests prove the contract; that proof is private, and no open-source implementation ships |
+| `Kernel\Contract\ServiceLoaderInterface` | The proprietary core and every host that discovers its own services. No production implementation ships here: a host's layout decides what a service is. The contract is proved in the open by `Kernel\Conformance\ServiceLoaderConformanceTestCase` against the reference loader `Tests\Conformance\Fixture\DiscoveryServiceLoader`, which registers through this package's own `Kernel\ServiceDiscovery` |
 | `Kernel\Contract\FacadeLoaderInterface` | The Moodle and WordPress adapters |
-| `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core, whose host implementation and its tests prove the contract; that proof is private, and no open-source implementation ships |
+| `Kernel\Contract\LoaderFailurePolicyInterface` | The proprietary core and every host with a distribution tier. No production implementation ships here: which failure is isolated is the host's policy. The contract is proved in the open by `Kernel\Conformance\LoaderFailurePolicyConformanceTestCase` against the reference policy `Tests\Conformance\Fixture\SlugLoaderFailurePolicy` |
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
@@ -587,7 +587,7 @@ Every port either has an open-source default in this package or is needed only b
 
 None (FW-024, amendment of 2026-12-06): every decided type is `@api` or `@internal`, and the conformance kit classes are `@api`.
 
-Every host port has two independent implementations, each with a named test in the implementing package (FW-024). `ModuleLoaderInterface`, `ServiceLoaderInterface` and `LoaderFailurePolicyInterface` are `@api` with the proprietary core as their host implementation; the framework ships `ModuleLoader` and no open-source implementation of the other two, whose proof is the core's private test suite.
+Every host port has two independent implementations, each with a named test in the implementing package (FW-024). `ModuleLoaderInterface`, `ServiceLoaderInterface` and `LoaderFailurePolicyInterface` are `@api` with the proprietary core as their host implementation; the framework ships `ModuleLoader`, and for the other two it ships no production implementation but a conformance kit class each, run in CI against an open-source reference implementation of the test suite (`DiscoveryServiceLoader` over `Kernel\ServiceDiscovery`, and `SlugLoaderFailurePolicy`). The core's host implementations extend the same kits in its private suite.
 
 ## Ports
 
@@ -643,7 +643,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
 | `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@api`, full promise; the five row keys are the required minimum and the row shape is open | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
-| `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@api`, full promise | none |
+| `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@api`, full promise | none: the host ships its discovery loader (`Kernel\Conformance\ServiceLoaderConformanceTestCase`) |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\ConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
