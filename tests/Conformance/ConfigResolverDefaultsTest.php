@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
 use Middag\Framework\Kernel\Conformance\ConfigResolverConformanceTestCase;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The config kit run against the standalone default, {@see EnvConfigResolver},
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class ConfigResolverDefaultsTest extends ConfigResolverConformanceTestCase
 {
     /** @var list<string> */

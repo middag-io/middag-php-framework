@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase;
 use Middag\Framework\Http\SapiResponseEmitter;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The standalone emitter used as a host emitter: `Response::send()` appends
@@ -22,7 +21,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class ResponseEmitterViolation extends ResponseEmitterConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

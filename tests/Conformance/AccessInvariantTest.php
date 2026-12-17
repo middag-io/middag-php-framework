@@ -14,14 +14,12 @@ namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase;
 use Middag\Framework\Tests\Http\Support\StatelessProbeVerifier;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The access conformance kit run against the standalone ports.
  *
  * @internal
  */
-#[CoversNothing]
 final class AccessInvariantTest extends AccessInvariantConformanceTestCase
 {
     use StandaloneAccessPorts;

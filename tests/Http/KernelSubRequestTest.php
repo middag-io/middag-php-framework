@@ -18,7 +18,6 @@ use Middag\Framework\Http\Contract\RouteMiddlewareInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -34,7 +33,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class KernelSubRequestTest extends TestCase
 {
     #[Test]

@@ -18,7 +18,6 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\SerializedNameDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\Test;
@@ -46,7 +45,6 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
  *
  * @internal
  */
-#[CoversNothing]
 final class MapRequestPayloadParityTest extends TestCase
 {
     #[Test]

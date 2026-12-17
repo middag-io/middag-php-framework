@@ -14,14 +14,12 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Kernel\Conformance\HookfileLoaderConformanceTestCase;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host loader that does not isolate a failing hookfile.
  *
  * @internal
  */
-#[CoversNothing]
 final class HookfileLoaderViolation extends HookfileLoaderConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

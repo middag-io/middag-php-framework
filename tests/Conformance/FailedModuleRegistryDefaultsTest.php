@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\FailedModuleRegistryConformanceTestCase;
 use Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface;
 use Middag\Framework\Tests\Conformance\Fixture\InMemoryFailedModuleRegistry;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The failed-module registry kit run against a request-scoped registry, as a
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class FailedModuleRegistryDefaultsTest extends FailedModuleRegistryConformanceTestCase
 {
     protected function createRegistry(): FailedModuleRegistryInterface

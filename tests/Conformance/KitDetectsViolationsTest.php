@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Tests\Conformance\Support\KitClasses;
 use Middag\Framework\Tests\Conformance\Violation\ViolatesTheKit;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -28,7 +27,6 @@ use SimpleXMLElement;
  *
  * @internal
  */
-#[CoversNothing]
 final class KitDetectsViolationsTest extends TestCase
 {
     /** @var null|array<string, array<string, string>> class => clause => outcome (passed, failed, skipped) */

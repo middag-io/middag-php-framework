@@ -14,14 +14,12 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Kernel\Conformance\ConfigResolverConformanceTestCase;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host resolver that ignores the entity scope.
  *
  * @internal
  */
-#[CoversNothing]
 final class ConfigResolverViolation extends ConfigResolverConformanceTestCase implements ViolatesTheKit
 {
     /** @var list<string> */

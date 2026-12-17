@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
@@ -22,7 +21,6 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
  *
  * @internal
  */
-#[CoversNothing]
 final class CacheAdapterViolation extends CacheAdapterConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

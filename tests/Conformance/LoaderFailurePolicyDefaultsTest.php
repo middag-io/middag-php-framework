@@ -16,7 +16,6 @@ use Middag\Framework\Kernel\Conformance\LoaderFailurePolicyConformanceTestCase;
 use Middag\Framework\Kernel\Contract\LoaderFailurePolicyInterface;
 use Middag\Framework\Tests\Conformance\Fixture\InMemoryFailedModuleRegistry;
 use Middag\Framework\Tests\Conformance\Fixture\SlugLoaderFailurePolicy;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The loader failure policy kit run against a distribution-tier policy, as a
@@ -25,7 +24,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class LoaderFailurePolicyDefaultsTest extends LoaderFailurePolicyConformanceTestCase
 {
     protected function createPolicy(): LoaderFailurePolicyInterface

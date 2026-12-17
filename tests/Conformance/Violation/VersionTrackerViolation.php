@@ -14,14 +14,12 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Database\Conformance\VersionTrackerConformanceTestCase;
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host tracker that does not persist what it stores.
  *
  * @internal
  */
-#[CoversNothing]
 final class VersionTrackerViolation extends VersionTrackerConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

@@ -18,7 +18,6 @@ use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Tests\Conformance\Fixture\BearerHookCsrfVerifier;
 use Middag\Framework\Tests\Conformance\Fixture\CookieHostSessionStorage;
 use Middag\Framework\Tests\Http\Support\CsrfHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -28,7 +27,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversNothing]
 final class CsrfTokenVerifierViolation extends CsrfTokenVerifierConformanceTestCase implements ViolatesTheKit
 {
     private ?CsrfHarness $harness = null;

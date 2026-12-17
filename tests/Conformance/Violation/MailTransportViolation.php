@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
 /**
@@ -21,7 +20,6 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class MailTransportViolation extends MailTransportConformanceTestCase implements ViolatesTheKit
 {
     private ?LeakyTransport $transport = null;

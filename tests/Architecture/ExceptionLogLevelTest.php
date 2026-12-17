@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Architecture;
 
 use Middag\Framework\Exception\MiddagException;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
@@ -33,7 +32,6 @@ use Symfony\Component\HttpKernel\Attribute\WithLogLevel;
  *
  * @internal
  */
-#[CoversNothing]
 final class ExceptionLogLevelTest extends TestCase
 {
     /** PSR-3 levels, most severe first. */

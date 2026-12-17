@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase;
 use Middag\Framework\Tests\Conformance\Fixture\HostStyleResponseEmitter;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The emitter kit run against a reference host emitter. The framework's own
@@ -24,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class ResponseEmitterDefaultsTest extends ResponseEmitterConformanceTestCase
 {
     protected function hostBootstrapFile(): string

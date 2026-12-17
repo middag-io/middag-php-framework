@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Architecture;
 
 use Middag\Framework\Http\Security\AccessGate;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -40,7 +39,6 @@ use ReflectionClass;
  *
  * @internal
  */
-#[CoversNothing]
 final class AccessDecisionSingleSourceTest extends TestCase
 {
     /**

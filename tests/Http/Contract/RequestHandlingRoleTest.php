@@ -22,6 +22,11 @@ use ReflectionMethod;
 /**
  * @internal
  */
+// Reflection over interfaces, which have no executable line. `#[CoversClass]`
+// on an interface makes PHPUnit warn that it "is not a valid target for code
+// coverage", and `failOnWarning` turns the coverage job red with every test
+// passing. Covering nothing is the truth here, so the attribute is written by
+// hand now that `php_unit_test_class_requires_covers` no longer injects it.
 #[CoversNothing]
 final class RequestHandlingRoleTest extends TestCase
 {

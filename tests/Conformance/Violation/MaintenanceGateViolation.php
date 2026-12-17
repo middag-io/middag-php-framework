@@ -15,14 +15,12 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
 use Middag\Framework\Kernel\Conformance\MaintenanceGateConformanceTestCase;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host gate that never sees the maintenance state.
  *
  * @internal
  */
-#[CoversNothing]
 final class MaintenanceGateViolation extends MaintenanceGateConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

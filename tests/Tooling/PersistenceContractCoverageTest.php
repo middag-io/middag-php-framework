@@ -24,7 +24,6 @@ use Middag\Framework\Tests\Persistence\CollectionContractTest;
 use Middag\Framework\Tests\Persistence\ModelContractTest;
 use Middag\Framework\Tests\Persistence\ModelQueryContractTest;
 use Middag\Framework\Tests\Persistence\RelationContractTest;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -40,7 +39,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversNothing]
 final class PersistenceContractCoverageTest extends TestCase
 {
     /**

@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Http;
 use ArrayObject;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -34,7 +33,6 @@ use Symfony\Component\Routing\RequestContext;
  *
  * @internal
  */
-#[CoversNothing]
 final class KernelLocaleTest extends TestCase
 {
     #[Test]

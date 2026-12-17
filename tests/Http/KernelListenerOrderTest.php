@@ -26,7 +26,6 @@ use Middag\Framework\Tests\Http\Fixture\SerializedTicketDto;
 use Middag\Framework\Tests\Http\Support\Host\HostKernel;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Nyholm\Psr7\ServerRequest;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -49,7 +48,6 @@ use Symfony\Component\Routing\RouteCollection;
  *
  * @internal
  */
-#[CoversNothing]
 final class KernelListenerOrderTest extends TestCase
 {
     /** @var list<string> */

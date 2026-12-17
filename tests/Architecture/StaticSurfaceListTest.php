@@ -27,7 +27,6 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Debug;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Architecture\Support\StaticSurfaceScanner;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -38,7 +37,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversNothing]
 final class StaticSurfaceListTest extends TestCase
 {
     private const string RECORD = 'docs/decisions/FW-016-statics-as-a-bounded-exception.md';

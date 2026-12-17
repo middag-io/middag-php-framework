@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Tooling;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -22,7 +21,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class ComingFromLaravelPageTest extends TestCase
 {
     private const array SECTIONS = ['The rule', 'Facades', 'Form requests', '`validated()`', 'Flash with redirect', 'Model', 'Collection', 'Route middleware'];

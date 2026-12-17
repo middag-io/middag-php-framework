@@ -17,7 +17,6 @@ use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Runtime\Internal\StandaloneUserContextResolver;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -31,7 +30,6 @@ use Symfony\Component\HttpFoundation\Session\Session;
  *
  * @internal
  */
-#[CoversNothing]
 final class UserContextResolverDefaultsTest extends UserContextResolverConformanceTestCase
 {
     private ?Session $session = null;

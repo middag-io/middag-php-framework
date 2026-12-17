@@ -16,7 +16,6 @@ use Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The connection and dialect conformance kit run against the standalone
@@ -24,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class ConnectionDialectDefaultsTest extends ConnectionDialectConformanceTestCase
 {
     protected function createConnection(): ConnectionAdapterInterface

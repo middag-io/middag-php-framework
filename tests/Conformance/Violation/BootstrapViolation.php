@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Kernel\Conformance\BootstrapConformanceTestCase;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -22,7 +21,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversNothing]
 final class BootstrapViolation extends BootstrapConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

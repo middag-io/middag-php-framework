@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Architecture;
 
 use FilesystemIterator;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +29,6 @@ use ReflectionEnum;
  *
  * @internal
  */
-#[CoversNothing]
 final class EnumCasePascalCaseTest extends TestCase
 {
     private const string PASCAL_CASE = '/^[A-Z][A-Za-z0-9]*$/';

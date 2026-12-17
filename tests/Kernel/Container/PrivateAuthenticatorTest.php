@@ -19,7 +19,6 @@ use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
 use Nyholm\Psr7\ServerRequest;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -33,7 +32,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  *
  * @internal
  */
-#[CoversNothing]
 final class PrivateAuthenticatorTest extends TestCase
 {
     #[Test]

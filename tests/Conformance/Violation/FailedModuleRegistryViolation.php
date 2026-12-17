@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Kernel\Conformance\FailedModuleRegistryConformanceTestCase;
 use Middag\Framework\Kernel\Contract\FailedModuleRegistryInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Throwable;
 
 /**
@@ -22,7 +21,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversNothing]
 final class FailedModuleRegistryViolation extends FailedModuleRegistryConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Tooling;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -27,7 +26,6 @@ use SplFileInfo;
  *
  * @internal
  */
-#[CoversNothing]
 final class ConformanceKitTableTest extends TestCase
 {
     private const string DECISION = '/docs/decisions/FW-024-ports-stability-and-conformance-kit.md';

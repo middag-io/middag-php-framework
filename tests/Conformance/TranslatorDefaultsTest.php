@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use ReflectionClass;
 use Symfony\Component\Translation\Loader\XliffFileLoader;
 use Symfony\Component\Translation\Translator;
@@ -28,7 +27,6 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class TranslatorDefaultsTest extends TranslatorConformanceTestCase
 {
     private const string ID = 'This value should not be blank.';

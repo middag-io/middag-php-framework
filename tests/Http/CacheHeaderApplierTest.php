@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Http;
 use Composer\InstalledVersions;
 use Middag\Framework\Tests\Http\Fixture\CachedController;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,7 +29,6 @@ use Symfony\Component\HttpKernel\EventListener\ControllerAttributesListener;
  *
  * @internal
  */
-#[CoversNothing]
 final class CacheHeaderApplierTest extends TestCase
 {
     public static int $actionCalls = 0;

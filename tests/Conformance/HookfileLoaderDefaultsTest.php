@@ -16,7 +16,6 @@ use Middag\Framework\Kernel\Conformance\HookfileLoaderConformanceTestCase;
 use Middag\Framework\Kernel\Contract\HookfileLoaderInterface;
 use Middag\Framework\Kernel\Loader\HookfileLoader;
 use Middag\Framework\Tests\Conformance\Fixture\DirectoryHookfileLoader;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The hookfile loader kit run against the framework's {@see HookfileLoader}
@@ -24,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class HookfileLoaderDefaultsTest extends HookfileLoaderConformanceTestCase
 {
     protected function createLoader(string $directory): HookfileLoaderInterface

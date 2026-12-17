@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Http\Security\Conformance\CsrfTokenVerifierConformanceTestCase;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Tests\Http\Support\CsrfHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -23,7 +22,6 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * @internal
  */
-#[CoversNothing]
 final class CsrfTokenVerifierDefaultsTest extends CsrfTokenVerifierConformanceTestCase
 {
     private ?CsrfHarness $harness = null;

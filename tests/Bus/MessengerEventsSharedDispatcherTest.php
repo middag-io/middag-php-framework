@@ -18,7 +18,6 @@ use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommand;
 use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommandHandler;
 use Middag\Framework\Tests\Bus\Fixture\HandlerLog;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -39,7 +38,6 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
  *
  * @internal
  */
-#[CoversNothing]
 final class MessengerEventsSharedDispatcherTest extends TestCase
 {
     protected function setUp(): void

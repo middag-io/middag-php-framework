@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Closure;
 use Middag\Framework\Http\Client\Conformance\HttpClientDecoratorConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -22,7 +21,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class HttpClientDecoratorViolation extends HttpClientDecoratorConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Architecture;
 
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -29,7 +28,6 @@ use SplFileInfo;
  *
  * @internal
  */
-#[CoversNothing]
 final class SingleDiscoveryPointTest extends TestCase
 {
     /** Calls that list a directory. */

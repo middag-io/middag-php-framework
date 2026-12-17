@@ -17,7 +17,6 @@ use Middag\Framework\Tests\Bus\Fixture\HandlerLog;
 use Middag\Framework\Tests\Bus\Fixture\Handlers\InvokeHandler;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -29,7 +28,6 @@ use Symfony\Component\Messenger\MessageBusInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class MessengerHostEntryTest extends TestCase
 {
     protected function setUp(): void

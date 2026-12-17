@@ -17,7 +17,6 @@ use LogicException;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Http\Session\SessionStorageFactory;
 use Middag\Framework\Http\Session\SessionTarget;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -33,7 +32,6 @@ use SplFileInfo;
  *
  * @internal
  */
-#[CoversNothing]
 final class NoRawPhpBridgeStorageTest extends TestCase
 {
     #[Test]
