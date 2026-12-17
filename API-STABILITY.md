@@ -2643,6 +2643,27 @@ with the official listeners. A transport that is not synchronous needs a failure
 transport, or the compile fails. The decisions and their tests are in
 `docs/decisions/FW-008-command-bus-async-job-model.md`.
 
+An extension of the messenger layer uses only two seams, the official ones of
+Symfony, and `2.0.0` promises exactly these two:
+
+1. **Transport options from the configuration.** The options declared for a
+   transport (`TransportOptions::$options`, the equivalent of
+   `framework.messenger.transports.<name>.options`) reach the transport factory
+   unchanged, plus `transport_name`, which carries the transport's name unless
+   the options already set it.
+2. **`messenger.transport_factory` is a decoratable service id.** Its contract
+   is Symfony's `TransportFactoryInterface`, and it dispatches each creation to
+   the services tagged `messenger.transport_factory`, by `supports()`. A
+   decorator of the id wraps the whole chain and sees every transport the
+   container builds, whatever factory serves it.
+
+The transport ids `messenger.transport.<name>` are `@api`; the layout of their
+built definitions (the factory reference and the order of the arguments) is not
+part of the contract and may change in a `2.x` MINOR. Code that rewrites those
+arguments after `MessengerConfigurator::configure()` declares options in
+`TransportOptions` or decorates the factory instead. The contract tests are in
+`tests/Bus/MessengerSeamsContractTest.php`; the how-to is in `docs/worker.md`.
+
 ## Infrastructure ports
 
 Each port is a Symfony contract; the decisions and their tests are in

@@ -33,6 +33,60 @@ bin/console debug:scheduler
 
 Recurring commands use `#[RecurringCommand]`; `scheduler_<name>` is the receiver to consume.
 
+## Extending the transport layer
+
+The framework promises two seams, the same ones Symfony offers; the layout of the built `messenger.transport.<name>` definitions is not one of them, so never rewrite their arguments.
+
+**Add options to a transport.** Declare them in `TransportOptions`. The factory that builds the transport receives them unchanged, plus `transport_name`:
+
+```php
+new MessengerOptions(
+    transports: [
+        'async' => new TransportOptions('redis://%env(REDIS_HOST)%', options: ['stream' => 'plugin_a', 'group' => 'workers']),
+        'failed' => new TransportOptions('doctrine://default?queue_name=failed'),
+    ],
+    failureTransport: 'failed',
+);
+// The redis factory gets ['stream' => 'plugin_a', 'group' => 'workers', 'transport_name' => 'async'].
+```
+
+Option values are written into the dumped container: put a credential in the DSN or in an environment variable, never in the options.
+
+**Add a transport factory.** A service that implements `TransportFactoryInterface` is tagged `messenger.transport_factory` by autoconfiguration (or by hand), and the chain hands it every DSN its `supports()` accepts.
+
+**Decorate the factory.** Decorate `messenger.transport_factory`, as in Symfony. The decorator receives every transport creation, for every factory of the chain, before the chain picks one; it may choose the DSN at run time or add options, then delegate:
+
+```php
+use Symfony\Component\DependencyInjection\Reference;
+
+$container->register(BrokerSelectingFactory::class)
+    ->setDecoratedService('messenger.transport_factory')
+    ->setArguments([new Reference('.inner')]);
+```
+
+```php
+final class BrokerSelectingFactory implements TransportFactoryInterface
+{
+    public function __construct(private readonly TransportFactoryInterface $inner) {}
+
+    public function createTransport(string $dsn, array $options, SerializerInterface $serializer): TransportInterface
+    {
+        if ($options['transport_name'] === 'async') {
+            $dsn = getenv('QUEUE_DSN') ?: $dsn;
+        }
+
+        return $this->inner->createTransport($dsn, $options, $serializer);
+    }
+
+    public function supports(string $dsn, array $options): bool
+    {
+        return $this->inner->supports($dsn, $options);
+    }
+}
+```
+
+The contract tests are `tests/Bus/MessengerSeamsContractTest.php`.
+
 ## From PHP: `WorkerFactory`
 
 The container exposes `middag.worker_factory`; a `StandaloneApp` runs the worker as `messenger:consume` from its console. `run()` builds a new `Worker` per call on the shared dispatcher, adds the per-run listeners, and removes them again, also when the run throws.
