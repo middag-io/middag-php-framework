@@ -41,3 +41,4 @@ Moved to the hub: [framework overview](https://docs.middag.dev/framework/explana
 | [FW-023](decisions/FW-023-infrastructure-services-on-symfony-contracts.md) | Infrastructure services over Symfony contracts: hasher, mail, HTTP client, cache, translation, HMAC |
 | [FW-024](decisions/FW-024-ports-stability-and-conformance-kit.md) | Ports, stability levels and the conformance kit |
 | [FW-025](decisions/FW-025-standalone-default-composition.md) | Standalone default composition: one final class, closed options, fixed listener order |
+| [FW-026](decisions/FW-026-entry-rule-until-2-0-0.md) | The entry rule of 2.0.0: what may still enter before the cut |
