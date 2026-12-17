@@ -331,9 +331,7 @@ final class StandaloneApp
             $console->setCommandLoader($loader);
         }
 
-        $dispatcher = $this->container->has(EventDispatcherRegistrar::SERVICE_ID)
-            ? $this->container->get(EventDispatcherRegistrar::SERVICE_ID)
-            : null;
+        $dispatcher = $this->container->get(EventDispatcherRegistrar::SERVICE_ID);
 
         if ($dispatcher instanceof EventDispatcherInterface) {
             $console->setDispatcher($dispatcher);
