@@ -121,6 +121,16 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
         $givenOptions = $options;
+
+        // Before Symfony parses it: since symfony/http-client 7.4.27 and
+        // 8.1.x, prepareRequest() refuses a percent-encoded host outright,
+        // so the decoding this decorator promises has to happen first. A
+        // host that is not a valid name once decoded is refused here, with
+        // this decorator's own message, instead of Symfony's. A relative URL
+        // carries no host and passes through untouched; the authority merged
+        // from a base_uri is normalized again below.
+        [$url] = self::normalizeUrlHost($url);
+
         [$url, $options] = self::prepareRequest($method, $url, $options, $this->defaultOptions, true);
 
         // Pass only what the caller gave and what this decorator needs, so the inner client applies its own defaults to the rest.
