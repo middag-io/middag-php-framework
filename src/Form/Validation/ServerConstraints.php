@@ -46,7 +46,9 @@ use Throwable;
  *   pattern, and the file `maxSize` and `accept`, from the field attributes
  *   and its `FieldConstraints`.
  * - {@see self::dateConstraints()}: the date `min`/`max`/`step`. The ui wire
- *   has no key for them, so they are enforced here only and never emitted.
+ *   does carry date hints (`min`, `max` and `step` on a `date` or `datetime`
+ *   component), but this renderer never emits these bounds as hints, so they
+ *   are enforced here and nowhere else.
  *
  * @internal
  */
