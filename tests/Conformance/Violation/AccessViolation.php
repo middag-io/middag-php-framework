@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase;
 use Middag\Framework\Tests\Conformance\StandaloneAccessPorts;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host whose capability checker grants every requirement, and that declares
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class AccessViolation extends AccessConformanceTestCase implements ViolatesTheKit
 {
     use StandaloneAccessPorts;

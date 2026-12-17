@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestCase;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Tests\Http\Session\Fixture\ArrayHostSessionStorage;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The session kit run against a reference host storage that lets the framework
@@ -24,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class HostSessionStorageOwnedByTheFrameworkTest extends HostSessionStorageConformanceTestCase
 {
     protected function createStorage(): HostSessionStorage

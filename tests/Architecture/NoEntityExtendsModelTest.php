@@ -16,7 +16,6 @@ use Middag\Framework\Persistence\Contract\EntityInterface;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Tests\Persistence\Fixture\Note;
 use Middag\Framework\Tests\Persistence\Fixture\Writer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -32,7 +31,6 @@ use SplFileInfo;
  *
  * @internal
  */
-#[CoversNothing]
 final class NoEntityExtendsModelTest extends TestCase
 {
     #[Test]

@@ -16,14 +16,12 @@ use Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host connection that over-claims its capabilities.
  *
  * @internal
  */
-#[CoversNothing]
 final class ConnectionDialectViolation extends ConnectionDialectConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

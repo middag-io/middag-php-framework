@@ -19,7 +19,6 @@ use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\PayloadDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\UntaggedController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -36,7 +35,6 @@ use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
  *
  * @internal
  */
-#[CoversNothing]
 final class ServiceArgumentRegistrationTest extends TestCase
 {
     #[Test]

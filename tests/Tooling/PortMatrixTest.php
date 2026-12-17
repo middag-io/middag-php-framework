@@ -16,7 +16,6 @@ use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Session\HostSessionStorage;
 use Middag\Framework\Translation\TranslationProbeInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -37,7 +36,6 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class PortMatrixTest extends TestCase
 {
     private const array CLASSES = ['A', 'B', 'C', 'D', 'E', '-'];

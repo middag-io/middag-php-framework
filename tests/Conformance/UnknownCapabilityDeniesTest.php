@@ -13,14 +13,12 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Http\Security\Conformance\UnknownCapabilityDeniesConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The access conformance kit run against the standalone ports.
  *
  * @internal
  */
-#[CoversNothing]
 final class UnknownCapabilityDeniesTest extends UnknownCapabilityDeniesConformanceTestCase
 {
     use StandaloneAccessPorts;

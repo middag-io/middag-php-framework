@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Database\Matrix;
 use Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The connection and dialect conformance kit against a real server (the
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class ConnectionDialectMatrixTest extends ConnectionDialectConformanceTestCase
 {
     protected function createConnection(): ConnectionAdapterInterface

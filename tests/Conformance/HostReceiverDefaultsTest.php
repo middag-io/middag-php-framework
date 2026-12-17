@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase;
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayHostQueue;
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
@@ -27,7 +26,6 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class HostReceiverDefaultsTest extends HostReceiverConformanceTestCase
 {
     private ?ArrayHostQueue $queue = null;

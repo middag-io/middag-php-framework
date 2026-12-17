@@ -18,7 +18,6 @@ use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Tests\Http\Fixture\MappedTicketDto;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Translation\MessageWithDefault;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -35,7 +34,6 @@ use Throwable;
  *
  * @internal
  */
-#[CoversNothing]
 final class MapRequestPayloadScalarsTest extends TestCase
 {
     #[Test]

@@ -17,7 +17,6 @@ use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -28,7 +27,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class PortDefaultsTest extends TestCase
 {
     /**

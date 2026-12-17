@@ -21,7 +21,6 @@ use Middag\Framework\Tests\Bus\Fixture\Recurring\ServiceCallTask;
 use Middag\Framework\Tests\Bus\Fixture\ScheduledTaskOnTransportFixture;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
 use Middag\Framework\Tests\Bus\Support\RecurringContainer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\ClockInterface;
@@ -34,7 +33,6 @@ use Symfony\Component\Messenger\Envelope;
  *
  * @internal
  */
-#[CoversNothing]
 final class AsCronTaskTest extends TestCase
 {
     protected function setUp(): void

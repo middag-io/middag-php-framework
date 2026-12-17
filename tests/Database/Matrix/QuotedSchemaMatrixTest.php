@@ -17,7 +17,6 @@ use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
 use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
 use Middag\Framework\Persistence\Query\QueryBuilder;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -29,7 +28,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class QuotedSchemaMatrixTest extends TestCase
 {
     private const string TABLE = 'middagMatrixQuoted';

@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\MaintenanceGateConformanceTestCase;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Tests\Conformance\Fixture\TogglableMaintenanceGate;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The maintenance gate kit run against a gate over a flag file. The standalone
@@ -24,7 +23,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class MaintenanceGateDefaultsTest extends MaintenanceGateConformanceTestCase
 {
     private string $flag = '';

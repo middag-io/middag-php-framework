@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Tooling;
 
 use FilesystemIterator;
 use Normalizer;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -27,7 +26,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversNothing]
 final class NoProprietaryNamesTest extends TestCase
 {
     /**

@@ -17,7 +17,6 @@ use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\MysqlVersionTracker;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The version tracker kit run against the standalone default,
@@ -25,7 +24,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class VersionTrackerDefaultsTest extends VersionTrackerConformanceTestCase
 {
     private ?PdoConnectionAdapter $connection = null;

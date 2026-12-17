@@ -15,14 +15,12 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 use Middag\Framework\Kernel\Conformance\HostComponentContextConformanceTestCase;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Tests\Conformance\Fixture\FixtureHostComponentContext;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host context with no component name and a base path that does not exist.
  *
  * @internal
  */
-#[CoversNothing]
 final class HostComponentContextViolation extends HostComponentContextConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\HostComponentContextConformanceTestCase;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Tests\Conformance\Fixture\FixtureHostComponentContext;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The host component context kit run against a neutral reference context: the
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class HostComponentContextDefaultsTest extends HostComponentContextConformanceTestCase
 {
     protected function createContext(): HostComponentContextInterface

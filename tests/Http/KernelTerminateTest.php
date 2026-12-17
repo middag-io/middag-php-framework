@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http;
 
 use Middag\Framework\Tests\Http\Support\KernelHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -30,7 +29,6 @@ use Symfony\Component\HttpKernel\TerminableInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class KernelTerminateTest extends TestCase
 {
     #[Test]

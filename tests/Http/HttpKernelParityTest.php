@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Http;
 use Closure;
 use LogicException;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -47,7 +46,6 @@ use Symfony\Component\Routing\Route;
  *
  * @internal
  */
-#[CoversNothing]
 final class HttpKernelParityTest extends TestCase
 {
     #[Test]

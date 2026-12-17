@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Security;
 
 use FilesystemIterator;
 use Middag\Framework\Security\HmacSignatureVerifier;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -29,7 +28,6 @@ use Symfony\Component\PasswordHasher\PasswordHasherInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class PasswordHasherBindingTest extends TestCase
 {
     #[Test]

@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance\HostKernel;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\Conformance\AccessInvariantConformanceTestCase;
 use Middag\Framework\Tests\Conformance\StandaloneAccessPorts;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
@@ -26,7 +25,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class GateSkippingKernelHost extends AccessInvariantConformanceTestCase
 {
     use StandaloneAccessPorts;

@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Http\ArgumentResolver;
 
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\Greeter;
 use Middag\Framework\Tests\Http\ArgumentResolver\Support\ResolverHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -34,7 +33,6 @@ use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
  *
  * @internal
  */
-#[CoversNothing]
 final class ArgumentResolverExtensionTest extends TestCase
 {
     #[Test]

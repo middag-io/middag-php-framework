@@ -18,7 +18,6 @@ use Middag\Framework\Tests\Conformance\HostKernel\CountingHostKernel;
 use Middag\Framework\Tests\Conformance\HostKernel\GateSkippingKernelHost;
 use Middag\Framework\Tests\Http\Support\StatelessProbeVerifier;
 use PHPUnit\Framework\AssertionFailedError;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
@@ -31,7 +30,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class AccessInvariantHostKernelTest extends AccessInvariantConformanceTestCase
 {
     use StandaloneAccessPorts;

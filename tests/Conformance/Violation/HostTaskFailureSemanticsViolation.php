@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase;
 use Middag\Framework\Tests\Conformance\ReferenceHostTaskPorts;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host task over a queue that accepts every write, whatever the host does:
@@ -22,7 +21,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class HostTaskFailureSemanticsViolation extends HostTaskFailureSemanticsConformanceTestCase implements ViolatesTheKit
 {
     use ReferenceHostTaskPorts;

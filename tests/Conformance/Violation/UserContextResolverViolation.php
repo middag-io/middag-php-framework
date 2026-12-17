@@ -16,7 +16,6 @@ use Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * A host resolver that casts the id to an integer, so a string id is lost, and
@@ -25,7 +24,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class UserContextResolverViolation extends UserContextResolverConformanceTestCase implements ViolatesTheKit
 {
     private ?SessionAuthenticator $authenticator = null;

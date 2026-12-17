@@ -18,7 +18,6 @@ use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\PrefixingSqlDialect;
 use Middag\Framework\Database\StandardSqlDialect;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The connection and dialect conformance kit run against a dialect whose
@@ -28,7 +27,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class ConnectionDialectPrefixedTablesTest extends ConnectionDialectConformanceTestCase
 {
     protected function createConnection(): ConnectionAdapterInterface

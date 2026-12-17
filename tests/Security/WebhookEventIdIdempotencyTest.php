@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Security;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemInterface;
@@ -27,7 +26,6 @@ use Symfony\Contracts\Cache\CacheInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class WebhookEventIdIdempotencyTest extends TestCase
 {
     #[Test]

@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Conformance;
 use Middag\Framework\Kernel\Conformance\BootstrapConformanceTestCase;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Tests\Conformance\Fixture\FixtureBootstrap;
-use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
  * The bootstrap kit run against a neutral reference bootstrap: the framework
@@ -23,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
  *
  * @internal
  */
-#[CoversNothing]
 final class BootstrapDefaultsTest extends BootstrapConformanceTestCase
 {
     protected function createBootstrap(): BootstrapInterface

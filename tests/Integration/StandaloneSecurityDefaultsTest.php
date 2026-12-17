@@ -24,7 +24,6 @@ use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Tests\Http\Fixture\RoutedGuardedController;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -54,7 +53,6 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class StandaloneSecurityDefaultsTest extends TestCase
 {
     private const string ORIGIN = 'https://app.example.test';

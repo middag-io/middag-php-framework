@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Security;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\PasswordHasher\Exception\InvalidPasswordException;
@@ -28,7 +27,6 @@ use Symfony\Component\Validator\Validation;
  *
  * @internal
  */
-#[CoversNothing]
 final class PasswordLengthLimitTest extends TestCase
 {
     #[Test]

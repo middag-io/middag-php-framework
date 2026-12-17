@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Http\Routing\Conformance\RouterSignatureConformanceTestCase;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
@@ -21,7 +20,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class RouterSignatureViolation extends RouterSignatureConformanceTestCase implements ViolatesTheKit
 {
     public static function brokenClauses(): array

@@ -13,7 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Security;
 
 use InvalidArgumentException;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +28,6 @@ use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
  *
  * @internal
  */
-#[CoversNothing]
 final class PasswordHasherParityTest extends TestCase
 {
     #[Test]

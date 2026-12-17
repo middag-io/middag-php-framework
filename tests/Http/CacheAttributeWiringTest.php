@@ -15,7 +15,6 @@ namespace Middag\Framework\Tests\Http;
 use DateTimeImmutable;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Nyholm\Psr7\ServerRequest;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -31,7 +30,6 @@ use Symfony\Component\HttpKernel\EventListener\ControllerAttributesListener;
  *
  * @internal
  */
-#[CoversNothing]
 final class CacheAttributeWiringTest extends TestCase
 {
     private const string MODIFIED = '2026-01-02 03:04:05 UTC';

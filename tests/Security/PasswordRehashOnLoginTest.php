@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Security;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
@@ -26,7 +25,6 @@ use Symfony\Component\PasswordHasher\PasswordHasherInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class PasswordRehashOnLoginTest extends TestCase
 {
     #[Test]

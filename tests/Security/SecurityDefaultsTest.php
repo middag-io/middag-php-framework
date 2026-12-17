@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Security;
 
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +25,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversNothing]
 final class SecurityDefaultsTest extends TestCase
 {
     /**

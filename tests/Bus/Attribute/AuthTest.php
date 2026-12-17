@@ -17,7 +17,6 @@ use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Auth\CapabilityReference;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\CapabilityDefinitionInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -25,7 +24,6 @@ use ReflectionClass;
 /**
  * @internal
  */
-#[CoversNothing]
 final class AuthTest extends TestCase
 {
     #[Test]

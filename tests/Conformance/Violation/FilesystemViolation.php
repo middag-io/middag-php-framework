@@ -14,7 +14,6 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Filesystem\Conformance\FilesystemConformanceTestCase;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
@@ -22,7 +21,6 @@ use Symfony\Component\Filesystem\Filesystem;
  *
  * @internal
  */
-#[CoversNothing]
 final class FilesystemViolation extends FilesystemConformanceTestCase implements ViolatesTheKit
 {
     private ?string $base = null;

@@ -21,7 +21,6 @@ use Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Tests\Http\Support\CsrfHarness;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -58,7 +57,6 @@ use Symfony\Component\Security\Csrf\TokenStorage\ClearableTokenStorageInterface;
  *
  * @internal
  */
-#[CoversNothing]
 final class NoPermissiveCsrfVerifierInSrcTest extends TestCase
 {
     /** Files (relative to `src/`) that may implement the port. */

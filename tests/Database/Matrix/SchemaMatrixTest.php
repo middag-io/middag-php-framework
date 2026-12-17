@@ -16,7 +16,6 @@ use Middag\Framework\Database\Contract\VersionTrackerInterface;
 use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
 use Middag\Framework\Database\Schema\MigrationRunner;
 use Middag\Framework\Database\Schema\SchemaBuilder;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -27,7 +26,6 @@ use PHPUnit\Framework\TestCase;
  *
  * @internal
  */
-#[CoversNothing]
 final class SchemaMatrixTest extends TestCase
 {
     private const string TABLE = 'middag_matrix_widget';

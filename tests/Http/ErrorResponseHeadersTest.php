@@ -19,7 +19,6 @@ use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Nyholm\Psr7\ServerRequest;
-use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -39,7 +38,6 @@ use Symfony\Component\HttpKernel\Attribute\Cache;
  *
  * @internal
  */
-#[CoversNothing]
 final class ErrorResponseHeadersTest extends TestCase
 {
     private const string ORIGIN = 'https://app.example';
