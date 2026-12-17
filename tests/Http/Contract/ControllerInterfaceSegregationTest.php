@@ -16,7 +16,7 @@ use Middag\Framework\Http\Contract\ContainerAwareInterface;
 use Middag\Framework\Http\Contract\ControllerInterface;
 use Middag\Framework\Http\Contract\RequestHandlingInterface;
 use Middag\Framework\Http\Controller\AbstractController;
-use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface as PsrContainer;
@@ -31,7 +31,7 @@ use ReflectionMethod;
  *
  * @internal
  */
-#[CoversClass(ControllerInterface::class)]
+#[CoversNothing]
 final class ControllerInterfaceSegregationTest extends TestCase
 {
     #[Test]
