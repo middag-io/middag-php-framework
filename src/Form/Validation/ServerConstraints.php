@@ -25,6 +25,7 @@ use SplFileInfo;
 use Symfony\Component\HttpFoundation\File\File as HttpFile;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\Mime\MimeTypes;
+use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Constraints\Callback;
@@ -61,8 +62,17 @@ final class ServerConstraints
     public static function typeConstraints(FieldType $type): array
     {
         return match ($type) {
-            FieldType::Text, FieldType::Textarea, FieldType::Richtext, FieldType::Password, FieldType::Otp,
+            FieldType::Text, FieldType::Textarea, FieldType::Richtext, FieldType::Otp,
             FieldType::Hidden, FieldType::Select, FieldType::NativeSelect, FieldType::Radio => [new Assert\Type('scalar')],
+            // FW-023: the hasher refuses a password over MAX_PASSWORD_LENGTH
+            // *bytes* and throws. The limit belongs to the type, so every
+            // password field answers 422 instead, whatever its own maxLength,
+            // and it counts bytes because the hasher does: 2049 multibyte
+            // characters are 2049 codepoints but 4098 bytes.
+            FieldType::Password => [new Sequentially([
+                new Assert\Type('scalar'),
+                new Assert\Length(max: PasswordHasherInterface::MAX_PASSWORD_LENGTH, countUnit: Assert\Length::COUNT_BYTES),
+            ])],
             FieldType::Email => [self::scalarThen(new Assert\Email())],
             FieldType::Url => [self::scalarThen(new Assert\Url(requireTld: false))],
             FieldType::Int => [new Assert\Type('int')],
