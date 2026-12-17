@@ -18,9 +18,10 @@ use Middag\Framework\Tests\Conformance\Fixture\InMemoryFailedModuleRegistry;
 use Middag\Framework\Tests\Conformance\Fixture\SlugLoaderFailurePolicy;
 
 /**
- * The loader failure policy kit run against a distribution-tier policy, as a
- * host binds one; the framework ships no implementation (the proprietary
- * core's host policy and its own tests are the main proof).
+ * The loader failure policy kit run against the open-source reference policy,
+ * a distribution-tier policy as a host binds one; no production implementation
+ * ships, and the proprietary core's host policy extends the same kit in its
+ * own suite.
  *
  * @internal
  */

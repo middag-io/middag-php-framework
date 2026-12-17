@@ -25,7 +25,7 @@ final class LoaderFailurePolicyViolation extends LoaderFailurePolicyConformanceT
 {
     public static function brokenClauses(): array
     {
-        return ['anIsolatedFailureReturnsTrueAndSkipsTheRestOfItsModule', 'aFailureThePolicyDoesNotIsolatePropagates'];
+        return ['anIsolatedFailureReturnsTrueAndSkipsTheRestOfItsModule', 'theClassWhoseFailureWasIsolatedIsItselfSkipped', 'theSameModuleMetAgainInAnotherArtifactIsIsolatedOnceMore', 'aFailureThePolicyDoesNotIsolatePropagates'];
     }
 
     protected function createPolicy(): LoaderFailurePolicyInterface
