@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.0.0-rc.30](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.29...v2.0.0-rc.30) (2026-12-17)
+
+
+### Bug Fixes
+
+* **conformance:** check that a propagating loader failure policy keeps the failure ([58a5dc8](https://github.com/middag-io/middag-php-framework/commit/58a5dc8f2c138dc820141c9f2a5552f57547e5a3))
+* **conformance:** check that a propagating policy keeps the failure ([2c8c9d3](https://github.com/middag-io/middag-php-framework/commit/2c8c9d3f55a4a39f790e8f39a9eb99d630ac3a22))
+
+
+### Documentation
+
+* **routing:** make the route-source contract part of 2.0.0 ([40c4538](https://github.com/middag-io/middag-php-framework/commit/40c453843cda7da8a8083978e8d920bc15cc0dac))
+* **routing:** state that routes are born at warm-up ([cbfff12](https://github.com/middag-io/middag-php-framework/commit/cbfff12a2235db7f6d08870c3e801135a5b9dbac))
+
 ## [2.0.0-rc.29](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.28...v2.0.0-rc.29) (2026-12-17)
 
 
