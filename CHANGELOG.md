@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.0.0-rc.28](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.27...v2.0.0-rc.28) (2026-12-17)
+
+
+### Bug Fixes
+
+* **console:** run the standalone console on the container event dispatcher ([a1d736a](https://github.com/middag-io/middag-php-framework/commit/a1d736ae7347584ec8f2ca3584d71cba4743c4ae))
+* **form:** refuse a password over the hasher byte limit with a 422 ([20bb4aa](https://github.com/middag-io/middag-php-framework/commit/20bb4aa55306268639779e0d4b24fc39d8a62dd9))
+* **http-client:** decode a percent-encoded host before Symfony parses it ([981cace](https://github.com/middag-io/middag-php-framework/commit/981cace1904f81c9f65b12d10eb46671c816e854))
+* **http:** carry the expected type in the 422 of a type error ([73e6351](https://github.com/middag-io/middag-php-framework/commit/73e63515c7ffe48a688615e1a816aa86b2785770))
+* the framework code and text points of the Symfony parity review ([a06eba9](https://github.com/middag-io/middag-php-framework/commit/a06eba9253e8f3a321ad102c43426734d5475dfb))
+
+
+### Refactoring
+
+* **console:** read the dispatcher the way the command loader is read ([b72fbd6](https://github.com/middag-io/middag-php-framework/commit/b72fbd68ba990f0cbbe0f10d2eed00a629117dd0))
+
+
+### Documentation
+
+* **api-stability:** correct the seven text points of the parity review ([5c1c06c](https://github.com/middag-io/middag-php-framework/commit/5c1c06c247fd82435171b2809bebdb5121136e51))
+* **contributing:** record the PHPStan level and the coverage floor ([2587d39](https://github.com/middag-io/middag-php-framework/commit/2587d39ae0d920ae940679888dd34350750cb950))
+* **symfony:** add the Works like Symfony page ([da1db51](https://github.com/middag-io/middag-php-framework/commit/da1db518ca60208500a4bcb3ee2ac6bb0fc6b3b0))
+
 ## [2.0.0-rc.27](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.26...v2.0.0-rc.27) (2026-12-15)
 
 
