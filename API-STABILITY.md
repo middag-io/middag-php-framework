@@ -367,6 +367,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Conformance\HostComponentContextConformanceTestCase`
 - `Middag\Framework\Kernel\Conformance\LoaderFailurePolicyConformanceTestCase`
 - `Middag\Framework\Kernel\Conformance\MaintenanceGateConformanceTestCase`
+- `Middag\Framework\Kernel\Conformance\ServiceLoaderConformanceTestCase`
 - `Middag\Framework\Kernel\ContainerFactory`
 - `Middag\Framework\Kernel\Container\EventDispatcherRegistrar`
 - `Middag\Framework\Kernel\Container\HostVisibilityPass`
