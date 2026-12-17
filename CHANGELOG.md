@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.31](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.30...v2.0.0-rc.31) (2026-12-17)
+
+
+### Documentation
+
+* **bus:** promise only the two messenger seams in 2.0.0 ([c6f25b1](https://github.com/middag-io/middag-php-framework/commit/c6f25b1bea97cb40d2c66f1f0465c89e3b1fae65))
+
 ## [2.0.0-rc.30](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.29...v2.0.0-rc.30) (2026-12-17)
 
 
