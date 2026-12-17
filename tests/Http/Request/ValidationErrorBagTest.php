@@ -20,6 +20,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\Validation;
 
 /**
@@ -102,6 +103,50 @@ final class ValidationErrorBagTest extends TestCase
         $message = (new ValidationErrorBag(new ViolationKeyMap()))->denormalizationMessage();
 
         self::assertSame('validation.invalid_type', $message->key);
+        self::assertSame('This value is not valid.', $message->defaultMessage);
+        self::assertSame([], $message->params);
+    }
+
+    #[Test]
+    public function aDenormalizationErrorCarriesTheExpectedTypeWhenSymfonyKnowsIt(): void
+    {
+        $bag = new ValidationErrorBag(new ViolationKeyMap());
+
+        // The shape Symfony's payload resolver builds for a type mismatch: no
+        // constraint, no code, the type in the parameters.
+        $violation = new ConstraintViolation(
+            'This value should be of type int|string.',
+            'This value should be of type {{ type }}.',
+            ['{{ type }}' => 'int|string'],
+            null,
+            'customerId',
+            null,
+        );
+
+        $message = $bag->messageFor($violation);
+
+        self::assertSame('validation.invalid_type', $message->key);
+        self::assertSame('validators', $message->domain);
+        self::assertSame(['{{ type }}' => 'int|string'], $message->params);
+        self::assertSame('This value should be of type int|string.', $message->defaultMessage);
+    }
+
+    #[Test]
+    public function aDenormalizationErrorWithoutAKnownTypeKeepsTheGenericMessage(): void
+    {
+        $violation = new ConstraintViolation(
+            'This value was of an unexpected type.',
+            'This value was of an unexpected type.',
+            [],
+            null,
+            'customerId',
+            null,
+        );
+
+        $message = (new ValidationErrorBag(new ViolationKeyMap()))->messageFor($violation);
+
+        self::assertSame('validation.invalid_type', $message->key);
+        self::assertSame([], $message->params);
         self::assertSame('This value is not valid.', $message->defaultMessage);
     }
 

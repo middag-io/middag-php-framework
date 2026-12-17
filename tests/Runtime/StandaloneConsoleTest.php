@@ -19,10 +19,15 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Fixtures\App\ConsoleEvents\ConsoleErrorRecorder;
+use Middag\Framework\Tests\Fixtures\App\ConsoleEvents\ConsoleEventsModule;
+use Middag\Framework\Tests\Fixtures\App\ConsoleEvents\FailingConsoleCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\LazyCommand;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Messenger\Command\FailedMessagesRemoveCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesRetryCommand;
@@ -34,15 +39,23 @@ use Symfony\Component\Scheduler\Command\DebugCommand;
 
 /**
  * The console of the composition lists Symfony's own Messenger and Scheduler
- * commands, each the exact class, read through the container command loader.
+ * commands, each the exact class, read through the container command loader,
+ * and runs them on the container's event dispatcher, so the `ConsoleEvents`
+ * aliases the framework registers reach a listener.
  *
  * @internal
  */
 #[CoversClass(StandaloneApp::class)]
 final class StandaloneConsoleTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        ConsoleErrorRecorder::reset();
+    }
+
     protected function tearDown(): void
     {
+        ConsoleErrorRecorder::reset();
         Request::setTrustedProxies([], -1);
         Request::setTrustedHosts([]);
         Environment::reset();
@@ -76,6 +89,29 @@ final class StandaloneConsoleTest extends TestCase
             $command = $console->find($name);
             self::assertSame($class, ($command instanceof LazyCommand ? $command->getCommand() : $command)::class, $name);
         }
+    }
+
+    #[Test]
+    public function theConsoleRunsOnTheContainerEventDispatcher(): void
+    {
+        $console = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+            modules: [ConsoleEventsModule::class],
+        )->console();
+
+        $console->setAutoExit(false);
+        $console->setCatchExceptions(true);
+
+        $status = $console->run(new ArrayInput(['command' => FailingConsoleCommand::NAME]), new NullOutput());
+
+        self::assertNotSame(0, $status, 'the fixture command throws, so the run fails');
+        self::assertContains('command:' . FailingConsoleCommand::NAME, ConsoleErrorRecorder::$seen, 'console.command never fired');
+        self::assertContains('error:' . FailingConsoleCommand::MESSAGE, ConsoleErrorRecorder::$seen, 'console.error never fired');
+        self::assertContains('terminate:' . $status, ConsoleErrorRecorder::$seen, 'console.terminate never fired');
     }
 
     #[Test]

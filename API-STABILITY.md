@@ -522,6 +522,14 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Shared\Util\Typing`
 - `Middag\Framework\Shared\ValueObject\Uuid`
 
+`Uuid` is stricter than `Symfony\Component\Uid\Uuid::isValid()` on purpose:
+it takes the canonical RFC 4122 form only, with the version nibble in `1-8`
+and the RFC 4122 `10xx` variant nibble, matched case-insensitively and
+anchored so a trailing newline is refused. That rejects the two special values
+Symfony accepts, the nil UUID (`00000000-0000-0000-0000-000000000000`) and the
+max UUID (all `f`): neither identifies anything, so neither is an identifier
+here. A value Symfony would call valid can therefore be refused by this VO.
+
 ### Translation
 
 - `Middag\Framework\Translation\CatalogueTranslationProbe`
@@ -692,9 +700,14 @@ The framework produces validation errors in the `middag-io/ui` shapes
 - `FlashShareListener` shares what `pull()` returns as the `errors`
   prop, which matches the ui `SharedProps` `errors` slot in both cases.
 - The 422 body is the error envelope plus the field map:
-  `{success: false, error: 'validation_failed', message, errors}`. Each field
-  is keyed as below; this is the `middag-io/ui` shape, not RFC 9457 problem
-  details nor Symfony's `violations` list.
+  `{success: false, error: 'validation_failed', message, errors}`, and each
+  field is keyed as below: the `middag-io/ui` shape, not Symfony's
+  `violations` list. It is what a client gets unless it asks for something
+  else: a request whose `Accept` lists `application/problem+json` gets RFC
+  9457 with a `violations` array instead, and a browser request with a session
+  gets a 303 with the errors flashed rather than a body at all. The three
+  answers to one failed validation are set out in
+  [Error responses](#error-responses).
 - In the 422 body and in the flashed errors, a structured message is
   `{message, key, domain, params?}`; `params` is omitted when empty and is a
   JSON object when present. Param names have no delimiters (`limit`, `count`,
@@ -771,15 +784,25 @@ The decisions and their tests are in
   (400). `validated()` returns only declared fields, and of a nested
   `Assert\Collection` only its keys; under a `When` or an `AtLeastOneOf` only
   the branch that ran (the alternative that passed) contributes keys.
-  Differences from Laravel:
-  the rules are Symfony constraints, access is `#[Auth]`, a failure is a 422 or
-  the Inertia error bag (no redirect back), and files stay outside the input.
+  Differences from Laravel: the rules are Symfony constraints, access is
+  `#[Auth]`, and files stay outside the input. A failure answers as every
+  other validation failure does, which is the post-redirect-get loop Laravel
+  also runs: a browser request that has a session and does not expect JSON
+  gets the errors flashed and a **303 back to the `Referer`**, under the
+  same-origin rule of `redirectBack()` (an Inertia form reads them as
+  `useForm().errors`); every other client gets the 422 envelope with the
+  `errors` map, and a client that asks for problem details gets RFC 9457. See
+  [Controller base](#controller-base) and
+  [Error responses](#error-responses).
 - **Validation** uses one `ValidatorInterface` from the container, for forms,
   form requests and DTOs; a host replaces it by binding its own.
 - **Forms** enforce on the server: a posted value of a read-only field is
   discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
-  `min`, `max` and `step` (server only: `middag-io/ui` carries no date
-  hint); text length; and `pattern`, sent without delimiters and anchored by
+  `min`, `max` and `step` (server only: `middag-io/ui` does carry date hints —
+  `min`, `max` and `step` on a `date` or `datetime` component, checked by its
+  `DateHintGuard` — but this form engine never emits the `min_date` and
+  `max_date` bounds as hints, so they are enforced on the server and nowhere
+  else); text length; and `pattern`, sent without delimiters and anchored by
   the server as `/(*UTF)^(?:…)$/D`: UTF-8 comes from the `(*UTF)` verb, not the
   `/u` modifier (which would make `\d`, `\w`, `\s` and `\b` Unicode-aware, where
   a JavaScript `RegExp` keeps them ASCII), and `D` keeps `$` from matching
@@ -803,6 +826,35 @@ The decisions and their tests are in
   or to a group inside a repeated group (`(a)*\1`: ECMAScript clears the
   capture on every iteration, PCRE keeps it). A checkbox or switch absent from
   the input is `false`.
+- **Choices are checked only when the options are static.** A `select`,
+  native select, `radio` or `multiselect` that declares its options with
+  `options()` also refuses a value outside them, with Symfony's `Choice`. A
+  field whose options come from a loader (`optionsFrom()`) is **not** checked
+  against them: the loader runs to render the field, not to validate the
+  submission, so a posted value outside the loaded options passes the form
+  engine. Check it in the handler, or declare the options statically.
+- **A required checkbox or switch must be checked.** `required` puts
+  Symfony's `NotBlank` on the field, and `NotBlank` refuses `false`, so a
+  required checkbox is the "you must accept the terms" field, never "send
+  true or false". A checkbox or switch absent from the input is `false`, so
+  leaving it out of the post is the same as refusing it. A field that may be
+  either way must not be `required`.
+- **A field the schema does not declare is dropped, not refused.** The form
+  engine validates the schema's fields and returns only those, so an extra
+  key in the post is ignored in silence. This is Symfony Form with
+  `allow_extra_fields` left at its permissive reading, not at the default
+  `false` that raises `ExtraFieldsException`: there is no option to turn it
+  into an error. A DTO mapped with `#[MapRequestPayload]` behaves the same
+  way, dropping what its class does not declare.
+- **Invalid JSON is a 400 on any route**, never a 422 and never an empty
+  payload. A body that is not valid JSON raises a `JsonException`, which is a
+  `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with
+  the envelope: through `#[MapRequestPayload]` and `#[MapQueryString]`,
+  through `AbstractFormRequest`, and through a controller that reads the
+  payload itself. The parse failure is reported before any constraint runs,
+  so a malformed body never produces field errors, and the message stays
+  `Bad Request` so the body is not echoed back (see
+  [Error responses](#error-responses)).
 - **Routing:** a routed controller must be a registered service tagged
   `controller.service_arguments`: add `#[AsController]`, implement
   `ControllerInterface`, let service discovery find its `#[Route]`, or define
@@ -1836,7 +1888,7 @@ removed, or when this table stops pointing to it.
 ## Route attributes
 
 `RouteLoader` reads `#[Route]` with Symfony's `AttributeClassLoader`, so a
-route is built as Symfony builds it, with two deliberate exceptions:
+route is built as Symfony builds it, with three deliberate exceptions:
 
 - A route with a `condition` throws a `LogicException` when it is loaded if
   `symfony/expression-language` is missing; Symfony throws only when a request
@@ -1844,6 +1896,15 @@ route is built as Symfony builds it, with two deliberate exceptions:
 - The kernel's `matchRequest()` keeps the kernel's own request context, so an
   explicit base path the host set is kept; Symfony rebuilds the context from
   the request.
+- Three of Symfony's own route attributes are refused when the routes load,
+  with a `LogicException` that names the route and the action:
+  `#[RateLimit]`, `#[Serialize]` and `#[IsSignatureValid]`
+  (`Symfony\Component\HttpKernel\Attribute\*`). This kernel registers no
+  listener for them, so leaving them in place would do nothing silently;
+  failing at load time says so. Write the same rule as a route middleware
+  (`#[Middleware]`, see [HTTP kernel](#http-kernel)), or apply it in the
+  controller. Every other Symfony route attribute the kernel does support is
+  unaffected.
 
 Otherwise:
 
@@ -1886,11 +1947,15 @@ Otherwise:
 
 The `_controller` default is the array `[class, method]` (`[class,
 '__invoke']` for an invokable class), and the routes are added to the given
-`RouteCollection` with their priority and aliases. A loaded controller is
-registered in a `ContainerBuilder` as autowired, autoconfigured and public,
-unless the container already holds it. `loadRoutes()` with a null class loads
-nothing and throws an `InvalidArgumentException` for a class that does not
-exist or is abstract; `discoverRoutes()` skips abstract classes.
+`RouteCollection` with their priority and aliases. The loader registers no
+controller: a routed controller must already be a service of the container it
+is given (in practice `middag.controller_locator`), and the loader never calls
+`setPublic(true)`. A class that is not a service is refused with a
+`LogicException` that names it, as is a static routed action. `loadRoutes()`
+with a null class loads nothing and throws an `InvalidArgumentException` for a
+class that does not exist or is abstract; `discoverRoutes()` skips abstract
+classes. How to make a controller a service is in
+[Request input and forms](#request-input-and-forms).
 
 Every consumer of the collection reads the same `_controller`: the HTTP kernel
 dispatches it, a host page that matches a path itself calls `[class, method]`

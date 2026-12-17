@@ -33,6 +33,14 @@ Plugin code couples business logic straight to the host: `$DB`, `$CFG` and `mfor
 
 We did not reinvent the wheel. Under the hood it is Symfony (dependency injection, HttpFoundation, routing, Messenger, Validator), plain PSR contracts (the HTTP kernel is Symfony's own `HttpKernel`, with PSR-15 as an optional edge), Monolog and Inertia, wrapped in a single host-agnostic API. Less of our code to carry bugs, battle-tested foundations underneath.
 
+## Works like Symfony
+
+A Symfony name means Symfony behaviour. Where the framework exposes a Symfony component, attribute, service id or event, it behaves as Symfony does, call by call: `#[Route]` and its every argument, the `kernel.*` events and their order, `#[AsEventListener]` and the event aliases, `#[MapRequestPayload]` and the other value resolvers, the Validator and its constraints, `#[AsMessageHandler]` and Messenger's own console commands, Symfony's session and flash bag.
+
+It is not `FrameworkBundle`, so some things are deliberately different or deliberately absent: there are no bundles, no SecurityBundle, no Symfony Form and no Twig; services stay private; a routed controller must already be a service; three Symfony route attributes are refused at load time because this kernel has no listener for them; and a failed validation answers a browser with a 303 back, a JSON client with an envelope and a problem-details client with RFC 9457.
+
+**Every difference is written down, each with its reason:** [Works like Symfony](docs/works-like-symfony.md). A difference that is not on that page is a bug. The normative text is [`API-STABILITY.md`](API-STABILITY.md).
+
 ## Installation
 
 Requires PHP `^8.3` (8.3, 8.4, 8.5 and 8.6) and the `intl`, `json`, `mbstring` and `pdo` extensions; `curl` is recommended for the HTTP client. Every Symfony component it depends on is required as `^7.4 || ^8.1`: PHP 8.3 resolves Symfony 7.4, PHP 8.4, 8.5 and 8.6 can resolve 8.x. Runs standalone or behind a host adapter.

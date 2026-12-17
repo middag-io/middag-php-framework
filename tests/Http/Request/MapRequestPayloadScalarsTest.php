@@ -122,7 +122,28 @@ final class MapRequestPayloadScalarsTest extends TestCase
         $first = is_array($raw) ? $raw[0] : $raw;
         self::assertInstanceOf(MessageWithDefault::class, $first);
         self::assertSame('validation.invalid_type', $first->key);  // was hardcoded 'This value is not valid.'
-        self::assertSame('This value is not valid.', $first->defaultMessage);
+
+        // The expected type travels with the error, so the client can say
+        // which type it was, as Symfony's own message does.
+        self::assertSame('int', $first->params['{{ type }}'] ?? null);
+        self::assertSame('This value should be of type int.', $first->defaultMessage);
+    }
+
+    #[Test]
+    public function theTypeErrorNamesTheTypeAndNotTheValueTheClientSent(): void
+    {
+        $raw = $this->failure('ticket', [
+            'subject' => 'Disk full',
+            'priority' => 'normal',
+            'customer_id' => 'swordfish',
+        ])->errors()['customer_id'];
+
+        $first = is_array($raw) ? $raw[0] : $raw;
+        self::assertInstanceOf(MessageWithDefault::class, $first);
+
+        self::assertSame(['{{ type }}' => 'int'], $first->params);
+        self::assertStringNotContainsString('swordfish', (string) $first->defaultMessage, 'the posted value stays out of the message');
+        self::assertStringNotContainsString('swordfish', implode('|', array_map(strval(...), $first->params)));
     }
 
     #[Test]

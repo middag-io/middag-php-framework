@@ -90,7 +90,7 @@ final readonly class ValidationErrorBag
         // denormalizing as a violation with no constraint and no code.
         if (!$violation->getConstraint() instanceof Constraint && null === $violation->getCode()
             && in_array($violation->getMessageTemplate(), self::DENORMALIZATION_TEMPLATES, true)) {
-            return $this->denormalizationMessage();
+            return $this->denormalizationMessage($violation);
         }
 
         $params = ViolationPrivacy::parameters($violation);
@@ -121,10 +121,31 @@ final readonly class ValidationErrorBag
     /**
      * The fallback message for a denormalization (type-coercion) error, which is
      * not a constraint violation and so has no template of its own.
+     *
+     * Symfony's payload resolver puts the types the property accepts in the
+     * `{{ type }}` parameter of the violation, joined by `|`. The parameter is
+     * carried through, so the client can say which type was expected instead of
+     * only "not valid", and the English fallback names it the way Symfony's own
+     * message does. The violation has no `{{ type }}` when the serializer could
+     * not tell what it expected; then the message stays the generic one.
+     *
+     * No input value is carried: `{{ type }}` holds type names, never what the
+     * client sent.
      */
-    public function denormalizationMessage(): MessageWithDefault
+    public function denormalizationMessage(?ConstraintViolationInterface $violation = null): MessageWithDefault
     {
-        return new MessageWithDefault('validation.invalid_type', 'validators', [], 'This value is not valid.');
+        $type = $violation?->getParameters()['{{ type }}'] ?? null;
+
+        if (!is_string($type) || $type === '') {
+            return new MessageWithDefault('validation.invalid_type', 'validators', [], 'This value is not valid.');
+        }
+
+        return new MessageWithDefault(
+            'validation.invalid_type',
+            'validators',
+            ['{{ type }}' => $type],
+            sprintf('This value should be of type %s.', $type),
+        );
     }
 
     /**

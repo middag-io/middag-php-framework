@@ -26,6 +26,7 @@ use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Kernel\ComponentIdentity;
+use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
@@ -47,6 +48,7 @@ use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
  * The standalone default composition (FW-025): one call assembles the
@@ -309,6 +311,12 @@ final class StandaloneApp
     /**
      * The console application: the commands are services tagged
      * `console.command`, read through Symfony's container command loader.
+     *
+     * The container's event dispatcher drives it, as Symfony's
+     * `FrameworkBundle` does, so `console.command`, `console.error`,
+     * `console.terminate` and `console.signal` reach the listeners that
+     * `ConsoleEvents::ALIASES` already lets `#[AsEventListener]` subscribe to
+     * (see {@see EventDispatcherRegistrar}).
      */
     public function console(): Application
     {
@@ -321,6 +329,12 @@ final class StandaloneApp
 
         if ($loader instanceof CommandLoaderInterface) {
             $console->setCommandLoader($loader);
+        }
+
+        $dispatcher = $this->container->get(EventDispatcherRegistrar::SERVICE_ID);
+
+        if ($dispatcher instanceof EventDispatcherInterface) {
+            $console->setDispatcher($dispatcher);
         }
 
         return $this->console = $console;
