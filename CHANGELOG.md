@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-rc.29](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.28...v2.0.0-rc.29) (2026-12-17)
+
+
+### Documentation
+
+* **contributing:** record that the floor is aggregate line coverage ([ca02907](https://github.com/middag-io/middag-php-framework/commit/ca029078a7f499a8e36fe23f20a429e1f92c300d))
+* **stability:** name the open-source proof of the two loader ports ([c9280ca](https://github.com/middag-io/middag-php-framework/commit/c9280ca8ed856124514af93d4c33be8a793dc162))
+
 ## [2.0.0-rc.28](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.27...v2.0.0-rc.28) (2026-12-17)
 
 
