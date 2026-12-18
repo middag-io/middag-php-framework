@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.32](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.31...v2.0.0-rc.32) (2026-12-18)
+
+
+### Features
+
+* **http:** promote RequestPayload::extract() and the request serializer id to [@api](https://github.com/api) ([ec71bc3](https://github.com/middag-io/middag-php-framework/commit/ec71bc3de0b9230c7bcbfa4ce872d070a5a65697))
+
 ## [2.0.0-rc.31](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.30...v2.0.0-rc.31) (2026-12-17)
 
 
