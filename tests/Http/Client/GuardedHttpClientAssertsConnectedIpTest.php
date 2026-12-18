@@ -67,7 +67,7 @@ final class GuardedHttpClientAssertsConnectedIpTest extends TestCase
     public function aConnectionToAnAddressTheGuardRefusesIsRefusedEvenWhenThePinWasPublic(): void
     {
         // The name is pinned to a public address, but the transport connects to the loopback server.
-        $guard = new DefaultDestinationGuard(static fn (): array => ['93.184.216.34']);
+        $guard = new DefaultDestinationGuard(static fn (): array => ['203.0.113.34']);
         $client = new GuardedHttpClient(new RedirectsResolveClient(HttpClient::create(), '127.0.0.1'), $guard);
 
         $this->expectException(TransportExceptionInterface::class);
@@ -78,20 +78,20 @@ final class GuardedHttpClientAssertsConnectedIpTest extends TestCase
     #[Test]
     public function aMockedPrimaryIpIsPassedToTheGuard(): void
     {
-        $guard = new ScriptedGuard(['x.example' => '93.184.216.34']);
-        $inner = new MockHttpClient(new MockResponse('body', ['primary_ip' => '93.184.216.34']));
+        $guard = new ScriptedGuard(['x.example' => '203.0.113.34']);
+        $inner = new MockHttpClient(new MockResponse('body', ['primary_ip' => '203.0.113.34']));
         $client = new GuardedHttpClient($inner, $guard);
 
         $client->request('GET', 'http://x.example/')->getContent();
 
-        self::assertContains('93.184.216.34', $guard->connected);
+        self::assertContains('203.0.113.34', $guard->connected);
     }
 
     #[Test]
     public function aPrivatePrimaryIpFromTheTransportIsRefused(): void
     {
         $inner = new MockHttpClient(new MockResponse('body', ['primary_ip' => '10.0.0.9']));
-        $client = new GuardedHttpClient($inner, new DefaultDestinationGuard(static fn (): array => ['93.184.216.34']));
+        $client = new GuardedHttpClient($inner, new DefaultDestinationGuard(static fn (): array => ['203.0.113.34']));
 
         $this->expectException(TransportExceptionInterface::class);
 
