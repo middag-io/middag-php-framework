@@ -45,7 +45,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  */
 abstract class HttpClientDecoratorConformanceTestCase extends TestCase
 {
-    private const string PUBLIC_IP = '93.184.216.34';
+    private const string PUBLIC_IP = '203.0.113.34';
 
     /** @var list<array{string, array<string, mixed>}> the requests that reached the inner client */
     private array $reached = [];
@@ -121,7 +121,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     #[Test]
     final public function theCheckedAddressIsPassedAsResolveOnEveryRedirectHop(): void
     {
-        $client = $this->decorated(['one.example' => '93.184.216.34', 'two.example' => '93.184.216.35', 'three.example' => '93.184.216.36'], [
+        $client = $this->decorated(['one.example' => '203.0.113.34', 'two.example' => '203.0.113.35', 'three.example' => '203.0.113.36'], [
             'one.example' => 'http://two.example/b',
             'two.example' => 'http://three.example/c',
         ]);
@@ -129,9 +129,9 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
         $client->request('GET', 'http://one.example/a')->getStatusCode();
 
         $this->assertCount(3, $this->reached);
-        $this->assertSame('93.184.216.34', $this->reached[0][1]['resolve']['one.example'] ?? null);
-        $this->assertSame('93.184.216.35', $this->reached[1][1]['resolve']['two.example'] ?? null);
-        $this->assertSame('93.184.216.36', $this->reached[2][1]['resolve']['three.example'] ?? null);
+        $this->assertSame('203.0.113.34', $this->reached[0][1]['resolve']['one.example'] ?? null);
+        $this->assertSame('203.0.113.35', $this->reached[1][1]['resolve']['two.example'] ?? null);
+        $this->assertSame('203.0.113.36', $this->reached[2][1]['resolve']['three.example'] ?? null);
     }
 
     #[Test]
@@ -183,7 +183,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     final public function aRedirectFromHttpsToHttpThrows(): void
     {
         foreach (['another host' => 'http://other.example/next', 'the same host' => 'http://origin.example/next'] as $label => $target) {
-            $client = $this->decorated(['origin.example' => self::PUBLIC_IP, 'other.example' => '93.184.216.35'], ['origin.example' => $target]);
+            $client = $this->decorated(['origin.example' => self::PUBLIC_IP, 'other.example' => '203.0.113.35'], ['origin.example' => $target]);
 
             $this->assertRefused(static fn (): int => $client->request('GET', 'https://origin.example/')->getStatusCode(), 'https to http, ' . $label);
             $this->assertCount(1, $this->reached, $label . ': the HTTP hop was requested.');
@@ -204,7 +204,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     final public function authorizationAndCookieDoNotFollowARedirectToAnotherOrigin(): void
     {
         $client = $this->decorated(
-            ['origin.example' => '93.184.216.34', 'other.example' => '93.184.216.35'],
+            ['origin.example' => '203.0.113.34', 'other.example' => '203.0.113.35'],
             ['origin.example' => 'http://other.example/next'],
         );
 

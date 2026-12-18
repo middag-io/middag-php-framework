@@ -210,15 +210,15 @@ final class AbstractFormRequestTest extends TestCase
             'age' => new Assert\Optional([new Assert\Type('numeric'), new Assert\Positive()]),
         ];
 
-        $formBody = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.io', 'age' => '30']), $rules);
+        $formBody = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.example.com', 'age' => '30']), $rules);
         $formBody->validate();
         self::assertSame('30', $formBody->validated()['age'], 'a form string is not coerced');
 
-        $jsonBody = new FixtureFormRequest($this->jsonRequest('{"title":"Hi","email":"a@b.io","age":30}'), $rules);
+        $jsonBody = new FixtureFormRequest($this->jsonRequest('{"title":"Hi","email":"a@b.example.com","age":30}'), $rules);
         $jsonBody->validate();
         self::assertSame(30, $jsonBody->validated()['age'], 'JSON keeps its types');
 
-        $negative = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.io', 'age' => '-1']), $rules);
+        $negative = new FixtureFormRequest($this->request(['title' => 'Hi', 'email' => 'a@b.example.com', 'age' => '-1']), $rules);
         $this->expectException(MiddagValidationException::class);
         $negative->validate();
     }
