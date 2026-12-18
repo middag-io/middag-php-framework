@@ -12,8 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http;
 
+use DateTimeZone;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Request\RequestPayload;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Tests\Http\Fixture\RequestInput\FixedInputTimeZone;
 use Middag\Framework\Tests\Http\Fixture\RequestInput\RequestSerializerProbe;
 use Middag\Framework\Tests\Http\Fixture\RequestInput\SignupDto;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,10 +28,10 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Serializer\Encoder\DecoderInterface;
-use Symfony\Component\Serializer\Encoder\EncoderInterface;
+use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\Component\Serializer\Exception\PartialDenormalizationException;
+use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
-use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Symfony\Component\Serializer\SerializerInterface;
 
 /**
@@ -107,7 +110,17 @@ final class RequestInputContractTest extends TestCase
     }
 
     #[Test]
-    public function onlyExtractAndTheTrimListArePromisedOnTheClass(): void
+    public function aJsonBodyThatIsAScalarIsAJsonException(): void
+    {
+        $request = Request::create('/x', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: '"text"');
+
+        $this->expectException(JsonException::class);
+
+        RequestPayload::extract($request);
+    }
+
+    #[Test]
+    public function onlyExtractIsPromisedAmongTheMethods(): void
     {
         $class = new ReflectionClass(RequestPayload::class);
 
@@ -135,9 +148,7 @@ final class RequestInputContractTest extends TestCase
         $serializer = $this->serializer();
 
         self::assertInstanceOf(SerializerInterface::class, $serializer);
-        self::assertInstanceOf(NormalizerInterface::class, $serializer);
         self::assertInstanceOf(DenormalizerInterface::class, $serializer);
-        self::assertInstanceOf(EncoderInterface::class, $serializer);
         self::assertInstanceOf(DecoderInterface::class, $serializer);
     }
 
@@ -157,6 +168,53 @@ final class RequestInputContractTest extends TestCase
         self::assertSame('ana@example.org', $dto->emailAddress);
         self::assertSame(3, $dto->seatCount);
         self::assertSame('2026-12-24T00:00:00+00:00', $dto->startsOn?->format(DATE_ATOM));
+    }
+
+    #[Test]
+    public function aCalendarDateIsMidnightInTheBoundInputTimeZone(): void
+    {
+        $serializer = $this->serializer(new DateTimeZone('America/Sao_Paulo'));
+        self::assertInstanceOf(DenormalizerInterface::class, $serializer);
+
+        $dto = $serializer->denormalize(['starts_on' => '2026-12-24'], SignupDto::class);
+
+        self::assertInstanceOf(SignupDto::class, $dto);
+        self::assertSame('2026-12-24T00:00:00-03:00', $dto->startsOn?->format(DATE_ATOM));
+    }
+
+    #[Test]
+    public function aDateOutsideTheIsoGrammarIsRefusedByDefault(): void
+    {
+        $serializer = $this->serializer();
+        self::assertInstanceOf(DenormalizerInterface::class, $serializer);
+
+        $this->expectException(NotNormalizableValueException::class);
+
+        $serializer->denormalize(['starts_on' => 'next monday'], SignupDto::class);
+    }
+
+    #[Test]
+    public function aDatetimeFormatKeyInTheContextSelectsSymfonysParserEvenWhenNull(): void
+    {
+        $serializer = $this->serializer();
+        self::assertInstanceOf(DenormalizerInterface::class, $serializer);
+
+        $dto = $serializer->denormalize(['starts_on' => '24 December 2026'], SignupDto::class, null, [DateTimeNormalizer::FORMAT_KEY => null]);
+
+        self::assertInstanceOf(SignupDto::class, $dto);
+        self::assertSame('2026-12-24', $dto->startsOn?->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function thePropertyContextIsRead(): void
+    {
+        $serializer = $this->serializer();
+        self::assertInstanceOf(DenormalizerInterface::class, $serializer);
+
+        $dto = $serializer->denormalize(['ends_on' => '31/12/2026'], SignupDto::class);
+
+        self::assertInstanceOf(SignupDto::class, $dto);
+        self::assertSame('2026-12-31', $dto->endsOn?->format('Y-m-d'));
     }
 
     #[Test]
@@ -197,9 +255,15 @@ final class RequestInputContractTest extends TestCase
         }
     }
 
-    private function serializer(): object
+    private function serializer(?DateTimeZone $inputTimeZone = null): object
     {
         $container = new ContainerBuilder();
+
+        if ($inputTimeZone instanceof DateTimeZone) {
+            $container->register(InputTimeZoneProviderInterface::class, FixedInputTimeZone::class)
+                ->setArguments([$inputTimeZone->getName()]);
+        }
+
         HttpKernelFactory::register($container);
         $container->register(RequestSerializerProbe::class, RequestSerializerProbe::class)
             ->setArguments([new Reference(self::SERIALIZER_ID)])

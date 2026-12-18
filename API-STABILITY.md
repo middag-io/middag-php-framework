@@ -865,32 +865,40 @@ The decisions and their tests are in
 
 ### Input for a host adapter's own argument resolver
 
-A host adapter that maps a request DTO with its own value resolver (the
-Moodle plugin SDK's `#[validated_dto]`) reads the input and builds the DTO
-with the same two pieces the framework uses, and `2.0.0` promises exactly
-these two:
+A host adapter that maps a request DTO with its own value resolver reads the
+input and builds the DTO with the same two pieces the framework uses, and
+`2.0.0` promises exactly these two:
 
-1. **`RequestPayload::extract(Request $request, array $trimExcept = RequestPayload::DEFAULT_TRIM_EXCEPT): array`**
-   returns the input of an `AbstractFormRequest`: query and body merged with
-   the body winning, every string trimmed (except the keys of `$trimExcept`,
-   matched by full dotted path with `*` as a wildcard) and then `''` turned
-   into `null`, nested arrays included. A malformed or scalar JSON body is a
-   `JsonException` (400). `DEFAULT_TRIM_EXCEPT` is Laravel's list
-   (`current_password`, `password`, `password_confirmation`). The other
-   public methods of the class, `merged()` and `trim()`, are `@internal`.
-2. **The service id `middag.request_serializer`** is registered by
-   `HttpKernelFactory::register()` (through the argument resolver
-   definitions). Its contract is Symfony's `SerializerInterface`,
-   `NormalizerInterface`, `DenormalizerInterface`, `EncoderInterface` and
-   `DecoderInterface`. It reads `#[SerializedName]` first and then converts
-   camelCase to snake_case, carries the attribute metadata (`#[Context]`,
-   `#[SerializedName]`), decodes JSON, applies the input date rule above with
-   the bound `InputTimeZoneProviderInterface`, and honours
-   `COLLECT_DENORMALIZATION_ERRORS` (the path of each collected error is the
-   DTO's property name, `seatCount`, not the wire key). Take it by injection (a `Reference` to
-   the id); the class that registers it, `RequestSerializerDefinitions`,
-   stays `@internal`, and so do `SerializerFactory` and the exact list and
-   order of the normalizers.
+1. **`RequestPayload::extract()`.** `extract(Request $request, array
+   $trimExcept = RequestPayload::DEFAULT_TRIM_EXCEPT): array` returns the
+   input of an `AbstractFormRequest`: query and body merged with the body
+   winning, every string trimmed (except the keys of `$trimExcept`, matched
+   by full dotted path with `*` as a wildcard) and then `''` turned into
+   `null`, nested arrays included. A malformed JSON body, or one that decodes
+   to a scalar, is a `JsonException` (400). `DEFAULT_TRIM_EXCEPT` is
+   Laravel's list (`current_password`, `password`, `password_confirmation`).
+   The other public methods of the class, `merged()` and `trim()`, are
+   `@internal`.
+2. **The service id `middag.request_serializer`.** Its contract is Symfony's
+   `SerializerInterface`, `DenormalizerInterface` and `DecoderInterface`
+   (reading input only; what `normalize()` and `encode()` produce is not
+   promised). It reads `#[SerializedName]` first and then converts camelCase
+   to snake_case, reads the `#[Context]` of a property, decodes JSON and
+   honours `COLLECT_DENORMALIZATION_ERRORS`; the path of each collected
+   error is the DTO's property name (`seatCount`), not the wire key. A date
+   follows the request DTO rule above, in the bound
+   `InputTimeZoneProviderInterface`, unless the call context or the
+   property's `#[Context]` has a `datetime_format` key: any value of that key,
+   `null` included, selects Symfony's parser instead.
+   - `HttpKernelFactory::register()` registers the id, unless the builder
+     already has `http_kernel` (the call is then a no-op) or an
+     `argument_resolver` of the host's own (the host then registers the
+     serializer itself or binds the id).
+   - The service is private: take it by injection, a `Reference` to the id,
+     not by `$container->get()`. A host may decorate it.
+   - The class that registers it, `RequestSerializerDefinitions`, stays
+     `@internal`, and so do `SerializerFactory` and the list and order of the
+     normalizers.
 
 The contract tests are in `tests/Http/RequestInputContractTest.php`.
 

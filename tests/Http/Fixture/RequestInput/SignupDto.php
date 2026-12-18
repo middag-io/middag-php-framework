@@ -13,10 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Fixture\RequestInput;
 
 use DateTimeImmutable;
+use Symfony\Component\Serializer\Attribute\Context;
 use Symfony\Component\Serializer\Attribute\SerializedName;
+use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 
 /**
- * A request DTO with a camelCase property, a renamed one and a date.
+ * A request DTO with a camelCase property, a renamed one, a date and a date
+ * with its own `#[Context]` format.
  *
  * @internal
  */
@@ -30,4 +33,7 @@ final class SignupDto
     public int $seatCount = 0;
 
     public ?DateTimeImmutable $startsOn = null;
+
+    #[Context([DateTimeNormalizer::FORMAT_KEY => 'd/m/Y'])]
+    public ?DateTimeImmutable $endsOn = null;
 }
