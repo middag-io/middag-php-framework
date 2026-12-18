@@ -1,0 +1,54 @@
+#!/bin/sh
+# pre-commit — checks the staged files before they are committed.
+
+# MFM-154 — hosts outside the repository's allowlist, on the staged files only.
+# A convenience, not the gate: it is skippable, it does not run for an edit made
+# in the GitHub interface, and the CI check is what guarantees the rule.
+# Bypass with: git commit --no-verify
+domain_check() {
+    root=$(git rev-parse --show-toplevel)
+    [ -f "$root/.domain-allowlist" ] || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+
+    script=""
+    for candidate in \
+        "${MIDDAG_ACTIONS_PATH:-/nonexistent}/github-source-domain-check/scripts/check.py" \
+        "$root/.cache/actions/github-source-domain-check/scripts/check.py" \
+        "$root/../actions/github-source-domain-check/scripts/check.py"
+    do
+        if [ -f "$candidate" ]; then
+            script="$candidate"
+            break
+        fi
+    done
+    # The component is not on this machine: say nothing and let the commit through.
+    [ -n "$script" ] || return 0
+
+    staged=$(git diff --cached --name-only --diff-filter=ACM)
+    [ -n "$staged" ] || return 0
+
+    present=$(printf '%s\n' "$staged" | while IFS= read -r file; do
+        [ -f "$root/$file" ] && printf '%s\n' "$file"
+    done)
+    [ -n "$present" ] || return 0
+
+    baseline=""
+    [ -f "$root/.domain-baseline.json" ] && baseline=".domain-baseline.json"
+
+    if ! python3 -I "$script" run \
+        --path="$root" \
+        --allowlist-file=.domain-allowlist \
+        --baseline-file="$baseline" \
+        --scan-paths="$present" \
+        --format=plain
+    then
+        echo "[pre-commit] BLOCKED: a staged file names a domain outside .domain-allowlist."
+        echo "[pre-commit] Write a reserved name, or add the domain to .domain-allowlist with its reason."
+        echo "[pre-commit] To commit anyway: git commit --no-verify"
+        return 1
+    fi
+    return 0
+}
+
+domain_check || exit 1
+

@@ -94,6 +94,34 @@ The bridge contracts adapters implement (with their OSS defaults) live in
 QueryBuilder is immutable (execution is the adapter's, via `ConnectionAdapterInterface`); there is one
 sync bus + async via Messenger.
 
+## Installation data and domains (MFM-154)
+
+An example URL, e-mail address or institution name never comes from a real installation — not in code, not in a test, not in a fixture, not in a docblock or a comment. Use what RFC 2606 and RFC 6761 reserve: `lms.example.org`, `aluno@example.org`, any name under `.example`, `.test`, `.invalid` or `.localhost`, an IP address of RFC 5737 (`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`), and "example institution" for a name.
+
+The gate is the `github-source-domain-check` composite action of the `actions` repository, called as a step of CI. It reads every text file of the tree — code, tests, fixtures, documentation and comments alike — takes the host of each URL and the domain of each e-mail address, and fails on anything `.domain-allowlist` does not hold. Each failure is an annotation with the file, the line and the column, and it carries the name to write instead; the job summary holds the same hits as a table. Three classes pass by themselves: the reserved namespaces, a host with no dot, and an IP literal no public host answers on.
+
+There is also a `pre-commit` hook in `.githooks/`, which runs the same check over the staged files. **The hook is a convenience, CI is the authority**: the hook is skippable (`git commit --no-verify`), it exits in silence when the component is not on the machine, and it does not run for an edit made in the GitHub interface. What guarantees the rule is the CI step.
+
+**A new domain costs one line.** Every dependency that brings a domain asks for an entry in `.domain-allowlist`, lower case, with the reason after a `#`. That is the running cost of a gate that works by allowlist, and it is deliberate: the alternative is to write down the list of what to keep out, and `actions` is public. What cannot be rewritten at all — a literal a digest is computed from, a value an outside source publishes — goes to `.domain-baseline.json` with its reason written; a baseline entry that no longer matches anything fails the gate, so the file can only shrink. **Customer data never goes to the baseline.**
+
+### The three limits of the gate
+
+These are not pending work: they are the decided reach. In these three cases the guarantee is human, not automatic.
+
+1. **An institution or a person's name in prose.** Out of reach by decision, not by a technical limit: `'institution' => 'Universidade Federal de ...'` and `'contact_name' => 'Ana Silva'` are neither a URL nor an e-mail address and pass untouched. The rule above still holds for them.
+2. **A customer name inside an allowed suffix.** `*.localhost` and `.test` are allowed, so `customer.moodle.localhost` or `customer.test` pass. Stopping them would need a list of forbidden names, and the component lives in a public repository where naming a customer is forbidden.
+3. **A product identifier that carries a customer name.** The slug of a consumer plugin, its table prefix and the repositories named after it are not hosts and are never read. Out of reach and out of this task: changing them would rename a plugin, its tables and its repositories.
+
+Also out of reach, because it is not the repository's own text: `vendor/`, `node_modules/`, build output and the lock file of a package manager.
+
+Running the same gate locally:
+
+```sh
+git clone --depth 1 https://github.com/middag-io/actions /tmp/mdg-actions
+python3 -I /tmp/mdg-actions/github-source-domain-check/scripts/check.py run \
+  --path=. --allowlist-file=.domain-allowlist --format=plain
+```
+
 ## Decision records
 
 Architecture decisions live in [`docs/decisions/`](docs/decisions/) as `FW-NNN` records in the

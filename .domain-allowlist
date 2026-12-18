@@ -1,0 +1,45 @@
+# Domains this repository may name, for the source domain check of CI.
+#
+# The check reads every text file under the scanned paths — code, tests,
+# fixtures, documentation and comments alike — and fails on the host of a URL
+# or the domain of an e-mail address that this file does not hold. It exists
+# so that the address of a real installation never enters the repository.
+#
+# Not listed here, and never needed here: the namespaces reserved for
+# documentation and testing (example.com, example.net, example.org, and
+# anything under .example, .test, .invalid, .localhost, .local or .alt), a
+# host with no dot, and an IP literal that no public host answers on. The
+# check allows those by itself. Use them for a new example.
+#
+# To add a domain: one entry a line, lower case, with the reason after a `#`.
+# `*.suffix` covers the subdomains of a name, not the name itself. A domain
+# gets in because the product has to reach it or name it, never to let an
+# installation's own address through.
+
+# --- MIDDAG
+middag.io                       # the vendor's product domain
+*.middag.io                     # documentation, licensing, CDN and worker endpoints
+middag.com.br                   # the vendor's site, in every file header
+*.middag.com.br                 # vendor subdomains, private Composer included
+*.middag.dev                    # the public documentation site
+
+# --- Development platform and standards
+github.com                      # repository and commit links, including the changelog
+npm.pkg.github.com              # the npm registry of the published packages
+img.shields.io                  # badges in the readme
+packagist.org                   # the public Composer registry
+www.apache.org                  # the licence notice
+opensource.org                  # the licence of the composer manifest
+www.conventionalcommits.org     # the commit convention
+www.contributor-covenant.org    # the code of conduct
+keepachangelog.com              # the changelog format
+semver.org                      # the versioning scheme
+www.w3.org                      # XML namespaces of the configurations
+json-schema.org                 # the JSON Schema dialect of the schemas
+www.php.net                     # the PHP manual
+phpstan.org                     # PHPStan rules cited by the configuration
+www.phpdoc.org                  # phpDocumentor, cited by the docblocks
+docs.phpdoc.org                 # phpDocumentor documentation
+laravel.com                     # routing and container documentation cited by the code
+inertiajs.com                   # Inertia documentation cited by the adapter
+packages.microsoft.com          # the Microsoft package feed of a container image
