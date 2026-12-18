@@ -47,11 +47,15 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * The serializer that renders Inertia props is another service: it keeps the
  * property names and has no encoder.
  *
+ * The class is `@internal`, but the id `middag.request_serializer` is part of
+ * the public surface (API-STABILITY.md, Request input and forms): a host
+ * adapter injects the service by that id.
+ *
  * @internal
  */
 final class RequestSerializerDefinitions
 {
-    /** The id of the request serializer service. */
+    /** The id of the request serializer service; the id string is `@api`. */
     public const string SERIALIZER_ID = 'middag.request_serializer';
 
     /** The id of the validator service. */

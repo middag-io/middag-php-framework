@@ -47,7 +47,12 @@ use Symfony\Component\HttpFoundation\Request;
  * {@see JsonException}, a `RequestExceptionInterface` that the kernel answers
  * with a 400. A body that is empty falls back to the query string.
  *
- * @internal
+ * The public surface is {@see self::extract()} and {@see self::DEFAULT_TRIM_EXCEPT}:
+ * a host adapter's own argument resolver reads the input the same way an
+ * {@see AbstractFormRequest} does. {@see self::merged()} and {@see self::trim()}
+ * stay `@internal`.
+ *
+ * @api
  */
 final class RequestPayload
 {
@@ -69,6 +74,8 @@ final class RequestPayload
     /**
      * The query string and the body merged, the body winning.
      *
+     * @internal
+     *
      * @return array<string, mixed>
      *
      * @throws JsonException
@@ -80,6 +87,8 @@ final class RequestPayload
 
     /**
      * Laravel's `Str::trim()` with no character list ({@see StringTrimmer}).
+     *
+     * @internal
      */
     public static function trim(string $value): string
     {
