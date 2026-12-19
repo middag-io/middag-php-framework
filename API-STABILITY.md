@@ -124,6 +124,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Command\CommandSerializer`
 - `Middag\Framework\Bus\Conformance\ConformanceCommand`
 - `Middag\Framework\Bus\Conformance\ConformanceCommandHandler`
+- `Middag\Framework\Bus\Conformance\DurableFailureTransportConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase`
@@ -131,6 +132,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\DependencyInjection\BusOptions`
+- `Middag\Framework\Bus\DependencyInjection\DurableFailureTransports`
 - `Middag\Framework\Bus\DependencyInjection\MessageRoutingPass`
 - `Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration`
 - `Middag\Framework\Bus\Console\ConsumeMessagesCommand`
@@ -151,6 +153,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Schedule\RecurringCommandCatalog`
 - `Middag\Framework\Bus\Schedule\RecurringCommandDeclaration`
 - `Middag\Framework\Bus\Transport\DoctrineTransportFactory`
+- `Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface`
 - `Middag\Framework\Bus\Worker\StopWorkerWhenIdleListener`
 - `Middag\Framework\Bus\Worker\WorkerFactory`
 - `Middag\Framework\Bus\Worker\WorkerRunOptions`
