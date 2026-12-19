@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Bus\Conformance\DurableFailureTransportConformanceTestCase;
+use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
 use Middag\Framework\Tests\Fixture\FailureStore\ArrayFailureStore;
 use Middag\Framework\Tests\Fixture\FailureStore\ArrayFailureTransport;
+use Middag\Framework\Tests\Fixture\FailureStore\ArrayFailureTransportFactory;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -40,5 +42,15 @@ final class DurableFailureTransportViolation extends DurableFailureTransportConf
     protected function reopenFailureTransport(): ListableReceiverInterface&MessageCountAwareInterface&TransportInterface
     {
         return new ArrayFailureTransport(new ArrayFailureStore());
+    }
+
+    protected function createFactory(): DurableFailureTransportFactoryInterface
+    {
+        return new ArrayFailureTransportFactory();
+    }
+
+    protected function dsn(): string
+    {
+        return ArrayFailureTransportFactory::SCHEME . 'default';
     }
 }

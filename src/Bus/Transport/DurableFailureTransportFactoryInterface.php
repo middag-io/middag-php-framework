@@ -33,8 +33,9 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  *   `messenger:failed:retry` and `messenger:failed:remove` need;
  * - a message it was sent is still listed by a new transport over the same
  *   store, in another process, until `ack()` or `reject()` settles it;
- * - a failed retry (the message sent again, then the copy that was retried
- *   rejected) keeps the message.
+ * - a retry that fails with retries left (the message sent again with its
+ *   delay, then the copy that was retried acked) keeps the message;
+ * - `supports()` accepts every DSN of the durable scheme.
  *
  * {@see DurableFailureTransportConformanceTestCase} proves the transport
  * side; every implementation extends it in its own suite.

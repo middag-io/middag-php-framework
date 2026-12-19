@@ -125,7 +125,7 @@ Prove it in the host's own suite by extending `Middag\Framework\Bus\Conformance\
 A host queue needs a failure transport that keeps a failed message until it is retried or removed. A host adapter checks this at compile time, before any transport exists, so the contract is on the factory:
 
 - The factory implements `Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface` and declares its scheme through the static `durableScheme()` (such as `moodle-failed://`). It is registered with the tag `messenger.transport_factory`.
-- The transport it creates is a `TransportInterface`, a `ListableReceiverInterface` and a `MessageCountAwareInterface`, which `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove` need. A failure outlives the process that kept it, and a retry that fails keeps it.
+- The transport it creates is a `TransportInterface`, a `ListableReceiverInterface` and a `MessageCountAwareInterface`, which `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove` need. A failure outlives the process that kept it, and a retry that fails with retries left keeps it (Symfony sends it again with its delay, then acks the copy it retried).
 - An adapter's compiler pass asks `Middag\Framework\Bus\DependencyInjection\DurableFailureTransports::isDurable($container, $dsn)` about the failure transport of each host queue. A DSN whose scheme no durable factory declares, `sync://` and `in-memory://` included, is not durable.
 
 Prove the transport side by extending `Middag\Framework\Bus\Conformance\DurableFailureTransportConformanceTestCase`. The failure transports of the Moodle and WordPress adapters implement the contract, and a plugin may bring its own.

@@ -12,12 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Conformance;
 
+use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
@@ -38,13 +41,19 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * - finds it by the listed id, and finds nothing for an id it never gave;
  * - forgets it on `reject()` (`messenger:failed:remove`) and on `ack()` (a
  *   retry that succeeded);
- * - keeps it when a retry fails: the worker sends the message again and then
- *   rejects the copy it was retrying, and the message is still listed once.
+ * - keeps it when a retry fails with retries left: Symfony's retry listener
+ *   sends the message again, with a `DelayStamp` and a `RedeliveryStamp`, and
+ *   the worker then acks the copy it was retrying. The message is found by the
+ *   id `send()` returned, and listed at most once. Symfony drops the message
+ *   when the retries of the failure transport run out; the kit does not ask a
+ *   transport to keep it then;
+ * - comes from a factory whose `supports()` accepts its own durable scheme and
+ *   whose `createTransport()` builds a transport of this contract.
  *
- * The hooks build the transport over a store the test owns. A transport that
- * keeps only messages it can resolve (the failure of a job, say) overrides
- * {@see self::failedEnvelope()} to build one, and {@see self::valueOf()} to
- * read the value back.
+ * The hooks build the factory and the transport over a store the test owns.
+ * A transport that keeps only messages it can resolve (the failure of a job,
+ * say) overrides {@see self::failedEnvelope()} to build one, and
+ * {@see self::valueOf()} to read the value back.
  *
  * @api
  */
@@ -127,14 +136,41 @@ abstract class DurableFailureTransportConformanceTestCase extends TestCase
 
         $retried = $this->only($transport);
 
-        // The order of the worker when the retry fails: the message goes back
-        // to the failure transport, then the copy it was retrying is rejected.
-        $transport->send($retried->with(new ErrorDetailsStamp(RuntimeException::class, 0, 'failed again')));
-        $transport->reject($retried);
+        // The order of Symfony when the retry fails with retries left: the
+        // retry listener sends the message back to the failure transport with
+        // its delay, then the worker acks the copy it was retrying.
+        $resent = $transport->send($retried->with(
+            new DelayStamp(1000),
+            new RedeliveryStamp(1),
+            new ErrorDetailsStamp(RuntimeException::class, 0, 'failed again'),
+        ));
+        $transport->ack($retried);
 
         $reopened = $this->reopenFailureTransport();
-        self::assertSame(['again'], $this->sortedValues($this->listed($reopened)), 'a retry that fails keeps the failure, listed once');
-        self::assertSame(1, $reopened->getMessageCount());
+        $found = $reopened->find($this->idOf($resent));
+
+        self::assertNotNull($found, 'a retry that fails keeps the failure, found by the id send() returned');
+        self::assertSame('again', $this->valueOf($found));
+        self::assertLessThanOrEqual(1, \count($this->listed($reopened)), 'the copy that was retried is not listed beside the one sent again');
+        self::assertLessThanOrEqual(1, $reopened->getMessageCount());
+    }
+
+    #[Test]
+    final public function theFactoryBuildsTheTransportForItsScheme(): void
+    {
+        $factory = $this->createFactory();
+        $dsn = $this->dsn();
+
+        $scheme = $factory::durableScheme();
+
+        self::assertMatchesRegularExpression('#^[a-z][a-z0-9+.-]*://$#', $scheme, 'the durable scheme is lowercase, starts with a letter and ends in ://');
+        self::assertTrue(str_starts_with($dsn, $scheme), 'the DSN of the kit is one of the durable scheme');
+        self::assertTrue($factory->supports($dsn, []), 'the factory supports a DSN of the scheme it declares durable');
+
+        $transport = $factory->createTransport($dsn, ['transport_name' => 'failed'], new CommandSerializer());
+
+        self::assertInstanceOf(ListableReceiverInterface::class, $transport);
+        self::assertInstanceOf(MessageCountAwareInterface::class, $transport);
     }
 
     /**
@@ -149,13 +185,27 @@ abstract class DurableFailureTransportConformanceTestCase extends TestCase
     abstract protected function reopenFailureTransport(): ListableReceiverInterface&MessageCountAwareInterface&TransportInterface;
 
     /**
+     * The factory of the transport, built with what it needs.
+     *
+     * @return DurableFailureTransportFactoryInterface<TransportInterface>
+     */
+    abstract protected function createFactory(): DurableFailureTransportFactoryInterface;
+
+    /**
+     * A DSN the composition would declare for this transport, of the factory's durable scheme.
+     */
+    abstract protected function dsn(): string;
+
+    /**
      * The envelope the failure listener sends: a message that failed on the
-     * `async` transport, carrying `$value`.
+     * `async` transport, carrying `$value`, with the stamps Symfony adds.
      */
     protected function failedEnvelope(string $value): Envelope
     {
         return new Envelope(new ConformanceCommand($value, ConformanceCommand::FAIL), [
             new SentToFailureTransportStamp('async'),
+            new DelayStamp(0),
+            new RedeliveryStamp(0),
             new ErrorDetailsStamp(RuntimeException::class, 0, 'conformance failure ' . $value),
         ]);
     }

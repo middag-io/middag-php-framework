@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance;
 
 use Middag\Framework\Bus\Conformance\DurableFailureTransportConformanceTestCase;
+use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
 use Middag\Framework\Tests\Fixture\FailureStore\ArrayFailureStore;
 use Middag\Framework\Tests\Fixture\FailureStore\ArrayFailureTransport;
+use Middag\Framework\Tests\Fixture\FailureStore\ArrayFailureTransportFactory;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
@@ -42,5 +44,15 @@ final class DurableFailureTransportDefaultsTest extends DurableFailureTransportC
         \assert($this->store instanceof ArrayFailureStore, 'createFailureTransport() runs first');
 
         return new ArrayFailureTransport($this->store);
+    }
+
+    protected function createFactory(): DurableFailureTransportFactoryInterface
+    {
+        return new ArrayFailureTransportFactory();
+    }
+
+    protected function dsn(): string
+    {
+        return ArrayFailureTransportFactory::SCHEME . 'default';
     }
 }

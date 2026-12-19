@@ -14,6 +14,7 @@ namespace Middag\Framework\Bus\DependencyInjection;
 
 use LogicException;
 use Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface;
+use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
@@ -92,7 +93,14 @@ final class DurableFailureTransports
      */
     private static function factoryClass(ContainerBuilder $container, string $id): ?string
     {
-        $class = $container->findDefinition($id)->getClass() ?? $id;
+        $definition = $container->findDefinition($id);
+
+        // Before the resolving pass, a child definition holds no class of its own.
+        while (null === $definition->getClass() && $definition instanceof ChildDefinition && $container->hasDefinition($definition->getParent())) {
+            $definition = $container->findDefinition($definition->getParent());
+        }
+
+        $class = $definition->getClass() ?? $id;
         $class = $container->getParameterBag()->resolveValue($class);
 
         if (!\is_string($class) || !class_exists($class) || !is_subclass_of($class, DurableFailureTransportFactoryInterface::class)) {

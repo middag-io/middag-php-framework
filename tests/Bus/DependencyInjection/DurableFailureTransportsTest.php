@@ -21,6 +21,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -107,6 +108,16 @@ final class DurableFailureTransportsTest extends TestCase
     {
         $builder = new ContainerBuilder();
         $builder->register(ArrayFailureTransportFactory::class)->addTag(DurableFailureTransports::FACTORY_TAG);
+
+        self::assertTrue(DurableFailureTransports::isDurable($builder, 'array-failed://default'));
+    }
+
+    #[Test]
+    public function aChildDefinitionIsReadThroughItsParent(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->register('failure_factory.parent', ArrayFailureTransportFactory::class)->setAbstract(true);
+        $builder->setDefinition('failure_factory', new ChildDefinition('failure_factory.parent'))->addTag(DurableFailureTransports::FACTORY_TAG);
 
         self::assertTrue(DurableFailureTransports::isDurable($builder, 'array-failed://default'));
     }
