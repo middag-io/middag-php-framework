@@ -5,7 +5,6 @@
 
 ### Features
 
-* **bus:** durable failure transport contract for host adapters ([ef2a2b3](https://github.com/middag-io/middag-php-framework/commit/ef2a2b31922776561b8621e7e1b10b10839816c2))
 * **bus:** durable failure transport contract for host adapters ([70d8fd9](https://github.com/middag-io/middag-php-framework/commit/70d8fd96a188ba6662db1ad0a483874324423b44))
 
 
