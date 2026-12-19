@@ -50,6 +50,10 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * - comes from a factory whose `supports()` accepts its own durable scheme and
  *   whose `createTransport()` builds a transport of this contract.
  *
+ * A transport may claim the rows it reads until it ends, as one process
+ * holds them; the kit lets the transport that listed a failure end before
+ * another one finds it by id.
+ *
  * The hooks build the factory and the transport over a store the test owns.
  * A transport that keeps only messages it can resolve (the failure of a job,
  * say) overrides {@see self::failedEnvelope()} to build one, and
@@ -90,16 +94,22 @@ abstract class DurableFailureTransportConformanceTestCase extends TestCase
     #[Test]
     final public function aListedFailureIsFoundByItsId(): void
     {
-        $transport = $this->createFailureTransport();
-        $transport->send($this->failedEnvelope('found'));
+        // messenger:failed:show lists in one process and messenger:failed:retry
+        // finds in another: the transport that listed ends first, so a
+        // transport that claims the rows it reads releases them.
+        $id = (function (): mixed {
+            $transport = $this->createFailureTransport();
+            $transport->send($this->failedEnvelope('found'));
 
-        $id = $this->idOf($this->only($transport));
+            return $this->idOf($this->only($transport));
+        })();
 
-        $found = $this->reopenFailureTransport()->find($id);
+        $reopened = $this->reopenFailureTransport();
+        $found = $reopened->find($id);
 
         self::assertNotNull($found, 'find() returns the failure listed under that id');
         self::assertSame('found', $this->valueOf($found));
-        self::assertNull($transport->find($this->unknownId()), 'find() returns null for an id the transport never gave');
+        self::assertNull($reopened->find($this->unknownId()), 'find() returns null for an id the transport never gave');
     }
 
     #[Test]
