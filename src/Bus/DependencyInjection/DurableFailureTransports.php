@@ -24,8 +24,8 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * adapter's compiler pass asks it about the failure transport of each host
  * queue, so every adapter applies the same rule.
  *
- * It reads the factories registered with the tag `messenger.transport_factory`
- * whose class implements the interface, and asks each class for its scheme
+ * It reads the factories registered with the tag `messenger.transport_factory`,
+ * or autoconfigured into it, whose class implements the interface, and asks each class for its scheme
  * without building it. A DSN whose scheme no such factory declares is not
  * durable, and neither is one that starts with a placeholder: the reader fails
  * closed. A declared scheme that is not `name://` throws, so a factory cannot
@@ -66,7 +66,7 @@ final class DurableFailureTransports
     {
         $schemes = [];
 
-        foreach (array_keys($container->findTaggedServiceIds(self::FACTORY_TAG)) as $id) {
+        foreach (self::factoryIds($container) as $id) {
             $class = self::factoryClass($container, $id);
 
             if (null === $class) {
@@ -86,6 +86,52 @@ final class DurableFailureTransports
         sort($schemes);
 
         return $schemes;
+    }
+
+    /**
+     * The factories tagged `messenger.transport_factory`, and the autoconfigured
+     * ones the container's autoconfiguration will tag: Symfony applies it in
+     * a compiler pass, so a pass that runs before it, or a check called
+     * outside the compile, reads them the same way.
+     *
+     * @return list<string>
+     */
+    private static function factoryIds(ContainerBuilder $container): array
+    {
+        $ids = array_keys($container->findTaggedServiceIds(self::FACTORY_TAG));
+        $tagging = [];
+
+        foreach ($container->getAutoconfiguredInstanceof() as $type => $conditional) {
+            if ($conditional->hasTag(self::FACTORY_TAG)) {
+                $tagging[] = $type;
+            }
+        }
+
+        if ([] === $tagging) {
+            return $ids;
+        }
+
+        foreach ($container->getDefinitions() as $id => $definition) {
+            if (!$definition->isAutoconfigured() || $definition->isAbstract() || \in_array($id, $ids, true)) {
+                continue;
+            }
+
+            $class = $container->getParameterBag()->resolveValue($definition->getClass() ?? $id);
+
+            if (!\is_string($class) || !class_exists($class)) {
+                continue;
+            }
+
+            foreach ($tagging as $type) {
+                if (is_a($class, $type, true)) {
+                    $ids[] = $id;
+
+                    break;
+                }
+            }
+        }
+
+        return $ids;
     }
 
     /**
