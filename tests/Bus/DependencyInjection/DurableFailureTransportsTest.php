@@ -21,6 +21,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
@@ -121,6 +122,17 @@ final class DurableFailureTransportsTest extends TestCase
         $builder->register(ArrayFailureTransportFactory::class, ArrayFailureTransportFactory::class)->setAutoconfigured(true);
 
         self::assertTrue(DurableFailureTransports::isDurable($builder, 'array-failed://default'));
+    }
+
+    #[Test]
+    public function anAutoconfiguredDecoratorIsNotReadByItsClass(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->registerForAutoconfiguration(TransportFactoryInterface::class)->addTag(DurableFailureTransports::FACTORY_TAG);
+        $builder->register('some_service', stdClass::class);
+        $builder->register('decorator', ArrayFailureTransportFactory::class)->setAutoconfigured(true)->setDecoratedService('some_service');
+
+        self::assertFalse(DurableFailureTransports::isDurable($builder, 'array-failed://default'));
     }
 
     #[Test]

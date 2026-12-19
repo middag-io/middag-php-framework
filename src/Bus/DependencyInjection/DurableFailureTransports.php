@@ -112,7 +112,9 @@ final class DurableFailureTransports
         }
 
         foreach ($container->getDefinitions() as $id => $definition) {
-            if (!$definition->isAutoconfigured() || $definition->isAbstract() || \in_array($id, $ids, true)) {
+            // Symfony does not autoconfigure a decorator by its class: it
+            // gets the tag only from the service it decorates.
+            if (!$definition->isAutoconfigured() || $definition->isAbstract() || null !== $definition->getDecoratedService() || \in_array($id, $ids, true)) {
                 continue;
             }
 
