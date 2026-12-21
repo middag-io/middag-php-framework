@@ -39,7 +39,7 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 #[CoversClass(DefaultDestinationGuard::class)]
 final class GuardedHttpClientHopRulesTest extends TestCase
 {
-    private const string PUBLIC_IP = '203.0.113.34';
+    private const string PUBLIC_IP = '93.184.216.34';
 
     /** @var list<array{string, array<string, mixed>}> */
     private array $reached = [];
@@ -349,7 +349,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
 
             public function pin(string $host, string $url): string
             {
-                return '203.0.113.34';
+                return '93.184.216.34';
             }
 
             public function assertConnected(string $ip, string $url): void {}

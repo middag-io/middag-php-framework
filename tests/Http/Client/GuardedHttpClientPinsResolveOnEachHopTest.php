@@ -87,14 +87,14 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
                 ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://hop2.example/next'])
                 : new MockResponse('done');
         });
-        $guard = new ScriptedGuard(['hop1.example' => '203.0.113.34', 'hop2.example' => '203.0.113.35']);
+        $guard = new ScriptedGuard(['hop1.example' => '93.184.216.34', 'hop2.example' => '93.184.216.35']);
         $client = new GuardedHttpClient($inner, $guard);
 
         $client->request('GET', 'http://hop1.example/start', ['resolve' => ['hop1.example' => '127.0.0.1', 'other.example' => '127.0.0.1']])->getContent();
 
         self::assertSame([
-            ['http://hop1.example/start', ['hop1.example' => '203.0.113.34']],
-            ['http://hop2.example/next', ['hop2.example' => '203.0.113.35']],
+            ['http://hop1.example/start', ['hop1.example' => '93.184.216.34']],
+            ['http://hop2.example/next', ['hop2.example' => '93.184.216.35']],
         ], $seen);
     }
 
@@ -102,7 +102,7 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
     public function theDefaultGuardRefusesTheSecondPrivateAnswerOfTheSameName(): void
     {
         // DNS rebinding: the first answer is public, the next one for the same name is private.
-        $answers = [['203.0.113.34'], ['10.0.0.7']];
+        $answers = [['93.184.216.34'], ['10.0.0.7']];
         $guard = new DefaultDestinationGuard(static function () use (&$answers): array {
             return array_shift($answers) ?? [];
         });
@@ -121,7 +121,7 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
             // expected
         }
 
-        self::assertSame([['rebind.example' => '203.0.113.34']], $seen, 'The private answer was connected to.');
+        self::assertSame([['rebind.example' => '93.184.216.34']], $seen, 'The private answer was connected to.');
     }
 
     #[Test]
@@ -150,7 +150,7 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
     #[Test]
     public function aGuardAnswerThatDiffersFromAnIpLiteralIsRefused(): void
     {
-        $guard = (new ScriptedGuard())->overridePin(static fn (): string => '203.0.113.34');
+        $guard = (new ScriptedGuard())->overridePin(static fn (): string => '93.184.216.34');
         $client = new GuardedHttpClient(new MockHttpClient(new MockResponse('x')), $guard);
 
         $this->expectException(TransportExceptionInterface::class);

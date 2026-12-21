@@ -177,7 +177,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         // The first hop bypasses the proxy, the redirect goes through it: the
         // connection the redirect makes is the pinned proxy's, not a destination.
         $inner = new MockHttpClient(static fn (string $method, string $url): MockResponse => str_contains($url, 'direct.example')
-            ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://public.example/', 'primary_ip' => '203.0.113.34'])
+            ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://public.example/', 'primary_ip' => '93.184.216.34'])
             : new MockResponse('ok', ['primary_ip' => '10.0.0.9']));
         $guard = $this->guard(['10.0.0.9'], connectedIsRefused: false);
 
@@ -185,7 +185,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
 
         self::assertSame('ok', $content);
         self::assertSame(['proxy.example'], $guard->lookups, 'resolved once, when the redirect first used the proxy');
-        self::assertSame(['203.0.113.34'], $guard->connected, 'only the direct hop is checked as a destination');
+        self::assertSame(['93.184.216.34'], $guard->connected, 'only the direct hop is checked as a destination');
     }
 
     #[Test]
@@ -200,7 +200,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         $guard = new class implements DestinationGuardInterface {
             public function pin(string $host, string $url): string
             {
-                return '203.0.113.34';
+                return '93.184.216.34';
             }
 
             public function assertConnected(string $ip, string $url): void {}
@@ -248,7 +248,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
 
             public function pin(string $host, string $url): string
             {
-                return '203.0.113.34';
+                return '93.184.216.34';
             }
 
             /** @var list<string> the connected addresses checked as a destination */

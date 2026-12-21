@@ -47,7 +47,7 @@ final class DefaultDestinationGuardTest extends TestCase
      */
     public static function publicAddresses(): iterable
     {
-        foreach (['8.8.8.8', '203.0.113.34', '100.63.255.255', '100.128.0.1', '172.15.255.255', '172.32.0.1', '192.167.255.255', '169.253.255.255', '126.255.255.255', '128.0.0.1', '223.255.255.255', '2606:4700:4700::1111', '2a00:1450:4001::200e'] as $ip) {
+        foreach (['8.8.8.8', '93.184.216.34', '100.63.255.255', '100.128.0.1', '172.15.255.255', '172.32.0.1', '192.167.255.255', '169.253.255.255', '126.255.255.255', '128.0.0.1', '223.255.255.255', '2606:4700:4700::1111', '2a00:1450:4001::200e'] as $ip) {
             yield $ip => [$ip];
         }
     }
@@ -107,7 +107,7 @@ final class DefaultDestinationGuardTest extends TestCase
     #[Test]
     public function aNameIsRefusedWhenAnyAnswerIsPrivate(): void
     {
-        $guard = new DefaultDestinationGuard(static fn (): array => ['203.0.113.34', '10.0.0.1']);
+        $guard = new DefaultDestinationGuard(static fn (): array => ['93.184.216.34', '10.0.0.1']);
 
         $this->expectException(TransportExceptionInterface::class);
 
@@ -137,24 +137,24 @@ final class DefaultDestinationGuardTest extends TestCase
     #[Test]
     public function aPublicNameIsPinnedToItsFirstAddress(): void
     {
-        $guard = new DefaultDestinationGuard(static fn (): array => ['203.0.113.34', '203.0.113.35']);
+        $guard = new DefaultDestinationGuard(static fn (): array => ['93.184.216.34', '93.184.216.35']);
 
-        self::assertSame('203.0.113.34', $guard->pin('example.test', 'http://example.test/'));
+        self::assertSame('93.184.216.34', $guard->pin('example.test', 'http://example.test/'));
     }
 
     #[Test]
     public function aBracketedIpv6LiteralAndATrailingDotAreNormalised(): void
     {
-        $guard = new DefaultDestinationGuard(static fn (): array => ['203.0.113.34']);
+        $guard = new DefaultDestinationGuard(static fn (): array => ['93.184.216.34']);
 
         self::assertSame('2606:4700:4700::1111', $guard->pin('[2606:4700:4700::1111]', 'http://x/'));
-        self::assertSame('203.0.113.34', $guard->pin('example.test.', 'http://example.test./'));
+        self::assertSame('93.184.216.34', $guard->pin('example.test.', 'http://example.test./'));
     }
 
     #[Test]
     public function aZoneIdAndAnEmptyHostAreRefused(): void
     {
-        $guard = new DefaultDestinationGuard(static fn (): array => ['203.0.113.34']);
+        $guard = new DefaultDestinationGuard(static fn (): array => ['93.184.216.34']);
 
         foreach (['fe80::1%eth0', ''] as $host) {
             try {
@@ -213,7 +213,7 @@ final class DefaultDestinationGuardTest extends TestCase
 
         self::assertSame(['10.0.0.9'], $guard->resolveProxy('10.0.0.9'));
         self::assertSame(['127.0.0.1'], $guard->resolveProxy('127.0.0.1'));
-        self::assertSame(['203.0.113.34'], $guard->resolveProxy('203.0.113.34'));
+        self::assertSame(['93.184.216.34'], $guard->resolveProxy('93.184.216.34'));
         self::assertSame(['10.0.0.9', 'fd12::9'], $guard->resolveProxy('proxy.example'));
     }
 }

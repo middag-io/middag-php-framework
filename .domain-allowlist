@@ -23,6 +23,9 @@ middag.com.br                   # the vendor's site, in every file header
 *.middag.com.br                 # vendor subdomains, private Composer included
 *.middag.dev                    # the public documentation site
 
+# --- Addresses the HTTP client tests need
+93.184.216.34                   # a destination the SSRF guard sees as public; the documentation ranges of RFC 5737 are refused by the guard itself, so no reserved address can play this part
+
 # --- Development platform and standards
 github.com                      # repository and commit links, including the changelog
 npm.pkg.github.com              # the npm registry of the published packages

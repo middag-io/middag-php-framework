@@ -58,15 +58,15 @@ final class GuardedHttpClientProxyTest extends TestCase
     {
         $client = HttpClientFactory::create(['proxy' => $this->proxyUrl()]);
 
-        self::assertSame(200, $client->request('GET', 'http://203.0.113.34/ok')->getStatusCode());
+        self::assertSame(200, $client->request('GET', 'http://93.184.216.34/ok')->getStatusCode());
         self::assertCount(1, $this->proxy->requests());
-        self::assertStringContainsString('host=203.0.113.34', $this->proxy->requests()[0]);
+        self::assertStringContainsString('host=93.184.216.34', $this->proxy->requests()[0]);
     }
 
     #[Test]
     public function aPublicNameResolvedBySeamThroughTheProxyReachesTheProxyWithoutAPin(): void
     {
-        $guard = new DefaultDestinationGuard(static fn (): array => ['203.0.113.34']);
+        $guard = new DefaultDestinationGuard(static fn (): array => ['93.184.216.34']);
         $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => $this->proxyUrl()]);
 
         self::assertSame(200, $client->request('GET', 'http://public.example/ok')->getStatusCode());
@@ -78,7 +78,7 @@ final class GuardedHttpClientProxyTest extends TestCase
     {
         $client = new GuardedHttpClient(HttpClient::create(), new DefaultDestinationGuard());
 
-        self::assertSame(200, $client->request('GET', 'http://203.0.113.34/ok', ['proxy' => $this->proxyUrl()])->getStatusCode());
+        self::assertSame(200, $client->request('GET', 'http://93.184.216.34/ok', ['proxy' => $this->proxyUrl()])->getStatusCode());
         self::assertCount(1, $this->proxy->requests());
     }
 
@@ -148,7 +148,7 @@ final class GuardedHttpClientProxyTest extends TestCase
                 return ['127.0.0.1', '::1'];
             }
 
-            return ['203.0.113.34'];
+            return ['93.184.216.34'];
         });
         $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://localhost:' . $this->proxy->port()]);
 
@@ -170,7 +170,7 @@ final class GuardedHttpClientProxyTest extends TestCase
                 return 1 === ++$proxyLookups ? ['127.0.0.1'] : ['169.254.169.254'];
             }
 
-            return ['203.0.113.34'];
+            return ['93.184.216.34'];
         });
         $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://user:secret@proxy.invalid:' . $this->proxy->port()]);
 
@@ -182,7 +182,7 @@ final class GuardedHttpClientProxyTest extends TestCase
     #[Test]
     public function aProxyNameThatResolvesToAnAddressNoProxyCanSitAtIsRefusedBeforeAnyConnection(): void
     {
-        $guard = new DefaultDestinationGuard(static fn (string $host): array => 'proxy.invalid' === $host ? ['169.254.169.254'] : ['203.0.113.34']);
+        $guard = new DefaultDestinationGuard(static fn (string $host): array => 'proxy.invalid' === $host ? ['169.254.169.254'] : ['93.184.216.34']);
         $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://proxy.invalid:' . $this->proxy->port()]);
 
         try {
@@ -209,7 +209,7 @@ final class GuardedHttpClientProxyTest extends TestCase
                 return ['127.0.0.1'];
             }
 
-            return ['203.0.113.34'];
+            return ['93.184.216.34'];
         });
         $client = (new GuardedHttpClient(HttpClient::create(), $guard))->withOptions(['proxy' => 'http://localhost:' . $closedPort]);
 
