@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.0.0-rc.33](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.32...v2.0.0-rc.33) (2026-12-19)
+
+
+### Features
+
+* **bus:** durable failure transport contract for host adapters ([70d8fd9](https://github.com/middag-io/middag-php-framework/commit/70d8fd96a188ba6662db1ad0a483874324423b44))
+
+
+### Bug Fixes
+
+* **bus:** do not read an autoconfigured decorator as a durable factory ([43f3a53](https://github.com/middag-io/middag-php-framework/commit/43f3a53433a3d66521d23ca786ff2374e5649def))
+* **bus:** kit and reader fixes for the durable failure transport contract ([13fc990](https://github.com/middag-io/middag-php-framework/commit/13fc99037b5f5ee35fc4d8f60e97b65ab2498f23))
+* **bus:** let the listing transport end before the kit finds a failure by id ([1199fbe](https://github.com/middag-io/middag-php-framework/commit/1199fbedb92fa5bad37d1cbecbeff066b2ec773b))
+* **bus:** match the kit to Symfony's failed retry and tie the scheme to the factory ([5add735](https://github.com/middag-io/middag-php-framework/commit/5add7354ac7e1c44f5fed6aac5832ed59d63130c))
+* **bus:** read autoconfigured durable factories before the tagging pass ([81d7b34](https://github.com/middag-io/middag-php-framework/commit/81d7b34f725f0d134360b9556b72dbd0f3abb236))
+
 ## [2.0.0-rc.32](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.31...v2.0.0-rc.32) (2026-12-18)
 
 
