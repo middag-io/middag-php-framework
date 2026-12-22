@@ -436,36 +436,6 @@ jobs:
         with:
           allowlist-file: .domain-allowlist
 
-  # One stable check name for the branch rules: it fails if the shared
-  # pipeline or any job above failed or was cancelled, so the rules do not
-  # list each PHP version of the matrix. The name does not change with this
-  # migration. A skipped job does not fail it: the database matrix is skipped
-  # when its gate decides it does not run, and fails this check when it runs
-  # and fails. The shared pipeline has a gate of its own, ci-required, which
-  # already refuses a job of its own that was skipped while enabled; here its
-  # result counts as one.
-  ci-required:
-    name: CI required
-    if: always()
-    needs: [ci, composer-audit, php-library-check-ceiling, php-library-check-highest-81, php-library-check-lowest-84, readme-hello-world, db-matrix-gate, db-matrix, source-domains]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Fail if a CI job failed or was cancelled
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          for result in $RESULTS; do
-            case "$result" in
-              success|skipped) ;;
-              *)
-                echo "::error::a required CI job ended as ${result}"
-                exit 1
-                ;;
-            esac
-          done
-
   # The aggregated gate, under the name the organization uses. It fails when a
   # job above failed, was cancelled or was skipped. A skip is accepted only for
   # db-matrix, when db-matrix-gate answered "false". If the gate of the matrix

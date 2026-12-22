@@ -41,7 +41,7 @@ final class CiWorkflowTest extends TestCase
     #[Test]
     public function theRequiredCheckNeedsTheAuditJob(): void
     {
-        self::assertMatchesRegularExpression('/^\s+needs:\s*\[[^\]]*\bcomposer-audit\b[^\]]*\]/m', $this->job('ci-required'));
+        self::assertMatchesRegularExpression('/^\s+needs:\s*\[[^\]]*\bcomposer-audit\b[^\]]*\]/m', $this->job('ci-gate'));
     }
 
     #[Test]
