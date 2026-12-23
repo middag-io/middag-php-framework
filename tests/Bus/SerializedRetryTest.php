@@ -282,6 +282,35 @@ final class SerializedRetryTest extends TestCase
         self::assertSame(0, FlakyHandler::$calls, 'the handler never saw it');
     }
 
+    /**
+     * The row comes back from the table on each round, as in a running worker:
+     * a retry that lost its count would never end.
+     */
+    #[Test]
+    public function anUndecodableRowOfTheTableStopsBeingRetried(): void
+    {
+        if (!property_exists(MessageDecodingFailedException::class, 'encodedEnvelope')) {
+            self::markTestSkipped('symfony/messenger 8.1 wraps a decode failure in an envelope; 7.4 rejects the row and rethrows (FW-008, Serialization).');
+        }
+
+        $container = $this->container([FlakyHandler::class], maxRetries: 2);
+        $container->get('messenger.bus.default')->dispatch(new RetryCommand('x'));
+
+        $database = $container->get(DbalConnection::class);
+        self::assertSame(1, (int) $database->executeStatement('UPDATE queue SET body = ?', ['{"value":"cannot be rebuilt"']));
+
+        // The first try and the two retries, with a round to spare for a delay
+        // the table counts in whole seconds.
+        for ($round = 0; $round < 40 && $this->queued($container) > 0; ++$round) {
+            BusContainer::drain($container, ['async' => $container->get('messenger.transport.async')]);
+            usleep(100_000);
+        }
+
+        self::assertSame(0, $this->queued($container), 'the row left the queue');
+        self::assertSame(['{"value":"cannot be rebuilt"'], $database->fetchFirstColumn('SELECT body FROM failed'));
+        self::assertSame(0, FlakyHandler::$calls, 'the handler never saw it');
+    }
+
     #[Test]
     public function theRetriesAndTheFailureTransportKeepTheUserOfTheFirstDispatch(): void
     {

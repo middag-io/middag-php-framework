@@ -148,7 +148,7 @@ final class MessengerDefinitions
             'Symfony\Component\DependencyInjection\Compiler\ResettableServicePass',
             ResettableServicePass::class,
         ] as $class) {
-            if (class_exists($class)) {
+            if (is_subclass_of($class, CompilerPassInterface::class)) {
                 return $class;
             }
         }

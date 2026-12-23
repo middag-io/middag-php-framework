@@ -1,0 +1,8 @@
+{
+    "name": "example/queue-app",
+    "autoload": {
+        "psr-4": {
+            "Middag\\Framework\\Tests\\Fixtures\\QueueApp\\src\\": "src/"
+        }
+    }
+}

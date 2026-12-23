@@ -51,18 +51,18 @@ A handler that charges or notifies would do it twice. Make the effect safe to re
 
 **A queue in the same database: dispatch inside the transaction that writes the fact.** The row of the fact and the row of the message commit together, or neither does. Dispatched after the commit, the message is lost with no trace when the process dies between the two.
 
-In the standalone composition, open that transaction on the DBAL connection. `ConnectionAdapterInterface` uses the same connection, so its writes belong to it:
-
 ```php
-use Doctrine\DBAL\Connection;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 
-$connection->transactional(function () use ($database, $bus): void {
+$database->transaction(function (ConnectionAdapterInterface $database) use ($bus): void {
     $id = $database->insert('orders', ['status' => 'placed']);
     $bus->dispatch(new SendReceipt($id));
 });
 ```
 
-- Do not dispatch to `doctrine://` inside `ConnectionAdapterInterface::transaction()`. That call opens the transaction on the native PDO, DBAL does not know about it, and the dispatch throws `There is already an active transaction`.
+In the standalone composition, `transaction()` and `doctrine://` share one DBAL connection, and `$connection->transactional()` of that connection does the same.
+
+- An application that binds its own `PdoConnectionAdapter` over the PDO of a DBAL connection opens this transaction with `$connection->transactional()`: DBAL does not see one that was opened on the PDO.
 - Create the queue table beforehand, with `messenger:setup-transports`. Created on first use, it would be a schema change inside your transaction, and MySQL commits the open transaction on a schema change.
 - The message carries ids, not a copy of the data. The handler reads the fact, and ends with no effect when it is not there.
 
