@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-rc.36](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.35...v2.0.0-rc.36) (2026-12-23)
+
+
+### Bug Fixes
+
+* **database:** let a doctrine queue take part in the standalone transaction ([fc13f55](https://github.com/middag-io/middag-php-framework/commit/fc13f555ba39d09e99b68d437458b1a8a7e7c842))
+* **deps:** refuse symfony/messenger 8.1.0 to 8.1.10 ([4061d6d](https://github.com/middag-io/middag-php-framework/commit/4061d6d16f06923f686ec9dbb37b264f657ed0b7))
+
 ## [2.0.0-rc.35](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.34...v2.0.0-rc.35) (2026-12-23)
 
 
