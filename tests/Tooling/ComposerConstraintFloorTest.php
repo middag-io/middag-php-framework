@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Tooling;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -36,6 +37,39 @@ final class ComposerConstraintFloorTest extends TestCase
         self::assertSame(['^2.5', '^3.0'], $branches);
     }
 
+    /**
+     * On 8.1.0 to 8.1.10 a `doctrine://` row that cannot be decoded is retried
+     * without end and never reaches the failure transport.
+     */
+    #[Test]
+    #[DataProvider('messengerVersions')]
+    public function messengerRefusesTheVersionsThatRetryAnUndecodableRowWithoutEnd(string $version, bool $accepted): void
+    {
+        $composer = json_decode((string) file_get_contents(\dirname(__DIR__, 2) . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+        $constraint = $composer['require']['symfony/messenger'] ?? null;
+
+        self::assertIsString($constraint);
+        self::assertSame($accepted, self::caretAccepts($constraint, $version));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function messengerVersions(): iterable
+    {
+        yield 'the floor of 7.4' => ['7.4.10', true];
+
+        yield '8.0' => ['8.0.99', false];
+
+        yield 'the first of 8.1' => ['8.1.0', false];
+
+        yield 'the last without the fix' => ['8.1.10', false];
+
+        yield 'the first with the fix' => ['8.1.11', true];
+
+        yield '8.2' => ['8.2.0', true];
+    }
+
     #[Test]
     public function srcNeverCallsTriggerDeprecation(): void
     {
@@ -49,5 +83,22 @@ final class ComposerConstraintFloorTest extends TestCase
         }
 
         self::assertSame([], $callers, 'A call of trigger_deprecation() needs the floor of the version that has it.');
+    }
+
+    /**
+     * Whether a constraint made only of `^x.y[.z]` branches accepts a version.
+     */
+    private static function caretAccepts(string $constraint, string $version): bool
+    {
+        foreach (explode('||', $constraint) as $branch) {
+            self::assertMatchesRegularExpression('/^\^\d+(\.\d+){1,2}$/D', trim($branch));
+            $floor = substr(trim($branch), 1);
+
+            if ((int) $floor === (int) $version && version_compare($version, $floor, '>=')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
