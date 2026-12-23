@@ -15,6 +15,7 @@ namespace Middag\Framework\Http;
 use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\DestinationGuardInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\HttpClient\Retry\RetryStrategyInterface;
@@ -56,6 +57,10 @@ final class HttpClientFactory
      * retries when `primary_ip` is empty). With the native transport behind a
      * proxy `primary_ip` is empty, so `assertConnected()` does not run there and
      * a POST may be repeated after it was sent.
+     *
+     * A request whose method must not be repeated, such as a POST or a PATCH,
+     * goes on a new connection: curl sends a request again by itself when a
+     * connection it kept open closes with no answer.
      *
      * The stack ignores the proxy variables of the environment (`HTTP_PROXY`,
      * `http_proxy`, `ALL_PROXY`). A component that needs a proxy passes the
@@ -105,7 +110,7 @@ final class HttpClientFactory
             $options['no_proxy'] = '*';
         }
 
-        $client = HttpClient::create($options);
+        $client = new SingleDeliveryHttpClient(HttpClient::create($options), $options);
 
         if ($guard instanceof DestinationGuardInterface) {
             $client = self::guard($client, $guard, $options);

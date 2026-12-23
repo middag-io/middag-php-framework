@@ -53,6 +53,13 @@ use Symfony\Contracts\Service\ResetInterface;
  * behaviour on the public pieces. {@see self::REVIEWED_MAJORS} lists the
  * `symfony/http-client` majors whose loop was compared with this one.
  *
+ * A request whose method must not be repeated, such as a POST or a PATCH, goes
+ * on a new connection, because curl sends a request again by itself when a
+ * connection it kept open closes with no answer. For that this decorator sets
+ * `extra.curl` on the request, and Symfony takes the `extra.curl` of a request
+ * in place of the default one: give default curl options with
+ * {@see self::withOptions()}, and not to the decorated client.
+ *
  * A caller's `resolve` option never reaches the transport: the guard decides
  * where the connection goes.
  *
@@ -106,10 +113,14 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     /** @var array<string, null> */
     private array $noAuthOptions = ['auth_basic' => null, 'auth_bearer' => null];
 
+    private HttpClientInterface $client;
+
     public function __construct(
-        private HttpClientInterface $client,
+        HttpClientInterface $client,
         private readonly DestinationGuardInterface $guard,
     ) {
+        $this->client = $client instanceof SingleDeliveryHttpClient ? $client : new SingleDeliveryHttpClient($client);
+
         try {
             $client->withOptions(['auth_ntlm' => null]);
             $this->noAuthOptions['auth_ntlm'] = null;
