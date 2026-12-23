@@ -71,11 +71,14 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         try {
             $result = $work($this);
             $this->guard->assertCanCommit();
+            $this->assertLevel(1);
             $this->connection->commit();
 
             return $result;
         } catch (Throwable $throwable) {
             try {
+                $this->unwind(1);
+
                 // DBAL leaves the transaction when its commit fails.
                 if ($this->connection->isTransactionActive()) {
                     $this->connection->rollBack();
@@ -189,6 +192,44 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
     }
 
     /**
+     * The work closed every transaction that it opened on the DBAL connection.
+     * With one left open, the commit of DBAL would only release its savepoint.
+     *
+     * @throws MiddagPersistenceException when it did not
+     */
+    private function assertLevel(int $level): void
+    {
+        if ($this->connection->getTransactionNestingLevel() !== $level) {
+            throw new MiddagPersistenceException('The work left open a transaction that it began on the connection, or ended one that it did not begin.');
+        }
+    }
+
+    /**
+     * Takes the count of DBAL back to a level that is about to be undone.
+     *
+     * A nested commit lowers the count even when it fails, and a nested
+     * rollback does not: after the server ends the transaction its savepoints
+     * are gone, and the count would stay up for the life of the connection.
+     */
+    private function unwind(int $level): void
+    {
+        while (($current = $this->connection->getTransactionNestingLevel()) > $level) {
+            foreach (['commit', 'rollBack'] as $leave) {
+                try {
+                    $this->connection->{$leave}();
+                } catch (Throwable) {
+                }
+
+                if ($this->connection->getTransactionNestingLevel() < $current) {
+                    continue 2;
+                }
+            }
+
+            return;
+        }
+    }
+
+    /**
      * A savepoint of the open transaction. It is made here and not by a nested
      * `beginTransaction()` of DBAL, whose count stays wrong when the server has
      * ended the transaction and the savepoint is gone.
@@ -199,14 +240,17 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
 
         $savepoint = 'nested_' . bin2hex(random_bytes(6));
         $this->connection->createSavepoint($savepoint);
+        $level = $this->connection->getTransactionNestingLevel();
         $this->guard->open();
 
         try {
             $result = $work($this);
             $this->guard->assertCanCommit();
+            $this->assertLevel($level);
             $this->connection->releaseSavepoint($savepoint);
         } catch (Throwable $throwable) {
             $this->guard->close();
+            $this->unwind($level);
 
             try {
                 $this->connection->rollbackSavepoint($savepoint);

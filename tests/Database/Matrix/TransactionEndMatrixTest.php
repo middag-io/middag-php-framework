@@ -196,21 +196,43 @@ final class TransactionEndMatrixTest extends TestCase
         self::assertSame([1, 0, 0], $this->values());
     }
 
+    #[Test]
+    public function aTransactionThatTheServerEndedIsNotReportedAsDone(): void
+    {
+        $pdo = MatrixConnection::pdo();
+        $dbal = MatrixConnection::dbal();
+
+        foreach ([[new PdoConnectionAdapter($pdo), $pdo], [new DbalTransactionConnectionAdapter($dbal), $dbal->getNativeConnection()]] as [$adapter, $native]) {
+            self::assertInstanceOf(PDO::class, $native);
+            $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($native): void {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+                $native->exec('ROLLBACK');
+            });
+
+            self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+            self::assertStringContainsString('ended the transaction', $thrown->getMessage());
+            self::assertSame([0, 0, 0], $this->values());
+        }
+    }
+
     /**
      * @param Closure(): ConnectionAdapterInterface $open
      */
     #[Test]
     #[DataProvider('adapters')]
-    public function aTransactionThatTheServerEndedIsNotReportedAsDone(Closure $open): void
+    public function aStatementThatEndsTheTransactionIsRefused(Closure $open): void
     {
-        $thrown = $this->failureOf($open(), static function (ConnectionAdapterInterface $c): void {
-            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
-            $c->execute('ROLLBACK');
-        });
+        $adapter = $open();
 
-        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
-        self::assertStringContainsString('ended the transaction', $thrown->getMessage());
-        self::assertSame([0, 0, 0], $this->values());
+        foreach (['COMMIT AND CHAIN', 'START TRANSACTION', 'BEGIN', 'COMMIT', 'ROLLBACK'] as $sql) {
+            $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($sql): void {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+                $c->execute($sql);
+            });
+
+            self::assertStringContainsString('begins or ends a transaction', $thrown->getMessage(), $sql);
+            self::assertSame([0, 0, 0], $this->values(), $sql);
+        }
     }
 
     /**
@@ -221,6 +243,63 @@ final class TransactionEndMatrixTest extends TestCase
         yield 'over PDO' => [static fn (): ConnectionAdapterInterface => new PdoConnectionAdapter(MatrixConnection::pdo())];
 
         yield 'standalone composition' => [static fn (): ConnectionAdapterInterface => new DbalTransactionConnectionAdapter(MatrixConnection::dbal())];
+    }
+
+    #[Test]
+    public function aDeadlockInsideATransactionOfDbalLeavesTheConnectionUsable(): void
+    {
+        $dbal = MatrixConnection::dbal();
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+
+        if (MatrixConnection::driver() === 'pgsql') {
+            $adapter->execute("SET deadlock_timeout = '100ms'");
+        }
+
+        $other = null;
+        $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($dbal, &$other): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+            $other = $this->startTheOther();
+            $dbal->beginTransaction();
+
+            // As a queue does: its own rollback fails when the server has ended everything.
+            try {
+                $dbal->executeStatement('UPDATE middag_end SET v = 1 WHERE id = 2');
+            } finally {
+                $dbal->rollBack();
+            }
+        });
+
+        self::assertIsArray($other);
+        self::assertSame("committed\n", fgets($other[1]), 'The other transaction won.');
+        proc_close($other[0]);
+
+        self::assertSame(0, $dbal->getTransactionNestingLevel());
+        $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE middag_end SET v = 2 WHERE id = 3'));
+        self::assertSame([9, 9, 2], $this->values());
+    }
+
+    #[Test]
+    public function aTransactionOfDbalThatTheWorkLeftOpenIsNotReportedAsSaved(): void
+    {
+        $dbal = MatrixConnection::dbal();
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+        $leavesOpen = static function (ConnectionAdapterInterface $c) use ($dbal): string {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+            $dbal->beginTransaction();
+
+            return 'paid';
+        };
+
+        $this->failureOf($adapter, $leavesOpen);
+        self::assertSame(0, $dbal->getTransactionNestingLevel());
+        self::assertSame([0, 0, 0], $this->values());
+
+        $adapter->transaction(function (ConnectionAdapterInterface $c) use ($leavesOpen): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+            $this->failureOf($c, $leavesOpen);
+        });
+        self::assertSame(0, $dbal->getTransactionNestingLevel());
+        self::assertSame([0, 0, 1], $this->values());
     }
 
     #[Test]
@@ -274,11 +353,12 @@ final class TransactionEndMatrixTest extends TestCase
     #[Test]
     public function aNestedTransactionThatTheServerEndedTakesTheOuterOneWithIt(): void
     {
-        $adapter = new DbalTransactionConnectionAdapter(MatrixConnection::dbal());
+        $dbal = MatrixConnection::dbal();
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
 
-        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c): void {
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($dbal): void {
             $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
-            $this->failureOf($c, static fn (ConnectionAdapterInterface $c): int => $c->execute('ROLLBACK'));
+            $this->failureOf($c, static fn (): int|string => $dbal->executeStatement('ROLLBACK'));
 
             try {
                 $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');

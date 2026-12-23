@@ -34,8 +34,16 @@ use Throwable;
  */
 final class TransactionGuard
 {
+    /** White space and comments, except the ones with `!`, which MySQL and MariaDB run. */
+    private const string GAP = '(?:\s|/\*(?!M?!).*?\*/|--[^\n]*\n|\#[^\n]*\n)';
+
+    /** The statements that begin or end a transaction, except the ones of a savepoint. */
+    private const string CONTROL = '(?:BEGIN|START' . self::GAP . '+TRANSACTION|COMMIT|END|ABORT|PREPARE' . self::GAP . '+TRANSACTION|ROLLBACK(?!' . self::GAP . '+(?:(?:WORK|TRANSACTION)' . self::GAP . '+)?TO\b))\b';
+
     /** The statements that commit the open transaction of MySQL and MariaDB before they run. */
-    private const string IMPLICIT_COMMIT = '~^(?:\s|/\*.*?\*/|--[^\n]*\n|\#[^\n]*\n)*(?:(?:CREATE|DROP)\s+(?!TEMPORARY\b)|ALTER\s|RENAME\s|TRUNCATE\b|GRANT\s|REVOKE\s|LOCK\s+TABLES?\b)~is';
+    private const string IMPLICIT_COMMIT = '(?:(?:CREATE|DROP)\b(?!' . self::GAP . '+(?:OR' . self::GAP . '+REPLACE' . self::GAP . '+)?TEMPORARY\b)'
+        . '|(?:ALTER|RENAME|TRUNCATE|GRANT|REVOKE|ANALYZE|OPTIMIZE|REPAIR|CHECK|FLUSH|RESET|INSTALL|UNINSTALL)\b|LOCK' . self::GAP . '+TABLES?\b'
+        . '|SET' . self::GAP . '+(?:(?:SESSION|LOCAL)' . self::GAP . '+|@@(?:SESSION\.|LOCAL\.)?)?AUTOCOMMIT\b)';
 
     /** @var list<null|Throwable> the first failure of each open boundary, the outermost first */
     private array $boundaries = [];
@@ -67,7 +75,7 @@ final class TransactionGuard
     /**
      * Before a statement.
      *
-     * @throws MiddagPersistenceException when the transaction has failed, or when the statement would commit it
+     * @throws MiddagPersistenceException when the transaction has failed or is over, or when the statement would end it
      */
     public function before(string $sql = ''): void
     {
@@ -76,9 +84,17 @@ final class TransactionGuard
         }
 
         $this->refuseAfterAFailure();
+        $this->after();
 
-        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' && preg_match(self::IMPLICIT_COMMIT, $sql) === 1) {
-            $refusal = new MiddagPersistenceException('This statement commits the open transaction in MySQL and MariaDB, so it does not run inside one. Run it before or after the transaction.');
+        $reason = match (true) {
+            preg_match('~^' . self::GAP . '*' . self::CONTROL . '~is', $sql) === 1 => 'This statement begins or ends a transaction, and transaction() does it.',
+            $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+                && preg_match('~^' . self::GAP . '*(?:/\*M?!\d*\s*)?' . self::IMPLICIT_COMMIT . '~is', $sql) === 1 => 'This statement commits the open transaction in MySQL and MariaDB, so it does not run inside one. Run it before or after the transaction.',
+            default => null,
+        };
+
+        if ($reason !== null) {
+            $refusal = new MiddagPersistenceException($reason);
             $this->fail($refusal);
 
             throw $refusal;

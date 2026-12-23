@@ -27,13 +27,20 @@ What to do: look for a `try` around a statement inside `transaction()`.
 - Otherwise, catch the exception outside `transaction()`.
 
 **MySQL and MariaDB: a change of table is refused inside `transaction()`.**
-`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `GRANT`, `REVOKE` and `LOCK
-TABLES` commit what came before them, so the transaction was already broken
-there. Now they throw `MiddagPersistenceException` before they run. `CREATE
+`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `GRANT`, `REVOKE`, `LOCK
+TABLES`, `ANALYZE`, `OPTIMIZE`, `FLUSH` and the like commit what came before
+them, so the transaction was already broken there. Now they throw `MiddagPersistenceException` before they run. `CREATE
 TEMPORARY TABLE` and `DROP TEMPORARY TABLE` are accepted.
 
 What to do: change the tables before or after the transaction. The migration
 runners open no transaction and need no change.
+
+**A transaction is opened and closed by `transaction()` alone.** In every
+database, `BEGIN`, `START TRANSACTION`, `COMMIT` and `ROLLBACK` are refused as
+statements inside it; the ones of a savepoint are accepted. In the standalone
+composition, a transaction that your code began on the DBAL connection and did
+not close makes `transaction()` throw with nothing saved. Before, it returned
+as if it had saved.
 
 **An adapter of your own** has one more clause to pass in
 `ConnectionDialectConformanceTestCase`:

@@ -181,12 +181,13 @@ final class TransactionFailureTest extends TestCase
     #[Test]
     public function aNestedTransactionDoesNotOpenAfterAFailureNorOutliveTheOuterOne(): void
     {
-        $adapter = self::composed();
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
         $this->fill($adapter);
 
-        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c): void {
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($dbal): void {
             // The whole transaction ends inside the nested one, and its savepoint is gone.
-            $this->failureOf($c, static fn (ConnectionAdapterInterface $c): int => $c->execute('ROLLBACK'));
+            $this->failureOf($c, static fn (): int|string => $dbal->executeStatement('ROLLBACK'));
 
             $refused = $this->failureOf($c, static fn (): string => 'never runs');
             self::assertStringStartsWith('The transaction has already failed', $refused->getMessage());
@@ -206,9 +207,10 @@ final class TransactionFailureTest extends TestCase
                 return $attribute === PDO::ATTR_DRIVER_NAME ? 'mysql' : parent::getAttribute($attribute);
             }
         };
+        $pdo->beginTransaction();
         $guard = new TransactionGuard($pdo);
-        $accepted = ['CREATE TEMPORARY TABLE x (id INT)', 'drop temporary table x', 'UPDATE t SET v = 1', "INSERT INTO t (v) VALUES ('CREATE TABLE')", ''];
-        $refused = ['CREATE TABLE x (id INT)', '  alter table x ADD y INT', "-- note\nDROP TABLE x", '/* note */ TRUNCATE x', '# note' . "\n" . 'CREATE UNIQUE INDEX i ON x (id)', 'RENAME TABLE x TO y', 'LOCK TABLES x WRITE'];
+        $accepted = ['CREATE TEMPORARY TABLE x (id INT)', 'drop temporary table x', "CREATE  \n TEMPORARY TABLE x (id INT)", 'CREATE OR REPLACE TEMPORARY TABLE x (id INT)', 'CREATE/**/TEMPORARY TABLE x (id INT)', 'ROLLBACK TO SAVEPOINT x', 'SAVEPOINT x', 'SET @x = 1', 'UPDATE t SET v = 1', "INSERT INTO t (v) VALUES ('CREATE TABLE')", ''];
+        $refused = ['CREATE TABLE x (id INT)', '  alter table x ADD y INT', "-- note\nDROP TABLE x", '/* note */ TRUNCATE x', '# note' . "\n" . 'CREATE UNIQUE INDEX i ON x (id)', 'RENAME TABLE x TO y', 'LOCK TABLES x WRITE', 'ALTER/**/TABLE x ADD y INT', '/*!40000 ALTER TABLE x ADD y INT */', 'ANALYZE TABLE x', 'OPTIMIZE TABLE x', 'FLUSH TABLES', 'SET autocommit=1', 'SET @@session.autocommit = 1'];
 
         foreach ([...$accepted, ...$refused] as $sql) {
             $guard->before($sql);
@@ -231,6 +233,29 @@ final class TransactionFailureTest extends TestCase
             }
 
             $guard->close();
+        }
+    }
+
+    #[Test]
+    public function aTransactionThatTheWorkLeftOpenIsNotReportedAsSaved(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+        $this->fill($adapter);
+
+        foreach ([false, true] as $rollbackOnly) {
+            $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($dbal, $rollbackOnly): void {
+                $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+                $dbal->beginTransaction();
+
+                if ($rollbackOnly) {
+                    $dbal->setRollbackOnly();
+                }
+            });
+
+            self::assertStringContainsString('left open a transaction', $thrown->getMessage());
+            self::assertSame(0, $dbal->getTransactionNestingLevel());
+            self::assertSame([0, 0], $this->values($adapter));
         }
     }
 
