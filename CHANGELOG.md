@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.0.0-rc.34](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.33...v2.0.0-rc.34) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep the public IP literal the HTTP client guard tests need ([3107ea3](https://github.com/middag-io/middag-php-framework/commit/3107ea3fb1aee074f09bbb03bbd595ac7a1fea67))
+
+
+### Documentation
+
+* adapter promise, queue delivery and the last checks before 2.0.0 ([cc7413e](https://github.com/middag-io/middag-php-framework/commit/cc7413e2a7f408c181dc91bec6d4f43806bb27d7))
+* **bus:** say that delivery is at least once and where to dispatch ([76f93aa](https://github.com/middag-io/middag-php-framework/commit/76f93aa13a120ba784c54e1d3468657717f0d71d))
+* **stability:** adapter wrappers carry the full promise, with one rare exception ([541be9d](https://github.com/middag-io/middag-php-framework/commit/541be9d1094ea15a3e2ae035575850fcf5249fef))
+
 ## [2.0.0-rc.33](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.32...v2.0.0-rc.33) (2026-12-19)
 
 
