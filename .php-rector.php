@@ -23,7 +23,6 @@ use Rector\PHPUnit\PHPUnit100\Rector\Class_\ParentTestClassConstructorRector;
 use Rector\Php55\Rector\FuncCall\GetCalledClassToStaticClassRector;
 use Rector\Php73\Rector\FuncCall\RegexDashEscapeRector;
 use Rector\Php81\Rector\Array_\ArrayToFirstClassCallableRector;
-use Rector\Set\ValueObject\LevelSetList;
 use Rector\Set\ValueObject\SetList;
 
 $cacheDir = __DIR__ . '/.cache';
@@ -44,8 +43,8 @@ return RectorConfig::configure()
     // Keep it off (the pre-2.5 default) so docblock-only imports survive.
     ->withImportNames(removeUnusedImports: false)
     ->withIndent()
+    ->withPhpSets(php83: true)
     ->withSets([
-        LevelSetList::UP_TO_PHP_83,
         SetList::CODE_QUALITY,
         SetList::CODING_STYLE,
         SetList::DEAD_CODE,
@@ -54,8 +53,7 @@ return RectorConfig::configure()
         // Naming rule this project used to skip is now unregistered or deprecated.
         SetList::PRIVATIZATION,
         SetList::TYPE_DECLARATION,
-        SetList::EARLY_RETURN,
-        SetList::INSTANCEOF,
+        // The early-return and instanceof rules are part of CODE_QUALITY since rector 2.9.
     ])
     // Versioned PHPUnit sets (PHPUNIT_120) were removed in rector 2.6 —
     // composer-based detection replaces them and follows the installed
