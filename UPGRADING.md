@@ -4,6 +4,50 @@ Stable support applies from `2.0.0`, the first supported release of
 `middag-io/framework`. Each section below covers an upgrade between two
 supported releases.
 
+## Between release candidates of 2.0.0
+
+A release candidate has no support promise. This section says what a project
+that already runs one has to look at.
+
+### To 2.0.0-rc.37
+
+**A caught failure ends the transaction.** Inside
+`ConnectionAdapterInterface::transaction()` of `PdoConnectionAdapter` and of
+the standalone composition, the first statement that fails ends the
+transaction, also when your code catches the exception. No other statement
+runs, nothing is saved, and `transaction()` throws that first failure. Before,
+on MySQL and SQLite, the rest of the work could be saved.
+
+What to do: look for a `try` around a statement inside `transaction()`.
+
+- A repeated key that may happen is not a failure: write the statement so that
+  it accepts it, with `SqlDialectInterface::upsertClause()`, or read before.
+- In the standalone composition, put what may fail in a `transaction()` of its
+  own inside the first one. It is undone alone, and the outer one goes on.
+- Otherwise, catch the exception outside `transaction()`.
+
+**MySQL and MariaDB: a change of table is refused inside `transaction()`.**
+`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `GRANT`, `REVOKE`, `LOCK
+TABLES`, `ANALYZE`, `OPTIMIZE`, `FLUSH` and the like commit what came before
+them, so the transaction was already broken there. Now they throw `MiddagPersistenceException` before they run. `CREATE
+TEMPORARY TABLE` and `DROP TEMPORARY TABLE` are accepted.
+
+What to do: change the tables before or after the transaction. The migration
+runners open no transaction and need no change.
+
+**A transaction is opened and closed by `transaction()` alone.** In every
+database, `BEGIN`, `START TRANSACTION`, `COMMIT` and `ROLLBACK` are refused as
+statements inside it; the ones of a savepoint are accepted. In the standalone
+composition, a transaction that your code began on the DBAL connection and did
+not close makes `transaction()` throw with nothing saved. Before, it returned
+as if it had saved.
+
+**An adapter of your own** has one more clause to pass in
+`ConnectionDialectConformanceTestCase`:
+`transactionNeverReportsAsSavedWhatAFailedStatementUndid`. After a failed
+statement that the work caught, either the rest is saved, or `transaction()`
+throws and nothing is.
+
 ## From 2.0.0
 
 Each MAJOR release after `2.0.0` adds an entry here: what changed in the

@@ -77,6 +77,15 @@ interface ConnectionInterface
      * is rethrown unchanged. The callable receives the connection and its return
      * value is returned.
      *
+     * It never returns as if it had saved when it did not: a statement that
+     * failed inside, and whose exception the callable caught, either leaves the
+     * rest of the work saved or makes this method throw with nothing saved.
+     * Which of the two is up to the adapter, so portable code does not catch
+     * the failure of a statement to go on in the same transaction. With
+     * `PdoConnectionAdapter` the first failure ends the transaction: no other
+     * statement runs, and that failure is thrown at the end. A statement that
+     * MySQL commits by itself, such as `CREATE TABLE`, is refused inside.
+     *
      * Nesting is not part of the contract: an adapter may refuse a nested call
      * or join the outer transaction, and a caller that needs a nested scope must
      * check the adapter. `PdoConnectionAdapter` does not nest: PDO refuses a

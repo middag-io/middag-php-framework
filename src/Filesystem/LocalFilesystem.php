@@ -24,6 +24,10 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
  * host adapters bind their own impl pointed at protected platform storage
  * (moodledata, wp-content) or a Flysystem-backed target.
  *
+ * A write goes to a temporary file beside the target and takes its place at the
+ * end, so one that stops halfway, on a full disk for example, leaves the file
+ * that was there as it was, and a reader never sees half a file.
+ *
  * @api
  */
 final readonly class LocalFilesystem implements FilesystemInterface
@@ -72,7 +76,7 @@ final readonly class LocalFilesystem implements FilesystemInterface
             throw new MiddagInfrastructureException(sprintf('Directory for "%s" could not be created.', $path));
         }
 
-        if (@file_put_contents($resolved, $contents) === false) {
+        if (!$this->replace($resolved, $contents)) {
             throw new MiddagInfrastructureException(sprintf('File "%s" could not be written.', $path));
         }
     }
@@ -89,6 +93,44 @@ final readonly class LocalFilesystem implements FilesystemInterface
         if (!@unlink($resolved)) {
             throw new MiddagInfrastructureException(sprintf('File "%s" could not be deleted.', $path));
         }
+    }
+
+    /**
+     * Write beside the target and rename over it. The rename needs the same
+     * directory, and the temporary file is removed when any step fails.
+     */
+    private function replace(string $target, string $contents): bool
+    {
+        if (is_dir($target)) {
+            return false;
+        }
+
+        // A link keeps pointing to its file, which is the one replaced.
+        $target = is_link($target) ? (realpath($target) ?: $target) : $target;
+
+        // What a plain write refuses is still refused: a rename asks only for the directory.
+        if (is_file($target) && !is_writable($target)) {
+            return false;
+        }
+
+        // Nothing can be created beside it: the file itself is the only way left.
+        if (!is_writable(\dirname($target))) {
+            return @file_put_contents($target, $contents) === \strlen($contents);
+        }
+
+        $temporary = sprintf('%s/.%s.tmp', \dirname($target), bin2hex(random_bytes(8)));
+
+        // A short write returns fewer bytes and no error.
+        $written = @file_put_contents($temporary, $contents) === \strlen($contents);
+        $mode = is_file($target) ? @fileperms($target) : false;
+
+        if ($written && ($mode === false || @chmod($temporary, $mode & 0o7777)) && @rename($temporary, $target)) {
+            return true;
+        }
+
+        @unlink($temporary);
+
+        return false;
     }
 
     /**

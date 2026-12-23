@@ -19,6 +19,7 @@ use Middag\Framework\Persistence\Query\QueryBuilder;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Throwable;
 
 /**
  * The connection and dialect conformance kit (FW-017, FW-024): every host that
@@ -29,8 +30,9 @@ use RuntimeException;
  * `fetchAll()` with bound parameters; `execute()` returns the number of rows
  * the driver reports as affected (0 for no match and for DDL), also inside a
  * transaction, so a guarded `UPDATE ... WHERE ... IS NULL` can serve as a
- * claim; `transaction()` commits, and rolls back
- * and rethrows the same `Throwable`; `supports()` answers a boolean for every
+ * claim; `transaction()` commits, rolls back
+ * and rethrows the same `Throwable`, and never returns as if it had saved when
+ * a failed statement that the work caught left nothing saved; `supports()` answers a boolean for every
  * capability and never claims a row lock or an upsert its dialect cannot write;
  * and the dialect's `quoteIdentifier()`, `inClause()`, `limitOffset()` and `upsertClause()` build SQL
  * that runs against the connection. The kit creates and drops one scratch table
@@ -193,6 +195,43 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         }
 
         $this->assertSame(0, $this->rowCount());
+    }
+
+    #[Test]
+    final public function transactionNeverReportsAsSavedWhatAFailedStatementUndid(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $insert = "INSERT INTO {$table} (id, name) VALUES (:id, 'row')";
+
+        // With and without a statement after the failed one: some servers
+        // refuse the next statement, and others only undo everything at the end.
+        foreach ([[1], [1, 2]] as $ids) {
+            $returned = true;
+
+            try {
+                $connection->transaction(static function (ConnectionAdapterInterface $c) use ($insert, $ids): void {
+                    $c->execute($insert, ['id' => 1]);
+
+                    try {
+                        $c->execute($insert, ['id' => 1]);
+                    } catch (Throwable) {
+                        // What this clause is about: the work goes on as if nothing had failed.
+                    }
+
+                    foreach (array_slice($ids, 1) as $id) {
+                        $c->execute($insert, ['id' => $id]);
+                    }
+                });
+            } catch (Throwable) {
+                $returned = false;
+            }
+
+            $saved = array_map(static fn (array $row): int => (int) $row['id'], $connection->fetchAll("SELECT id FROM {$table} ORDER BY id"));
+
+            $this->assertSame($returned ? $ids : [], $saved, $returned ? 'transaction() returned, and the work is not saved.' : 'transaction() threw, and part of the work is saved.');
+            $connection->execute("DELETE FROM {$table}");
+        }
     }
 
     #[Test]

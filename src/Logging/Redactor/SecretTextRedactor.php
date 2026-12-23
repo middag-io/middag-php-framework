@@ -216,6 +216,11 @@ final readonly class SecretTextRedactor
     /** `X-Api-Key` is asked for as `X_Api_Key` too: a header name has no underscore. */
     private function redactValue(string $key, string $value): string
     {
+        // The word is common in a sentence (`Invalid cookie: consent missing`), and the header has its own shape.
+        if (in_array(strtolower($key), ['cookie', 'set-cookie'], true)) {
+            return $value;
+        }
+
         foreach (array_unique([$key, str_replace('-', '_', $key)]) as $name) {
             $redacted = $this->redactor->redact([$name => $value])[$name] ?? $value;
 

@@ -26,7 +26,7 @@ final class ConnectionDialectViolation extends ConnectionDialectConformanceTestC
 {
     public static function brokenClauses(): array
     {
-        return ['theDialectBuildsRowLocksThatRunInATransaction'];
+        return ['theDialectBuildsRowLocksThatRunInATransaction', 'transactionNeverReportsAsSavedWhatAFailedStatementUndid'];
     }
 
     protected function createConnection(): ConnectionAdapterInterface

@@ -14,12 +14,15 @@ namespace Middag\Framework\Logging\Processor;
 
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Monolog\LogRecord;
 use Monolog\Processor\ProcessorInterface;
 
 /**
  * Scrubs sensitive values out of every log record's context before it reaches
- * the handler, so passwords/tokens/PII never hit disk in plaintext.
+ * the handler, so passwords/tokens/PII never hit disk in plaintext. A secret in
+ * the message of a throwable in the context is scrubbed too, in a copy: the
+ * throwable of the application is not changed.
  *
  * Delegates the decision of "what is sensitive" to a {@see SecretRedactorInterface}
  * strategy — shipped enabled by default in {@see LoggerFactory}
@@ -29,12 +32,16 @@ use Monolog\Processor\ProcessorInterface;
  */
 final readonly class RedactionProcessor implements ProcessorInterface
 {
+    private ThrowableTextRedactor $throwables;
+
     public function __construct(
         private SecretRedactorInterface $redactor,
-    ) {}
+    ) {
+        $this->throwables = new ThrowableTextRedactor($redactor);
+    }
 
     public function __invoke(LogRecord $record): LogRecord
     {
-        return $record->with(context: $this->redactor->redact($record->context));
+        return $record->with(context: $this->throwables->redactContext($this->redactor->redact($record->context)));
     }
 }

@@ -1,0 +1,305 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Database;
+
+use Closure;
+use Doctrine\DBAL\DriverManager;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
+use Middag\Framework\Database\Internal\TransactionGuard;
+use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagPersistenceException;
+use PDO;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Throwable;
+
+/**
+ * The first failed statement ends the transaction, on in-memory SQLite. What
+ * only a server does, such as a deadlock, is in
+ * {@see Matrix\TransactionEndMatrixTest}.
+ *
+ * @internal
+ */
+#[CoversClass(PdoConnectionAdapter::class)]
+#[CoversClass(DbalTransactionConnectionAdapter::class)]
+#[CoversClass(TransactionGuard::class)]
+final class TransactionFailureTest extends TestCase
+{
+    /**
+     * @param Closure(ConnectionAdapterInterface): mixed $statement
+     */
+    #[Test]
+    #[DataProvider('failures')]
+    public function aCaughtFailureOfAnyStatementEndsTheTransaction(Closure $statement): void
+    {
+        foreach (self::adapters() as $name => [$adapter]) {
+            $this->fill($adapter);
+            $caught = null;
+            $refused = null;
+
+            $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($statement, &$caught, &$refused): void {
+                $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+
+                try {
+                    $statement($c);
+                } catch (MiddagPersistenceException $middagPersistenceException) {
+                    $caught = $middagPersistenceException;
+                }
+
+                try {
+                    $c->execute('UPDATE t SET v = 1 WHERE id = 2');
+                } catch (MiddagPersistenceException $middagPersistenceException) {
+                    $refused = $middagPersistenceException;
+                }
+            });
+
+            self::assertNotNull($caught, $name);
+            self::assertSame($caught, $thrown, $name);
+            self::assertSame($caught, $refused?->getPrevious(), $name);
+            self::assertSame([0, 0], $this->values($adapter), $name);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ConnectionAdapterInterface): mixed}>
+     */
+    public static function failures(): iterable
+    {
+        yield 'execute' => [static fn (ConnectionAdapterInterface $c): int => $c->execute('INSERT INTO t (id, v) VALUES (1, 5)')];
+
+        yield 'fetch' => [static fn (ConnectionAdapterInterface $c): ?array => $c->fetch('SELECT nothing FROM t')];
+
+        yield 'fetchAll' => [static fn (ConnectionAdapterInterface $c): array => $c->fetchAll('SELECT nothing FROM t')];
+
+        yield 'cursor' => [static fn (ConnectionAdapterInterface $c): iterable => $c->cursor('SELECT nothing FROM t')];
+
+        yield 'insert' => [static fn (ConnectionAdapterInterface $c): int => $c->insert('t', ['id' => 1, 'v' => 5])];
+
+        yield 'update' => [static function (ConnectionAdapterInterface $c): void {
+            $c->update('t', ['id' => 1, 'nothing' => 5]);
+        }];
+
+        yield 'delete' => [static function (ConnectionAdapterInterface $c): void {
+            $c->delete('missing', ['id' => 5]);
+        }];
+
+        yield 'find' => [static fn (ConnectionAdapterInterface $c): ?array => $c->find('missing', ['id' => 5])];
+
+        yield 'findAll' => [static fn (ConnectionAdapterInterface $c): array => $c->findAll('missing', ['id' => 5])];
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function everyStatementRunsAndCommitsWhenNoneFails(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+
+        $read = $adapter->transaction(static function (ConnectionAdapterInterface $c): array {
+            $c->insert('t', ['id' => 3, 'v' => 3]);
+            $c->update('t', ['id' => 1, 'v' => 1]);
+            $c->delete('t', ['id' => 2]);
+
+            return [
+                $c->fetch('SELECT v FROM t WHERE id = 1'),
+                $c->find('t', ['id' => 3]),
+                count($c->findAll('t')),
+                iterator_to_array($c->cursor('SELECT v FROM t ORDER BY id'), false),
+            ];
+        });
+
+        self::assertSame([['v' => 1], ['id' => 3, 'v' => 3], 2, [['v' => 1], ['v' => 3]]], $read);
+        self::assertSame([1, 3], $this->values($adapter));
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aRefusalBeforeTheDatabaseUndoesNothing(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+
+        $adapter->transaction(static function (ConnectionAdapterInterface $c): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+
+            try {
+                $c->insert('t', []);
+            } catch (MiddagPersistenceException) {
+            }
+        });
+
+        self::assertSame([1, 0], $this->values($adapter));
+    }
+
+    #[Test]
+    public function aNestedTransactionThatFailedIsUndoneAlone(): void
+    {
+        $adapter = self::composed();
+        $this->fill($adapter);
+
+        $adapter->transaction(function (ConnectionAdapterInterface $c): void {
+            $this->failureOf($c, static function (ConnectionAdapterInterface $c): void {
+                $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+
+                try {
+                    $c->execute('INSERT INTO t (id, v) VALUES (1, 5)');
+                } catch (MiddagPersistenceException) {
+                }
+            });
+
+            self::assertSame('inner', $c->transaction(static function (ConnectionAdapterInterface $c): string {
+                $c->execute('UPDATE t SET v = 1 WHERE id = 2');
+
+                return 'inner';
+            }));
+        });
+
+        self::assertSame([0, 1], $this->values($adapter));
+    }
+
+    #[Test]
+    public function aNestedTransactionDoesNotOpenAfterAFailureNorOutliveTheOuterOne(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+        $this->fill($adapter);
+
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($dbal): void {
+            // The whole transaction ends inside the nested one, and its savepoint is gone.
+            $this->failureOf($c, static fn (): int|string => $dbal->executeStatement('ROLLBACK'));
+
+            $refused = $this->failureOf($c, static fn (): string => 'never runs');
+            self::assertStringStartsWith('The transaction has already failed', $refused->getMessage());
+        });
+
+        self::assertStringNotContainsString('already failed', $thrown->getMessage(), 'The caller gets the first failure.');
+        self::assertSame([0, 0], $this->values($adapter));
+    }
+
+    #[Test]
+    public function aStatementThatMysqlCommitsByItselfIsRefusedBeforeItRuns(): void
+    {
+        // SQLite that says it is MySQL: only the check before the statement is under test.
+        $pdo = new class('sqlite::memory:') extends PDO {
+            public function getAttribute(int $attribute): mixed
+            {
+                return $attribute === PDO::ATTR_DRIVER_NAME ? 'mysql' : parent::getAttribute($attribute);
+            }
+        };
+        $pdo->beginTransaction();
+        $guard = new TransactionGuard($pdo);
+        $accepted = ['CREATE TEMPORARY TABLE x (id INT)', 'drop temporary table x', "CREATE  \n TEMPORARY TABLE x (id INT)", 'CREATE OR REPLACE TEMPORARY TABLE x (id INT)', 'CREATE/**/TEMPORARY TABLE x (id INT)', 'ROLLBACK TO SAVEPOINT x', "/* a */ SELECT '/* b */ DROP TABLE x'", 'SAVEPOINT x', 'SET @x = 1', 'UPDATE t SET v = 1', "INSERT INTO t (v) VALUES ('CREATE TABLE')", ''];
+        $refused = ['CREATE TABLE x (id INT)', '  alter table x ADD y INT', "-- note\nDROP TABLE x", '/* note */ TRUNCATE x', '# note' . "\n" . 'CREATE UNIQUE INDEX i ON x (id)', 'RENAME TABLE x TO y', 'LOCK TABLES x WRITE', 'ALTER/**/TABLE x ADD y INT', '/*!40000 ALTER TABLE x ADD y INT */', 'ANALYZE TABLE x', 'OPTIMIZE TABLE x', 'FLUSH TABLES', 'SET autocommit=1', 'SET @@session.autocommit = 1'];
+
+        foreach ([...$accepted, ...$refused] as $sql) {
+            $guard->before($sql);
+        }
+
+        foreach ($accepted as $sql) {
+            $guard->open();
+            $guard->before($sql);
+            $guard->close();
+        }
+
+        foreach ($refused as $sql) {
+            $guard->open();
+
+            try {
+                $guard->before($sql);
+                self::fail($sql . ' was accepted.');
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                self::assertStringContainsString('commits the open transaction', $middagPersistenceException->getMessage(), $sql);
+            }
+
+            $guard->close();
+        }
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aQueryWithCommentsBeforeAWordOfTheRuleIsAccepted(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+
+        $rows = $adapter->transaction(static fn (ConnectionAdapterInterface $c): array => [
+            $c->fetch('/* a */ SELECT CASE WHEN v = 0 THEN 1 /* b */ END AS x FROM t WHERE id = 1'),
+            $c->fetch("/* a */ SELECT '/* b */ COMMIT' AS x"),
+        ]);
+
+        self::assertSame([['x' => 1], ['x' => '/* b */ COMMIT']], $rows);
+    }
+
+    /**
+     * @return iterable<string, array{ConnectionAdapterInterface}>
+     */
+    public static function adapters(): iterable
+    {
+        yield 'over PDO' => [new PdoConnectionAdapter(new PDO('sqlite::memory:'))];
+
+        yield 'standalone composition' => [self::composed()];
+    }
+
+    #[Test]
+    public function aTransactionThatTheWorkLeftOpenIsNotReportedAsSaved(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+        $this->fill($adapter);
+
+        foreach ([false, true] as $rollbackOnly) {
+            $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($dbal, $rollbackOnly): void {
+                $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+                $dbal->beginTransaction();
+
+                if ($rollbackOnly) {
+                    $dbal->setRollbackOnly();
+                }
+            });
+
+            self::assertStringContainsString('left open a transaction', $thrown->getMessage());
+            self::assertSame(0, $dbal->getTransactionNestingLevel());
+            self::assertSame([0, 0], $this->values($adapter));
+        }
+    }
+
+    private static function composed(): DbalTransactionConnectionAdapter
+    {
+        return new DbalTransactionConnectionAdapter(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
+    }
+
+    private function fill(ConnectionAdapterInterface $adapter): void
+    {
+        $adapter->execute('CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)');
+        $adapter->execute('INSERT INTO t (id, v) VALUES (1, 0), (2, 0)');
+    }
+
+    private function failureOf(ConnectionAdapterInterface $adapter, callable $work): Throwable
+    {
+        try {
+            $adapter->transaction($work);
+        } catch (Throwable $throwable) {
+            return $throwable;
+        }
+
+        self::fail('transaction() returned as if it had saved.');
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function values(ConnectionAdapterInterface $adapter): array
+    {
+        return array_map(static fn (array $row): int => (int) $row['v'], array_values($adapter->fetchAll('SELECT v FROM t ORDER BY id')));
+    }
+}

@@ -16,6 +16,7 @@ use Error;
 use Exception;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\Redactor\SecretTextRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use ReflectionProperty;
@@ -36,9 +37,11 @@ use Throwable;
  *   is redacted there;
  * - the throwable in `context['exception']` and each of its previous
  *   throwables lose the `args` of every frame of their trace, so a logged trace
- *   carries no argument values whatever `zend.exception_ignore_args` says. The
- *   throwable is the same object, with `file`, `line`, `class`, `type` and
- *   `function` kept in each frame.
+ *   carries no argument values whatever `zend.exception_ignore_args` says, with
+ *   `file`, `line`, `class`, `type` and `function` kept in each frame;
+ * - the message of each throwable in the context: when it holds a secret, the
+ *   inner logger gets a copy of the throwable with the secret replaced, and the
+ *   one of the application is not changed. Otherwise it gets the same object.
  *
  * With no inner logger the record is dropped, which is what an
  * `ErrorListener` with no logger does.
@@ -49,11 +52,14 @@ final class RedactingLogger extends AbstractLogger
 {
     private readonly SecretTextRedactor $text;
 
+    private readonly ThrowableTextRedactor $throwables;
+
     public function __construct(
         private readonly ?LoggerInterface $inner,
         private readonly SecretRedactorInterface $redactor,
     ) {
         $this->text = new SecretTextRedactor($redactor);
+        $this->throwables = new ThrowableTextRedactor($redactor);
     }
 
     /**
@@ -71,7 +77,7 @@ final class RedactingLogger extends AbstractLogger
             $this->stripArguments($exception);
         }
 
-        $this->inner->log($level, $this->text->redact((string) $message), $this->redactor->redact($context));
+        $this->inner->log($level, $this->text->redact((string) $message), $this->throwables->redactContext($this->redactor->redact($context)));
     }
 
     /**

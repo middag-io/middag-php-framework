@@ -161,6 +161,93 @@ final class LocalFilesystemTest extends TestCase
         $this->fs->write('adir', 'x');
     }
 
+    public function testAWriteThatStopsHalfwayKeepsTheFileThatWasThere(): void
+    {
+        if (!function_exists('proc_open') || PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('The limit on the size of a file needs a shell.');
+        }
+
+        $this->fs->write('report.txt', 'the content that was there');
+
+        // `ulimit -f 8` stops the write after a few KiB, as a full disk does.
+        $code = sprintf(
+            'require %s; pcntl_signal(SIGXFSZ, SIG_IGN);'
+            . ' try { (new %s(%s))->write("report.txt", str_repeat("x", 1_000_000)); echo "written"; }'
+            . ' catch (%s) { echo "refused"; }',
+            var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true),
+            LocalFilesystem::class,
+            var_export($this->root, true),
+            MiddagInfrastructureException::class,
+        );
+
+        if (!function_exists('pcntl_signal')) {
+            self::markTestSkipped('The signal of the limit needs pcntl.');
+        }
+
+        $output = shell_exec(sprintf('ulimit -f 8; %s -r %s 2>/dev/null', escapeshellarg(PHP_BINARY), escapeshellarg($code)));
+
+        self::assertSame('refused', $output);
+        self::assertTrue($this->fs->read('report.txt') === 'the content that was there', 'The file that was there is kept.');
+        self::assertSame(['report.txt'], array_values(array_diff(scandir($this->root) ?: [], ['.', '..'])), 'No temporary file stays.');
+    }
+
+    public function testAWriteKeepsThePermissionsOfTheFileItReplaces(): void
+    {
+        $this->fs->write('private.txt', 'one');
+        chmod($this->root . '/private.txt', 0o600);
+
+        $this->fs->write('private.txt', 'two');
+        clearstatcache();
+
+        self::assertSame('two', $this->fs->read('private.txt'));
+        self::assertSame(0o600, fileperms($this->root . '/private.txt') & 0o777);
+    }
+
+    public function testAWriteThroughALinkReplacesTheFileAndKeepsTheLink(): void
+    {
+        $this->fs->write('real.txt', 'one');
+        symlink($this->root . '/real.txt', $this->root . '/link.txt');
+
+        $this->fs->write('link.txt', 'two');
+
+        self::assertTrue(is_link($this->root . '/link.txt'));
+        self::assertSame('two', $this->fs->read('real.txt'));
+    }
+
+    public function testAFileInADirectoryThatAcceptsNoNewFileIsStillWritten(): void
+    {
+        if (function_exists('posix_getuid') && posix_getuid() === 0) {
+            self::markTestSkipped('root bypasses file permissions');
+        }
+
+        $this->fs->write('closed/file.txt', 'one');
+        chmod($this->root . '/closed', 0o555);
+
+        try {
+            $this->fs->write('closed/file.txt', 'two');
+            self::assertSame('two', $this->fs->read('closed/file.txt'));
+        } finally {
+            chmod($this->root . '/closed', 0o775);
+        }
+    }
+
+    public function testAReadOnlyFileIsStillRefused(): void
+    {
+        if (function_exists('posix_getuid') && posix_getuid() === 0) {
+            self::markTestSkipped('root bypasses file permissions');
+        }
+
+        $this->fs->write('fixed.txt', 'one');
+        chmod($this->root . '/fixed.txt', 0o444);
+
+        try {
+            $this->fs->write('fixed.txt', 'two');
+            self::fail('Expected MiddagInfrastructureException');
+        } catch (MiddagInfrastructureException) {
+            self::assertSame('one', $this->fs->read('fixed.txt'));
+        }
+    }
+
     public function testReadFailsWhenFileIsUnreadable(): void
     {
         if (function_exists('posix_getuid') && posix_getuid() === 0) {

@@ -21,6 +21,7 @@ use Middag\Ui\Form\Contract\FormSchemaNodeInterface;
 use Middag\Ui\Form\FormFieldNode;
 use Middag\Ui\Form\FormGroupNode;
 use Middag\Ui\Form\FormSectionNode;
+use Middag\Ui\Shared\Enum\FieldType;
 use Middag\Ui\Shared\Enum\FormComponent;
 use Middag\Ui\Shared\Enum\RenderTarget;
 use Middag\Ui\Shared\ValueObject\RendererOutput;
@@ -38,7 +39,8 @@ use Middag\Ui\Shared\ValueObject\Translatable;
  * Produces RendererOutput::props() with shape:
  *   { schema: list<FormSchemaNodeInterface>, values: {...}, errors: {...}, meta: {} }
  * where `values` merges field defaults (so a fresh form renders its defaults)
- * under any submitted/hydrated state.
+ * under any submitted/hydrated state. A password field has no value there, submitted
+ * or default: it comes back empty, as a password input of a browser does.
  *
  * @internal
  */
@@ -64,7 +66,7 @@ final readonly class InertiaRenderer implements FormRendererInterface
             // The lib binds the form to `values` (keyed by field key), not to a
             // per-field default prop — so field defaults are seeded here and a
             // fresh (unsubmitted) form renders them. Submitted/hydrated state wins.
-            'values' => array_merge($this->collectDefaults($items), $state->values()),
+            'values' => array_diff_key(array_merge($this->collectDefaults($items), $state->values()), array_flip($this->passwordNames($items))),
             'errors' => $state->errors(),
             'meta' => [],
         ];
@@ -114,6 +116,30 @@ final readonly class InertiaRenderer implements FormRendererInterface
         }
 
         return Translatable::of((string) $data['key'], (string) $data['domain'], (array) ($data['params'] ?? []));
+    }
+
+    /**
+     * The names of the password fields, layout elements flattened.
+     *
+     * @param array<int, FieldInterface|LayoutElementInterface> $items
+     *
+     * @return list<string>
+     */
+    private function passwordNames(array $items): array
+    {
+        $names = [];
+        foreach ($items as $item) {
+            if ($item instanceof FieldInterface) {
+                $def = $item->toDefinition();
+                if ($def->type === FieldType::Password) {
+                    $names[] = $def->name;
+                }
+            } elseif ($item instanceof LayoutElementInterface) {
+                array_push($names, ...$this->passwordNames($item->children()));
+            }
+        }
+
+        return $names;
     }
 
     /**

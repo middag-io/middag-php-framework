@@ -19,6 +19,7 @@ use Monolog\Level;
 use Monolog\LogRecord;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 /**
  * @internal
@@ -56,6 +57,34 @@ final class RedactionProcessorTest extends TestCase
 
         self::assertSame(DefaultSecretRedactor::REDACTED, $clean['pin']);
         self::assertSame(DefaultSecretRedactor::REDACTED, $clean['token']);
+    }
+
+    public function testCookiesAndTwoWordKeysAreRedactedInAnySpelling(): void
+    {
+        $input = ['Cookie' => 'sid=1', 'set-cookie' => 'sid=1', 'privateKey' => 'k', 'PRIVATE-KEY' => 'k', 'API-KEY' => 'k', 'x-api-key' => 'k', 'cardNumber' => '1', 'pinCode' => '9'];
+
+        $clean = (new DefaultSecretRedactor(['pin_code']))->redact($input);
+
+        self::assertSame(array_fill_keys(array_keys($input), DefaultSecretRedactor::REDACTED), $clean);
+    }
+
+    public function testJoiningTheWordsOfAKeyFindsNoSecretThatIsNotThere(): void
+    {
+        $input = ['class_name' => 'Course', 'process_number' => 12, 'keyboard' => 'abnt', 'key' => 'course.title'];
+
+        self::assertSame($input, (new DefaultSecretRedactor())->redact($input));
+    }
+
+    public function testTheMessageOfAnExceptionInTheContextIsRedacted(): void
+    {
+        $exception = new RuntimeException('refused: password=hunter2');
+        $record = new LogRecord(new DateTimeImmutable(), 'core/system', Level::Error, 'boom', ['exception' => $exception]);
+
+        $logged = (new RedactionProcessor(new DefaultSecretRedactor()))($record)->context['exception'];
+
+        self::assertInstanceOf(RuntimeException::class, $logged);
+        self::assertStringNotContainsString('hunter2', (string) $logged);
+        self::assertSame('refused: password=hunter2', $exception->getMessage(), 'The one of the application is not changed.');
     }
 
     public function testRedactIsPureAndLeavesInputUntouched(): void
