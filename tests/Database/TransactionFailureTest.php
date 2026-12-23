@@ -142,16 +142,6 @@ final class TransactionFailureTest extends TestCase
         self::assertSame([1, 0], $this->values($adapter));
     }
 
-    /**
-     * @return iterable<string, array{ConnectionAdapterInterface}>
-     */
-    public static function adapters(): iterable
-    {
-        yield 'over PDO' => [new PdoConnectionAdapter(new PDO('sqlite::memory:'))];
-
-        yield 'standalone composition' => [self::composed()];
-    }
-
     #[Test]
     public function aNestedTransactionThatFailedIsUndoneAlone(): void
     {
@@ -209,7 +199,7 @@ final class TransactionFailureTest extends TestCase
         };
         $pdo->beginTransaction();
         $guard = new TransactionGuard($pdo);
-        $accepted = ['CREATE TEMPORARY TABLE x (id INT)', 'drop temporary table x', "CREATE  \n TEMPORARY TABLE x (id INT)", 'CREATE OR REPLACE TEMPORARY TABLE x (id INT)', 'CREATE/**/TEMPORARY TABLE x (id INT)', 'ROLLBACK TO SAVEPOINT x', 'SAVEPOINT x', 'SET @x = 1', 'UPDATE t SET v = 1', "INSERT INTO t (v) VALUES ('CREATE TABLE')", ''];
+        $accepted = ['CREATE TEMPORARY TABLE x (id INT)', 'drop temporary table x', "CREATE  \n TEMPORARY TABLE x (id INT)", 'CREATE OR REPLACE TEMPORARY TABLE x (id INT)', 'CREATE/**/TEMPORARY TABLE x (id INT)', 'ROLLBACK TO SAVEPOINT x', "/* a */ SELECT '/* b */ DROP TABLE x'", 'SAVEPOINT x', 'SET @x = 1', 'UPDATE t SET v = 1', "INSERT INTO t (v) VALUES ('CREATE TABLE')", ''];
         $refused = ['CREATE TABLE x (id INT)', '  alter table x ADD y INT', "-- note\nDROP TABLE x", '/* note */ TRUNCATE x', '# note' . "\n" . 'CREATE UNIQUE INDEX i ON x (id)', 'RENAME TABLE x TO y', 'LOCK TABLES x WRITE', 'ALTER/**/TABLE x ADD y INT', '/*!40000 ALTER TABLE x ADD y INT */', 'ANALYZE TABLE x', 'OPTIMIZE TABLE x', 'FLUSH TABLES', 'SET autocommit=1', 'SET @@session.autocommit = 1'];
 
         foreach ([...$accepted, ...$refused] as $sql) {
@@ -234,6 +224,30 @@ final class TransactionFailureTest extends TestCase
 
             $guard->close();
         }
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aQueryWithCommentsBeforeAWordOfTheRuleIsAccepted(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+
+        $rows = $adapter->transaction(static fn (ConnectionAdapterInterface $c): array => [
+            $c->fetch('/* a */ SELECT CASE WHEN v = 0 THEN 1 /* b */ END AS x FROM t WHERE id = 1'),
+            $c->fetch("/* a */ SELECT '/* b */ COMMIT' AS x"),
+        ]);
+
+        self::assertSame([['x' => 1], ['x' => '/* b */ COMMIT']], $rows);
+    }
+
+    /**
+     * @return iterable<string, array{ConnectionAdapterInterface}>
+     */
+    public static function adapters(): iterable
+    {
+        yield 'over PDO' => [new PdoConnectionAdapter(new PDO('sqlite::memory:'))];
+
+        yield 'standalone composition' => [self::composed()];
     }
 
     #[Test]

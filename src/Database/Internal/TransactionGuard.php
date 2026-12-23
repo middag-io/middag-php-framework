@@ -35,7 +35,7 @@ use Throwable;
 final class TransactionGuard
 {
     /** White space and comments, except the ones with `!`, which MySQL and MariaDB run. */
-    private const string GAP = '(?:\s|/\*(?!M?!).*?\*/|--[^\n]*\n|\#[^\n]*\n)';
+    private const string GAP = '(?>\s|/\*(?!M?!).*?\*/|--[^\n]*\n|\#[^\n]*\n)';
 
     /** The statements that begin or end a transaction, except the ones of a savepoint. */
     private const string CONTROL = '(?:BEGIN|START' . self::GAP . '+TRANSACTION|COMMIT|END|ABORT|PREPARE' . self::GAP . '+TRANSACTION|ROLLBACK(?!' . self::GAP . '+(?:(?:WORK|TRANSACTION)' . self::GAP . '+)?TO\b))\b';
@@ -87,7 +87,7 @@ final class TransactionGuard
         $this->after();
 
         $reason = match (true) {
-            preg_match('~^' . self::GAP . '*' . self::CONTROL . '~is', $sql) === 1 => 'This statement begins or ends a transaction, and transaction() does it.',
+            preg_match('~^' . self::GAP . '*+' . self::CONTROL . '~is', $sql) === 1 => 'This statement begins or ends a transaction, and transaction() does it.',
             $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
                 && preg_match('~^' . self::GAP . '*(?:/\*M?!\d*\s*)?' . self::IMPLICIT_COMMIT . '~is', $sql) === 1 => 'This statement commits the open transaction in MySQL and MariaDB, so it does not run inside one. Run it before or after the transaction.',
             default => null,
