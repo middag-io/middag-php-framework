@@ -319,7 +319,7 @@ An adapter is a thin layer that implements the bridge contracts (`BootstrapInter
 
 The framework, the Moodle and WordPress adapters, and `middag-io/ui` are open source under Apache-2.0. Questions about the open-source projects go to [opensource@middag.io](mailto:opensource@middag.io).
 
-Async work with retries is open source: this package ships a durable Doctrine transport, retry policies with an attempt store, dead-lettering and a cron engine. MIDDAG's proprietary packages are built on top of it and add governed infrastructure, for example governed jobs: a persisted job record with attempt history, correlation, deduplication and audit. They are opt-in, for when a domain outgrows the basics. The framework never imports a proprietary package; the dependency only ever points downward.
+Async work with retries is open source: this package wires Symfony Messenger and Scheduler with a durable Doctrine transport (it needs `doctrine/dbal` and `symfony/doctrine-messenger`), Symfony's retry strategy per transport, a failure transport and recurring commands. MIDDAG's proprietary packages are built on top of it and add governed infrastructure, for example governed jobs: a persisted job record with attempt history, correlation, deduplication and audit. They are opt-in, for when a domain outgrows the basics. The framework never imports a proprietary package; the dependency only ever points downward.
 
 ## Professional services
 

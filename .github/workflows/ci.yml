@@ -104,11 +104,12 @@ jobs:
         PHPUnit\Framework
         Sentry
         Symfony\Component\ExpressionLanguage
-      # Report mode: the @api breaks are listed in the job summary and do not
-      # fail the run while the baseline is a release candidate. The gate
-      # policy of the 2.0.0 cut is middag-io/middag-php-framework#254.
+      # Auto mode: while the latest tag is a release candidate, the @api breaks
+      # are listed in the job summary and do not fail the run. Once the latest
+      # tag is a stable release, a break fails it. The gate policy of the 2.0.0
+      # cut is middag-io/middag-php-framework#254.
       bc-check: true
-      bc-mode: report
+      bc-mode: auto
       # Line coverage of the library, measured once on the floor. The value
       # is what this job measured with PCOV on 8.3: 10990 of 11579 lines,
       # printed as 94.91. It is a ratchet, not a target: raise it whenever

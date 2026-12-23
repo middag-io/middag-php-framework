@@ -2,7 +2,7 @@
 title: 'Model: own persistence layer with Laravel Model semantics'
 status: accepted
 date: 2026-03-29
-last-updated: 2026-12-04
+last-updated: 2026-12-22
 lang: en
 domains: [framework, persistence]
 deciders: [leadership]
@@ -134,7 +134,7 @@ A cancelled `-ing` event stops the operation before any SQL, and `save()` or `de
 
 **Mass operations.** `ModelQuery::update()`, `ModelQuery::delete()` and the raw builder's terminals fire no event, because no model is loaded. The reference page says so. A caller that needs events loads the models and calls `save()` or `delete()` on each.
 
-**Transactions and after-commit.** Events fire inside the surrounding transaction, and a listener that throws aborts the operation (FW-007: callback exceptions are not swallowed). When the operation runs inside `ConnectionAdapterInterface::transaction()`, the throw rolls it back. Laravel's after-commit dispatch (`ShouldDispatchAfterCommit`, a listener's `$afterCommit`) is absent by design. Moodle's delegated transaction offers a plugin no commit hook, and the connection seam cannot promise one on every host. A `created` listener that sends mail or dispatches a message therefore runs even if the transaction rolls back later. Side effects that must follow a commit are dispatched by the caller after the outer `transaction()` call returns. The compatibility page lists this as an absence.
+**Transactions and after-commit.** Events fire inside the surrounding transaction, and a listener that throws aborts the operation (FW-007: callback exceptions are not swallowed). When the operation runs inside `ConnectionAdapterInterface::transaction()`, the throw rolls it back. Laravel's after-commit dispatch (`ShouldDispatchAfterCommit`, a listener's `$afterCommit`) is absent by design. Moodle's delegated transaction offers a plugin no commit hook, and the connection seam cannot promise one on every host. A `created` listener that sends mail or calls an HTTP service therefore runs even if the transaction rolls back later. The caller runs those effects after the outer transaction commits. A message to a queue in the same database is different (amendment of 2026-12-22): dispatched after the commit, it is lost with no trace when the process dies between the two. It is dispatched inside the transaction that writes the fact, on the same connection, so both commit or neither does. [`docs/worker.md`](../worker.md#where-to-dispatch) says how, and which call opens that transaction in the standalone composition. The compatibility page lists this as an absence.
 
 **Process state.** The dispatcher is static state, scoped per plugin slot. It lives in the Model slot of FW-016 (`Persistence/OwnsModelSlot`), which this decision extends with the members it needs: `$globalScopes`, `$listeners` (the wrappers added per class) and `$mutedEvents` (the counter of `withoutEvents()`). `unsetEventDispatcher()` clears the dispatcher and `Model::resetSlot()` clears every member, the new ones included. On Moodle and on WordPress alike, each plugin declares `abstract class PluginModel extends Model { use OwnsModelSlot; }`, sets the dispatcher and the scopes on that class, and registers its listeners on its concrete model classes; the wrappers are kept in the plugin's slot, keyed by the concrete class. The slot is then the plugin's own, and one plugin cannot replace the dispatcher of another: a slot that already holds another dispatcher is replaced with a warning, never with an exception (FW-016). The members are added to the closed list of FW-016 in the same change.
 
@@ -335,7 +335,7 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
   - each plugin declares `PluginModel` with `OwnsModelSlot`, and its kernel sets the connection, the cast container, the Model event dispatcher and the scopes on that class at bootstrap, so two plugins on one site do not share them;
   - code that branches a shared builder calls `clone()`, and a group closure needs no return value; the release notes list the builder's mutability as a change of behaviour, because no signature diff shows it;
   - code that reads the result of `ModelQuery::get()` iterates the collection or calls `all()` on it for a plain array;
-  - Moodle code that needs an effect after commit does it after the outer `transaction()` returns, not in a `created` listener.
+  - Moodle code that sends mail or calls an HTTP service after a commit does it after the outer `transaction()` returns, not in a `created` listener. A message to a queue in the same database is dispatched inside the transaction (amendment of 2026-12-22).
 - **middag-io/wordpress:**
   - the same rule as Moodle: each plugin declares `PluginModel` with `OwnsModelSlot` and sets the connection resolver, the cast container, the dispatcher and the scopes on it, so plugins in one request do not share them;
   - model event listeners are registered on the concrete model classes and kept in the plugin's slot; a listener for every model of the plugin is a Symfony listener that checks `instanceof PluginModel`;

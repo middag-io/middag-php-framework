@@ -2,7 +2,7 @@
 title: 'Ports, stability levels and the conformance kit'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-22
 lang: en
 domains: [framework, adapters, portability, stability]
 deciders: [leadership]
@@ -59,7 +59,7 @@ Rules that follow from the table:
 - There is no `@experimental` list: `ExperimentalListTest` fails on any `@experimental` tag in `src/` (amendment of 2026-12-06).
 - A one-ended class B port's second independent implementation, with its kit test or (for a port with no kit piece) a named test in the implementing package, must exist before 2.0.0 (amendment of 2026-12-06; it no longer has to ship in the same release as an `@api` mark). The matrix in `API-STABILITY.md` ("Ports") is the one place that says which class a contract is in, and a test keeps it complete.
 - A class D concept becomes a port only through a new record. An adapter does not move it by itself.
-- The adapter's own wrappers around a host API stay a second tier (not extension points), as `API-STABILITY.md` already says.
+- The adapter's own `@api` wrappers around a host API are extension points only where the adapter names them as such, and they carry the full `@api` promise (amendment of 2026-12-22; they were a second tier). When the host changes that API, a MINOR adds the new form and marks the old one `@deprecated`, naming the replacement; the old form stays until a MAJOR. One rare exception: when the host itself breaks and there is no way to keep the old form, the break may ship outside a MAJOR, always announced in the official documentation with what to change in the code. `API-STABILITY.md` states the same rule.
 
 ### The conformance kit
 
