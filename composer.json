@@ -85,7 +85,7 @@
     "symfony/validator": "^7.4 || ^8.1"
   },
   "require-dev": {
-    "deptrac/deptrac": "^3.0",
+    "deptrac/deptrac": "^3.0 || ^4.0",
     "doctrine/dbal": "^4.4.5",
     "fakerphp/faker": "^1.23",
     "friendsofphp/php-cs-fixer": "^3.0",
