@@ -1,0 +1,352 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Database\Matrix;
+
+use Closure;
+use DomainException;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
+use Middag\Framework\Database\Internal\TransactionGuard;
+use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagPersistenceException;
+use PDO;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Throwable;
+
+/**
+ * How a transaction ends on a real server when a statement inside it failed,
+ * for the adapter over PDO and for the one of the standalone composition (the
+ * db-matrix CI job); skipped without MIDDAG_TEST_DSN.
+ *
+ * @internal
+ */
+#[CoversClass(PdoConnectionAdapter::class)]
+#[CoversClass(DbalTransactionConnectionAdapter::class)]
+#[CoversClass(TransactionGuard::class)]
+final class TransactionEndMatrixTest extends TestCase
+{
+    private PDO $observer;
+
+    protected function setUp(): void
+    {
+        $this->observer = MatrixConnection::pdo();
+        $this->observer->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->dropTables();
+        $this->observer->exec('CREATE TABLE middag_end (id INTEGER NOT NULL PRIMARY KEY, v INTEGER NOT NULL)');
+        $this->observer->exec('INSERT INTO middag_end (id, v) VALUES (1, 0), (2, 0), (3, 0)');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->observer)) {
+            $this->dropTables();
+        }
+    }
+
+    /**
+     * @param Closure(): ConnectionAdapterInterface $open
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aRepeatedKeyThatTheWorkCaughtEndsTheTransaction(Closure $open): void
+    {
+        $adapter = $open();
+        $caught = null;
+
+        $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use (&$caught): string {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+
+            try {
+                $c->execute('INSERT INTO middag_end (id, v) VALUES (1, 5)');
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                $caught = $middagPersistenceException;
+            }
+
+            return 'paid';
+        });
+
+        self::assertNotNull($caught);
+        self::assertSame($caught, $thrown);
+        self::assertSame([0, 0, 0], $this->values());
+
+        // The connection is as good as new.
+        $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE middag_end SET v = 2 WHERE id = 2'));
+        self::assertSame([0, 2, 0], $this->values());
+    }
+
+    /**
+     * @param Closure(): ConnectionAdapterInterface $open
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function nothingRunsAfterTheFailure(Closure $open): void
+    {
+        $thrown = $this->failureOf($open(), static function (ConnectionAdapterInterface $c): void {
+            try {
+                $c->insert('middag_end', ['id' => 1, 'v' => 5]);
+            } catch (MiddagPersistenceException) {
+            }
+
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+        });
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+        self::assertStringStartsWith('The transaction has already failed', $thrown->getMessage());
+        self::assertSame([0, 0, 0], $this->values());
+    }
+
+    /**
+     * @param Closure(): ConnectionAdapterInterface $open
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aDeadlockThatTheWorkCaughtSavesNothing(Closure $open): void
+    {
+        if (!\function_exists('proc_open')) {
+            self::markTestSkipped('proc_open is unavailable.');
+        }
+
+        $adapter = $open();
+
+        if (MatrixConnection::driver() === 'pgsql') {
+            // Whoever waits this long is the one that is ended.
+            $adapter->execute("SET deadlock_timeout = '100ms'");
+        }
+
+        $caught = null;
+        $other = null;
+
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use (&$caught, &$other): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+            $other = $this->startTheOther();
+
+            try {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 2');
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                $caught = $middagPersistenceException;
+            }
+
+            try {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+            } catch (MiddagPersistenceException) {
+            }
+        });
+
+        self::assertIsArray($other);
+        self::assertSame("committed\n", fgets($other[1]), 'The other transaction won.');
+        proc_close($other[0]);
+
+        self::assertNotNull($caught, 'This transaction lost the deadlock.');
+        self::assertSame($caught, $thrown);
+        self::assertSame([9, 9, 0], $this->values(), 'Only the work of the other one is saved.');
+    }
+
+    /**
+     * @param Closure(): ConnectionAdapterInterface $open
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function theFailureOfTheWorkReachesTheCallerAfterAChangeOfTable(Closure $open): void
+    {
+        $refused = null;
+        $failure = new DomainException('the work failed');
+
+        $thrown = $this->failureOf($open(), static function (ConnectionAdapterInterface $c) use (&$refused, $failure): never {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+
+            try {
+                $c->execute("/* a comment */\n CREATE TABLE middag_end_new (id INTEGER)");
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                $refused = $middagPersistenceException;
+            }
+
+            throw $failure;
+        });
+
+        self::assertSame($failure, $thrown);
+        self::assertSame([0, 0, 0], $this->values());
+        self::assertSame(MatrixConnection::driver() === 'mysql', $refused instanceof MiddagPersistenceException, 'Only MySQL and MariaDB commit by themselves.');
+    }
+
+    /**
+     * @param Closure(): ConnectionAdapterInterface $open
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aTemporaryTableIsAccepted(Closure $open): void
+    {
+        $open()->transaction(static function (ConnectionAdapterInterface $c): void {
+            $c->execute('CREATE TEMPORARY TABLE middag_end_temporary (id INTEGER)');
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+        });
+
+        self::assertSame([1, 0, 0], $this->values());
+    }
+
+    /**
+     * @param Closure(): ConnectionAdapterInterface $open
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aTransactionThatTheServerEndedIsNotReportedAsDone(Closure $open): void
+    {
+        $thrown = $this->failureOf($open(), static function (ConnectionAdapterInterface $c): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+            $c->execute('ROLLBACK');
+        });
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+        self::assertStringContainsString('ended the transaction', $thrown->getMessage());
+        self::assertSame([0, 0, 0], $this->values());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(): ConnectionAdapterInterface}>
+     */
+    public static function adapters(): iterable
+    {
+        yield 'over PDO' => [static fn (): ConnectionAdapterInterface => new PdoConnectionAdapter(MatrixConnection::pdo())];
+
+        yield 'standalone composition' => [static fn (): ConnectionAdapterInterface => new DbalTransactionConnectionAdapter(MatrixConnection::dbal())];
+    }
+
+    #[Test]
+    public function aFailureOutsideTheAdapterIsSeenBeforeTheCommit(): void
+    {
+        $dbal = MatrixConnection::dbal();
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+        $returned = true;
+
+        try {
+            $adapter->transaction(static function (ConnectionAdapterInterface $c) use ($dbal): void {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+
+                try {
+                    $dbal->executeStatement('INSERT INTO middag_end (id, v) VALUES (1, 5)');
+                } catch (Throwable) {
+                }
+            });
+        } catch (MiddagPersistenceException) {
+            $returned = false;
+        }
+
+        // MySQL goes on after a repeated key, and PostgreSQL undoes everything.
+        self::assertSame(MatrixConnection::driver() === 'mysql', $returned);
+        self::assertSame([$returned ? 1 : 0, 0, 0], $this->values());
+    }
+
+    #[Test]
+    public function aNestedTransactionThatFailedIsUndoneAlone(): void
+    {
+        $adapter = new DbalTransactionConnectionAdapter(MatrixConnection::dbal());
+
+        $adapter->transaction(function (ConnectionAdapterInterface $c): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+
+            self::assertInstanceOf(MiddagPersistenceException::class, $this->failureOf($c, static function (ConnectionAdapterInterface $c): void {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 2');
+
+                try {
+                    $c->execute('INSERT INTO middag_end (id, v) VALUES (1, 5)');
+                } catch (MiddagPersistenceException) {
+                }
+            }));
+
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+        });
+
+        self::assertSame([1, 0, 1], $this->values());
+    }
+
+    #[Test]
+    public function aNestedTransactionThatTheServerEndedTakesTheOuterOneWithIt(): void
+    {
+        $adapter = new DbalTransactionConnectionAdapter(MatrixConnection::dbal());
+
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+            $this->failureOf($c, static fn (ConnectionAdapterInterface $c): int => $c->execute('ROLLBACK'));
+
+            try {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+            } catch (MiddagPersistenceException) {
+            }
+        });
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+        self::assertSame([0, 0, 0], $this->values());
+
+        $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE middag_end SET v = 2 WHERE id = 2'));
+        self::assertSame([0, 2, 0], $this->values());
+    }
+
+    private function failureOf(ConnectionAdapterInterface $adapter, callable $work): Throwable
+    {
+        try {
+            $adapter->transaction($work);
+        } catch (Throwable $throwable) {
+            return $throwable;
+        }
+
+        self::fail('transaction() returned as if it had saved.');
+    }
+
+    /**
+     * Another process that holds row 2, waits for row 1 and has more to undo,
+     * so MySQL ends the transaction of the test.
+     *
+     * @return array{resource, resource}
+     */
+    private function startTheOther(): array
+    {
+        $code = <<<'PHP'
+            $pdo = new PDO(getenv('MIDDAG_TEST_DSN'), getenv('MIDDAG_TEST_USER') ?: null, getenv('MIDDAG_TEST_PASSWORD') ?: null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql') { $pdo->exec("SET deadlock_timeout = '30s'"); }
+            $pdo->beginTransaction();
+            for ($i = 10; $i < 40; $i++) { $pdo->exec("INSERT INTO middag_end (id, v) VALUES ($i, 9)"); }
+            $pdo->exec('UPDATE middag_end SET v = 9 WHERE id = 2');
+            echo "ready\n";
+            $pdo->exec('UPDATE middag_end SET v = 9 WHERE id = 1');
+            $pdo->commit();
+            echo "committed\n";
+            PHP;
+
+        $process = proc_open([\PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        self::assertIsResource($process);
+        self::assertSame("ready\n", fgets($pipes[1]), 'The other transaction started.');
+        // Time for it to wait for row 1.
+        usleep(300_000);
+
+        return [$process, $pipes[1]];
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function values(): array
+    {
+        $rows = $this->observer->query('SELECT v FROM middag_end WHERE id < 4 ORDER BY id');
+        self::assertNotFalse($rows);
+
+        return array_map(intval(...), $rows->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    private function dropTables(): void
+    {
+        $this->observer->exec('DROP TABLE IF EXISTS middag_end');
+        $this->observer->exec('DROP TABLE IF EXISTS middag_end_new');
+    }
+}

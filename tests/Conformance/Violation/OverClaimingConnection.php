@@ -16,9 +16,10 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagPersistenceException;
 
 /**
- * A connection that claims every capability.
+ * A connection that claims every capability, and reports a failed transaction as done.
  *
  * @internal
  */
@@ -43,7 +44,11 @@ final readonly class OverClaimingConnection implements ConnectionAdapterInterfac
 
     public function transaction(callable $work): mixed
     {
-        return $this->inner->transaction($work);
+        try {
+            return $this->inner->transaction($work);
+        } catch (MiddagPersistenceException) {
+            return null;
+        }
     }
 
     public function insert(string $table, array $record): int

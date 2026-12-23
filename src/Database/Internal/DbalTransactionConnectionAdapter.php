@@ -12,13 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database\Internal;
 
+use Closure;
 use Doctrine\DBAL\Connection;
+use Generator;
 use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
+use PDOException;
+use Throwable;
 
 /**
  * The connection of the standalone composition: {@see PdoConnectionAdapter}
@@ -30,11 +35,17 @@ use PDO;
  * as a dispatch to `doctrine://`, and PDO refused it. Opened here, that second
  * one is a savepoint of the first, and so is a nested {@see self::transaction()}.
  *
+ * The first statement that fails ends the transaction, or the nested one it is
+ * in, also when the work catches the exception ({@see TransactionGuard}). A
+ * nested one that failed is undone alone, and the outer one goes on.
+ *
  * @internal
  */
 final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapterInterface
 {
     private PdoConnectionAdapter $adapter;
+
+    private TransactionGuard $guard;
 
     public function __construct(private Connection $connection)
     {
@@ -44,12 +55,39 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             throw new LogicException(sprintf('The database connection needs a PDO driver, and this one gives %s.', get_debug_type($pdo)));
         }
 
+        $this->guard = new TransactionGuard($pdo);
         $this->adapter = new PdoConnectionAdapter($pdo);
     }
 
     public function transaction(callable $work): mixed
     {
-        return $this->connection->transactional(fn (): mixed => $work($this));
+        if ($this->connection->isTransactionActive()) {
+            return $this->nested($work);
+        }
+
+        $this->connection->beginTransaction();
+        $this->guard->open();
+
+        try {
+            $result = $work($this);
+            $this->guard->assertCanCommit();
+            $this->connection->commit();
+
+            return $result;
+        } catch (Throwable $throwable) {
+            try {
+                // DBAL leaves the transaction when its commit fails.
+                if ($this->connection->isTransactionActive()) {
+                    $this->connection->rollBack();
+                }
+            } catch (Throwable) {
+                // The caller needs the first failure, not the one of the rollback.
+            }
+
+            throw $throwable;
+        } finally {
+            $this->guard->close();
+        }
     }
 
     public function supports(Capability $feature): bool
@@ -64,46 +102,124 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
 
     public function execute(string $sql, array $params = []): int
     {
-        return $this->adapter->execute($sql, $params);
+        return $this->run(fn (): int => $this->adapter->execute($sql, $params), $sql);
     }
 
     public function fetch(string $sql, array $params = []): ?array
     {
-        return $this->adapter->fetch($sql, $params);
+        return $this->run(fn (): ?array => $this->adapter->fetch($sql, $params), $sql);
     }
 
     public function fetchAll(string $sql, array $params = []): array
     {
-        return $this->adapter->fetchAll($sql, $params);
+        return $this->run(fn (): array => $this->adapter->fetchAll($sql, $params), $sql);
     }
 
     public function insert(string $table, array $record): int
     {
-        return $this->adapter->insert($table, $record);
+        return $this->run(fn (): int => $this->adapter->insert($table, $record));
     }
 
     public function update(string $table, array $record): void
     {
-        $this->adapter->update($table, $record);
+        $this->run(function () use ($table, $record): void {
+            $this->adapter->update($table, $record);
+        });
     }
 
     public function delete(string $table, array $conditions): void
     {
-        $this->adapter->delete($table, $conditions);
+        $this->run(function () use ($table, $conditions): void {
+            $this->adapter->delete($table, $conditions);
+        });
     }
 
     public function find(string $table, array $conditions): ?array
     {
-        return $this->adapter->find($table, $conditions);
+        return $this->run(fn (): ?array => $this->adapter->find($table, $conditions));
     }
 
     public function findAll(string $table, array $conditions = []): array
     {
-        return $this->adapter->findAll($table, $conditions);
+        return $this->run(fn (): array => $this->adapter->findAll($table, $conditions));
     }
 
     public function cursor(string $sql, array $params = []): iterable
     {
-        return $this->adapter->cursor($sql, $params);
+        $rows = $this->run(fn (): iterable => $this->adapter->cursor($sql, $params), $sql);
+
+        return (function () use ($rows): Generator {
+            try {
+                yield from $rows;
+            } catch (PDOException $pdoException) {
+                $this->guard->fail($pdoException);
+
+                throw $pdoException;
+            }
+        })();
+    }
+
+    /**
+     * One statement, as the open transaction accepts it.
+     *
+     * @template T
+     *
+     * @param Closure(): T $statement
+     *
+     * @return T
+     */
+    private function run(Closure $statement, string $sql = ''): mixed
+    {
+        $this->guard->before($sql);
+
+        try {
+            $result = $statement();
+        } catch (MiddagPersistenceException $middagPersistenceException) {
+            // A refusal before the database, such as an empty record, undoes nothing.
+            if ($middagPersistenceException->getPrevious() instanceof PDOException) {
+                $this->guard->fail($middagPersistenceException);
+            }
+
+            throw $middagPersistenceException;
+        }
+
+        $this->guard->after();
+
+        return $result;
+    }
+
+    /**
+     * A savepoint of the open transaction. It is made here and not by a nested
+     * `beginTransaction()` of DBAL, whose count stays wrong when the server has
+     * ended the transaction and the savepoint is gone.
+     */
+    private function nested(callable $work): mixed
+    {
+        $this->guard->refuseAfterAFailure();
+
+        $savepoint = 'nested_' . bin2hex(random_bytes(6));
+        $this->connection->createSavepoint($savepoint);
+        $this->guard->open();
+
+        try {
+            $result = $work($this);
+            $this->guard->assertCanCommit();
+            $this->connection->releaseSavepoint($savepoint);
+        } catch (Throwable $throwable) {
+            $this->guard->close();
+
+            try {
+                $this->connection->rollbackSavepoint($savepoint);
+            } catch (Throwable) {
+                // The savepoint is gone, and the outer transaction with it.
+                $this->guard->fail($throwable);
+            }
+
+            throw $throwable;
+        }
+
+        $this->guard->close();
+
+        return $result;
     }
 }

@@ -16,6 +16,7 @@ use Generator;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Database\Internal\TransactionGuard;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PDOException;
@@ -38,11 +39,16 @@ use Throwable;
  * fetch, fetchAll, cursor) run the SQL they are given unchanged: never build
  * that SQL from user input; pass values as parameters.
  *
+ * Inside {@see self::transaction()} the first statement that fails ends the
+ * transaction, also when the work catches the exception.
+ *
  * @api
  */
 final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 {
     private SqlDialectInterface $dialect;
+
+    private TransactionGuard $guard;
 
     /**
      * @param null|SqlDialectInterface $dialect an explicit dialect always wins; without one the dialect
@@ -55,6 +61,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         private PDO $pdo,
         ?SqlDialectInterface $dialect = null,
     ) {
+        $this->guard = new TransactionGuard($pdo);
         $this->dialect = $dialect ?? $this->dialectForDriver($pdo);
         $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $this->pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
@@ -84,8 +91,9 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             $sqlite = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
             $before = $sqlite ? $this->totalChanges() : 0;
 
-            $stmt = $this->pdo->prepare($sql);
+            $stmt = $this->prepare($sql);
             $this->bindAndExecute($stmt, $params);
+            $this->guard->after();
 
             if ($sqlite && $this->totalChanges() === $before) {
                 return 0;
@@ -93,48 +101,59 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
             return $stmt->rowCount();
         } catch (PDOException $pdoException) {
-            throw new MiddagPersistenceException('SQL execute failed: ' . $pdoException->getMessage(), 0, $pdoException);
+            throw $this->failure('SQL execute failed', $pdoException);
         }
     }
 
     public function fetch(string $sql, array $params = []): ?array
     {
         try {
-            $stmt = $this->pdo->prepare($sql);
+            $stmt = $this->prepare($sql);
             $this->bindAndExecute($stmt, $params);
             $row = $stmt->fetch();
 
             return $row !== false ? $row : null;
         } catch (PDOException $pdoException) {
-            throw new MiddagPersistenceException('SQL fetch failed: ' . $pdoException->getMessage(), 0, $pdoException);
+            throw $this->failure('SQL fetch failed', $pdoException);
         }
     }
 
     public function fetchAll(string $sql, array $params = []): array
     {
         try {
-            $stmt = $this->pdo->prepare($sql);
+            $stmt = $this->prepare($sql);
             $this->bindAndExecute($stmt, $params);
 
             return $stmt->fetchAll();
         } catch (PDOException $pdoException) {
-            throw new MiddagPersistenceException('SQL fetchAll failed: ' . $pdoException->getMessage(), 0, $pdoException);
+            throw $this->failure('SQL fetchAll failed', $pdoException);
         }
     }
 
     public function transaction(callable $work): mixed
     {
         $this->pdo->beginTransaction();
+        $this->guard->open();
 
         try {
             $result = $work($this);
+            $this->guard->assertCanCommit();
             $this->pdo->commit();
 
             return $result;
         } catch (Throwable $throwable) {
-            $this->pdo->rollBack();
+            try {
+                // The server may have ended it already.
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
+            } catch (PDOException) {
+                // The caller needs the first failure, not the one of the rollback.
+            }
 
             throw $throwable;
+        } finally {
+            $this->guard->close();
         }
     }
 
@@ -156,12 +175,12 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         );
 
         try {
-            $stmt = $this->pdo->prepare($sql);
+            $stmt = $this->prepare($sql);
             $this->bindAndExecute($stmt, $record);
 
             return $this->lastInsertId($this->quotePath($table), $record);
         } catch (PDOException $pdoException) {
-            throw new MiddagPersistenceException('SQL insert failed: ' . $pdoException->getMessage(), 0, $pdoException);
+            throw $this->failure('SQL insert failed', $pdoException);
         }
     }
 
@@ -187,10 +206,10 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         $params['id'] = $id;
 
         try {
-            $stmt = $this->pdo->prepare($sql);
+            $stmt = $this->prepare($sql);
             $this->bindAndExecute($stmt, $params);
         } catch (PDOException $pdoException) {
-            throw new MiddagPersistenceException('SQL update failed: ' . $pdoException->getMessage(), 0, $pdoException);
+            throw $this->failure('SQL update failed', $pdoException);
         }
     }
 
@@ -209,10 +228,10 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         $sql = sprintf('DELETE FROM %s%s', $this->quotePath($table), $where);
 
         try {
-            $stmt = $this->pdo->prepare($sql);
+            $stmt = $this->prepare($sql);
             $this->bindAndExecute($stmt, $params);
         } catch (PDOException $pdoException) {
-            throw new MiddagPersistenceException('SQL delete failed: ' . $pdoException->getMessage(), 0, $pdoException);
+            throw $this->failure('SQL delete failed', $pdoException);
         }
     }
 
@@ -235,17 +254,43 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
     public function cursor(string $sql, array $params = []): iterable
     {
         try {
-            $stmt = $this->pdo->prepare($sql);
+            $stmt = $this->prepare($sql);
             $this->bindAndExecute($stmt, $params);
         } catch (PDOException $pdoException) {
-            throw new MiddagPersistenceException('SQL cursor failed: ' . $pdoException->getMessage(), 0, $pdoException);
+            throw $this->failure('SQL cursor failed', $pdoException);
         }
 
-        return (static function () use ($stmt): Generator {
-            while (($row = $stmt->fetch()) !== false) {
-                yield $row;
+        $guard = $this->guard;
+
+        return (static function () use ($stmt, $guard): Generator {
+            try {
+                while (($row = $stmt->fetch()) !== false) {
+                    yield $row;
+                }
+            } catch (PDOException $pdoException) {
+                $guard->fail($pdoException);
+
+                throw $pdoException;
             }
         })();
+    }
+
+    /**
+     * @throws MiddagPersistenceException when the open transaction does not accept the statement
+     */
+    private function prepare(string $sql): PDOStatement
+    {
+        $this->guard->before($sql);
+
+        return $this->pdo->prepare($sql);
+    }
+
+    private function failure(string $what, PDOException $pdoException): MiddagPersistenceException
+    {
+        $failure = new MiddagPersistenceException($what . ': ' . $pdoException->getMessage(), 0, $pdoException);
+        $this->guard->fail($failure);
+
+        return $failure;
     }
 
     private function dialectForDriver(PDO $pdo): SqlDialectInterface

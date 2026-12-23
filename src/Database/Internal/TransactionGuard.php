@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Database\Internal;
+
+use Middag\Framework\Exception\MiddagPersistenceException;
+use PDO;
+use PDOException;
+use Throwable;
+
+/**
+ * What is left of the transaction of one PDO connection.
+ *
+ * The engines do not agree on what follows a failed statement that the code
+ * caught. PostgreSQL refuses the rest and turns the commit into a rollback with
+ * no error, MySQL goes on after a repeated key and undoes everything after a
+ * deadlock, and what runs next is saved alone. A change of table commits what
+ * came before it in MySQL. So here the first failure ends the transaction:
+ * nothing else runs in it, and it never commits.
+ *
+ * The adapter that opens the transaction holds the guard and asks it before and
+ * after each statement. A guard with no open transaction accepts everything.
+ *
+ * @internal
+ */
+final class TransactionGuard
+{
+    /** The statements that commit the open transaction of MySQL and MariaDB before they run. */
+    private const string IMPLICIT_COMMIT = '~^(?:\s|/\*.*?\*/|--[^\n]*\n|\#[^\n]*\n)*(?:(?:CREATE|DROP)\s+(?!TEMPORARY\b)|ALTER\s|RENAME\s|TRUNCATE\b|GRANT\s|REVOKE\s|LOCK\s+TABLES?\b)~is';
+
+    /** @var list<null|Throwable> the first failure of each open boundary, the outermost first */
+    private array $boundaries = [];
+
+    public function __construct(private readonly PDO $pdo) {}
+
+    public function open(): void
+    {
+        $this->boundaries[] = null;
+    }
+
+    public function close(): void
+    {
+        array_pop($this->boundaries);
+    }
+
+    /**
+     * The transaction, or the innermost boundary of it, can no longer commit.
+     */
+    public function fail(Throwable $failure): void
+    {
+        $innermost = array_key_last($this->boundaries);
+
+        if ($innermost !== null) {
+            $this->boundaries[$innermost] ??= $failure;
+        }
+    }
+
+    /**
+     * Before a statement.
+     *
+     * @throws MiddagPersistenceException when the transaction has failed, or when the statement would commit it
+     */
+    public function before(string $sql = ''): void
+    {
+        if ($this->boundaries === []) {
+            return;
+        }
+
+        $this->refuseAfterAFailure();
+
+        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' && preg_match(self::IMPLICIT_COMMIT, $sql) === 1) {
+            $refusal = new MiddagPersistenceException('This statement commits the open transaction in MySQL and MariaDB, so it does not run inside one. Run it before or after the transaction.');
+            $this->fail($refusal);
+
+            throw $refusal;
+        }
+    }
+
+    /**
+     * After a statement that succeeded.
+     *
+     * @throws MiddagPersistenceException when the server has ended the transaction
+     */
+    public function after(): void
+    {
+        if ($this->boundaries !== [] && !$this->pdo->inTransaction()) {
+            $ended = new MiddagPersistenceException('The database ended the transaction before its commit.');
+            $this->fail($ended);
+
+            throw $ended;
+        }
+    }
+
+    /**
+     * @throws MiddagPersistenceException when the transaction has failed
+     */
+    public function refuseAfterAFailure(): void
+    {
+        $failure = $this->failure();
+
+        if ($failure instanceof Throwable) {
+            throw new MiddagPersistenceException('The transaction has already failed, and nothing else runs in it: ' . $failure->getMessage(), 0, $failure);
+        }
+    }
+
+    /**
+     * Before the commit: throws the first failure, also when the work caught it.
+     *
+     * @throws Throwable
+     */
+    public function assertCanCommit(): void
+    {
+        $failure = $this->failure();
+
+        if ($failure instanceof Throwable) {
+            throw $failure;
+        }
+
+        // A statement that ran outside the adapter, such as the one of a queue
+        // on the same connection, can have failed too. The server answers it:
+        // PostgreSQL refuses any statement, and MySQL reports its state again.
+        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite') {
+            try {
+                $this->pdo->prepare('SELECT 1')->execute();
+            } catch (PDOException $pdoException) {
+                throw new MiddagPersistenceException('A statement failed inside the transaction, which cannot commit: ' . $pdoException->getMessage(), 0, $pdoException);
+            }
+        }
+
+        $this->after();
+    }
+
+    private function failure(): ?Throwable
+    {
+        return $this->boundaries === [] ? null : $this->boundaries[array_key_last($this->boundaries)];
+    }
+}
