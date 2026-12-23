@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Logging\Redactor;
+
+use Error;
+use Exception;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use ReflectionClass;
+use ReflectionProperty;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Gives the log a throwable whose message, and the message of each previous
+ * one, went through {@see SecretTextRedactor}.
+ *
+ * The throwable of the application is never changed: a caller can still catch
+ * it, read it or show it. When a message holds a secret, the log gets a copy of
+ * the same class, code, file, line and trace; when none does, the same object.
+ *
+ * @internal
+ */
+final readonly class ThrowableTextRedactor
+{
+    private SecretTextRedactor $text;
+
+    public function __construct(SecretRedactorInterface $redactor)
+    {
+        $this->text = new SecretTextRedactor($redactor);
+    }
+
+    /**
+     * @param mixed[] $context
+     *
+     * @return mixed[] the context with each throwable in it redacted, at any depth
+     */
+    public function redactContext(array $context): array
+    {
+        foreach ($context as $key => $value) {
+            if ($value instanceof Throwable) {
+                $context[$key] = $this->redact($value);
+            } elseif (is_array($value)) {
+                $context[$key] = $this->redactContext($value);
+            }
+        }
+
+        return $context;
+    }
+
+    public function redact(Throwable $throwable): Throwable
+    {
+        $chain = [];
+
+        for ($current = $throwable; $current instanceof Throwable && !isset($chain[spl_object_id($current)]); $current = $current->getPrevious()) {
+            $chain[spl_object_id($current)] = $current;
+        }
+
+        $previous = null;
+        $changed = false;
+
+        // From the first cause up, so each copy receives the one before it.
+        foreach (array_reverse($chain) as $link) {
+            $message = $this->text->redact($link->getMessage());
+            $changed = $changed || $message !== $link->getMessage();
+            $previous = $changed ? $this->copy($link, $message, $previous) : $link;
+        }
+
+        return $previous;
+    }
+
+    private function copy(Throwable $throwable, string $message, ?Throwable $previous): Throwable
+    {
+        try {
+            $copy = (new ReflectionClass($throwable))->newInstanceWithoutConstructor();
+
+            for ($class = new ReflectionClass($throwable); $class instanceof ReflectionClass; $class = $class->getParentClass()) {
+                foreach ($class->getProperties() as $property) {
+                    if ($property->isStatic() || $property->getDeclaringClass()->getName() !== $class->getName() || !$property->isInitialized($throwable)) {
+                        continue;
+                    }
+
+                    $value = $property->getValue($throwable);
+                    // A SoapFault, for one, keeps its message a second time.
+                    $property->setValue($copy, $value === $throwable->getMessage() ? $message : $value);
+                }
+            }
+
+            (new ReflectionProperty($throwable instanceof Exception ? Exception::class : Error::class, 'previous'))->setValue($copy, $previous);
+
+            return $copy;
+        } catch (Throwable) {
+            // A class that cannot be copied is named in the text: the log never gets the secret.
+            return new RuntimeException(sprintf('%s: %s (%s:%d)', $throwable::class, $message, $throwable->getFile(), $throwable->getLine()), 0, $previous);
+        }
+    }
+}

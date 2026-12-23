@@ -19,7 +19,9 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
  * fixed placeholder, recursing into nested arrays.
  *
  * Key matching is case-insensitive and substring-based, so `user_password`,
- * `API_KEY` and `authorizationHeader` all match. The built-in key list covers
+ * `API_KEY` and `authorizationHeader` all match. A key fragment of two words
+ * matches with any separator or none: `private_key` also finds `privateKey`,
+ * `PRIVATE-KEY` and `private key`. The built-in key list covers
  * the common credential/token/PII surface; pass `$additionalKeys` to extend it
  * for a specific project, or bind a different {@see SecretRedactorInterface} to
  * replace the strategy entirely.
@@ -42,13 +44,12 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         'secret',
         'token',
         'api_key',
-        'apikey',
         'authorization',
         'auth',
         'credential',
+        'cookie',
         'private_key',
         'card_number',
-        'cardnumber',
         'cvv',
         'cvc',
         'ssn',
@@ -89,13 +90,26 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
     private function isSensitive(string $key): bool
     {
         $haystack = strtolower($key);
+        $joined = $this->join($haystack);
 
         foreach ($this->sensitiveKeys as $needle) {
             if (str_contains($haystack, $needle)) {
                 return true;
             }
+
+            $word = $this->join($needle);
+
+            // Only a fragment of two words: `ssn` is in `class_name` once it is joined.
+            if ($word !== $needle && $word !== '' && str_contains($joined, $word)) {
+                return true;
+            }
         }
 
         return false;
+    }
+
+    private function join(string $key): string
+    {
+        return str_replace(['_', '-', ' ', '.'], '', $key);
     }
 }
