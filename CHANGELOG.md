@@ -3,6 +3,16 @@
 ## [2.0.0-rc.37](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.36...v2.0.0-rc.37) (2026-12-23)
 
 
+### What to check when you update
+
+* **A caught failure ends the transaction.** Inside `transaction()` of `PdoConnectionAdapter` and of the standalone composition, the first statement that fails ends the transaction, also when your code catches the exception. Nothing is saved, and that failure is thrown at the end.
+* **A change of table is refused inside `transaction()` in MySQL and MariaDB.** Run it before or after. The migration runners need no change.
+* `BEGIN`, `START TRANSACTION`, `COMMIT` and `ROLLBACK` are refused as statements inside `transaction()`, in every database.
+* An adapter of your own has one more clause to pass in the connection conformance kit.
+
+[`UPGRADING.md`](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md) says what to do in each case.
+
+
 ### Bug Fixes
 
 * **database:** accept a query with two comments inside a transaction ([4c85235](https://github.com/middag-io/middag-php-framework/commit/4c8523519c36684d0c82744a5e7722d353d0b3b2))
@@ -12,7 +22,6 @@
 * **form:** render a password field empty ([836e741](https://github.com/middag-io/middag-php-framework/commit/836e74116f279e337a48ca7c28597f6fe0f20389))
 * **http:** send a request that must not repeat on a new connection ([7a48190](https://github.com/middag-io/middag-php-framework/commit/7a48190b265226243c9740f9ffd49a3ae480395b))
 * **logging:** redact cookies, two-word keys and exception messages ([ece83a5](https://github.com/middag-io/middag-php-framework/commit/ece83a591c83ff0322fa89aa5d9c910ef98c0d0a))
-* transactions, repeated requests, files, forms and logs ([b600d7b](https://github.com/middag-io/middag-php-framework/commit/b600d7bd687317ccc10ba068eeaf0dc48e1fa2dd))
 
 
 ### Documentation
