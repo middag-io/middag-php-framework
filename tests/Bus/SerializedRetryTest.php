@@ -21,6 +21,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use Middag\Framework\Tests\Bus\Fixture\UserContext\SettableUserContextResolver;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\FirstOfTwoHandler;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\FlakyHandler;
@@ -31,11 +32,14 @@ use Middag\Framework\Tests\Bus\Serializer\Fixture\GadgetStamp;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\RecordingSerializer;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\RetryCommand;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\SecondOfTwoHandler;
+use Middag\Framework\Tests\Bus\Serializer\Fixture\SecretiveHandler;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\SerializerProbe;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -135,7 +139,7 @@ final class SerializedRetryTest extends TestCase
 
         $details = $failed->last(ErrorDetailsStamp::class);
         self::assertInstanceOf(ErrorDetailsStamp::class, $details);
-        self::assertSame('flaky handler down', $details->getExceptionMessage());
+        self::assertMatchesRegularExpression('/^message\.failed: The message failed\. The detail is in the log, under the reference [0-9a-f]{12}\.$/D', $details->getExceptionMessage(), 'the text of the exception stays out of the row');
         self::assertSame(7, $details->getExceptionCode());
         self::assertNull($details->getFlattenException(), 'no trace is stored');
 
@@ -144,6 +148,49 @@ final class SerializedRetryTest extends TestCase
         self::assertSame(0, $failed->last(DelayStamp::class)?->getDelay());
         self::assertInstanceOf(RetryCommand::class, $failed->getMessage());
         self::assertStringNotContainsString('trace', json_encode($written[0]) ?: '');
+    }
+
+    /**
+     * The text of an exception reaches no queue row and no screen, and an
+     * operator goes from the row to the log by the reference.
+     */
+    #[Test]
+    public function theTextOfAnExceptionStaysInTheLogWithItsSecretsRemoved(): void
+    {
+        $logger = new RecordingLogger();
+        $container = $this->container([SecretiveHandler::class], maxRetries: 1, logger: $logger);
+
+        $container->set(LoggerInterface::class, $logger);
+        $container->get('messenger.bus.default')->dispatch(new RetryCommand('x'));
+        $this->drainUntilQuiet($container);
+
+        $async = $this->recorder($container, 'async')->written;
+        $failed = $this->recorder($container, 'failed')->written;
+        self::assertCount(2, $async, 'the dispatch and one retry');
+        self::assertCount(1, $failed);
+
+        $rows = json_encode([$async, $failed], JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString(SecretiveHandler::MARKER, $rows);
+        self::assertStringNotContainsString('the provider refused', $rows);
+
+        $stamps = $this->decode($failed[0])->all(ErrorDetailsStamp::class);
+        self::assertCount(1, $stamps, 'the second attempt fails the same way and adds nothing');
+        self::assertSame(RuntimeException::class, $stamps[0]->getExceptionClass());
+        self::assertSame(7, $stamps[0]->getExceptionCode());
+
+        $show = $container->get(MessengerConsoleCommands::FAILED_SHOW);
+        self::assertInstanceOf(Command::class, $show);
+        $tester = new CommandTester($show);
+        $tester->execute([]);
+        self::assertStringNotContainsString(SecretiveHandler::MARKER, $tester->getDisplay());
+
+        $log = print_r($logger->records, true);
+        self::assertStringNotContainsString(SecretiveHandler::MARKER, $log);
+        self::assertStringContainsString('the provider refused password=[REDACTED] for client 42', $log);
+        self::assertStringContainsString('https://[REDACTED]@api.example.org/v1 answered', $log);
+
+        self::assertSame(1, preg_match('/reference ([0-9a-f]{12})\.$/D', $stamps[0]->getExceptionMessage(), $match));
+        self::assertSame(2, substr_count($log, '[reference] => ' . $match[1]), 'both attempts are under one reference');
     }
 
     #[Test]
@@ -309,7 +356,7 @@ final class SerializedRetryTest extends TestCase
     /**
      * @param list<class-string> $handlers
      */
-    private function container(array $handlers, int $maxRetries, bool $userContext = false): ContainerBuilder
+    private function container(array $handlers, int $maxRetries, bool $userContext = false, ?LoggerInterface $logger = null): ContainerBuilder
     {
         return BusContainer::build(
             $handlers,
@@ -325,7 +372,12 @@ final class SerializedRetryTest extends TestCase
                 failureTransport: 'failed',
                 routing: [RetryCommand::class => ['async'], FollowingCommand::class => ['async'], FollowUpCommand::class => ['async']],
             ),
-            static function (ContainerBuilder $container) use ($userContext): void {
+            static function (ContainerBuilder $container) use ($userContext, $logger): void {
+                if ($logger instanceof LoggerInterface) {
+                    $container->register(LoggerInterface::class, LoggerInterface::class)->setSynthetic(true)->setPublic(true);
+                    $container->getDefinition(MessengerConsoleCommands::FAILED_SHOW)->setPublic(true);
+                }
+
                 if ($userContext) {
                     $container->register(UserContextResolverInterface::class, SettableUserContextResolver::class)
                         ->setProperty('userId', 42)

@@ -15,6 +15,7 @@ namespace Middag\Framework\Logging;
 use Error;
 use Exception;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use ReflectionProperty;
@@ -29,7 +30,8 @@ use Throwable;
  *   reaches the inner logger with the value;
  * - the message: each `key=value`, `key: value` or `"key":"value"` pair in it
  *   is given to the redactor as a one-entry context, and the value is replaced
- *   when the redactor replaces it. Symfony's `ErrorListener` puts the
+ *   when the redactor replaces it. What {@see SecretTextRedactor}
+ *   knows by its shape is replaced too. Symfony's `ErrorListener` puts the
  *   exception message in the log message, so a secret in an exception message
  *   is redacted there;
  * - the throwable in `context['exception']` and each of its previous
@@ -45,16 +47,14 @@ use Throwable;
  */
 final class RedactingLogger extends AbstractLogger
 {
-    /**
-     * A `key` followed by `=` or `:`; the value is read by a lookahead, so the
-     * value of one pair can hold the key of the next (`failed: password=x`).
-     */
-    private const string PAIR = '/(?<![\w\\\.-])(?<key>["\']?[A-Za-z_][\w.-]*["\']?)\s*[=:]\s*(?=(?<value>"[^"]*"|\'[^\']*\'|[^\s,;&"\'<>(){}\[\]]+))/';
+    private readonly SecretTextRedactor $text;
 
     public function __construct(
         private readonly ?LoggerInterface $inner,
         private readonly SecretRedactorInterface $redactor,
-    ) {}
+    ) {
+        $this->text = new SecretTextRedactor($redactor);
+    }
 
     /**
      * @param mixed[] $context
@@ -71,38 +71,7 @@ final class RedactingLogger extends AbstractLogger
             $this->stripArguments($exception);
         }
 
-        $this->inner->log($level, $this->redactMessage((string) $message), $this->redactor->redact($context));
-    }
-
-    private function redactMessage(string $message): string
-    {
-        if (preg_match_all(self::PAIR, $message, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) === 0) {
-            return $message;
-        }
-
-        /** @var list<array{int, int, string}> $ranges offset, length, replacement; in order, never overlapping */
-        $ranges = [];
-        $covered = 0;
-
-        foreach ($matches as $match) {
-            [$value, $offset] = $match['value'];
-            $key = trim($match['key'][0], '"\'');
-            $redacted = $this->redactor->redact([$key => $value])[$key] ?? $value;
-
-            // A value inside a value already replaced is gone with it.
-            if ($redacted === $value || $offset < $covered) {
-                continue;
-            }
-
-            $ranges[] = [$offset, strlen($value), is_scalar($redacted) ? (string) $redacted : '[REDACTED]'];
-            $covered = $offset + strlen($value);
-        }
-
-        foreach (array_reverse($ranges) as [$offset, $length, $replacement]) {
-            $message = substr_replace($message, $replacement, $offset, $length);
-        }
-
-        return $message;
+        $this->inner->log($level, $this->text->redact((string) $message), $this->redactor->redact($context));
     }
 
     /**

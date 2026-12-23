@@ -13,11 +13,11 @@ declare(strict_types=1);
 namespace Middag\Framework\Bus\Conformance;
 
 use Middag\Framework\Bus\MessageBusFactory;
+use Middag\Framework\Bus\Worker\FailureDetailsListener;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
-use Symfony\Component\Messenger\EventListener\AddErrorDetailsStampListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
 use Symfony\Component\Messenger\Handler\HandlerDescriptor;
@@ -54,7 +54,7 @@ final readonly class ConformanceWiring
 
         $senders = new ServiceLocator([$transportName => static fn (): TransportInterface => $hostTransport]);
 
-        $dispatcher->addSubscriber(new AddErrorDetailsStampListener());
+        $dispatcher->addSubscriber(new FailureDetailsListener($logger));
         $dispatcher->addSubscriber(new SendFailedMessageForRetryListener(
             $senders,
             new ServiceLocator([$transportName => static fn (): MultiplierRetryStrategy => $retryStrategy]),
