@@ -232,6 +232,12 @@ final class CommandSerializer implements SerializerInterface
                 continue;
             }
 
+            // Only the last failure is written: each one before it is in the
+            // log, and a stamp read from an older row can hold raw text.
+            if ($stampClass === ErrorDetailsStamp::class) {
+                $stamps = array_slice($stamps, -1);
+            }
+
             $headers[self::STAMP_HEADER_PREFIX . $alias] = json_encode(
                 array_map(fn (StampInterface $stamp): array => $this->stampToArray($stamp), $stamps),
                 JSON_THROW_ON_ERROR,

@@ -70,6 +70,22 @@ $connection->transactional(function () use ($database, $bus): void {
 
 Decision: [FW-013](decisions/FW-013-repository-persistence-boundary.md).
 
+## Reading a failure
+
+`messenger:failed:show` prints the class and the code of the exception, and a fixed message with a reference:
+
+```
+message.failed: The message failed. The detail is in the log, under the reference 3f9c0a1be27d.
+```
+
+The text of the exception, its previous exceptions and its trace are in the log. Search it for the reference: one message keeps the same reference in every attempt. The logged text goes through the secret redactor. It removes what it recognises, so an exception message should still never carry a credential.
+
+- With no PSR-3 logger bound, the text is recorded nowhere. Bind one in production.
+- Rows written up to `2.0.0-rc.34` keep the text they have. `messenger:failed:retry` replaces it, also when the retry fails again, and `messenger:failed:remove` deletes the row.
+- For a row that cannot be decoded, `messenger:failed:show` can print the error it meets while it reads the row, a text that is not stored. This is Symfony's behaviour: 8.1 prints it with `-vv`; 7.4 always prints it, and its Doctrine transport removes that row.
+
+This differs from Symfony, which writes the text in the row. Decision: [FW-008](decisions/FW-008-command-bus-async-job-model.md#deliberate-exceptions).
+
 ## Extending the transport layer
 
 The framework promises two seams, the same ones Symfony offers; the layout of the built `messenger.transport.<name>` definitions is not one of them, so never rewrite their arguments.

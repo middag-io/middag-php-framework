@@ -20,6 +20,9 @@ use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Bus\Worker\FailureDetailsListener;
+use Middag\Framework\Bus\Worker\FailureLogger;
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
@@ -30,11 +33,11 @@ use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpKernel\DependencyInjection\ResettableServicePass;
 use Symfony\Component\HttpKernel\DependencyInjection\ServicesResetter;
-use Symfony\Component\Messenger\EventListener\AddErrorDetailsStampListener;
 use Symfony\Component\Messenger\EventListener\ResetMemoryUsageListener;
 use Symfony\Component\Messenger\EventListener\ResetServicesListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
@@ -292,23 +295,25 @@ final class MessengerDefinitions
     private static function registerListeners(ContainerBuilder $container): void
     {
         $logger = new Reference(LoggerInterface::class, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE);
+        $redactor = new Reference(SecretRedactorInterface::class, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE);
 
         $container->register(self::RETRY_LISTENER, SendFailedMessageForRetryListener::class)
             ->setArguments([
                 new AbstractArgument('senders service locator'),
                 new Reference(self::RETRY_STRATEGY_LOCATOR),
-                $logger,
+                new Definition(FailureLogger::class, [$logger, $redactor]),
                 new Reference(self::EVENT_DISPATCHER),
             ])
             ->addTag(self::SUBSCRIBER_TAG);
 
-        $container->register('messenger.failure.add_error_details_stamp_listener', AddErrorDetailsStampListener::class)
+        $container->register('messenger.failure.add_error_details_stamp_listener', FailureDetailsListener::class)
+            ->setArguments([$logger, $redactor])
             ->addTag(self::SUBSCRIBER_TAG);
 
         $container->register(self::FAILURE_LISTENER, SendFailedMessageToFailureTransportListener::class)
             ->setArguments([
                 new AbstractArgument('failure transports'),
-                $logger,
+                new Definition(FailureLogger::class, [$logger, $redactor]),
                 new AbstractArgument('failure transports by name'),
             ])
             ->addTag(self::SUBSCRIBER_TAG);

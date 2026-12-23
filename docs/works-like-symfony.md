@@ -116,6 +116,7 @@ Differences:
 - **A message with no route is handled inline**, synchronously, instead of needing an explicit `sync://` route.
 - **The default is `sync`**, so a project runs with no broker at all; `in-memory://` is Symfony's own `InMemoryTransport`, unchanged, and is refused in `prod`. A `doctrine://` factory over the container's connection ships with the framework.
 - **There is no shadow bus**: the framework adds no worker, retry or envelope types of its own.
+- **A failed message does not carry the text of its exception.** Symfony writes the text in the queue row, and `messenger:failed:show` prints it. Here the row keeps the class and the code of the exception and a fixed message with a reference, and the text goes to the log under that reference, with the known secrets removed: a queue row is read by more people, and kept for longer, than a log. See [Reading a failure](worker.md#reading-a-failure).
 
 ## Infrastructure services
 
