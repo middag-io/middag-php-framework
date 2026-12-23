@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Transport;
 
+use Closure;
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
 use InvalidArgumentException;
@@ -19,12 +20,14 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommandHandler;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -178,6 +181,42 @@ final class DoctrineTransportFactoryTest extends TestCase
     }
 
     /**
+     * The advice of `docs/worker.md`: a message sent inside the transaction
+     * that writes the fact goes with it. Rolled back, neither exists.
+     */
+    #[Test]
+    public function aMessageSentInATransactionThatRollsBackIsNotDelivered(): void
+    {
+        $dbal = $this->connection();
+        $transport = $this->transportWithFactTable($dbal);
+
+        try {
+            $dbal->transactional($this->writeFactAndSend($dbal, $transport, static fn (): never => throw new RuntimeException('domain failure')));
+            self::fail('The failure must reach the caller.');
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame('domain failure', $runtimeException->getMessage());
+        }
+
+        self::assertSame(0, (int) $dbal->fetchOne('SELECT COUNT(*) FROM fact'));
+        self::assertSame([], [...$transport->get()]);
+    }
+
+    /**
+     * The control of the test above: the same work, committed, is delivered.
+     */
+    #[Test]
+    public function aMessageSentInATransactionThatCommitsIsDelivered(): void
+    {
+        $dbal = $this->connection();
+        $transport = $this->transportWithFactTable($dbal);
+
+        $dbal->transactional($this->writeFactAndSend($dbal, $transport, static fn (): null => null));
+
+        self::assertSame(1, (int) $dbal->fetchOne('SELECT COUNT(*) FROM fact'));
+        self::assertCount(1, [...$transport->get()]);
+    }
+
+    /**
      * Acceptance: stamps on {@see CommandSerializer}'s closed list survive the
      * round trip through the table.
      */
@@ -228,6 +267,32 @@ final class DoctrineTransportFactoryTest extends TestCase
     {
         self::assertSame('symfony/doctrine-messenger', DoctrineTransportFactory::PACKAGE);
         self::assertSame('doctrine/dbal', DoctrineTransportFactory::DBAL_PACKAGE);
+    }
+
+    private function transportWithFactTable(DbalConnection $dbal): DoctrineTransport
+    {
+        $dbal->executeStatement('CREATE TABLE fact (id INTEGER PRIMARY KEY, name TEXT)');
+
+        $transport = $this->transport();
+        $transport->setup();
+
+        return $transport;
+    }
+
+    /**
+     * The fact goes through the framework's adapter over the same PDO, as in
+     * the standalone composition.
+     */
+    private function writeFactAndSend(DbalConnection $dbal, DoctrineTransport $transport, Closure $then): Closure
+    {
+        $pdo = $dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+
+        return static function () use ($pdo, $transport, $then): void {
+            (new PdoConnectionAdapter($pdo))->insert('fact', ['name' => 'placed']);
+            $transport->send(new Envelope(new RecordCommand('placed')));
+            $then();
+        };
     }
 
     private function connection(): DbalConnection
