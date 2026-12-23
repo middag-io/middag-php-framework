@@ -17,3 +17,21 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+
+  # Composer packages of composer.json, with the same rhythm: majors as separate
+  # PRs, minors and patches grouped, a version offered only after 7 days.
+  - package-ecosystem: composer
+    directories:
+      - /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      composer:
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: chore
+      include: scope
