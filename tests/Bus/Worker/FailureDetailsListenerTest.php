@@ -43,7 +43,12 @@ final class FailureDetailsListenerTest extends TestCase
     #[Test]
     public function itListensWhereSymfonysListenerDoes(): void
     {
-        self::assertSame(AddErrorDetailsStampListener::getSubscribedEvents(), FailureDetailsListener::getSubscribedEvents());
+        $symfonys = AddErrorDetailsStampListener::getSubscribedEvents()[WorkerMessageFailedEvent::class];
+        $method = $symfonys['method'] ?? $symfonys[0];
+        $priority = $symfonys['priority'] ?? $symfonys[1];
+
+        // Symfony 8.2 names the method and the priority; the lines before give a list.
+        self::assertSame([WorkerMessageFailedEvent::class => [$method, $priority]], FailureDetailsListener::getSubscribedEvents());
     }
 
     #[Test]
