@@ -22,7 +22,7 @@ use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
-use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
@@ -57,7 +57,6 @@ use Middag\Framework\Security\HmacSignatureVerifier;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Level;
 use Monolog\Logger;
-use PDO;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -411,11 +410,11 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                 ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'connection']);
         }
 
-        // The framework's adapter over the native PDO of the same connection:
-        // one connection, one transaction scope.
+        // The framework's adapter over the native PDO of the same connection,
+        // whose transaction DBAL opens: one connection, one transaction scope.
         if (!$builder->has(ConnectionAdapterInterface::class)) {
-            $builder->register(ConnectionAdapterInterface::class, PdoConnectionAdapter::class)
-                ->setArguments([(new Definition(PDO::class))->setFactory([new Reference(DbalConnection::class), 'getNativeConnection'])]);
+            $builder->register(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class)
+                ->setArguments([new Reference(DbalConnection::class)]);
         }
     }
 
