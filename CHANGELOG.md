@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.35](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.34...v2.0.0-rc.35) (2026-12-23)
+
+
+### Bug Fixes
+
+* **bus:** messenger:failed:show shows a reference to the log instead of the exception text ([5f5dbb9](https://github.com/middag-io/middag-php-framework/commit/5f5dbb9fbb6cb0ee8e2ebc7e62b12a27f49361ae))
+
 ## [2.0.0-rc.34](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.33...v2.0.0-rc.34) (2026-12-23)
 
 
