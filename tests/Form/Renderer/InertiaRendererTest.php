@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Form\Renderer;
 
 use Middag\Framework\Form\Field\TextField;
+use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
@@ -116,6 +117,24 @@ final class InertiaRendererTest extends TestCase
         $output = (new InertiaRenderer(new InertiaFieldMapper()))->render($form);
 
         self::assertSame(['greeting' => 'hello', 'title' => 'Hi'], $output->props['values']);
+    }
+
+    #[Test]
+    public function aPasswordFieldComesBackEmpty(): void
+    {
+        $form = new RendererFakeForm(
+            [
+                new TextField('login'),
+                FieldFactory::password('password')->default('preset'),
+                Section::of('more')->fields(FieldFactory::password('confirmation')),
+            ],
+            new FormState(['login' => 'ana', 'password' => 'typed', 'confirmation' => 'typed'], ['login' => 'Required.'], true),
+        );
+
+        $output = (new InertiaRenderer(new InertiaFieldMapper()))->render($form);
+
+        self::assertSame(['login' => 'ana'], $output->props['values']);
+        self::assertSame(['login' => 'Required.'], $output->props['errors']);
     }
 
     #[Test]
