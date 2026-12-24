@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Bus\Support;
 
 use Doctrine\DBAL\Connection;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Transport\DeliveryClaim;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use PHPUnit\Framework\Attributes\Test;
@@ -103,6 +104,15 @@ trait DeliveryClaimCases
         $worker->ack($envelope);
 
         self::assertSame(0, $this->rows('default'));
+    }
+
+    #[Test]
+    public function aSecondDeliveryIsToldFromTheFirst(): void
+    {
+        [, $first, , $second] = $this->messageTakenByASecondWorker();
+
+        self::assertFalse($first->last(DeliveryClaim::class)?->redelivered);
+        self::assertTrue($second->last(DeliveryClaim::class)?->redelivered);
     }
 
     /**

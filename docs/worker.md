@@ -38,14 +38,20 @@ Recurring commands use `#[RecurringCommand]`; `scheduler_<name>` is the receiver
 A message is delivered at least once, so a handler can run more than once for the same message. It runs again from the start when:
 
 - the handler throws, and the transport's retry strategy has retries left;
-- the worker dies after the handler did its work and before the message was acknowledged. `doctrine://` offers the message again once its `redeliver_timeout` has passed (3600 seconds by default);
-- the handler takes longer than that timeout, and another worker receives the same message while the first still runs. From then on the message is the second worker's: the first one, when it ends, does not remove it and sends no retry of it. Set `redeliver_timeout` above the longest handler, or run `messenger:consume --keepalive`;
+- the worker dies after the handler did its work and before the message was acknowledged;
+- the handler takes longer than the `redeliver_timeout` of `doctrine://` (3600 seconds by default), so another worker receives the same message while the first still runs;
 - someone runs `messenger:failed:retry`.
 
 A handler that charges or notifies would do it twice. Make the effect safe to repeat in one of two ways:
 
 - write an effect that gives the same result when repeated, such as setting a status instead of adding to a total, or sending the service an idempotency key taken from the id of the fact;
 - record the effect under a unique key in the database, and stop when the key is already there.
+
+**A lost delivery is a failed attempt.** When a worker dies, or takes longer than `redeliver_timeout`, `doctrine://` offers its message again once that time has passed. The next worker counts a failed attempt and sends the message again with the retry delay. With no retry left, the message goes to the failure transport, where `messenger:failed:show` names a `LostDeliveryException`. A message that brings its worker down each time therefore stops after `max_retries`.
+
+- The first worker, if it was only slow, no longer owns the message: when it ends, it does not remove it and sends no retry of it.
+- A handler that always takes longer than `redeliver_timeout` runs once per attempt, and its message ends in the failure transport. Set `redeliver_timeout` above the longest handler, or run `messenger:consume --keepalive`.
+- A message being retried from the failure transport is not counted. It stays there until it is handled or removed.
 
 ## Where to dispatch
 

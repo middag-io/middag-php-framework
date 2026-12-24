@@ -28,11 +28,13 @@ final class DeliveryClaim implements NonSendableStampInterface
 {
     /**
      * @param string $deliveredAt as the database writes it, so it is compared as it was read
+     * @param bool   $redelivered another worker took the row before and did not finish it
      */
     public function __construct(
         public readonly string $table,
         private readonly string $id,
         private string $deliveredAt,
+        public readonly bool $redelivered,
     ) {}
 
     /**

@@ -61,7 +61,8 @@ final class ClaimingConnection extends Connection
     }
 
     /**
-     * One row on 7.4, a list of at most `$fetchSize` rows from 8.1.
+     * One row on 7.4, a list of at most `$fetchSize` rows from 8.1. Each is as it
+     * was before this delivery, so `delivered_at` tells whether it is the first.
      *
      * @return null|array<array-key, mixed>
      */
@@ -74,7 +75,7 @@ final class ClaimingConnection extends Connection
         }
 
         foreach (isset($taken['id']) ? [$taken] : $taken as $row) {
-            $this->claim((string) $row['id']);
+            $this->claim((string) $row['id'], $row['delivered_at'] !== null);
         }
 
         return $taken;
@@ -137,14 +138,14 @@ final class ClaimingConnection extends Connection
         });
     }
 
-    private function claim(string $id): void
+    private function claim(string $id, bool $redelivered): void
     {
         $table = (string) $this->configuration['table_name'];
         $deliveredAt = $this->driverConnection->fetchOne(sprintf('SELECT delivered_at FROM %s WHERE id = ?', $table), [$id]);
         unset($this->claims[$id]);
 
         if (is_string($deliveredAt)) {
-            $this->claims[$id] = new DeliveryClaim($table, $id, $deliveredAt);
+            $this->claims[$id] = new DeliveryClaim($table, $id, $deliveredAt, $redelivered);
         }
     }
 

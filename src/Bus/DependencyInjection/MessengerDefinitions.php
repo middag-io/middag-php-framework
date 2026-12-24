@@ -16,6 +16,7 @@ use Doctrine\DBAL\Connection as DbalConnection;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
+use Middag\Framework\Bus\Middleware\RejectLostDeliveryMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
@@ -49,7 +50,6 @@ use Symfony\Component\Messenger\Middleware\AddDefaultStampsMiddleware;
 use Symfony\Component\Messenger\Middleware\DispatchAfterCurrentBusMiddleware;
 use Symfony\Component\Messenger\Middleware\FailedMessageProcessingMiddleware;
 use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
-use Symfony\Component\Messenger\Middleware\RejectRedeliveredMessageMiddleware;
 use Symfony\Component\Messenger\Middleware\SendMessageMiddleware;
 use Symfony\Component\Messenger\Middleware\ValidationMiddleware;
 use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
@@ -208,7 +208,7 @@ final class MessengerDefinitions
         $container->register('messenger.middleware.dispatch_after_current_bus', DispatchAfterCurrentBusMiddleware::class);
         $container->register('messenger.middleware.validation', ValidationMiddleware::class)
             ->setArguments([new Reference(ValidatorInterface::class)]);
-        $container->register('messenger.middleware.reject_redelivered_message_middleware', RejectRedeliveredMessageMiddleware::class);
+        $container->register('messenger.middleware.reject_redelivered_message_middleware', RejectLostDeliveryMiddleware::class);
         $container->register('messenger.middleware.failed_message_processing_middleware', FailedMessageProcessingMiddleware::class);
 
         if (self::hasDecodeFailedMiddleware()) {

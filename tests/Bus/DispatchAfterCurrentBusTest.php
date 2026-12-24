@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus;
 
+use Middag\Framework\Bus\Middleware\RejectLostDeliveryMiddleware;
 use Middag\Framework\Tests\Bus\Fixture\HandlerLog;
 use Middag\Framework\Tests\Bus\Fixture\Handlers\DispatchingHandler;
 use Middag\Framework\Tests\Bus\Fixture\Handlers\OtherMessageHandler;
@@ -21,7 +22,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Middleware\DispatchAfterCurrentBusMiddleware;
 use Symfony\Component\Messenger\Middleware\FailedMessageProcessingMiddleware;
-use Symfony\Component\Messenger\Middleware\RejectRedeliveredMessageMiddleware;
 
 /**
  * `DispatchAfterCurrentBusMiddleware` sits in the default stack where Symfony
@@ -45,7 +45,7 @@ final class DispatchAfterCurrentBusTest extends TestCase
         $position = array_search(DispatchAfterCurrentBusMiddleware::class, $stack, true);
 
         self::assertIsInt($position);
-        self::assertSame(RejectRedeliveredMessageMiddleware::class, $stack[$position - 1]);
+        self::assertSame(RejectLostDeliveryMiddleware::class, $stack[$position - 1]);
         self::assertContains(FailedMessageProcessingMiddleware::class, array_slice($stack, $position + 1));
     }
 
