@@ -272,10 +272,17 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             $lastPrimaryIp = '';
 
             // The decorated client must not add its default credentials either.
-            $context->replaceRequest($method, $url, $sameOrigin ? $options : [
+            $hop = $context->replaceRequest($method, $url, $sameOrigin ? $options : [
                 'headers' => $options['headers'] + ['Authorization' => [], 'Cookie' => []],
                 'extra' => ['skip_default_credentials' => true] + ($options['extra'] ?? []),
             ] + $noAuthOptions + $options);
+
+            // The hop got what was left of the time limit. A decorator that
+            // retries reads the limit together with the time of the last hop, so
+            // the limit this response reports has to be the one of that hop.
+            if (null !== $timeLeft = $hop->getInfo('max_duration')) {
+                $context->setInfo('max_duration', $timeLeft);
+            }
 
             if ($redirectCount >= $maxRedirects) {
                 $context->passthru();
