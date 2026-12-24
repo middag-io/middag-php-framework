@@ -29,6 +29,7 @@ use Throwable;
  *
  * - the context, so a record with `password` or `token` in its context never
  *   reaches the inner logger with the value;
+ * - the text of each field, at any depth, which is read as the message is;
  * - the message: each `key=value`, `key: value` or `"key":"value"` pair in it
  *   is given to the redactor as a one-entry context, and the value is replaced
  *   when the redactor replaces it. What {@see SecretTextRedactor}

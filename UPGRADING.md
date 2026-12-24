@@ -9,6 +9,22 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.38
+
+**The log hides more.** The logger of a channel (`LoggerFactory`) and the one of
+the composition now read the same places: the keys of the context, the text of
+the message and the text of each field. The keys `session_id`, `signature` and
+`sig` are in the default list, in any spelling.
+
+What to check: a tool that reads these lines.
+
+- A field with a harmless value under one of those names, such as the number of
+  a session in `session_id`, is now `[REDACTED]`.
+- A text of more than 32 KB in a field is cut there and ends with `[cut]`, as a
+  message already was.
+- A quoted value keeps its quotes: `"api_key":"[REDACTED]"`, and not
+  `"api_key":[REDACTED]`.
+
 ### To 2.0.0-rc.37
 
 **A caught failure ends the transaction.** Inside

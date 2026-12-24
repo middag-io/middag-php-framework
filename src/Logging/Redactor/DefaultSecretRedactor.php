@@ -21,10 +21,11 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
  * Key matching is case-insensitive and substring-based, so `user_password`,
  * `API_KEY` and `authorizationHeader` all match. A key fragment of two words
  * matches with any separator or none: `private_key` also finds `privateKey`,
- * `PRIVATE-KEY` and `private key`. The built-in key list covers
- * the common credential/token/PII surface; pass `$additionalKeys` to extend it
- * for a specific project, or bind a different {@see SecretRedactorInterface} to
- * replace the strategy entirely.
+ * `PRIVATE-KEY` and `private key`. A short key that is part of common words is
+ * matched as a whole word: `sig` and `urlSig`, and not `design`. The built-in
+ * key list covers the common credential/token/PII surface; pass
+ * `$additionalKeys` to extend it for a specific project, or bind a different
+ * {@see SecretRedactorInterface} to replace the strategy entirely.
  *
  * @api
  */
@@ -49,11 +50,20 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         'credential',
         'cookie',
         'private_key',
+        'session_id',
+        'signature',
         'card_number',
         'cvv',
         'cvc',
         'ssn',
     ];
+
+    /**
+     * Built-in sensitive words (lower-case), too short to be matched inside another.
+     *
+     * @var list<string>
+     */
+    private const array DEFAULT_WORDS = ['sig'];
 
     /** @var list<string> */
     private array $sensitiveKeys;
@@ -105,7 +115,9 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
             }
         }
 
-        return false;
+        $words = preg_split('/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/', $key) ?: [];
+
+        return array_intersect(self::DEFAULT_WORDS, array_map('strtolower', $words)) !== [];
     }
 
     private function join(string $key): string

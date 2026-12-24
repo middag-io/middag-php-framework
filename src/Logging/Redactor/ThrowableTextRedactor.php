@@ -21,8 +21,8 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Gives the log a throwable whose message, and the message of each previous
- * one, went through {@see SecretTextRedactor}.
+ * Gives the log a context whose texts went through {@see SecretTextRedactor}:
+ * each string in it, and the message of each throwable and of its previous ones.
  *
  * The throwable of the application is never changed: a caller can still catch
  * it, read it or show it. When a message holds a secret, the log gets a copy of
@@ -42,13 +42,15 @@ final readonly class ThrowableTextRedactor
     /**
      * @param mixed[] $context
      *
-     * @return mixed[] the context with each throwable in it redacted, at any depth
+     * @return mixed[] the context with each string and each throwable in it redacted, at any depth
      */
     public function redactContext(array $context): array
     {
         foreach ($context as $key => $value) {
             if ($value instanceof Throwable) {
                 $context[$key] = $this->redact($value);
+            } elseif (is_string($value)) {
+                $context[$key] = $this->text->redact($value);
             } elseif (is_array($value)) {
                 $context[$key] = $this->redactContext($value);
             }
