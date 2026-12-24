@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.0.0-rc.39](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.38...v2.0.0-rc.39) (2026-12-24)
+
+
+### What to check when you update
+
+* **The log hides more names.** The names of a session and of a signature (`sesskey`, `PHPSESSID`, `MoodleSession`, `sid`, `session`, `session_key`, `hmac`, `sign`) are `[REDACTED]`, as a field, in a text and in an address.
+* **Common harmless names are readable again:** `author`, `authenticated`, `token_type` and the number of a counter such as `max_tokens`. To hide one of them, pass it in `$additionalKeys` of `DefaultSecretRedactor`.
+
+[`UPGRADING.md`](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md) says what to do in each case.
+
+
+### Bug Fixes
+
+* **logging:** ask the redactor of a project about each pair of a text ([bb14128](https://github.com/middag-io/middag-php-framework/commit/bb141284ad618422c00a3d0e29901bcc4e0eac25))
+* **logging:** hide the names of a session and keep harmless text readable ([34af17d](https://github.com/middag-io/middag-php-framework/commit/34af17d15ee2e7b3bb804634f02b71267f1f02b0))
+
 ## [2.0.0-rc.38](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.37...v2.0.0-rc.38) (2026-12-24)
 
 
