@@ -20,6 +20,8 @@ use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Middleware\RejectLostDeliveryMiddleware;
+use Middag\Framework\Bus\Transport\ClaimingConnection;
+use Middag\Framework\Bus\Transport\ClaimingDoctrineTransport;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Worker\LostDeliveryException;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
@@ -47,6 +49,8 @@ use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
  *
  * @internal
  */
+#[CoversClass(ClaimingConnection::class)]
+#[CoversClass(ClaimingDoctrineTransport::class)]
 #[CoversClass(RejectLostDeliveryMiddleware::class)]
 #[CoversClass(LostDeliveryException::class)]
 final class LostDeliveryTest extends TestCase

@@ -14,6 +14,9 @@ namespace Middag\Framework\Tests\Bus\Transport;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Middag\Framework\Bus\Transport\ClaimingConnection;
+use Middag\Framework\Bus\Transport\ClaimingDoctrineTransport;
+use Middag\Framework\Bus\Transport\DeliveryClaim;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Tests\Bus\Support\DeliveryClaimCases;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -22,6 +25,9 @@ use PHPUnit\Framework\TestCase;
 /**
  * @internal
  */
+#[CoversClass(ClaimingConnection::class)]
+#[CoversClass(ClaimingDoctrineTransport::class)]
+#[CoversClass(DeliveryClaim::class)]
 #[CoversClass(DoctrineTransportFactory::class)]
 final class DeliveryClaimTest extends TestCase
 {

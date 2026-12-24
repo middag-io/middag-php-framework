@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus\Support;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception as DbalException;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Transport\DeliveryClaim;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
@@ -20,6 +21,7 @@ use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 
 /**
@@ -113,6 +115,41 @@ trait DeliveryClaimCases
 
         self::assertFalse($first->last(DeliveryClaim::class)?->redelivered);
         self::assertTrue($second->last(DeliveryClaim::class)?->redelivered);
+    }
+
+    /**
+     * Symfony's own rule: with that interval another worker takes the message
+     * before the first keepalive.
+     */
+    #[Test]
+    public function aKeepaliveSlowerThanTheRedeliverTimeoutIsRefused(): void
+    {
+        $worker = $this->worker();
+        $envelope = $this->take($worker, send: true);
+
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('cannot be smaller than the keepalive interval');
+
+        $worker->keepalive($envelope, 3601);
+    }
+
+    /**
+     * The bridge's receiver looks at the previous exception to decide whether to
+     * try the acknowledgement again.
+     */
+    #[Test]
+    public function aFailureOfTheDatabaseKeepsItsCause(): void
+    {
+        $worker = $this->worker();
+        $envelope = $this->take($worker, send: true);
+        $this->dbal()->executeStatement('DROP TABLE ' . self::TABLE);
+
+        try {
+            $worker->ack($envelope);
+            self::fail('The acknowledgement reported no failure.');
+        } catch (TransportException $transportException) {
+            self::assertInstanceOf(DbalException::class, $transportException->getPrevious());
+        }
     }
 
     /**

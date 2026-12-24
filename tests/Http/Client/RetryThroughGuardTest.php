@@ -14,7 +14,9 @@ namespace Middag\Framework\Tests\Http\Client;
 
 use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\DestinationGuardInterface;
+use Middag\Framework\Http\Client\FinalRefusalRetryStrategy;
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\RefusedDestinationException;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
@@ -38,6 +40,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *
  * @internal
  */
+#[CoversClass(FinalRefusalRetryStrategy::class)]
+#[CoversClass(RefusedDestinationException::class)]
 #[CoversClass(GuardedHttpClient::class)]
 #[CoversClass(HttpClientFactory::class)]
 final class RetryThroughGuardTest extends TestCase
