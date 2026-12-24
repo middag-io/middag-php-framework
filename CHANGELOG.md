@@ -5,7 +5,6 @@
 
 ### Bug Fixes
 
-* **logging:** hide the same secrets in every log and every text field ([5a28efa](https://github.com/middag-io/middag-php-framework/commit/5a28efaac7618a5942f6e5c5de83fa43301b55df))
 * **logging:** hide the same secrets in every log and every text field ([41215d5](https://github.com/middag-io/middag-php-framework/commit/41215d5bb4c531b170fb11615d38b220c62d9002))
 
 
