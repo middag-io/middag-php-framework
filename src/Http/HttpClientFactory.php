@@ -14,6 +14,7 @@ namespace Middag\Framework\Http;
 
 use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\DestinationGuardInterface;
+use Middag\Framework\Http\Client\FinalRefusalRetryStrategy;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
 use Symfony\Component\HttpClient\HttpClient;
@@ -57,6 +58,10 @@ final class HttpClientFactory
      * retries when `primary_ip` is empty). With the native transport behind a
      * proxy `primary_ip` is empty, so `assertConnected()` does not run there and
      * a POST may be repeated after it was sent.
+     *
+     * A destination the guard refuses is never asked again, whatever the
+     * strategy says: on a redirect too, where the first server would get the
+     * request once per attempt.
      *
      * A request whose method must not be repeated, such as a POST or a PATCH,
      * goes on a new connection: curl sends a request again by itself when a
@@ -117,10 +122,18 @@ final class HttpClientFactory
         }
 
         if ($retry instanceof RetryStrategyInterface) {
-            $client = new RetryableHttpClient($client, $retry, $maxRetries);
+            $client = self::retrying($client, $retry, $maxRetries);
         }
 
         return $client;
+    }
+
+    /**
+     * Private: tests reach it by reflection to give the transport.
+     */
+    private static function retrying(HttpClientInterface $client, RetryStrategyInterface $strategy, int $maxRetries): HttpClientInterface
+    {
+        return new RetryableHttpClient($client, new FinalRefusalRetryStrategy($strategy), $maxRetries);
     }
 
     /**

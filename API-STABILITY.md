@@ -2717,7 +2717,8 @@ Each port is a Symfony contract; the decisions and their tests are in
 - **HTTP client:** `Symfony\Contracts\HttpClient\HttpClientInterface`, from
   `HttpClientFactory::create()` (guarded, see Security defaults #11);
   `createPsr18()` gives a PSR-18 client. Retries are a `RetryableHttpClient`
-  that runs through the guard.
+  that runs through the guard, and a destination the guard refuses is not retried.
+  `max_duration` limits the whole call, with its redirects and retries.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
   default. A host transport extends `AbstractHostTransport`.
 - **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound
