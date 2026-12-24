@@ -59,6 +59,21 @@ final class RedactionProcessorTest extends TestCase
         self::assertSame(DefaultSecretRedactor::REDACTED, $clean['token']);
     }
 
+    public function testAKeyOfTheProjectIsRedactedAlsoInAWordThatIsHarmlessByDefault(): void
+    {
+        $input = ['author' => 'ana', 'max_tokens' => 5];
+
+        self::assertSame($input, (new DefaultSecretRedactor())->redact($input));
+        self::assertSame(array_fill_keys(array_keys($input), DefaultSecretRedactor::REDACTED), (new DefaultSecretRedactor(['author', 'tokens']))->redact($input));
+    }
+
+    public function testOnlyTheNumberOfACounterOfTokensIsHarmless(): void
+    {
+        $clean = (new DefaultSecretRedactor())->redact(['max_tokens' => 'abc', 'input_tokens' => ['abc'], 'tokenCount' => 3, 'authorization_code' => 'x', 'authorised' => 'x']);
+
+        self::assertSame(array_fill_keys(array_keys($clean), DefaultSecretRedactor::REDACTED), $clean);
+    }
+
     public function testCookiesAndTwoWordKeysAreRedactedInAnySpelling(): void
     {
         $input = ['Cookie' => 'sid=1', 'set-cookie' => 'sid=1', 'privateKey' => 'k', 'PRIVATE-KEY' => 'k', 'API-KEY' => 'k', 'x-api-key' => 'k', 'cardNumber' => '1', 'pinCode' => '9'];

@@ -22,7 +22,10 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
  * `API_KEY` and `authorizationHeader` all match. A key fragment of two words
  * matches with any separator or none: `private_key` also finds `privateKey`,
  * `PRIVATE-KEY` and `private key`. A short key that is part of common words is
- * matched as a whole word: `sig` and `urlSig`, and not `design`. The built-in
+ * matched as a whole word: `sig` and `urlSig`, and not `design`; `session` and
+ * `sign` only as the last word, so `session_count` stays readable. A few common
+ * names that hold a sensitive fragment and no secret stay readable too: `author`,
+ * `authenticated`, `token_type` and the number of `max_tokens`. The built-in
  * key list covers the common credential/token/PII surface; pass
  * `$additionalKeys` to extend it for a specific project, or bind a different
  * {@see SecretRedactorInterface} to replace the strategy entirely.
@@ -51,6 +54,9 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         'cookie',
         'private_key',
         'session_id',
+        'session_key',
+        'sesskey',
+        'phpsessid',
         'signature',
         'card_number',
         'cvv',
@@ -63,18 +69,30 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
      *
      * @var list<string>
      */
-    private const array DEFAULT_WORDS = ['sig'];
+    private const array DEFAULT_WORDS = ['sig', 'sid', 'hmac'];
+
+    /**
+     * Built-in sensitive words (lower-case) that say so only at the end of a key.
+     *
+     * @var list<string>
+     */
+    private const array DEFAULT_LAST_WORDS = ['session', 'sign'];
+
+    /** Words that hold `auth` or `token` and are no secret. */
+    private const string HARMLESS = '/author(?!i[sz])|authenticated|^token[_-]?type$/';
+
+    /** A counter of tokens, harmless with a number as its value. */
+    private const string COUNTER = '/^(?:max|min|num|total|used|input|output|prompt|completion|cached|reasoning)[_-]?tokens$/';
 
     /** @var list<string> */
-    private array $sensitiveKeys;
+    private array $additionalKeys;
 
     /**
      * @param list<string> $additionalKeys extra key fragments to redact (case-insensitive)
      */
     public function __construct(array $additionalKeys = [])
     {
-        $keys = array_merge(self::DEFAULT_KEYS, $additionalKeys);
-        $this->sensitiveKeys = array_values(array_unique(array_map('strtolower', $keys)));
+        $this->additionalKeys = array_values(array_unique(array_map('strtolower', $additionalKeys)));
     }
 
     /**
@@ -85,7 +103,7 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         $result = [];
 
         foreach ($context as $key => $value) {
-            if (is_string($key) && $this->isSensitive($key)) {
+            if (is_string($key) && $this->isSensitive($key, $value)) {
                 $result[$key] = self::REDACTED;
 
                 continue;
@@ -97,12 +115,38 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         return $result;
     }
 
-    private function isSensitive(string $key): bool
+    private function isSensitive(string $key, mixed $value): bool
     {
-        $haystack = strtolower($key);
+        $name = strtolower($key);
+
+        // What a project adds has no exception.
+        if ($this->holds($name, $this->additionalKeys)) {
+            return true;
+        }
+
+        if (is_numeric($value) && preg_match(self::COUNTER, $name) === 1) {
+            return false;
+        }
+
+        // The mark keeps what is on each side apart.
+        if ($this->holds((string) preg_replace(self::HARMLESS, '|', $name), self::DEFAULT_KEYS)) {
+            return true;
+        }
+
+        $words = preg_split('/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/', $key, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $words = array_map('strtolower', $words);
+
+        return array_intersect(self::DEFAULT_WORDS, $words) !== [] || in_array(end($words), self::DEFAULT_LAST_WORDS, true);
+    }
+
+    /**
+     * @param list<string> $fragments
+     */
+    private function holds(string $haystack, array $fragments): bool
+    {
         $joined = $this->join($haystack);
 
-        foreach ($this->sensitiveKeys as $needle) {
+        foreach ($fragments as $needle) {
             if (str_contains($haystack, $needle)) {
                 return true;
             }
@@ -115,9 +159,7 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
             }
         }
 
-        $words = preg_split('/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/', $key) ?: [];
-
-        return array_intersect(self::DEFAULT_WORDS, array_map('strtolower', $words)) !== [];
+        return false;
     }
 
     private function join(string $key): string

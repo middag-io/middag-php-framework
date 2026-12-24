@@ -158,7 +158,7 @@ final readonly class SecretTextRedactor
 
             $value = $this->match(self::VALUE, $text, $offset)[0][0] ?? null;
 
-            if ($value === null) {
+            if ($value === null || $this->isProse($match[0][0], $match[1][0])) {
                 continue;
             }
 
@@ -178,6 +178,18 @@ final readonly class SecretTextRedactor
         }
 
         return $ranges;
+    }
+
+    /**
+     * `Session: morning` and `Sign: Ana` are common in a sentence. The bare word
+     * is a key in quotes or right before its `=`, as in an address, and whenever
+     * the redactor also takes it inside a longer name.
+     */
+    private function isProse(string $pair, string $key): bool
+    {
+        return in_array(strtolower($key), ['session', 'sign'], true)
+            && $pair !== $key . '='
+            && $this->redactor->redact([$key . '_count' => 'x']) === [$key . '_count' => 'x'];
     }
 
     /**
