@@ -109,6 +109,8 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'place of a line' => ['thrown at /srv/app/Auth.php:42', 'thrown at /srv/app/Auth.php:42'];
 
+        yield 'value that only begins as a line' => ['secret.php:42abc', 'secret.php:[REDACTED]'];
+
         yield 'call' => ['in TokenStore::read() line 7', 'in TokenStore::read() line 7'];
 
         yield 'no secret' => ['order 42 not found: status=open', 'order 42 not found: status=open'];

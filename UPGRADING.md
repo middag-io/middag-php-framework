@@ -18,10 +18,14 @@ the message and the text of each field. The keys `session_id`, `signature` and
 
 What to check: a tool that reads these lines.
 
+- The text of a field is read as a message is, and a name is found by a part of
+  it. Harmless text can lose a value: `Author: Maria` becomes
+  `Author: [REDACTED]`, and `max_tokens=4096` becomes `max_tokens=[REDACTED]`.
 - A field with a harmless value under one of those names, such as the number of
   a session in `session_id`, is now `[REDACTED]`.
-- A text of more than 32 KB in a field is cut there and ends with `[cut]`, as a
-  message already was.
+- A text of more than 32 KB in a field is cut there and ends with `[cut]`, and so
+  is the message of the logger of a channel. The logger of the composition
+  already cut its message.
 - A quoted value keeps its quotes: `"api_key":"[REDACTED]"`, and not
   `"api_key":[REDACTED]`.
 
