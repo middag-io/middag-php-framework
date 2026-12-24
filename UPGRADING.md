@@ -9,6 +9,25 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.39
+
+**More names are hidden in the log, and less harmless text.** The keys
+`sesskey`, `PHPSESSID`, `MoodleSession`, `sid`, `session`, `session_key`, `hmac` and `sign` are in
+the default list, as a field, in a text and in the address of a request.
+
+What to check: a tool that reads these lines.
+
+- `sid` and `hmac` are found as a whole word, and `session` and `sign` as the
+  last word of a name: `user_session` is hidden, and `session_count`, `signed_at`
+  and `design` are not. A field `session` with the name of a class is
+  `[REDACTED]`, and so is an identifier such as `AccountSid`.
+- In a text, `session` and `sign` before a colon and one short word of letters
+  stay readable: `Session: morning`. With any other value or sign they are
+  hidden: `session: 5f2a9c`, `session=abc`.
+- `author`, `authenticated`, `token_type` and the number of a counter such as
+  `max_tokens` are readable again, as a field and in a text. To hide one of
+  them, pass it in `$additionalKeys` of `DefaultSecretRedactor`.
+
 ### To 2.0.0-rc.38
 
 **The log hides more.** The logger of a channel (`LoggerFactory`) and the one of
@@ -19,8 +38,8 @@ the message and the text of each field. The keys `session_id`, `signature` and
 What to check: a tool that reads these lines.
 
 - The text of a field is read as a message is, and a name is found by a part of
-  it. Harmless text can lose a value: `Author: Maria` becomes
-  `Author: [REDACTED]`, and `max_tokens=4096` becomes `max_tokens=[REDACTED]`.
+  it, so harmless text can lose a value: `Invalid token: expired` becomes
+  `Invalid token: [REDACTED]`.
 - A field with a harmless value under one of those names, such as the number of
   a session in `session_id`, is now `[REDACTED]`.
 - A text of more than 32 KB in a field is cut there and ends with `[cut]`, and so

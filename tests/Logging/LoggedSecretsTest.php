@@ -91,6 +91,11 @@ final class LoggedSecretsTest extends TestCase
             'password pair' => ['failed: password=s3cr3t, retry', 'failed: password=[REDACTED], retry'],
             'json' => ['{"api_key":"s3cr3t","n":2}', '{"api_key":"[REDACTED]","n":2}'],
             'signed address' => ['GET https://files.example/a?sig=s3cr3t%3D&sv=2 failed', 'GET https://files.example/a?sig=[REDACTED]&sv=2 failed'],
+            'moodle session key' => ['GET https://lms.example.org/a.php?id=2&sesskey=s3cr3t&x=1 failed', 'GET https://lms.example.org/a.php?id=2&sesskey=[REDACTED]&x=1 failed'],
+            'session names' => ['PHPSESSID=s3cr3t; sessionKey: s3cr3t, sid=s3cr3t', 'PHPSESSID=[REDACTED]; sessionKey: [REDACTED], sid=[REDACTED]'],
+            'session and sign in an address' => ['https://a.example/b?session=s3cr3t&sign=s3cr3t&hmac=s3cr3t&design=1', 'https://a.example/b?session=[REDACTED]&sign=[REDACTED]&hmac=[REDACTED]&design=1'],
+            'session and sign in json' => ['{"session":"s3cr3t","sign":"s3cr3t","n":2}', '{"session":"[REDACTED]","sign":"[REDACTED]","n":2}'],
+            'pairs next to a harmless name' => ['Author: Maria, auth=s3cr3t, author_token=s3cr3t, access_token=s3cr3t, token=s3cr3t', 'Author: Maria, auth=[REDACTED], author_token=[REDACTED], access_token=[REDACTED], token=[REDACTED]'],
             'signature with a prefix' => ['GET https://files.example/a?X-Amz-Signature=s3cr3t&v=2 failed', 'GET https://files.example/a?X-Amz-Signature=[REDACTED]&v=2 failed'],
         ];
 
@@ -105,7 +110,7 @@ final class LoggedSecretsTest extends TestCase
     #[DataProvider('ways')]
     public function theFieldsOfASessionAndOfASignatureAreNotWritten(string $way): void
     {
-        $names = ['sessionId', 'session_id', 'SESSION-ID', 'signature', 'X-Hub-Signature-256', 'sig', 'urlSig', 'x_sig', 'SIG'];
+        $names = ['sessionId', 'session_id', 'SESSION-ID', 'signature', 'X-Hub-Signature-256', 'sig', 'urlSig', 'x_sig', 'SIG', 'URLSig', 'sesskey', 'PHPSESSID', 'sid', 'connect.sid', 'session', 'MoodleSession', 'MoodleSessionprod', 'MOODLESESSION', 'authOrKey', 'sessionKey', 'session_key', 'hmac', 'X-Hmac-Sha256', 'sign', 'X-Sign'];
 
         self::assertSame(
             array_fill_keys($names, DefaultSecretRedactor::REDACTED),
@@ -144,6 +149,17 @@ final class LoggedSecretsTest extends TestCase
             'note' => 'order 20261223-0042 of 2026-12-23T10:00:00Z in version 2.0.0-rc.37, total 123.45',
             'at' => '/srv/app/src/AuthListener.php:42',
             'trace' => ['TokenStore::read() /srv/app/src/TokenStore.php:7', 'App\Http\AuthListener->run() [internal]:0'],
+            'text' => 'Author: Maria; authority: city; max_tokens=4096, total_tokens: 12, token_type=Bearer, authenticated=1',
+            'prose' => 'Session: morning, sign: Leo. Session: manhã, inside=1, session_count=3, signed_at=2026',
+            'author' => 'ana',
+            'authorId' => 7,
+            'authenticated' => true,
+            'maxTokens' => 4096,
+            'prompt_tokens' => 10,
+            'token_type' => 'Bearer',
+            'inside' => 'yes',
+            'session_count' => 3,
+            'sign_in_count' => 2,
             'design' => 'blue',
             'assigned' => 'ana',
             'signal' => 15,
