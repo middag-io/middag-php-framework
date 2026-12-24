@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.0-rc.39](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.38...v2.0.0-rc.39) (2026-12-24)
+
+
+### Bug Fixes
+
+* **logging:** ask the redactor of a project about each pair of a text ([bb14128](https://github.com/middag-io/middag-php-framework/commit/bb141284ad618422c00a3d0e29901bcc4e0eac25))
+* **logging:** hide the names of a session and keep harmless text readable ([4e5df1c](https://github.com/middag-io/middag-php-framework/commit/4e5df1c9814e6feeb95c9031e9f554be0fbd8624))
+* **logging:** hide the names of a session and keep harmless text readable ([34af17d](https://github.com/middag-io/middag-php-framework/commit/34af17d15ee2e7b3bb804634f02b71267f1f02b0))
+
 ## [2.0.0-rc.38](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.37...v2.0.0-rc.38) (2026-12-24)
 
 
