@@ -14,6 +14,7 @@ namespace Middag\Framework\Logging;
 
 use Psr\Log\AbstractLogger;
 use Stringable;
+use Throwable;
 
 /**
  * Zero-dependency PSR-3 fallback that writes to the PHP error log — the lowest
@@ -28,7 +29,8 @@ use Stringable;
  * when logging is disabled).
  *
  * Context values are interpolated into `{placeholders}` per PSR-3; leftover
- * context is appended as JSON so no data is silently dropped.
+ * context is appended as JSON so no data is silently dropped. A value that throws
+ * while it is written becomes a neutral marker, and the rest is written.
  *
  * @api
  */
@@ -43,7 +45,22 @@ final class ErrorLogFallbackLogger extends AbstractLogger
      */
     public function log(mixed $level, string|Stringable $message, array $context = []): void
     {
-        $text = (string) $message;
+        $text = UnreadableValue::text($message);
+
+        try {
+            $line = $this->line($text, $context);
+        } catch (Throwable) {
+            $line = $this->line($text, UnreadableValue::replaceIn($context));
+        }
+
+        error_log(sprintf('[%s.%s] %s', $this->channel, (string) $level, $line));
+    }
+
+    /**
+     * @param mixed[] $context
+     */
+    private function line(string $text, array $context): string
+    {
         $leftover = $context;
 
         foreach ($context as $key => $value) {
@@ -62,7 +79,7 @@ final class ErrorLogFallbackLogger extends AbstractLogger
             $text .= ' ' . ($encoded === false ? '[context unserializable]' : $encoded);
         }
 
-        error_log(sprintf('[%s.%s] %s', $this->channel, (string) $level, $text));
+        return $text;
     }
 
     private function stringify(mixed $value): string

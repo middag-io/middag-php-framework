@@ -44,6 +44,11 @@ use Throwable;
  *   inner logger gets a copy of the throwable with the secret replaced, and the
  *   one of the application is not changed. Otherwise it gets the same object.
  *
+ * A value that throws while the inner logger writes it becomes a neutral marker,
+ * and the record is given to the inner logger again: the line is written, and
+ * the caller gets no exception. Any other failure of the inner logger reaches the
+ * caller, as before; {@see FailSafeLogger} is the decorator that hides it.
+ *
  * With no inner logger the record is dropped, which is what an
  * `ErrorListener` with no logger does.
  *
@@ -78,7 +83,21 @@ final class RedactingLogger extends AbstractLogger
             $this->stripArguments($exception);
         }
 
-        $this->inner->log($level, $this->text->redact((string) $message), $this->throwables->redactContext($this->redactor->redact($context)));
+        $text = $this->text->redact(UnreadableValue::text($message));
+        $context = $this->throwables->redactContext($this->redactor->redact($context));
+
+        try {
+            $this->inner->log($level, $text, $context);
+        } catch (Throwable $throwable) {
+            $readable = UnreadableValue::replaceIn($context);
+
+            // Every value can be read: what failed is the logger, not the record.
+            if ($readable === $context) {
+                throw $throwable;
+            }
+
+            $this->inner->log($level, $text, $readable);
+        }
     }
 
     /**
