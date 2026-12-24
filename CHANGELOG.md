@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0-rc.38](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.37...v2.0.0-rc.38) (2026-12-24)
+
+
+### Bug Fixes
+
+* **logging:** hide the same secrets in every log and every text field ([5a28efa](https://github.com/middag-io/middag-php-framework/commit/5a28efaac7618a5942f6e5c5de83fa43301b55df))
+* **logging:** hide the same secrets in every log and every text field ([41215d5](https://github.com/middag-io/middag-php-framework/commit/41215d5bb4c531b170fb11615d38b220c62d9002))
+
+
+### Documentation
+
+* **logging:** say which harmless text the log now hides ([c30a55d](https://github.com/middag-io/middag-php-framework/commit/c30a55d4b230c0c0ca69e2fde0c507e8e15e1956))
+
 ## [2.0.0-rc.37](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.36...v2.0.0-rc.37) (2026-12-23)
 
 
