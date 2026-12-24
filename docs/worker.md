@@ -39,7 +39,7 @@ A message is delivered at least once, so a handler can run more than once for th
 
 - the handler throws, and the transport's retry strategy has retries left;
 - the worker dies after the handler did its work and before the message was acknowledged. `doctrine://` offers the message again once its `redeliver_timeout` has passed (3600 seconds by default);
-- the handler takes longer than that timeout, and another worker receives the same message while the first still runs;
+- the handler takes longer than that timeout, and another worker receives the same message while the first still runs. From then on the message is the second worker's: the first one, when it ends, does not remove it and sends no retry of it. Set `redeliver_timeout` above the longest handler, or run `messenger:consume --keepalive`;
 - someone runs `messenger:failed:retry`.
 
 A handler that charges or notifies would do it twice. Make the effect safe to repeat in one of two ways:

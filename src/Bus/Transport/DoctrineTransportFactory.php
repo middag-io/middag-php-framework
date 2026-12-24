@@ -38,7 +38,10 @@ use Throwable;
  * `use_notify` is false) with the serializer it is given. The only connection
  * name the DSN accepts is `default`.
  *
- * The framework does not wrap the transport: it is the bridge's, and
+ * The transport is the bridge's {@see DoctrineTransport} with one rule more: only
+ * the worker that holds a message finishes it. A worker that took longer than the
+ * `redeliver_timeout`, and whose message was delivered to another one, does not
+ * remove it, does not extend it and sends no retry of it.
  * `messenger_messages` holds a row only while the message is in flight (a pipe,
  * not a ledger).
  *
@@ -133,7 +136,7 @@ final readonly class DoctrineTransportFactory implements TransportFactoryInterfa
             ? new PostgreSqlConnection($configuration, $this->connection)
             : new Connection($configuration, $this->connection);
 
-        return new DoctrineTransport($bridge, $serializer);
+        return new ClaimingDoctrineTransport(new ClaimingConnection($bridge, $this->connection), $serializer);
     }
 
     /**
