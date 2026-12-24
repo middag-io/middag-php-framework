@@ -241,7 +241,7 @@ It needs `doctrine/dbal` and `symfony/doctrine-messenger`. The queue table and t
 bin/console messenger:consume async
 ```
 
-A durable transport needs a `failureTransport`, and `in-memory://` is refused in `prod` because it loses every message at the end of the process. Retry and the failure transport are Symfony's.
+A durable transport needs a `failureTransport`, and `in-memory://` is refused in `prod` because it loses every message at the end of the process. So is `sync://` as the failure transport of a queue: it keeps no message. Retry and the failure transport are Symfony's.
 
 ## 9. Production
 

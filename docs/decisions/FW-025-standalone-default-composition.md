@@ -117,6 +117,7 @@ Option table:
 - a `transports` DSN has no registered factory, or names `in-memory://` while the environment is `prod`;
 - a `doctrine://` DSN is used with no `databaseUrl`, or without `symfony/doctrine-messenger` and `doctrine/dbal` installed (the message names the package);
 - a durable transport exists and `failureTransport` is null or not a key of `transports`;
+- the environment is `prod` and the failure transport of a transport that is not `sync://`, its own or the one of `failureTransport`, is `sync://`;
 - trusted proxies or hosts were already set in this process to different values, compared through `Request::getTrustedProxies()`, `getTrustedHeaderSet()` and `getTrustedHosts()`, where an empty current value counts as unset (see "Trusted proxies and hosts").
 
 A reflection test fixes the parameter list of `create()` to the table above. Adding an option is a change of this ADR.
@@ -403,6 +404,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 - **No allow-list for the SSRF guard.** Symfony 8.1 accepts one in `NoPrivateNetworkHttpClient`, 7.4 does not. A composition option that works on one line only would not be portable across the supported range. An application that needs to reach an internal host decorates the client in a module, on its own responsibility.
 - **Only the listed Symfony commands, as they are.** The composition does not wrap or rename them. The scheduler worker is `messenger:consume` on `scheduler_default`, as in Symfony.
 - **`in-memory://` is refused in `prod`.** It loses every message at the end of the process.
+- **`sync://` is refused in `prod` as the failure transport of a queue.** It runs the failed message again on the spot and keeps nothing, so a second failure loses it. An application whose transports are all `sync://` has no queue and is accepted.
 - **Preflight is answered only for a route with `#[Cors]`.** A preflight to any other route is a normal request, usually a 405, even with a global `cors` option, which only adds headers. The browser then blocks the cross-origin call, which is the intended result.
 - **The token is shared on an anonymous GET of a public route.** `CsrfTokenShareListener` shares the token, and `XsrfCookieListener` writes the cookie, for a visitor with no login, with or without an authenticator. Laravel's `PreventRequestForgery` adds its cookie to every reading response in the same way, so a form on a public page can post. The test `CsrfTokenShareListenerTest` fixes it.
 - **The `XSRF-TOKEN` cookie is not `HttpOnly`.** The front end must read it (FW-021). It still gets `Secure`, `SameSite` and `Path` from the cookie options.
@@ -437,7 +439,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | coded |
 | Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest`, `tests/Runtime/StandaloneModuleOwnershipTest` (`eachHookRunsOnceFromTheModuleThatOwnsIt`) | coded |
 | Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | coded |
-| Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` (`aRefusedQueueOptionFailsEarly`) | coded |
+| Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `sync://` refused in prod as the failure transport of a queue, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` (`aRefusedQueueOptionFailsEarly`, `aSyncFailureTransportThatNoQueueUsesInProdCompiles`) | coded |
 | The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Kernel/InfrastructureBindingsTest` (`theStandaloneHttpClientIsTheGuardedStack`), `tests/Http/Client/HttpClientSsrfTest`, `tests/Http/Client/DefaultDestinationGuardTest` | coded |
 | Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest`, `tests/Runtime/ComposedLoggerRedactionTest` (`theKernelErrorPathReachesTheInjectedLoggerRedacted`), `tests/Logging/RedactingLoggerTest` (`theTraceOfTheExceptionAndOfEachPreviousLosesItsArguments`) | coded |

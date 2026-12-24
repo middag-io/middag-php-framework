@@ -1179,7 +1179,7 @@ StandaloneApp::create(
 | `trustedHosts` | none | Host regexes; required when `debug` is false. |
 | `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`; the default is Monolog on the PHP error log. |
 | `modules` | `[]` | Closed list of `AbstractModule` classes (`ModuleLoader`). |
-| `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; `doctrine://` needs `databaseUrl`. |
+| `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; so does `sync://` as the failure transport of a queue; `doctrine://` needs `databaseUrl`. |
 | `databaseUrl` | none | DBAL URL of the one connection; the framework's `ConnectionAdapterInterface` wraps its native PDO. |
 | `mailerDsn` | `null://null` | Symfony Mailer DSN. |
 | `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |

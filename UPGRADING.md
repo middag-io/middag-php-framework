@@ -9,6 +9,16 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.40
+
+**`sync://` is refused as a failure transport in production.** A standalone
+application with a queue, such as `doctrine://`, and `sync://` as the place for
+its failures no longer starts in `prod`. `sync://` keeps nothing: it ran the
+failed message again, and a second failure lost it.
+
+What to do: name a transport that keeps the message, such as
+`'failed' => 'doctrine://default?queue_name=failed'`.
+
 ### To 2.0.0-rc.39
 
 **More names are hidden in the log, and less harmless text.** The keys

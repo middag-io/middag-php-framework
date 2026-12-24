@@ -105,6 +105,10 @@ final class StandaloneTransportsTest extends TestCase
         yield 'options with in-memory serializing' => ['test', ['async' => new TransportOptions('in-memory://?serialize=true')], null, null, 'uses in-memory:// with serialize'];
 
         yield 'in-memory serializing, naming the command serializer' => ['test', ['async' => new TransportOptions('in-memory://?serialize=true', serializer: CommandSerializer::class)], null, null, 'uses in-memory:// with serialize'];
+
+        yield 'sync as the failure transport in prod' => ['prod', ['async' => 'doctrine://default', 'failed' => 'sync://'], 'failed', 'sqlite:///:memory:', 'The failure transport "failed" of the "transports" option "async" uses sync://'];
+
+        yield 'sync as the failure transport of one transport in prod' => ['prod', ['async' => new TransportOptions('doctrine://default', failureTransport: 'now'), 'now' => 'sync://', 'failed' => 'doctrine://default?queue_name=failed'], 'failed', 'sqlite:///:memory:', 'The failure transport "now" of the "transports" option "async" uses sync://'];
     }
 
     /**
@@ -143,6 +147,45 @@ final class StandaloneTransportsTest extends TestCase
         yield 'sync' => [['async' => 'sync://']];
 
         yield 'options with in-memory without serialize' => [['async' => new TransportOptions('in-memory://')]];
+    }
+
+    /**
+     * The refusal is about a queue in production whose failures nothing keeps.
+     *
+     * @param array<string, string|TransportOptions> $transports
+     */
+    #[Test]
+    #[DataProvider('acceptedSyncFailureTransports')]
+    public function aSyncFailureTransportThatNoQueueUsesInProdCompiles(string $environment, array $transports): void
+    {
+        $app = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: $environment,
+            transports: $transports,
+            failureTransport: 'failed',
+            databaseUrl: 'sqlite:///:memory:',
+        );
+
+        self::assertInstanceOf(StandaloneApp::class, $app);
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string|TransportOptions>}>
+     */
+    public static function acceptedSyncFailureTransports(): iterable
+    {
+        yield 'outside prod' => ['test', ['async' => 'doctrine://default', 'failed' => 'sync://']];
+
+        yield 'in prod, with no queue' => ['prod', ['async' => 'sync://', 'failed' => 'sync://']];
+
+        yield 'in prod, with a failure transport of its own' => ['prod', [
+            'async' => new TransportOptions('doctrine://default', failureTransport: 'kept'),
+            'kept' => new TransportOptions('doctrine://default?queue_name=kept', failureTransport: 'kept'),
+            'failed' => 'sync://',
+        ]];
     }
 
     #[Test]
