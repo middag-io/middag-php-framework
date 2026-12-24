@@ -158,7 +158,7 @@ final readonly class SecretTextRedactor
 
             $value = $this->match(self::VALUE, $text, $offset)[0][0] ?? null;
 
-            if ($value === null || $this->isProse($match[0][0], $match[1][0])) {
+            if ($value === null || $this->isProse($match[0][0], $match[1][0], $value)) {
                 continue;
             }
 
@@ -181,14 +181,17 @@ final readonly class SecretTextRedactor
     }
 
     /**
-     * `Session: morning` and `Sign: Ana` are common in a sentence. The bare word
-     * is a key in quotes or right before its `=`, as in an address, and whenever
-     * the redactor also takes it inside a longer name.
+     * `Session: morning` and `Sign: Ana` are common in a sentence: the bare word,
+     * a colon and a short word of letters only. Any other form is a pair. Only the
+     * default redactor has this exception, and not for a key the project adds,
+     * which it also finds inside a longer name.
      */
-    private function isProse(string $pair, string $key): bool
+    private function isProse(string $pair, string $key, string $value): bool
     {
-        return in_array(strtolower($key), ['session', 'sign'], true)
-            && $pair !== $key . '='
+        return $this->redactor instanceof DefaultSecretRedactor
+            && in_array(strtolower($key), ['session', 'sign'], true)
+            && str_ends_with(rtrim($pair), ':')
+            && preg_match('/^\p{L}{1,20}[.!?]?$/Du', $value) === 1
             && $this->redactor->redact([$key . '_count' => 'x']) === [$key . '_count' => 'x'];
     }
 

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Logging;
 
+use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -111,9 +112,25 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'value that only begins as a line' => ['secret.php:42abc', 'secret.php:[REDACTED]'];
 
+        yield 'session and sign with a value that is no word' => ['session: 5f2a9c, sign: 9f8e, session = abc, session => abc, session:"abc", sign: abcdefghijklmnopqrstuvwxyz', 'session: [REDACTED], sign: [REDACTED], session = [REDACTED], session => [REDACTED], session:"[REDACTED]", sign: [REDACTED]'];
+
         yield 'call' => ['in TokenStore::read() line 7', 'in TokenStore::read() line 7'];
 
         yield 'no secret' => ['order 42 not found: status=open', 'order 42 not found: status=open'];
+    }
+
+    #[Test]
+    public function aRedactorOfTheProjectIsAskedAboutEachPair(): void
+    {
+        $exact = new class implements SecretRedactorInterface {
+            public function redact(array $context): array
+            {
+                return array_map(static fn (mixed $value): string => '[hidden]', array_intersect_key($context, ['session' => 1, 'sign' => 1])) + $context;
+            }
+        };
+
+        self::assertSame('session: [hidden], sign: [hidden], other: b', (new SecretTextRedactor($exact))->redact('session: morning, sign: Leo, other: b'));
+        self::assertSame('Session: [REDACTED], sign: Leo', (new SecretTextRedactor(new DefaultSecretRedactor(['session'])))->redact('Session: morning, sign: Leo'));
     }
 
     #[Test]

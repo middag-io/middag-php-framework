@@ -57,6 +57,7 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         'session_key',
         'sesskey',
         'phpsessid',
+        'moodlesession',
         'signature',
         'card_number',
         'cvv',
@@ -78,8 +79,8 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
      */
     private const array DEFAULT_LAST_WORDS = ['session', 'sign'];
 
-    /** Words that hold `auth` or `token` and are no secret. */
-    private const string HARMLESS = '/author(?!i[sz])|authenticated|^token[_-]?type$/';
+    /** Words that hold `auth` or `token` and are no secret. `Author` begins a word: `authOrKey` is not one. */
+    private const string HARMLESS = '/(?:(?<![A-Za-z])(?:author|AUTHOR)|Author)(?!(?i)i[sz])|(?i:authenticated|^token[_-]?type$)/';
 
     /** A counter of tokens, harmless with a number as its value. */
     private const string COUNTER = '/^(?:max|min|num|total|used|input|output|prompt|completion|cached|reasoning)[_-]?tokens$/';
@@ -129,7 +130,7 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         }
 
         // The mark keeps what is on each side apart.
-        if ($this->holds((string) preg_replace(self::HARMLESS, '|', $name), self::DEFAULT_KEYS)) {
+        if ($this->holds(strtolower((string) preg_replace(self::HARMLESS, '|', $key)), self::DEFAULT_KEYS)) {
             return true;
         }
 

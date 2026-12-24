@@ -110,7 +110,7 @@ final class LoggedSecretsTest extends TestCase
     #[DataProvider('ways')]
     public function theFieldsOfASessionAndOfASignatureAreNotWritten(string $way): void
     {
-        $names = ['sessionId', 'session_id', 'SESSION-ID', 'signature', 'X-Hub-Signature-256', 'sig', 'urlSig', 'x_sig', 'SIG', 'URLSig', 'sesskey', 'PHPSESSID', 'sid', 'connect.sid', 'session', 'MoodleSession', 'sessionKey', 'session_key', 'hmac', 'X-Hmac-Sha256', 'sign', 'X-Sign'];
+        $names = ['sessionId', 'session_id', 'SESSION-ID', 'signature', 'X-Hub-Signature-256', 'sig', 'urlSig', 'x_sig', 'SIG', 'URLSig', 'sesskey', 'PHPSESSID', 'sid', 'connect.sid', 'session', 'MoodleSession', 'MoodleSessionprod', 'MOODLESESSION', 'authOrKey', 'sessionKey', 'session_key', 'hmac', 'X-Hmac-Sha256', 'sign', 'X-Sign'];
 
         self::assertSame(
             array_fill_keys($names, DefaultSecretRedactor::REDACTED),
@@ -150,7 +150,7 @@ final class LoggedSecretsTest extends TestCase
             'at' => '/srv/app/src/AuthListener.php:42',
             'trace' => ['TokenStore::read() /srv/app/src/TokenStore.php:7', 'App\Http\AuthListener->run() [internal]:0'],
             'text' => 'Author: Maria; authority: city; max_tokens=4096, total_tokens: 12, token_type=Bearer, authenticated=1',
-            'prose' => 'Session: morning, sign: Leo, inside=1, session_count=3, signed_at=2026',
+            'prose' => 'Session: morning, sign: Leo. Session: manhã, inside=1, session_count=3, signed_at=2026',
             'author' => 'ana',
             'authorId' => 7,
             'authenticated' => true,
