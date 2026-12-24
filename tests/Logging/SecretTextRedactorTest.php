@@ -55,7 +55,7 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'authorization placeholder' => ['Authorization: {decision} for {user}', 'Authorization: {decision} for {user}'];
 
-        yield 'authorization in json' => ['{"Authorization":"Bearer abc","id":"9"}', '{"Authorization":[REDACTED],"id":"9"}'];
+        yield 'authorization in json' => ['{"Authorization":"Bearer abc","id":"9"}', '{"Authorization":"[REDACTED]","id":"9"}'];
 
         yield 'cookie with a quoted value' => ['Cookie: a="1"; session=s3', 'Cookie: [REDACTED]'];
 
@@ -69,7 +69,7 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'a long word after basic' => ['Basic internationalization failed', 'Basic internationalization failed'];
 
-        yield 'php array' => ["['password' => 'abc', 'id' => 9]", "['password' => [REDACTED], 'id' => 9]"];
+        yield 'php array' => ["['password' => 'abc', 'id' => 9]", "['password' => '[REDACTED]', 'id' => 9]"];
 
         yield 'cookie header' => ["Cookie: a=1; b=2\nHost: x", "Cookie: [REDACTED]\nHost: x"];
 
@@ -89,7 +89,7 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'two keys in a row' => ['auth: token: abc expired', 'auth: [REDACTED] [REDACTED] expired'];
 
-        yield 'authorization with a quoted parameter' => ['Authorization: Token token="abc"', 'Authorization: [REDACTED][REDACTED]'];
+        yield 'authorization with a quoted parameter' => ['Authorization: Token token="abc"', 'Authorization: [REDACTED]"[REDACTED]"'];
 
         yield 'encrypted web token' => ['access_token=eyJhbGci.a1.b2.c3.d4', 'access_token=[REDACTED]'];
 
@@ -103,7 +103,28 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'text after a cookie' => ['Invalid Cookie: sid=1 for user 42', 'Invalid Cookie: [REDACTED] for user 42'];
 
+        yield 'json value with a quote in it' => ['{"password":"a\"b c","id":"9"}', '{"password":"[REDACTED]","id":"9"}'];
+
+        yield 'signature of an address' => ['https://files.example.org/a?sig=a%2Bb%3D&design=1', 'https://files.example.org/a?sig=[REDACTED]&design=1'];
+
+        yield 'place of a line' => ['thrown at /srv/app/Auth.php:42', 'thrown at /srv/app/Auth.php:42'];
+
+        yield 'value that only begins as a line' => ['secret.php:42abc', 'secret.php:[REDACTED]'];
+
+        yield 'call' => ['in TokenStore::read() line 7', 'in TokenStore::read() line 7'];
+
         yield 'no secret' => ['order 42 not found: status=open', 'order 42 not found: status=open'];
+    }
+
+    #[Test]
+    public function aTextAlreadyRedactedStaysAsItIs(): void
+    {
+        $redactor = new SecretTextRedactor(new DefaultSecretRedactor());
+
+        foreach (self::texts() as $name => [$text]) {
+            $once = $redactor->redact($text);
+            self::assertSame($once, $redactor->redact($once), $name);
+        }
     }
 
     #[Test]

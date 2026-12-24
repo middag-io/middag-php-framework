@@ -17,10 +17,10 @@ use UnexpectedValueException;
 
 /**
  * Removes the secrets it can recognise from a free text, such as an exception
- * message: the credentials of a URL, of an authorization or a cookie header, a
- * JSON Web Token, the prefixed keys of common providers, and the value of each
- * `key=value`, `key: value` or `"key":"value"` pair whose key the
- * {@see SecretRedactorInterface} takes for a secret.
+ * message or a field of a log: the credentials of a URL, of an authorization or
+ * a cookie header, a JSON Web Token, the prefixed keys of common providers, and
+ * the value of each `key=value`, `key: value` or `"key":"value"` pair whose key
+ * the {@see SecretRedactorInterface} takes for a secret.
  *
  * A secret with no known shape and no key beside it cannot be told from any
  * other word, so this text belongs in a log and never in a row or on a screen.
@@ -53,11 +53,11 @@ final readonly class SecretTextRedactor
     /** A pair of a JSON text that is itself inside a JSON string. */
     private const string ESCAPED_PAIR = '/\\\+"(?<key>[\w.-]+)\\\+"\s*:\s*\\\+"(?<value>[^"\\\]*)/';
 
-    /** A key and its `=`, `:` or `=>`. */
-    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+["\']?)\s*+(?:=>|[=:])\s*+/';
+    /** A key and its `=`, `:` or `=>`. The place of a line (`Auth.php:42`) and a call (`Auth::run()`) are not pairs. */
+    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
 
     /** A quote that never closes takes the rest: the text can be cut inside it. */
-    private const string VALUE = '/\G(?:"[^"]*(?:"|\z)|\'[^\']*(?:\'|\z)|[^\s,;&"\'<>(){}\[\]]+)/';
+    private const string VALUE = '/\G(?:"(?:[^"\\\]++|\\\.)*+(?:"|\\\?\z)|\'(?:[^\'\\\]++|\\\.)*+(?:\'|\\\?\z)|[^\s,;&"\'<>(){}\[\]]+)/s';
 
     public function __construct(private SecretRedactorInterface $redactor) {}
 
@@ -162,10 +162,18 @@ final readonly class SecretTextRedactor
                 continue;
             }
 
+            $start = $offset;
+
+            // The quotes stay, so a JSON text is still one.
+            if (strlen($value) > 1 && in_array($value[0], ['"', "'"], true) && $value[-1] === $value[0]) {
+                $value = substr($value, 1, -1);
+                ++$start;
+            }
+
             $replacement = $this->redactValue(trim($match[1][0], '"\''), $value);
 
             if ($replacement !== $value) {
-                $ranges[] = [$offset, $offset + strlen($value), $replacement];
+                $ranges[] = [$start, $start + strlen($value), $replacement];
             }
         }
 

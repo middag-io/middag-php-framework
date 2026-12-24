@@ -66,7 +66,7 @@ final class RedactingLoggerTest extends TestCase
         $logger->error('user=ana page=2');
 
         self::assertSame('Uncaught PHP Exception RuntimeException: "connect failed: password=[REDACTED] token: [REDACTED]" at x.php line 3', $inner->records[0]['message']);
-        self::assertSame('{"api_key":[REDACTED],"name":"ana"}', $inner->records[1]['message']);
+        self::assertSame('{"api_key":"[REDACTED]","name":"ana"}', $inner->records[1]['message']);
         self::assertSame('user=ana page=2', $inner->records[2]['message'], 'a pair with no sensitive key is left alone');
     }
 

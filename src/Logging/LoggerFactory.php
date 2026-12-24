@@ -34,7 +34,8 @@ use Psr\Log\NullLogger;
  * When the factory is disabled (`$enabled = false`) callers receive a
  * `NullLogger` so production code paths can stay unchanged.
  *
- * Every produced logger redacts sensitive context keys before write via a
+ * Every produced logger redacts sensitive context keys, and the secrets in the
+ * text of the message and of the fields, before write via a
  * {@see RedactionProcessor}; bind a custom {@see SecretRedactorInterface} (4th
  * constructor argument) to extend or replace the default key list.
  *
