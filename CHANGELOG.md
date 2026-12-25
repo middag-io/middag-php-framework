@@ -3,6 +3,14 @@
 ## [2.0.0-rc.40](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.39...v2.0.0-rc.40) (2026-12-25)
 
 
+### What to check when you update
+
+* **A lost delivery counts as a failed attempt.** With `doctrine://`, a message whose worker stopped, or took longer than `redeliver_timeout` (one hour by default), spends an attempt, and goes to the failure transport when it has no retry left. Raise the option above your longest handler, or run `messenger:consume --keepalive`.
+* **`sync://` is refused as the failure transport of a queue in `prod`.** The application does not start. Name a transport that keeps the message, such as `doctrine://default?queue_name=failed`.
+
+[`UPGRADING.md`](https://github.com/middag-io/middag-php-framework/blob/main/UPGRADING.md) says what to do in each case.
+
+
 ### Features
 
 * **bus:** count a lost delivery as a failed attempt ([8ae13f0](https://github.com/middag-io/middag-php-framework/commit/8ae13f0c2780c313be36aae4ead6c751542aecb4))
