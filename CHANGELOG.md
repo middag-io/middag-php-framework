@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.0-rc.40](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.39...v2.0.0-rc.40) (2026-12-25)
+
+
+### Features
+
+* **bus:** count a lost delivery as a failed attempt ([8ae13f0](https://github.com/middag-io/middag-php-framework/commit/8ae13f0c2780c313be36aae4ead6c751542aecb4))
+* **bus:** count lost deliveries, and correct the queue, HTTP retry and log ([b733047](https://github.com/middag-io/middag-php-framework/commit/b733047be66109efb44d05537a8bb3e20272e932))
+* **runtime:** refuse sync:// as the failure transport of a queue in prod ([811d7e8](https://github.com/middag-io/middag-php-framework/commit/811d7e899a21858376d70d54e30ed9468dc5f744))
+
+
+### Bug Fixes
+
+* **bus:** let only the worker that holds a message finish it ([6ee96ef](https://github.com/middag-io/middag-php-framework/commit/6ee96efee676606d9e02132db82b93cc61576c06))
+* **http:** count the time of a redirect when the call is retried ([9a1b822](https://github.com/middag-io/middag-php-framework/commit/9a1b822a7d884acb47efbbbb7e62ef8fa770da85))
+* **http:** do not retry a redirect that the guard refused ([efb0ebc](https://github.com/middag-io/middag-php-framework/commit/efb0ebc08c5a4d2f23d6eb4e8f578dd947bb623f))
+* **logging:** write the line when one of its values throws ([8fb3a55](https://github.com/middag-io/middag-php-framework/commit/8fb3a5573346dd7d71d0efb5cfea8620d34fc368))
+
 ## [2.0.0-rc.39](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.38...v2.0.0-rc.39) (2026-12-24)
 
 
