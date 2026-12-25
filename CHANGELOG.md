@@ -14,7 +14,6 @@
 ### Features
 
 * **bus:** count a lost delivery as a failed attempt ([8ae13f0](https://github.com/middag-io/middag-php-framework/commit/8ae13f0c2780c313be36aae4ead6c751542aecb4))
-* **bus:** count lost deliveries, and correct the queue, HTTP retry and log ([b733047](https://github.com/middag-io/middag-php-framework/commit/b733047be66109efb44d05537a8bb3e20272e932))
 * **runtime:** refuse sync:// as the failure transport of a queue in prod ([811d7e8](https://github.com/middag-io/middag-php-framework/commit/811d7e899a21858376d70d54e30ed9468dc5f744))
 
 
