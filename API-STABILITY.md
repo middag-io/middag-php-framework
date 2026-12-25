@@ -1179,7 +1179,7 @@ StandaloneApp::create(
 | `trustedHosts` | none | Host regexes; required when `debug` is false. |
 | `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`; the default is Monolog on the PHP error log. |
 | `modules` | `[]` | Closed list of `AbstractModule` classes (`ModuleLoader`). |
-| `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; `doctrine://` needs `databaseUrl`. |
+| `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; so does `sync://` as the failure transport of a queue; `doctrine://` needs `databaseUrl`. |
 | `databaseUrl` | none | DBAL URL of the one connection; the framework's `ConnectionAdapterInterface` wraps its native PDO. |
 | `mailerDsn` | `null://null` | Symfony Mailer DSN. |
 | `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |
@@ -2717,7 +2717,8 @@ Each port is a Symfony contract; the decisions and their tests are in
 - **HTTP client:** `Symfony\Contracts\HttpClient\HttpClientInterface`, from
   `HttpClientFactory::create()` (guarded, see Security defaults #11);
   `createPsr18()` gives a PSR-18 client. Retries are a `RetryableHttpClient`
-  that runs through the guard.
+  that runs through the guard, and a destination the guard refuses is not retried.
+  `max_duration` limits the whole call, with its redirects and retries.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
   default. A host transport extends `AbstractHostTransport`.
 - **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound

@@ -38,7 +38,9 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocatorInterface;
  * middleware that need a container service (`decode_failed_message_middleware`
  * needs the serializer locator). The compiled container never calls this
  * factory: it builds the same stack from the `messenger.middleware.*`
- * definitions.
+ * definitions, with one difference: a `doctrine://` message whose worker stopped
+ * goes to its handler again here, and counts as a failed attempt in the
+ * container, which has the retries and the failure transport for it.
  *
  * Without senders the `SendMessageMiddleware` is left out and every message is
  * handled inline. With senders it receives `$dispatcher`, so the send events

@@ -21,6 +21,7 @@ use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
+use Middag\Framework\Bus\Middleware\RejectLostDeliveryMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
@@ -45,6 +46,7 @@ use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Middleware\DispatchAfterCurrentBusMiddleware;
+use Symfony\Component\Messenger\Middleware\RejectRedeliveredMessageMiddleware;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
@@ -122,7 +124,11 @@ final class UserContextMiddlewarePassTest extends TestCase
             userContext: new SettableUserContextResolver(),
         ));
 
-        self::assertSame($fromContainer, $fromFactory);
+        // The factory has no failure transport, so it keeps Symfony's own class.
+        self::assertSame(
+            array_map(static fn (string $class): string => $class === RejectLostDeliveryMiddleware::class ? RejectRedeliveredMessageMiddleware::class : $class, $fromContainer),
+            $fromFactory,
+        );
     }
 
     #[Test]

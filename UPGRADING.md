@@ -9,6 +9,29 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.40
+
+**A lost delivery counts as a failed attempt.** With `doctrine://`, a message
+whose worker stopped, or took longer than `redeliver_timeout`, went to its handler
+again with no attempt counted, for ever. Now it is sent again with the retry
+delay, and goes to the failure transport when it has no retry left. A worker that
+lost its message this way no longer removes it.
+
+What to check: a handler that can take longer than `redeliver_timeout` (one hour
+by default). It runs once per attempt, and its message ends in the failure
+transport. Raise the option above the longest handler, as in
+`doctrine://default?redeliver_timeout=14400`, or run
+`messenger:consume --keepalive`. With `max_retries` 0, a worker that stops sends
+its message to the failure transport.
+
+**`sync://` is refused as a failure transport in production.** A standalone
+application with a queue, such as `doctrine://`, and `sync://` as the place for
+its failures no longer starts in `prod`. `sync://` keeps nothing: it ran the
+failed message again, and a second failure lost it.
+
+What to do: name a transport that keeps the message, such as
+`'failed' => 'doctrine://default?queue_name=failed'`.
+
 ### To 2.0.0-rc.39
 
 **More names are hidden in the log, and less harmless text.** The keys

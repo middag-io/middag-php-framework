@@ -20,6 +20,7 @@ use Symfony\Component\HttpClient\HttpClientTrait;
 use Symfony\Component\HttpClient\Response\AsyncContext;
 use Symfony\Component\HttpClient\Response\AsyncResponse;
 use Symfony\Contracts\HttpClient\ChunkInterface;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Symfony\Contracts\Service\ResetInterface;
@@ -189,7 +190,11 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $options['on_progress'] = static function (int $dlNow, int $dlSize, array $info) use ($onProgress, $guard, $self, $proxyOptions, &$lastPrimaryIp, &$pinnedProxy): void {
             if (!\in_array($info['primary_ip'] ?? '', ['', $lastPrimaryIp], true)) {
                 if (!self::isProxyAddress($info['primary_ip'], $self->connectedProxyAddresses(null === $pinnedProxy ? $proxyOptions : ['proxy' => $pinnedProxy['proxy']] + $proxyOptions, (string) parse_url($info['url'] ?? '', \PHP_URL_HOST), $pinnedProxy))) {
-                    $guard->assertConnected($info['primary_ip'], $info['url']);
+                    try {
+                        $guard->assertConnected($info['primary_ip'], $info['url']);
+                    } catch (TransportExceptionInterface $refusal) {
+                        throw new RefusedDestinationException($refusal);
+                    }
                 }
 
                 $lastPrimaryIp = $info['primary_ip'];
@@ -234,17 +239,22 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
                 return;
             }
 
-            // A hop never leaves HTTPS for HTTP, not even on the same host (FW-023, Deliberate exceptions).
-            $from = (string) $context->getInfo('url');
+            try {
+                // A hop never leaves HTTPS for HTTP, not even on the same host (FW-023, Deliberate exceptions).
+                $from = (string) $context->getInfo('url');
 
-            if ('https' === strtolower((string) parse_url($from, \PHP_URL_SCHEME)) && 'http' === strtolower((string) parse_url($url, \PHP_URL_SCHEME))) {
-                throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin($from), self::origin($url)));
+                if ('https' === strtolower((string) parse_url($from, \PHP_URL_SCHEME)) && 'http' === strtolower((string) parse_url($url, \PHP_URL_SCHEME))) {
+                    throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin($from), self::origin($url)));
+                }
+
+                [$url, $hopHost] = self::normalizeUrlHost($url);
+
+                // Every hop passes the guard and pins the address it checked.
+                $self->pinDestination($hopHost, $url, $options, $pinnedProxy);
+            } catch (TransportExceptionInterface $refusal) {
+                // Final, as a refusal of the first request is.
+                throw new RefusedDestinationException($refusal);
             }
-
-            [$url, $hopHost] = self::normalizeUrlHost($url);
-
-            // Every hop passes the guard and pins the address it checked.
-            $self->pinDestination($hopHost, $url, $options, $pinnedProxy);
 
             // Do like curl and browsers: turn POST to GET on 301, 302 and 303.
             if (303 === $statusCode || 'POST' === $method && \in_array($statusCode, [301, 302], true)) {
@@ -272,10 +282,17 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             $lastPrimaryIp = '';
 
             // The decorated client must not add its default credentials either.
-            $context->replaceRequest($method, $url, $sameOrigin ? $options : [
+            $hop = $context->replaceRequest($method, $url, $sameOrigin ? $options : [
                 'headers' => $options['headers'] + ['Authorization' => [], 'Cookie' => []],
                 'extra' => ['skip_default_credentials' => true] + ($options['extra'] ?? []),
             ] + $noAuthOptions + $options);
+
+            // The hop got what was left of the time limit. A decorator that
+            // retries reads the limit together with the time of the last hop, so
+            // the limit this response reports has to be the one of that hop.
+            if (null !== $timeLeft = $hop->getInfo('max_duration')) {
+                $context->setInfo('max_duration', $timeLeft);
+            }
 
             if ($redirectCount >= $maxRedirects) {
                 $context->passthru();

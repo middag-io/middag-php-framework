@@ -241,7 +241,7 @@ It needs `doctrine/dbal` and `symfony/doctrine-messenger`. The queue table and t
 bin/console messenger:consume async
 ```
 
-A durable transport needs a `failureTransport`, and `in-memory://` is refused in `prod` because it loses every message at the end of the process. Retry and the failure transport are Symfony's.
+A durable transport needs a `failureTransport`, and `in-memory://` is refused in `prod` because it loses every message at the end of the process. So is `sync://` as the failure transport of a queue: it keeps no message. Retry and the failure transport are Symfony's.
 
 ## 9. Production
 
@@ -261,6 +261,7 @@ StandaloneApp::create(
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
 - `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
 - The injected logger is wrapped in the redacting logger: a `password`, a `token` or another secret in a record's context or message never reaches it.
+- A field that throws while it is written (`JsonSerializable`, `__toString()`) is `[unreadable]` in the line. The rest of the line is written, and the code that logged goes on.
 - The compiled container is dumped under `var/cache/prod/container/`. Clear `var/cache/prod` on every deploy; any change of an option already selects a new dump.
 - `rateLimit: new RateLimitPolicy(limit: 600)` changes the limit, `rateLimit: null` turns it off.
 

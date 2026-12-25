@@ -106,11 +106,11 @@ final class DoctrineTransportFactoryTest extends TestCase
     }
 
     #[Test]
-    public function itBuildsTheBridgesOwnTransportWithoutWrappingIt(): void
+    public function itBuildsTheBridgesTransport(): void
     {
         $transport = $this->transport();
 
-        self::assertSame(DoctrineTransport::class, $transport::class, "a transport is the bridge's, not the framework's");
+        self::assertInstanceOf(DoctrineTransport::class, $transport, "a transport is the bridge's, not a contract of the framework");
         self::assertInstanceOf(SetupableTransportInterface::class, $transport);
     }
 

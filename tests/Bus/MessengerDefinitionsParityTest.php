@@ -18,6 +18,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\ProfilingMiddlewarePass;
 use Middag\Framework\Bus\MessageBusFactory;
+use Middag\Framework\Bus\Middleware\RejectLostDeliveryMiddleware;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Observability\ProfileCollector;
 use Middag\Framework\Tests\Bus\Fixture\Handlers\InvokeHandler;
@@ -35,6 +36,7 @@ use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Middleware\DecodeFailedMessageMiddleware;
 use Symfony\Component\Messenger\Middleware\FailedMessageProcessingMiddleware;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
+use Symfony\Component\Messenger\Middleware\RejectRedeliveredMessageMiddleware;
 use Symfony\Component\Messenger\Middleware\SendMessageMiddleware;
 use Symfony\Component\Messenger\Middleware\StackInterface;
 use Symfony\Component\Messenger\Transport\Sender\SendersLocator;
@@ -266,7 +268,8 @@ final class MessengerDefinitionsParityTest extends TestCase
             [
                 'AddDefaultStampsMiddleware',
                 'AddBusNameStampMiddleware',
-                'RejectRedeliveredMessageMiddleware',
+                // Symfony's, for doctrine:// too (FW-008, Deliberate exceptions).
+                'RejectLostDeliveryMiddleware',
                 'DispatchAfterCurrentBusMiddleware',
                 ...(MessengerDefinitions::hasDecodeFailedMiddleware() ? ['DecodeFailedMessageMiddleware'] : []),
                 'FailedMessageProcessingMiddleware',
@@ -292,7 +295,11 @@ final class MessengerDefinitionsParityTest extends TestCase
             new SendersLocator([], $container),
         ));
 
-        self::assertSame($fromContainer, $fromFactory);
+        // The factory has no failure transport, so it keeps Symfony's own class.
+        self::assertSame(
+            array_map(static fn (string $class): string => $class === RejectLostDeliveryMiddleware::class ? RejectRedeliveredMessageMiddleware::class : $class, $fromContainer),
+            $fromFactory,
+        );
     }
 
     #[Test]

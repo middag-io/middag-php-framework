@@ -114,7 +114,7 @@ final class StandaloneApp
      * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
      * @param list<class-string<AbstractModule>>                                          $modules          the closed module list
      * @param array<string, string|TransportOptions>                                      $transports       transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
-     * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport
+     * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport, and not `sync://` for one in prod
      * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
      * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
      * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
@@ -578,6 +578,29 @@ final class StandaloneApp
 
         if ($durable && null === $failureTransport) {
             throw new InvalidArgumentException('The "failureTransport" option is required when a durable transport is configured.');
+        }
+
+        if (Environment::ENV_PROD === $environment) {
+            self::refuseSyncFailureTransports($transports, $failureTransport);
+        }
+    }
+
+    /**
+     * `sync://` keeps nothing: it runs the message again on the spot, and a
+     * second failure loses it. A queue in prod needs a place that keeps it.
+     *
+     * @param array<string, string|TransportOptions> $transports
+     */
+    private static function refuseSyncFailureTransports(array $transports, ?string $failureTransport): void
+    {
+        $dsns = array_map(static fn (string|TransportOptions $transport): string => $transport instanceof TransportOptions ? $transport->dsn : $transport, $transports);
+
+        foreach ($transports as $name => $transport) {
+            $failure = ($transport instanceof TransportOptions ? $transport->failureTransport : null) ?? $failureTransport;
+
+            if (null !== $failure && !str_starts_with($dsns[$name], 'sync://') && str_starts_with($dsns[$failure], 'sync://')) {
+                throw new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" uses sync://, which keeps no message: in prod a failed one is lost.', $failure, $name));
+            }
         }
     }
 

@@ -12,7 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Logging\Formatter;
 
+use Middag\Framework\Logging\UnreadableValue;
 use Monolog\Formatter\LineFormatter;
+use Monolog\LogRecord;
+use Throwable;
 
 /**
  * Stable line format kept compatible with external log parsers
@@ -20,6 +23,9 @@ use Monolog\Formatter\LineFormatter;
  * without changes.
  *
  * Shape: `[datetime] [origin] [actor] LEVEL: message {context-json}`
+ *
+ * A value that throws while it is written becomes a neutral marker, and the
+ * rest of the line is written.
  *
  * @api
  */
@@ -35,5 +41,17 @@ final class MiddagLineFormatter extends LineFormatter
             allowInlineLineBreaks: false,
             ignoreEmptyContextAndExtra: true,
         );
+    }
+
+    public function format(LogRecord $record): string
+    {
+        try {
+            return parent::format($record);
+        } catch (Throwable) {
+            return parent::format($record->with(
+                context: UnreadableValue::replaceIn($record->context),
+                extra: UnreadableValue::replaceIn($record->extra),
+            ));
+        }
     }
 }

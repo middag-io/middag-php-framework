@@ -21,6 +21,7 @@ use Rector\DeadCode\Rector\Property\RemoveUnusedPrivatePropertyRector;
 use Rector\DeadCode\Rector\Property\RemoveUselessVarTagRector;
 use Rector\PHPUnit\PHPUnit100\Rector\Class_\ParentTestClassConstructorRector;
 use Rector\Php55\Rector\FuncCall\GetCalledClassToStaticClassRector;
+use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
 use Rector\Php73\Rector\FuncCall\RegexDashEscapeRector;
 use Rector\Php81\Rector\Array_\ArrayToFirstClassCallableRector;
 use Rector\Set\ValueObject\SetList;
@@ -82,6 +83,9 @@ return RectorConfig::configure()
         // The wrong hosts of the conformance kits are test cases that PHPUnit
         // builds with a method name, so they must not get a constructor.
         ParentTestClassConstructorRector::class => [__DIR__ . '/tests/Conformance/Violation'],
+        // The argument exists from symfony/doctrine-messenger 8.1; Rector reads
+        // the installed 7.4, where the method takes none.
+        RemoveExtraParametersRector::class => [__DIR__ . '/src/Bus/Transport/ClaimingConnection.php'],
         // The containers the example applications dump at test time.
         __DIR__ . '/tests/Fixtures/*/var/*',
     ]);

@@ -1,0 +1,187 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Bus\Transport;
+
+use Closure;
+use DateTimeImmutable;
+use Doctrine\DBAL\Connection as DbalConnection;
+use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Types\Types;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
+use Symfony\Component\Messenger\Exception\TransportException;
+
+/**
+ * The bridge's connection, where a message is finished only by the worker that
+ * holds it (FW-008, Deliberate exceptions).
+ *
+ * The bridge removes a row by its id. A worker that took longer than the
+ * `redeliver_timeout` then removes the row that another worker is handling, and
+ * the message is lost when that one stops. Here the removal and the keepalive
+ * also ask for the time the row was delivered at, which the second delivery
+ * changed. A row read by its id, as `messenger:failed:remove` does, has no
+ * delivery and is removed as the bridge does.
+ *
+ * Reading the queue stays with the connection it is given, because the bridge's
+ * PostgreSQL one is final. The rest is inherited over the same configuration.
+ *
+ * @internal
+ */
+final class ClaimingConnection extends Connection
+{
+    /** @var array<string, DeliveryClaim> by the id of the row */
+    private array $claims = [];
+
+    public function __construct(private readonly Connection $source, DbalConnection $driverConnection)
+    {
+        parent::__construct($source->getConfiguration(), $driverConnection);
+    }
+
+    public function reset(): void
+    {
+        parent::reset();
+        $this->source->reset();
+    }
+
+    /**
+     * Called by symfony/doctrine-messenger from 8.2.
+     */
+    public function closeIfDisconnected(): bool
+    {
+        return method_exists($this->source, 'closeIfDisconnected') && $this->source->closeIfDisconnected();
+    }
+
+    /**
+     * One row on 7.4, a list of at most `$fetchSize` rows from 8.1. Each is as it
+     * was before this delivery, so `delivered_at` tells whether it is the first.
+     *
+     * @return null|array<array-key, mixed>
+     */
+    public function get(int $fetchSize = 1): ?array
+    {
+        $taken = $this->source->get(...\func_get_args());
+
+        if ($taken === null) {
+            return null;
+        }
+
+        foreach (isset($taken['id']) ? [$taken] : $taken as $row) {
+            $this->claim((string) $row['id'], $row['delivered_at'] !== null);
+        }
+
+        return $taken;
+    }
+
+    public function ack(string $id): bool
+    {
+        return $this->finish($id) ?? parent::ack($id);
+    }
+
+    public function reject(string $id): bool
+    {
+        return $this->finish($id) ?? parent::reject($id);
+    }
+
+    public function keepalive(string $id, ?int $seconds = null): void
+    {
+        $claim = $this->claims[$id] ?? null;
+
+        if (!$claim instanceof DeliveryClaim) {
+            parent::keepalive($id, $seconds);
+
+            return;
+        }
+
+        if ($seconds !== null && $this->configuration['redeliver_timeout'] < $seconds) {
+            throw new TransportException(sprintf('Doctrine redeliver_timeout (%ds) cannot be smaller than the keepalive interval (%ds).', $this->configuration['redeliver_timeout'], $seconds));
+        }
+
+        $this->guarded(function () use ($claim): void {
+            $now = $this->driverConnection->convertToDatabaseValue(new DateTimeImmutable('UTC'), Types::DATETIME_IMMUTABLE);
+
+            // No transaction, as in the bridge: this runs from a signal.
+            if ($this->driverConnection->update($claim->table, ['delivered_at' => $now], $claim->criteria()) > 0) {
+                $claim->renew((string) $now);
+            }
+        });
+    }
+
+    public function claimOf(string $id): ?DeliveryClaim
+    {
+        return $this->claims[$id] ?? null;
+    }
+
+    /**
+     * Whether the row still belongs to the delivery. The claim may be of another
+     * queue of the same database: a failure transport asks about the queue the
+     * message came from.
+     */
+    public function holds(DeliveryClaim $claim): bool
+    {
+        return $this->guarded(function () use ($claim): bool {
+            do {
+                $criteria = $claim->criteria();
+                $held = $this->driverConnection->fetchOne(sprintf('SELECT 1 FROM %s WHERE id = :id AND delivered_at = :delivered_at', $claim->table), $criteria) !== false;
+                // A keepalive runs from a signal, so it can renew the claim meanwhile.
+            } while (!$held && $criteria !== $claim->criteria());
+
+            return $held;
+        });
+    }
+
+    private function claim(string $id, bool $redelivered): void
+    {
+        $table = (string) $this->configuration['table_name'];
+        $deliveredAt = $this->driverConnection->fetchOne(sprintf('SELECT delivered_at FROM %s WHERE id = ?', $table), [$id]);
+        unset($this->claims[$id]);
+
+        if (is_string($deliveredAt)) {
+            $this->claims[$id] = new DeliveryClaim($table, $id, $deliveredAt, $redelivered);
+        }
+    }
+
+    /**
+     * @return null|bool whether the row was removed, or null when this connection did not deliver it
+     */
+    private function finish(string $id): ?bool
+    {
+        $claim = $this->claims[$id] ?? null;
+
+        if (!$claim instanceof DeliveryClaim) {
+            return null;
+        }
+
+        $removed = $this->guarded(fn (): bool => $this->driverConnection->delete($claim->table, $claim->criteria()) > 0);
+        unset($this->claims[$id]);
+
+        return $removed;
+    }
+
+    /**
+     * The bridge's own wrapping: its receiver reads the previous exception to
+     * decide whether to try again.
+     *
+     * @template T
+     *
+     * @param Closure(): T $query
+     *
+     * @return T
+     */
+    private function guarded(Closure $query): mixed
+    {
+        try {
+            return $query();
+        } catch (DbalException $dbalException) {
+            throw new TransportException($dbalException->getMessage(), 0, $dbalException);
+        }
+    }
+}
