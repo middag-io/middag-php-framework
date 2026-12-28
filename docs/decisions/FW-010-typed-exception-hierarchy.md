@@ -53,14 +53,16 @@ abstract class MiddagException extends RuntimeException implements HttpException
 - `getHeaders()` is for headers that belong to the failure (`Allow`, `WWW-Authenticate`, `Retry-After`).
 - Every throwable declared in `src/` descends from this root.
 - A foreign exception is wrapped into the matching framework exception where it is caught, with the original as `previous`.
+- A write that repeats a primary or a unique key raises `MiddagDuplicateRecordException`, on every connection, and its message carries no text of the database, which names the value. The connection kit has the clause.
 - `#[WithHttpStatus]` is not used on a `MiddagException` subclass: `ErrorListener` skips it for an `HttpExceptionInterface`, so it would be silently ignored. A test refuses it.
 
 Classes, in the framework:
 
 | Class | Status | `error` code | Log level |
 |---|---|---|---|
-| `MiddagException` (root), `MiddagInfrastructureException`, `MiddagPersistenceException`, `MiddagLifecycleViolationException` | 500 | `server_error` | `error` |
+| `MiddagException` (root), `MiddagInfrastructureException`, `MiddagPersistenceException`, `MiddagDuplicateRecordException` (extends `MiddagPersistenceException`), `MiddagLifecycleViolationException` | 500 | `server_error` | `error` |
 | `MiddagDomainException` | 400 | `http_error` | `info` |
+| `MiddagConflictException` (extends `MiddagDomainException`): the moment does not allow the action | 409 | `conflict`, or the one that a subclass declares to say why | `info` |
 | `MiddagNotFoundException` | 404 | `not_found` | `info` |
 | `MiddagValidationException` | 422 | `validation_failed` | `info` |
 | `MiddagAuthenticationException` | 401 | `unauthorized` | `notice` |
@@ -151,7 +153,9 @@ A `MiddagValidationException` goes to the validation response of the form decisi
 | 401 | `unauthorized` |
 | 403 | `forbidden` |
 | 403 declared by `MiddagCsrfTokenMismatchException::getErrorCode()` | `csrf_token_mismatch` |
+| 409 | `conflict` |
 | 422 | `validation_failed` |
+| 429 | `rate_limited` |
 | any other 4xx | `http_error` |
 
 - `resolve()` honours a declared code only on a 4xx and only when it matches `^[a-z][a-z0-9_]*$`; otherwise it falls back to the status row.
@@ -226,7 +230,7 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | Single root; each subclass fixes its status | `tests/Exception/ExceptionHierarchyTest` | coded |
 | Every exception class declared in `src/` extends the root | `tests/Architecture/ExceptionRootTest` | coded |
 | The root implements `HttpExceptionInterface`; `getHeaders()` default; `getErrorCode()` default | `tests/Exception/MiddagExceptionHttpContractTest` | coded |
-| Code table: 5xx always `server_error`, 404, 405, 401, 403, 422, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | coded |
+| Code table: 5xx always `server_error`, 404, 405, 401, 403, 409, 422, 429, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | coded |
 | Problem `type` is `urn:middag:error:<code>` and differs only for a declaring class | `tests/Exception/ErrorCodeTest` (`problemType`) | coded |
 | Every concrete subclass declares a log level; 5xx never below `error`; no `#[WithHttpStatus]` on a subclass | `tests/Architecture/ExceptionLogLevelTest` | coded |
 | Status precedence: mapping, own status, `#[WithHttpStatus]` on a foreign class, 500; `MiddagException` with status 409 is 409, `#[WithHttpStatus(418)]` is 418, a `RequestExceptionInterface` is 400, a 5xx is logged once; a mapping entry of the host decides before a framework default; a foreign exception with neither mapping nor attribute is a 500 with no headers | `tests/Http/EventListener/ErrorStatusPrecedenceTest` | coded |

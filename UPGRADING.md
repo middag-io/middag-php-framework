@@ -11,6 +11,23 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**An action that the moment does not allow has its own error.**
+`MiddagConflictException` is a 409. `MiddagDomainException` stays with 400. In
+the body of an error, 409 is now `conflict` and 429 is `rate_limited`; both were
+`http_error`.
+
+What to check: a client that looks for `http_error` in an answer of 409 or 429.
+A code that an exception declares still comes first.
+
+**A repeated key has its own error.** A write that repeats a primary or a unique
+key raises `MiddagDuplicateRecordException`. It extends
+`MiddagPersistenceException`, so a `catch` of today still works. Its message no
+longer has the text of the database, which is in the `previous`.
+
+What to do: an adapter that implements `ConnectionInterface` raises it too; the
+connection kit asks for it. Code that read "Duplicate entry" or "UNIQUE
+constraint" in the message catches the class.
+
 **The bus carries who acts, and not only for whom.** While a person acts as
 another one, a message now takes the two names and the limit of the entry.
 `UserContextResolverInterface` has a second method, `getImpersonation(): ?Impersonation`,

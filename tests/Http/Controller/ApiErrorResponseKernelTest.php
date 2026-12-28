@@ -117,7 +117,7 @@ final class ApiErrorResponseKernelTest extends TestCase
 
         yield '422 from errorResponse()' => ['GET', '/helper-unprocessable', 422, 'validation_failed'];
 
-        yield 'other 4xx from a Symfony HTTP exception' => ['GET', '/conflict', 409, 'http_error'];
+        yield '409 from a Symfony HTTP exception' => ['GET', '/conflict', 409, 'conflict'];
 
         yield 'other 4xx from errorResponse()' => ['GET', '/client-error', 400, 'http_error'];
     }

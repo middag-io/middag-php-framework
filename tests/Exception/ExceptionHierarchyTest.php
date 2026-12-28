@@ -14,7 +14,9 @@ namespace Middag\Framework\Tests\Exception;
 
 use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Exception\MiddagAuthorizationException;
+use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagDomainException;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
@@ -38,7 +40,9 @@ use RuntimeException;
  */
 #[CoversClass(MiddagAuthenticationException::class)]
 #[CoversClass(MiddagAuthorizationException::class)]
+#[CoversClass(MiddagConflictException::class)]
 #[CoversClass(MiddagDomainException::class)]
+#[CoversClass(MiddagDuplicateRecordException::class)]
 #[CoversClass(MiddagException::class)]
 #[CoversClass(MiddagInfrastructureException::class)]
 #[CoversClass(MiddagLifecycleViolationException::class)]
@@ -77,6 +81,10 @@ final class ExceptionHierarchyTest extends TestCase
     public static function provideStatusMap(): iterable
     {
         yield 'domain -> 400' => [MiddagDomainException::class, 400];
+
+        yield 'conflict -> 409' => [MiddagConflictException::class, 409];
+
+        yield 'duplicate record -> 500' => [MiddagDuplicateRecordException::class, 500];
 
         yield 'authentication -> 401' => [MiddagAuthenticationException::class, 401];
 

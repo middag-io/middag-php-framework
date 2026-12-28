@@ -17,6 +17,7 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\Internal\TransactionGuard;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PDOException;
@@ -287,10 +288,32 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
     private function failure(string $what, PDOException $pdoException): MiddagPersistenceException
     {
-        $failure = new MiddagPersistenceException($what . ': ' . $pdoException->getMessage(), 0, $pdoException);
+        $failure = $this->repeatsAKey($pdoException)
+            ? new MiddagDuplicateRecordException($what . ': a record with this key is already there.', 0, $pdoException)
+            : new MiddagPersistenceException($what . ': ' . $pdoException->getMessage(), 0, $pdoException);
         $this->guard->fail($failure);
 
         return $failure;
+    }
+
+    /**
+     * Whether the statement repeated a primary or a unique key. PostgreSQL has
+     * a SQLSTATE for it. MySQL and SQLite put every broken constraint under
+     * 23000: the first has a number for it, and the second only its message.
+     */
+    private function repeatsAKey(PDOException $pdoException): bool
+    {
+        $state = (string) ($pdoException->errorInfo[0] ?? $pdoException->getCode());
+
+        if ('23505' === $state) {
+            return true;
+        }
+
+        return '23000' === $state && match ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) {
+            'mysql' => in_array((int) ($pdoException->errorInfo[1] ?? 0), [1062, 1586], true),
+            'sqlite' => 1 === preg_match('/UNIQUE constraint failed|PRIMARY KEY must be unique|(?:is|are) not unique/', $pdoException->getMessage()),
+            default => false,
+        };
     }
 
     private function dialectForDriver(PDO $pdo): SqlDialectInterface

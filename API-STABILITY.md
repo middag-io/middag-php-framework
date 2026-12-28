@@ -210,6 +210,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Exception\MiddagException`
 - `Middag\Framework\Exception\MiddagInfrastructureException`
 - `Middag\Framework\Exception\MiddagLifecycleViolationException`
+- `Middag\Framework\Exception\MiddagConflictException`
+- `Middag\Framework\Exception\MiddagDuplicateRecordException`
 - `Middag\Framework\Exception\MiddagNotFoundException`
 - `Middag\Framework\Exception\MiddagPersistenceException`
 - `Middag\Framework\Exception\MiddagValidationException`
@@ -2278,7 +2280,9 @@ which writes the body. Status, log and body are three separate steps:
   | 403 | `forbidden` |
   | 404 | `not_found` |
   | 405 | `method_not_allowed` |
+  | 409 | `conflict` |
   | 422 | `validation_failed` |
+  | 429 | `rate_limited` |
   | any other 4xx | `http_error` |
   | 403 from the CSRF check (`MiddagCsrfTokenMismatchException`) | `csrf_token_mismatch` |
 
