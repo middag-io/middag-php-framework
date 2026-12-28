@@ -18,12 +18,14 @@ use DateTimeZone;
 use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Schedule\DeclarationStamp;
 use Middag\Framework\Bus\Schedule\PlaceHourTrigger;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Stringable;
 use Symfony\Component\DependencyInjection\ChildDefinition;
@@ -423,7 +425,12 @@ final class RecurringCommandPass implements CompilerPassInterface
         // only with a bus to dispatch through, and never over a host's own id.
         if ($container->has(MessageBusInterface::class) && !$container->has(self::RUN_COMMAND_ID)) {
             $container->register(self::RUN_COMMAND_ID, RunRecurringCommand::class)
-                ->setArguments([new Reference(RecurringCommandCatalog::class), new Reference(MessageBusInterface::class)])
+                ->setArguments([
+                    new Reference(RecurringCommandCatalog::class),
+                    new Reference(MessageBusInterface::class),
+                    new Reference(RecurringTurnInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                    new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                ])
                 ->addTag('console.command', ['command' => RunRecurringCommand::NAME]);
         }
     }

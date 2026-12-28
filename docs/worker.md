@@ -49,6 +49,14 @@ schedule: new ScheduleOptions(new LockFactory(new PdoStore($dsn)), new PdoAdapte
 - A time that comes while the run before did not end is skipped, with a warning in the log. A run has the turn for 1 hour at most; work that needs more asks for it with `DeliveryTimeInterface::extend()`.
 - A command that is sent to a queue leaves the turn when it is sent.
 
+To run one now, by hand and in the same turn:
+
+```sh
+bin/console middag:recurring:run PruneCommand --by=ana
+```
+
+Over a run that did not end it does nothing and answers 3. The log says who asked: `--by`, or the system account. When a class is declared more than once, the command lists each declaration with its id, and `PruneCommand#1f2e3d4c` names one.
+
 ## Delivery is at least once
 
 A message is delivered at least once, so a handler can run more than once for the same message. It runs again from the start when:

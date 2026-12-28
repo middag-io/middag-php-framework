@@ -129,12 +129,14 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Conformance\DurableFailureTransportConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase`
+- `Middag\Framework\Bus\Conformance\RecurringTurnConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase`
 - `Middag\Framework\Bus\Context\UserContextStamp`
 - `Middag\Framework\Bus\Context\Impersonation`
 - `Middag\Framework\Bus\Context\FirstDispatchStamp`
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\DeliveryTimeInterface`
+- `Middag\Framework\Bus\Contract\RecurringTurnInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\DependencyInjection\BusOptions`
 - `Middag\Framework\Bus\DeliveryPolicies`
@@ -634,6 +636,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | Contract | Class | Promise | Standalone default |
 |---|---|---|---|
 | `Middag\Framework\Bus\Contract\UserContextResolverInterface` | A | `@api`, full promise | `Bus\NullUserContextResolver`, `Http\Auth\SessionUserContextResolver` |
+| `Middag\Framework\Bus\Contract\RecurringTurnInterface` | A | `@api`, full promise | `Bus\Schedule\ScheduleTurns`, with the `schedule` option of `StandaloneApp` |
 | `Middag\Framework\Database\Contract\ConnectionAdapterInterface` | A | `@api`, full promise | `Database\PdoConnectionAdapter` |
 | `Middag\Framework\Database\Contract\SqlDialectInterface` | A | `@api`, full promise | chosen by the PDO driver of `PdoConnectionAdapter` |
 | `Middag\Framework\Database\Contract\VersionTrackerInterface` | A | `@api`, full promise | `Database\Schema\MysqlVersionTracker` |

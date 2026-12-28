@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Schedule;
 
+use Closure;
 use DateTimeImmutable;
+use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
@@ -28,7 +30,7 @@ use Symfony\Contracts\Cache\ItemInterface;
  *
  * @internal
  */
-final class ScheduleTurns
+final class ScheduleTurns implements RecurringTurnInterface
 {
     /** The longest turn. A run that needs more asks for it with `DeliveryTimeInterface`. */
     public const float SECONDS = 3600.0;
@@ -47,6 +49,21 @@ final class ScheduleTurns
         private readonly ClockInterface $clock,
         private readonly string $application,
     ) {}
+
+    public function run(RecurringCommandDeclaration $declaration, Closure $work): bool
+    {
+        if (!$this->take($declaration->id())) {
+            return false;
+        }
+
+        try {
+            $work();
+        } finally {
+            $this->release($declaration->id());
+        }
+
+        return true;
+    }
 
     /**
      * Whether this process has the turn now; false while another run has it.

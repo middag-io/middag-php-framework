@@ -15,6 +15,7 @@ namespace Middag\Framework\Runtime\Internal;
 use Doctrine\DBAL\Connection as DbalConnection;
 use LogicException;
 use Middag\Framework\Bus\Attribute\Delivery;
+use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
@@ -505,6 +506,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->register(ScheduleTurns::class, ScheduleTurns::class)
                 ->setFactory([StandaloneSchedule::class, 'turns'])
                 ->setArguments([new Reference(ScheduleOptions::class), new Reference(ClockInterface::class), '%' . ComponentIdentity::PARAMETER . '%']);
+            $builder->setAlias(RecurringTurnInterface::class, ScheduleTurns::class);
         }
 
         $builder->getDefinition('scheduler.messenger_transport_factory')

@@ -11,6 +11,18 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**A recurring command that a person runs by hand takes the turn of its
+schedule.** `middag:recurring:run` over a run that did not end does nothing and
+answers 3. The log has one line that says who asked: the new `--by` option, or
+the system account.
+
+What to do: a script that reads the exit code learns the 3. When a class has more
+than one `#[RecurringCommand]`, the name of the class is no longer enough: the
+command lists the declarations, and `PruneCommand#1f2e3d4c` names one. Before,
+the last one ran in silence. An adapter binds
+`Bus\Contract\RecurringTurnInterface` over the lock that its scheduler uses, and
+proves it with `RecurringTurnConformanceTestCase`.
+
 **Without a host, a schedule needs the `schedule` option to start.** It has one
 run at a time, also with two workers, and one run after the time in which no
 worker was running. This is for `StandaloneApp` with a `#[RecurringCommand]` or a
