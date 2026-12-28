@@ -37,7 +37,8 @@ final class TestCertificate
 
         $config = (string) tempnam(sys_get_temp_dir(), 'mfw-cnf-');
         file_put_contents($config, "[req]\ndistinguished_name = name\n[name]\n[self]\nbasicConstraints = critical, CA:TRUE\nsubjectAltName = " . self::NAMES . "\n");
-        $options = ['config' => $config, 'x509_extensions' => 'self', 'digest_alg' => 'sha256', 'private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'];
+        // Up to PHP 8.3, a configuration with no size of key is refused, for a curve too.
+        $options = ['config' => $config, 'private_key_bits' => 2048, 'x509_extensions' => 'self', 'digest_alg' => 'sha256', 'private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'];
         $key = openssl_pkey_new($options);
         Assert::assertNotFalse($key);
         $request = openssl_csr_new(['commonName' => 'localhost'], $key, $options);
