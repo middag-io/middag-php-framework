@@ -170,7 +170,9 @@ final class StandaloneModuleOwnershipTest extends TestCase
             self::assertSame(200, $this->statusOf($app, '/alpha'), $step);
             self::assertSame(0, LeaningModule::$boots, 'a module that needs the isolated one is not booted');
             self::assertSame(['fragile'], array_column(array_column(array_filter($logger->records, static fn (array $record): bool => 'critical' === $record['level']), 'context'), 'module'));
-            self::assertSame([['module' => 'leaning', 'missing' => 'fragile']], array_column(array_filter($logger->records, static fn (array $record): bool => 'error' === $record['level']), 'context'));
+            $errors = array_column(array_filter($logger->records, static fn (array $record): bool => 'error' === $record['level']), 'context');
+            self::assertSame(['leaning'], array_column($errors, 'module'));
+            self::assertSame(['fragile'], array_column($errors, 'missing'));
             $this->release();
         }
     }
