@@ -759,15 +759,12 @@ final class QueryBuilder implements QueryBuilderInterface
      * change every row: {@see self::updateAll()} is the call that says so. A
      * condition that a global scope adds does not count.
      *
-     * A {@see self::limit()} applies only when the connection supports
-     * {@see Capability::UpdateLimit} (MySQL and MariaDB), which also takes the
-     * builder's {@see self::orderBy()} before the LIMIT, so
-     * `->where('state', 'open')->orderBy('id')->limit(1)->update()` changes the
-     * first open row by id.
-     * Without an orderBy() the row the limit picks is not specified. Elsewhere
-     * the engine has no LIMIT on UPDATE: every matching row is updated, and a
-     * limit together with an orderBy() throws, because the order could not
-     * choose the row.
+     * A {@see self::limit()}, with the {@see self::orderBy()} before it, holds
+     * where the connection supports {@see Capability::UpdateLimit} (MySQL and
+     * MariaDB), so `->where('state', 'open')->orderBy('id')->limit(1)->update()`
+     * changes the first open row by id; without an orderBy() the row the limit
+     * picks is not specified. Elsewhere it throws, because the statement would
+     * change every matching row.
      *
      * An {@see self::offset()} or a join throws: an UPDATE writes neither, so
      * the statement would change other rows than the ones the builder names.
@@ -821,10 +818,12 @@ final class QueryBuilder implements QueryBuilderInterface
             array_push($bindings, ...$whereBindings);
         }
 
-        if ($this->limit !== null && $connection->supports(Capability::UpdateLimit)) {
+        if ($this->limit !== null) {
+            if (!$connection->supports(Capability::UpdateLimit)) {
+                throw new LogicException('update() with limit() needs a connection that supports UPDATE ... LIMIT (Capability::UpdateLimit); this one would change every matching row. Select the ids first, then update them with whereIn().');
+            }
+
             $sql .= $this->compileOrders($dialect) . $dialect->limitOffset($this->limit, null);
-        } elseif ($this->limit !== null && $this->orders !== []) {
-            throw new LogicException('update() with limit() and orderBy() needs a connection that supports UPDATE ... ORDER BY ... LIMIT (Capability::UpdateLimit); this one would update every matching row.');
         }
 
         return $connection->execute($sql, $bindings);
@@ -925,7 +924,9 @@ final class QueryBuilder implements QueryBuilderInterface
         }
 
         if ($values !== []) {
-            $query->limit(1)->updateAll($values);
+            // One row, as Illuminate, where the engine can say so.
+            $one = $this->requireConnection()->supports(Capability::UpdateLimit) ? $query->limit(1) : $query;
+            $one->updateAll($values);
         }
 
         return true;

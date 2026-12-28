@@ -96,14 +96,14 @@ final class WholeTableWriteTest extends TestCase
      * @param Closure(PdoConnectionAdapter): int $write
      */
     #[Test]
-    #[DataProvider('deletesWithALimit')]
-    public function aDeleteWithALimitIsRefusedWhereTheEngineHasNone(Closure $write): void
+    #[DataProvider('writesWithALimit')]
+    public function aWriteWithALimitIsRefusedWhereTheEngineHasNone(Closure $write): void
     {
         $before = QueryBuilder::on($this->connection, 'gadgets')->count();
 
         try {
             $write($this->connection);
-            self::fail('Every matching row would have been removed.');
+            self::fail('Every matching row would have been written.');
         } catch (LogicException $refused) {
             self::assertStringContainsString('limit()', $refused->getMessage());
         }
@@ -114,8 +114,12 @@ final class WholeTableWriteTest extends TestCase
     /**
      * @return iterable<string, array{Closure(PdoConnectionAdapter): int}>
      */
-    public static function deletesWithALimit(): iterable
+    public static function writesWithALimit(): iterable
     {
+        yield 'an update' => [static fn (PdoConnectionAdapter $c): int => QueryBuilder::on($c, 'gadgets')->where('id', '>', 0)->limit(1)->update(['active' => 0])];
+
+        yield 'an update of every row' => [static fn (PdoConnectionAdapter $c): int => QueryBuilder::on($c, 'gadgets')->limit(1)->updateAll(['active' => 0])];
+
         yield 'builder' => [static fn (PdoConnectionAdapter $c): int => QueryBuilder::on($c, 'gadgets')->where('id', '>', 0)->limit(1)->delete()];
 
         yield 'every row' => [static fn (PdoConnectionAdapter $c): int => QueryBuilder::on($c, 'gadgets')->orderBy('id')->limit(1)->deleteAll()];

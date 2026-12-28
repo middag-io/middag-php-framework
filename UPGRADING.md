@@ -1346,11 +1346,12 @@ fails and the log has an error. Before, the next messages of the worker wrote
 inside it and looked saved. What to do: end every transaction that a handler
 begins, or use `transaction()`.
 
-**`delete()` of a query with `limit()` does not remove more than the limit.** The
-limit was left out, and every matching row went. On MySQL and MariaDB it now
-holds, with the `orderBy()` before it; on PostgreSQL and SQLite the call throws a
-`LogicException`. What to do there: read the ids first and delete them with
-`whereIn()`.
+**`update()` and `delete()` of a query with `limit()` do not reach more than the
+limit.** A delete left the limit out, and every matching row went; an update did
+the same on PostgreSQL and SQLite when the query had no `orderBy()`. On MySQL and
+MariaDB the limit holds, with the `orderBy()` before it. On PostgreSQL and SQLite
+both calls throw a `LogicException`. `updateOrInsert()` goes on as before. What to
+do there: read the ids first and write them with `whereIn()`.
 
 ### To 2.0.0-rc.40
 

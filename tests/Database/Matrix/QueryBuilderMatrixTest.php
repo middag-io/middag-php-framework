@@ -360,6 +360,18 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
+    public function anUpdateWithALimitChangesThatManyOrIsRefused(): void
+    {
+        $this->seed(3);
+
+        if (!$this->connection->supports(Capability::UpdateLimit)) {
+            $this->expectException(LogicException::class);
+        }
+
+        self::assertSame(1, $this->people()->where('email', '<>', '')->limit(1)->update(['name' => 'one']));
+    }
+
+    #[Test]
     public function aFailedStatementIsWrappedInAPersistenceException(): void
     {
         $this->expectException(MiddagPersistenceException::class);
