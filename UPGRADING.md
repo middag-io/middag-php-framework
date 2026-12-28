@@ -517,6 +517,17 @@ What to check: money that is kept in a `float` column, or read with the cast `fl
 Declare the column as `decimal`, and read it with `decimal:2`. A column that exists
 does not change by itself. In SQLite a `decimal` keeps about 15 digits.
 
+**A condition of a form gives the same answer on the server as on the screen.**
+On the server, `requiredWhen()` told the number `18` from the text `"18"`, and
+read a missing number as less than any other. Now `Eq`, `Neq`, `In` and `NotIn`
+compare as text, with an empty field equal to `''`, and `Gt`, `Gte`, `Lt` and
+`Lte` compare as numbers. When one side is not a number, the answer is no.
+
+What to check: a `requiredWhen()` that compares a number written as text, or the
+other way around. The field is now required, as the screen already said. A
+comparison of dates with `Gt` or `Lt` never holds: use a rule for it, such as an
+`Assert\Callback`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

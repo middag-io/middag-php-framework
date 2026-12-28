@@ -2526,6 +2526,11 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
   without a warning; the reason goes to `Debug::trace()`. The server matches
   by code point, so a character outside the Basic Multilingual Plane counts
   as one character, where ECMAScript without the `u` flag sees two.
+- `equals`, `not_equals`, `in` and `not_in` compare as text, as the client
+  does: `18` and `'18'` are the same. A missing field, null and `''` are the
+  same.
+- `gt`, `gte`, `lt` and `lte` compare as numbers. When one side is missing or
+  is not a number, such as a date, the answer is no.
 - `truthy` and `falsy`: falsy is null, false, 0, `'0'`, `''` and `[]`;
   everything else is truthy.
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
