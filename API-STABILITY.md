@@ -358,6 +358,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier`
 - `Middag\Framework\Http\Security\TargetPath`
 - `Middag\Framework\Http\Session\Conformance\HostSessionStorageConformanceTestCase`
+- `Middag\Framework\Http\Session\DatabaseSessionGenerationStore`
 - `Middag\Framework\Http\Session\FlashShareListener`
 - `Middag\Framework\Http\Session\FlashedErrors`
 - `Middag\Framework\Http\Session\HostSession`
@@ -669,7 +670,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Form\Contract\EntitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Filesystem\Contract\OpenFileInterface` | - | `@api` or `@internal` by its own tag | not a host port: the object a `FilesystemInterface` hands out |
-| `Middag\Framework\Http\Contract\SessionGenerationStoreInterface` | - | `@api` or `@internal` by its own tag | not a host port: a host ends the sessions of a person by its own means |
+| `Middag\Framework\Http\Contract\SessionGenerationStoreInterface` | - | `@api` or `@internal` by its own tag | not a host port: a host ends the sessions of a person by its own means. `Http\Session\DatabaseSessionGenerationStore`, bound by the application, which creates its table |
 | `Middag\Framework\Form\Contract\FormValidatorInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Http\Contract\ContainerAwareInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Http\Contract\ControllerInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -1693,6 +1694,14 @@ verification port. The framework does not use Symfony's security firewall.
   logout, so a token read before a login is refused after it and an old session
   cookie does not authenticate after logout. A host rotates its own session and
   token.
+- **Ending every session of a person.** `AuthenticatorInterface::endAllSessions()`
+  ends the sessions that exist, on every machine, from their next request on;
+  with `keepCurrent` the session that asks stays. `SessionAuthenticator` needs a
+  `SessionGenerationStoreInterface`: the login copies the number of the person
+  into the session, and a session with another number is invalidated whole. The
+  number is read once per request, and when it cannot be read nobody is let in.
+  With no store bound, `endAllSessions()` throws a `LogicException` and nothing
+  else changes.
 - **Same-origin.** `RequestOriginChecker` is added to the token and never
   replaces it. `Sec-Fetch-Site` decides when present (only `same-origin` is
   accepted); otherwise a present `Origin` decides alone, as Symfony's
@@ -1931,6 +1940,7 @@ removed, or when this table stops pointing to it.
 | The XSRF-TOKEN cookie is Secure on a secure request | `tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme` |
 | Login regenerates the session id and the CSRF tokens | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens` |
 | Logout invalidates the session | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens` |
+| Ending the sessions of a person refuses each one and nobody else's, with a store of generations bound | `tests/Integration/StandaloneEndSessionsTest::everySessionOfOnePersonEndsAndOnlyOfThatPerson` |
 | A response that used the session is Cache-Control private | `tests/Http/Session/SessionCacheControlListenerTest::aUsedSessionIsPrivateMustRevalidateMaxAgeZero` |
 | A server error shows no detail outside debug | `tests/Integration/StandaloneSecurityDefaultsTest::aServerErrorShowsNoDetailOutsideDebug` |
 | The Inertia page object is escaped in the HTML document | `tests/Http/Inertia/InertiaResponseTest::htmlBootstrapHexEscapesPropMetacharacters` |

@@ -2,7 +2,7 @@
 title: 'Access and security invariant'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, http, security]
 deciders: [leadership]
@@ -58,6 +58,7 @@ interface AuthenticatorInterface
 {
     public function login(int|string $userId, array $attributes = []): void;
     public function logout(): void;
+    public function endAllSessions(int|string $userId, bool $keepCurrent = false): void; // amendment of 2026-12-28
     public function check(): bool;          // true only for a real principal
     public function id(): int|string|null;  // an adapter may narrow the return to ?int
     public function user(): ?array;
@@ -74,6 +75,7 @@ interface CapabilityCheckerInterface
 
 - `check()` is true only for a real principal. A host's anonymous or guest user is not authenticated (the Moodle guest user is not).
 - The standalone runtime ships both ports. `SessionAuthenticator(SessionInterface $session, ClearableTokenStorageInterface $csrfStorage, string $loginPath = '/login', ?RequestStack $requestStack = null)` keeps the id in the Symfony session. With the request stack (the composition autowires it), `id()` and `user()` never start a session: they answer `null` while the session is not started and the main request carries no cookie of it, or when there is no request (FW-008, "Who stamps the user context"); an error of the storage of an existing session propagates. `login()` runs `$session->migrate(true)` then `$csrfStorage->clear()`, and `logout()` runs `$session->invalidate()` then `$csrfStorage->clear()` (FW-021). `SessionCapabilityChecker(AuthenticatorInterface $authenticator)` grants a requirement only when the user is authenticated, the requirement has a key, its scope resolves to `system`/`0`, and the key is in the list `attributes['capabilities']` that `login()` stored. It denies everything it cannot evaluate: a requirement with only a definition class, a scope on another level, a `null` scope.
+- **Ending every session of a person (amendment of 2026-12-28).** From the next request on, `endAllSessions()` leaves no earlier session of that person accepted and changes nobody else's. `keepCurrent` keeps the session that asks, and counts only for the person of the request. A host uses its own means. An authenticator that cannot end sessions throws, and never returns as if it had. `SessionAuthenticator` takes a fifth argument, `?SessionGenerationStoreInterface $generations = null`: each person has a number, the login copies it into the session, and ending adds one, so nothing depends on listing the sessions, on their storage or on a clock. The session that stays keeps the number `advance()` returned; if that number jumped more than one, another call had already ended this session, and it ends too. A refused session is invalidated whole, whether `user()`, `id()` or `check()` asked. The number is read once per main request, an unreadable one propagates its error, and a session with no number counts as 0. With no store, `endAllSessions()` throws a `LogicException` that names the port. `Http\Session\DatabaseSessionGenerationStore` keeps the numbers in the application's database. The composition does not bind it, because it cannot know at compile time that the table exists.
 - A non-session credential, such as an API token, is a matter for `check()` of the adapter's authenticator. The framework needs no "this route skips its own authentication" signal: the opt-out is read once, by the gate.
 - A port reaches its consumer by constructor injection. Nothing in the access path calls `has()` or `get()` on a container (FW-022).
 - The optional services (exception renderer, logger, translator, flash bag) also arrive as constructor arguments, wired with `NULL_ON_INVALID_REFERENCE` (FW-022). A missing one changes how a failure is presented, never whether access is granted. A `#[Middleware]` class that cannot be resolved fails at boot with a `LogicException` that names the route and the class (FW-002, FW-001).
@@ -289,11 +291,13 @@ abstract protected function actAsAnonymous(): void;
 abstract protected function actAsUser(string|int $id, array $grantedKeys = []): void;
 abstract protected function requirement(string $key): CapabilityRequirement;
 abstract protected function request(string $method, bool $validToken): Request;
+abstract protected function openSession(int|string $id): string;       // amendment of 2026-12-28
+abstract protected function actWithSession(string $session): void;     // amendment of 2026-12-28
 ```
 
-A host whose user ids are of one type only overrides `supportsIntegerIds(): bool` or `supportsStringIds(): bool` of the fixture (both `true` by default) to return `false`; the id type clause then drives `actAsUser()` with the declared type alone, and a host that declares neither fails it.
+A host whose user ids are of one type only overrides `supportsIntegerIds(): bool` or `supportsStringIds(): bool` of the fixture (both `true` by default) to return `false`; the id type clause then drives `actAsUser()` with the declared type alone, and a host that declares neither fails it. A host whose authenticator cannot end the sessions of a person overrides `supportsEndingSessions(): bool` to return `false`, and the clauses on ending then require that `endAllSessions()` throws and leaves every session as it was (amendment of 2026-12-28).
 
-The kit's final test methods cover: anonymous refused with `LoginRequired`; authenticated without a capability refused with `CapabilityDenied`; granted capability allowed; a capability the host does not know refused with `CapabilityDenied` (403), never 200 and never 500; a requirement with mixed scope sources refused (FW-018); login, then capability, then CSRF, in that order, with the resolver, the middleware and the action instrumented to show none of them ran before the decision; CSRF refused after login; a public opt-out reaches the action, and CSRF still applies to it unless the route opted out of CSRF; a missing authenticator, a missing checker and a missing verifier next to an authenticator fail closed; a guest user is not authenticated; the id keeps its type (`int`, UUID and numeric string, for the types the host declares). The kit calls `AccessGate::decide()`, the same function as the listener. The standalone, Moodle and WordPress test suites each extend it. The kit belongs to the host-port conformance kits that FW-024 lists.
+The kit's final test methods cover: anonymous refused with `LoginRequired`; authenticated without a capability refused with `CapabilityDenied`; granted capability allowed; a capability the host does not know refused with `CapabilityDenied` (403), never 200 and never 500; a requirement with mixed scope sources refused (FW-018); login, then capability, then CSRF, in that order, with the resolver, the middleware and the action instrumented to show none of them ran before the decision; CSRF refused after login; a public opt-out reaches the action, and CSRF still applies to it unless the route opted out of CSRF; a missing authenticator, a missing checker and a missing verifier next to an authenticator fail closed; a guest user is not authenticated; the id keeps its type (`int`, UUID and numeric string, for the types the host declares); ending the sessions of a person refuses each one, keeps the current one only when asked and only for its own person, and leaves another person's open (amendment of 2026-12-28). The kit calls `AccessGate::decide()`, the same function as the listener. The standalone, Moodle and WordPress test suites each extend it. The kit belongs to the host-port conformance kits that FW-024 lists.
 
 ### Controller lifecycle
 
@@ -408,6 +412,8 @@ Versions: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/http-foundation` 7.4
 | A relative `Referer` goes to the fallback | tests/Http/Controller/OpenRedirectRefererTest (aRelativeRefererGoesToTheFallback) | coded |
 | The 303 after a failed validation applies the same rule | tests/Http/Controller/OpenRedirectRefererTest (theValidationRedirectUsesTheSameRule) | coded |
 | One function decides whether a request expects JSON | tests/Http/Request/ExpectsJsonTest (xhrPreferredFormatAndRouteFormatDecideInOnePlace) | coded |
+| Every session of a person ends in one call, the one that asks stays when asked, a refused session is invalidated whole, and the number is read once per request | tests/Http/Auth/SessionAuthenticatorEndSessionsTest, tests/Integration/StandaloneEndSessionsTest | coded |
+| Two calls at the same time take two numbers, on SQLite, MySQL, MariaDB and PostgreSQL | tests/Http/Session/DatabaseSessionGenerationStoreTest, tests/Database/Matrix/SessionGenerationMatrixTest | coded |
 | The user id is `int\|string` through the authenticator | tests/Http/Auth/SessionAuthenticatorTest (aUuidIdentityIsKeptAsAString) | coded |
 | `UserContextStamp` carries `int\|string` and refuses an empty string | tests/Bus/Context/UserContextStampTest (carriesIntOrStringAndRefusesEmpty) | coded |
 | `CommandSerializer` keeps the id type, with no cast | tests/Bus/CommandSerializerTest (testUserContextIdKeepsItsTypeForIntAndUuid) | coded |

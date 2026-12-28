@@ -21,13 +21,14 @@ use SplFileInfo;
  * of `API-STABILITY.md`.
  *
  * A type carries exactly one class-level mark: `@api`, `@internal` or
- * `@experimental`.
+ * `@experimental`. Attributes may stand between the docblock and the type, also
+ * with a list in their arguments.
  *
  * @internal
  */
 final class StabilityScanner
 {
-    private const string DECLARATION = '~/\*\*((?:(?!\*/).)*?)\*/\s*(?:#\[[^\]]*\]\s*)*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)~s';
+    private const string DECLARATION = '~/\*\*((?:(?!\*/).)*?)\*/\s*(?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)~s';
 
     private const string ANY_DECLARATION = '~^(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)~m';
 

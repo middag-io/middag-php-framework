@@ -303,6 +303,8 @@ final class AccessGateTest extends TestCase
 
             public function logout(): void {}
 
+            public function endAllSessions(int|string $userId, bool $keepCurrent = false): void {}
+
             public function check(): bool
             {
                 throw new RuntimeException('session store down');

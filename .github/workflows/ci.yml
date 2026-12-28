@@ -291,7 +291,7 @@ jobs:
             if printf '%s' "$LABELS" | grep -q '"db-matrix"'; then
               run=true
             elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" \
-              | grep -Eq '^(src/Persistence/|src/Database/|tests/Persistence/|tests/Database/)'; then
+              | grep -Eq '^(src/Persistence/|src/Database/|src/Http/Session/DatabaseSessionGenerationStore|tests/Persistence/|tests/Database/)'; then
               run=true
             fi
           fi

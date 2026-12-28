@@ -72,6 +72,45 @@ cannot rebuild it. A worker of an earlier version does not read the second
 name: it would run the message without the limit, so stop the workers of the
 earlier version before the new one sends work.
 
+**`AuthenticatorInterface` has one more method, `endAllSessions()`.** It ends
+every session of a person from the next request on, and with
+`keepCurrent: true` the session that asks stays. A class of yours that
+implements the interface and does not have the method is a fatal error when PHP
+loads it.
+
+What to do: add
+`public function endAllSessions(int|string $userId, bool $keepCurrent = false): void`.
+End the sessions by the means of your host. A class that cannot end sessions
+throws, and does not return as if it had ended them.
+
+**`SessionAuthenticator` ends sessions only when a store is bound.** Nothing
+changes until you bind one: the login works as before, and `endAllSessions()`
+throws and says what to bind.
+
+What to do, to turn it on in an application with a database:
+
+1. Create the table `_middag_session_generations`. The class
+   `Middag\Framework\Http\Session\DatabaseSessionGenerationStore` describes it, so
+   `SchemaBuilder::registerClass()` with your migration runner creates it, or
+   `(new DbalSchemaBuilderAdapter($connection))->createTable((new SchemaAttributeReader())->read(DatabaseSessionGenerationStore::class))`.
+2. After that, bind `SessionGenerationStoreInterface` to
+   `DatabaseSessionGenerationStore` in `config/services.php`. The order matters:
+   with the store bound and no table, a request with a session fails.
+
+[The standalone guide](docs/standalone.md#end-every-session-of-a-person) has the
+code. Each request with a session then reads one row. Sessions that are already
+open stay valid until the first time you end the sessions of that person.
+
+**The access conformance kit has four more clauses and two more methods to
+write.** They check that the sessions end, that the one that asks stays, and
+that nobody else's change.
+
+What to do, in a test of yours that extends `AccessConformanceTestCase`: write
+`openSession()`, which signs a user in as one more browser would, and
+`actWithSession()`, which begins a request with that session. If your
+authenticator cannot end sessions, return false from
+`supportsEndingSessions()`: the clauses then check that it throws.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

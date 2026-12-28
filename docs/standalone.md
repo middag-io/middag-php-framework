@@ -145,6 +145,43 @@ public function check(Request $request, AuthenticatorInterface $authenticator, U
 
 The application checks the credentials; `login()` only records the id. After it, a token read before the login no longer validates: the response carries a fresh `XSRF-TOKEN` cookie. With one, the composition also binds the session capability checker, which reads the capabilities the authenticator stores for the user. Without one (`NoAuthenticator::None`), a route that declares `#[Auth]` or a capability makes the boot fail, naming the class and the action.
 
+### End every session of a person
+
+Blocking an account does not close what is already open. `endAllSessions()` does: from the next request on, no session of that person that existed before is accepted.
+
+```php
+$authenticator->endAllSessions($user->id);                              // a person who left
+$authenticator->endAllSessions($authenticator->id(), keepCurrent: true); // "sign out my other devices"
+```
+
+It needs `databaseUrl` and one table, so it is off until you turn it on. Create the table, in a command or a migration of yours:
+
+```php
+use Doctrine\DBAL\Connection;
+use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
+use Middag\Framework\Database\Schema\SchemaAttributeReader;
+use Middag\Framework\Http\Session\DatabaseSessionGenerationStore;
+
+// $connection is the Doctrine\DBAL\Connection of the container; nothing happens when the table exists.
+(new DbalSchemaBuilderAdapter($connection))->createTable((new SchemaAttributeReader())->read(DatabaseSessionGenerationStore::class));
+```
+
+Then bind the store in `config/services.php`:
+
+```php
+use Middag\Framework\Http\Contract\SessionGenerationStoreInterface;
+use Middag\Framework\Http\Session\DatabaseSessionGenerationStore;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+
+return static function (ContainerConfigurator $container): void {
+    $container->services()
+        ->set(SessionGenerationStoreInterface::class, DatabaseSessionGenerationStore::class)
+        ->autowire();
+};
+```
+
+Each request with a logged-in session then reads one row, and a request that cannot read it fails instead of letting the person in. Sessions that are already open stay valid until the first ending. Without the store, `endAllSessions()` throws and says what to bind. In a console command or a worker, where there is no session, inject `SessionGenerationStoreInterface` and call `advance($userId)`: it ends the same sessions. API tokens and other credentials are not sessions; revoke them too.
+
 ## 6. Modules
 
 A module groups controllers, services, hooks, a container extension and compiler passes, like a Symfony bundle. List the classes in `modules`; nothing scans for modules.
