@@ -1153,12 +1153,6 @@ final class QueryBuilder implements QueryBuilderInterface
     }
 
     /**
-     * A builder of the same table with only the joins and the conditions that
-     * this one has beyond `$before`, which is an earlier copy of it.
-     *
-     * @internal used by ModelQuery to keep what the global scopes added
-     */
-    /**
      * The plain columns that these conditions compare with a value of their own
      * (`=`, `IN`, `IS NULL`), every one of them joined by `and`. A group with an
      * `or`, an expression or another operator names none.
@@ -1195,6 +1189,12 @@ final class QueryBuilder implements QueryBuilderInterface
         return $columns;
     }
 
+    /**
+     * A builder of the same table with only the joins and the conditions that
+     * this one has beyond `$before`, which is an earlier copy of it.
+     *
+     * @internal used by ModelQuery to keep what the global scopes added
+     */
     public function addedSince(self $before): self
     {
         $added = new self($this->table, $this->connection);

@@ -578,18 +578,36 @@ What to check:
 - Servers that run the two versions at the same time during the update: a person
   who passes from one to the other signs in again.
 
-**`save()` and `delete()` of a `Model` do not reach a row that a global scope
-hides.** A record that was read under a global scope, such as the one of the
-customer, is written under it too. When the customer changed between the read and
-the write, or the id of the record was changed to one that the scope hides,
-`MiddagNotFoundException` is thrown and nothing is written. Before, the write went
-by the id alone.
+**`save()` and `delete()` of a `Model` refuse the row of another customer.** A
+record that was read under a global scope, such as the one of the customer, is
+written under it too, and `MiddagNotFoundException` is thrown where the write is
+refused. Before, the write went by the id alone.
+
+What goes on being written:
+
+- a record saved or deleted while the scopes give the same conditions as when it
+  was read;
+- a record that its own change took out of a scope, such as an archived one,
+  saved again for the same customer.
+
+What is refused:
+
+- another customer than the one of the read, or an id changed to one that the
+  scope hides, also for a record that the instance created, that was serialized
+  or that was built by hand;
+- a record that left a scope whose values change by themselves, such as one over
+  the time of now;
+- a row that somebody else changed meanwhile, in a column that a scope compares
+  by `=`, `IN` or `IS NULL`. A model with such a scope asks the database once more
+  before a write, and the write by id carries the values it knows, so a change
+  between the two is not written over.
+
+What is not seen: a change by somebody else when the scope has another kind of
+condition, or compares a column that the model did not read.
 
 What to check: a worker that keeps records while it goes from one customer to the
-next. Write each record while its customer is the current one, or read it with
-`withoutGlobalScopes()` when the write across customers is on purpose. A record
-that its own change took out of a scope, such as a post that is no longer
-published, is still saved.
+next. Write each record while its customer is the current one. To write across
+scopes on purpose, read the record with `withoutGlobalScopes()->find($id)`.
 
 **`fresh()` and `refresh()` of a `Model` read under the global scopes.** A row
 that a scope hides, such as the one of another customer, is `null` for `fresh()`,
@@ -1257,19 +1275,6 @@ other commands go on. `maintenanceCapability:` names the capability of who still
 uses the application, signed in; the login path of the authenticator stays open.
 A maintenance past its declared end goes on until it is turned off. What to do:
 nothing.
-
-**`save()` and `delete()` never cross to another customer.** The row in the
-database answers whenever a global scope gives other conditions than the ones
-of the read, also for a record that the instance created or that was serialized,
-and for one built by hand. It raises `MiddagNotFoundException` where it wrote
-before. This includes a record that left a scope whose values change by
-themselves, such as one over the time of now. Archiving a record and saving it
-again for the same customer goes on working. So does a row that somebody else
-changed meanwhile, in a column that a scope compares by `=`, `IN` or `IS NULL`:
-it is not found, and a model with such a scope asks the database once more
-before a write. A scope with another kind of condition, or over a column that
-the model did not read, does not see that change. What to do: to write across
-scopes on purpose, read the record with `withoutGlobalScopes()->find($id)`.
 
 ### To 2.0.0-rc.40
 

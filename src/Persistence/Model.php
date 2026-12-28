@@ -177,6 +177,9 @@ abstract class Model implements JsonSerializable
 
     protected bool $exists = false;
 
+    /** @var array<string, mixed> what the row has to hold still in the write that is under way */
+    private array $heldByRow = [];
+
     /** The global scopes this record was read under; null when it was read with none, or not read. */
     private ?ReadFilter $readFilter = null;
 
@@ -1056,7 +1059,7 @@ abstract class Model implements JsonSerializable
                 return false;
             }
 
-            $this->assertReachable();
+            $this->heldByRow = $this->assertReachable();
             $saved = $this->performUpdate();
 
             if ($saved) {
@@ -1110,9 +1113,15 @@ abstract class Model implements JsonSerializable
             return false;
         }
 
-        $this->assertReachable();
+        $this->heldByRow = $this->assertReachable();
         $key = $this->requireKey();
-        $removed = $this->newModelQuery()->where($this->primaryKey, $key)->delete();
+        $removed = $this->queryOfTheRow($key)->delete();
+
+        // Nothing removed: gone already, or somebody else's by now.
+        if (0 === $removed && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow)) {
+            throw self::notFound();
+        }
+
         $this->exists = false;
 
         if ($removed === 0) {
@@ -1462,7 +1471,13 @@ abstract class Model implements JsonSerializable
         }
 
         $key = $this->requireKey();
-        $this->newModelQuery()->where($this->primaryKey, $key)->update($this->attributesForUpdate());
+        $written = $this->queryOfTheRow($key)->update($this->attributesForUpdate());
+
+        // MySQL answers zero also when nothing changed, so the row says which it was.
+        if (0 === $written && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow)) {
+            throw self::notFound();
+        }
+
         $this->syncOriginal();
 
         return true;
@@ -1574,17 +1589,34 @@ abstract class Model implements JsonSerializable
      * Before a write by id: a row that the global scopes hide answers as one
      * that does not exist.
      *
+     * @return array<string, mixed> the values that the row has to hold still, which go in the
+     *                              condition of the write, so a change in between is not written over
+     *
      * @throws MiddagNotFoundException when it does
      */
-    private function assertReachable(): void
+    private function assertReachable(): array
     {
         $key = $this->requireKey();
         $read = $this->original[$this->primaryKey] ?? null;
         $sameRow = is_scalar($key) && is_scalar($read) ? (string) $key === (string) $read : $key === $read;
 
-        if (!($this->readFilter ?? ReadFilter::unknown())->reaches($this, $key, $sameRow, $this->original)) {
-            throw self::notFound();
+        $held = ($this->readFilter ?? ReadFilter::unknown())->reaches($this, $key, $sameRow, $this->original);
+
+        return $held ?? throw self::notFound();
+    }
+
+    /**
+     * @return ModelQuery<static>
+     */
+    private function queryOfTheRow(mixed $key): ModelQuery
+    {
+        $query = $this->newModelQuery()->where($this->primaryKey, $key);
+
+        foreach ($this->heldByRow as $column => $value) {
+            $query->where($column, $value);
         }
+
+        return $query;
     }
 
     private function requireKey(): mixed

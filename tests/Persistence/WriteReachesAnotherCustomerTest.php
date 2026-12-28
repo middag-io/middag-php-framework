@@ -21,6 +21,7 @@ use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
 use Middag\Framework\Tests\Database\Matrix\MatrixConnection;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -40,6 +41,7 @@ final class WriteReachesAnotherCustomerTest extends TestCase
         // The server of the database matrix when it names one, else SQLite.
         $dbal = null === MatrixConnection::dsn() ? DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]) : MatrixConnection::dbal();
         $dbal->executeStatement('DROP TABLE IF EXISTS notes');
+        $dbal->executeStatement('DROP TABLE IF EXISTS memos');
         $this->db = new DbalTransactionConnectionAdapter($dbal, new AfterCommitQueue(new NullLogger()));
         $platform = $dbal->getDatabasePlatform();
         $id = match (true) {
@@ -115,6 +117,79 @@ final class WriteReachesAnotherCustomerTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('customersThatReadAsTheSameNumber')]
+    public function customersThatReadAsTheSameNumberAreTwo(string $one, string $other): void
+    {
+        $this->memoOf($one);
+        $memo = Memo::find(1);
+        Memo::$owner = $other;
+        $memo->body = 'after';
+
+        try {
+            $memo->save();
+            self::fail('The write was not refused.');
+        } catch (MiddagNotFoundException) {
+            self::assertSame('before', $this->db->fetch('SELECT body FROM memos WHERE id = 1')['body']);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function customersThatReadAsTheSameNumber(): iterable
+    {
+        yield 'two zeros with an exponent' => ['0e12', '0e34'];
+
+        yield 'a number written two ways' => ['100', '1e2'];
+
+        yield 'a leading zero' => ['1', '01'];
+    }
+
+    #[Test]
+    public function aCustomerGivenAsTextIsTheSameAsTheNumber(): void
+    {
+        $this->memoOf('42');
+        Memo::$owner = 42;
+        $memo = Memo::find(1);
+        Memo::$owner = '42';
+        $memo->body = 'after';
+
+        self::assertTrue($memo->save());
+        self::assertTrue($memo->delete());
+    }
+
+    #[Test]
+    public function theRowMovedBetweenTheCheckAndTheWrite(): void
+    {
+        foreach (['save', 'delete'] as $write) {
+            $this->db->execute('DROP TABLE IF EXISTS memos');
+            $this->memoOf('1');
+            $memo = Memo::find(1);
+            $memo->body = 'after';
+            // The third query of the write is the write itself.
+            Memo::$beforeQuery = [3, fn (): int => $this->db->execute("UPDATE memos SET owner = '3'")];
+
+            try {
+                $memo->{$write}();
+                self::fail($write . ' was not refused');
+            } catch (MiddagNotFoundException) {
+                self::assertSame('before', $this->db->fetch('SELECT body FROM memos WHERE id = 1')['body']);
+            }
+        }
+    }
+
+    #[Test]
+    public function aWriteThatChangesNothingInTheRowIsNotARefusal(): void
+    {
+        $this->memoOf('1');
+        $memo = Memo::find(1);
+        $memo->body = 'other';
+        $this->db->execute("UPDATE memos SET body = 'other'");
+
+        self::assertTrue($memo->save());
+    }
+
+    #[Test]
     public function createdUnderOneAndSavedUnderAnother(): void
     {
         $this->assertRefused(CustomerNote::create(['tenant_id' => 1, 'active' => 1, 'body' => 'before']), 'save');
@@ -130,6 +205,15 @@ final class WriteReachesAnotherCustomerTest extends TestCase
     public function serializedAndSavedUnderAnother(): void
     {
         $this->assertRefused(unserialize(serialize(CustomerNote::find(1))), 'save');
+    }
+
+    private function memoOf(string $owner): void
+    {
+        $this->db->execute('CREATE TABLE memos (id INTEGER PRIMARY KEY, owner VARCHAR(10), body VARCHAR(20))');
+        $this->db->execute("INSERT INTO memos (id, owner, body) VALUES (1, '" . $owner . "', 'before')");
+        Memo::$owner = $owner;
+        Memo::$beforeQuery = null;
+        Memo::addGlobalScope('owner', static fn (ModelQuery $q): ModelQuery => $q->where('owner', Memo::$owner));
     }
 
     private function assertRefused(Model $note, string $write): void
@@ -173,4 +257,26 @@ class ActiveCustomerNote extends Model
     protected bool $timestamps = false;
 
     protected array $guarded = [];
+}
+
+/** @internal */
+class Memo extends Model
+{
+    public static int|string $owner = '';
+
+    /** @var null|array{int, callable} runs before the query of that order */
+    public static ?array $beforeQuery = null;
+
+    protected string $table = 'memos';
+
+    protected array $fillable = ['owner', 'body'];
+
+    public function newModelQuery(): ModelQuery
+    {
+        if (null !== self::$beforeQuery && 0 === --self::$beforeQuery[0]) {
+            (self::$beforeQuery[1])();
+        }
+
+        return parent::newModelQuery();
+    }
 }

@@ -102,19 +102,22 @@ final class ReadFilter
      *
      * @param bool                 $sameRow whether the id is the one that was read
      * @param array<string, mixed> $known   the values of the row as the model last read or wrote them
+     *
+     * @return null|array<string, mixed> null when the row is not for this write; else the values that
+     *                                   the row has to hold still, which the write carries with the id
      */
-    public function reaches(Model $model, mixed $key, bool $sameRow, array $known): bool
+    public function reaches(Model $model, mixed $key, bool $sameRow, array $known): ?array
     {
         $registered = $model::getGlobalScopes();
 
         if (null === $this->scopes) {
             foreach ($registered as $scope) {
                 if (!$this->matches($this->conditionsOf($scope, $model), $model, $key)) {
-                    return false;
+                    return null;
                 }
             }
 
-            return true;
+            return [];
         }
 
         $held = [];
@@ -129,14 +132,14 @@ final class ReadFilter
 
             $now = $this->conditionsOf($scope, $model);
 
-            if ($sameRow && $now->compile() == $then) {
+            if ($sameRow && $now->compile() === $then) {
                 $held = [...$held, ...$now->columnsHeldByValue()];
 
                 continue;
             }
 
             if (!$this->matches($now, $model, $key)) {
-                return false;
+                return null;
             }
         }
 
@@ -144,32 +147,46 @@ final class ReadFilter
     }
 
     /**
-     * Whether nobody changed those columns of the row since the model knew them.
-     * A column of another table, or one that the model never read, says nothing;
-     * a row that is gone is left to the write itself.
+     * Whether the row of that id is there and no longer holds those values.
+     *
+     * @param array<string, mixed> $held
+     */
+    public static function takenAway(Model $model, mixed $key, array $held): bool
+    {
+        $row = $model->newModelQuery()->toBuilder()->clone()->where($model->getKeyName(), $key);
+        $asKnown = $row->clone();
+
+        foreach ($held as $column => $value) {
+            $asKnown->where($column, $value);
+        }
+
+        return !$asKnown->exists() && $row->exists();
+    }
+
+    /**
+     * The values of those columns as the model knows them, when the row still
+     * holds them. A column of another table, or one that the model never read,
+     * says nothing; a row that is gone is left to the write itself.
      *
      * @param list<string>         $columns
      * @param array<string, mixed> $known
+     *
+     * @return null|array<string, mixed> null when the row is there and holds other values
      */
-    private function stillHolds(Model $model, mixed $key, array $columns, array $known): bool
+    private function stillHolds(Model $model, mixed $key, array $columns, array $known): ?array
     {
-        $table = $model->getTable();
-        $row = $model->newModelQuery()->toBuilder()->clone()->where($table . '.' . $model->getKeyName(), $key);
-        $asKnown = $row->clone();
-        $asked = false;
+        $prefix = $model->getTable() . '.';
+        $held = [];
 
         foreach ($columns as $column) {
-            $name = str_starts_with($column, $table . '.') ? substr($column, strlen($table) + 1) : $column;
+            $name = str_starts_with($column, $prefix) ? substr($column, strlen($prefix)) : $column;
 
-            if (!array_key_exists($name, $known)) {
-                continue;
+            if (array_key_exists($name, $known)) {
+                $held[$name] = $known[$name];
             }
-
-            $asKnown->where($table . '.' . $name, $known[$name]);
-            $asked = true;
         }
 
-        return !$asked || $asKnown->exists() || !$row->exists();
+        return [] === $held || !self::takenAway($model, $key, $held) ? $held : null;
     }
 
     private function conditionsOf(Closure|Scope $scope, Model $model): QueryBuilder
