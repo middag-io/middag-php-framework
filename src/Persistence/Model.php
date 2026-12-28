@@ -36,6 +36,7 @@ use Middag\Framework\Persistence\Event\Saved;
 use Middag\Framework\Persistence\Event\Saving;
 use Middag\Framework\Persistence\Event\Updated;
 use Middag\Framework\Persistence\Event\Updating;
+use Middag\Framework\Persistence\Internal\ReadFilter;
 use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\BelongsTo;
@@ -70,8 +71,8 @@ use UnitEnum;
  * Events follow Laravel's `Eloquent\Concerns\HasEvents` (FW-013): save() and
  * delete() own the event sequence and the protected
  * performInsert()/performUpdate() seams stay free for a subclass. Global scopes
- * follow `HasGlobalScopes`: newQuery() applies them, instance persistence never
- * does.
+ * follow `HasGlobalScopes`: newQuery() applies them. A model that was read under
+ * them is written by its id only while they still reach its row; see save().
  *
  * @api
  */
@@ -174,6 +175,9 @@ abstract class Model implements JsonSerializable
     protected array $relations = [];
 
     protected bool $exists = false;
+
+    /** The global scopes this record was read under; null when it was read with none, or not read. */
+    private ?ReadFilter $readFilter = null;
 
     /** True while toArray() walks the loaded relations of this instance (cycle guard). */
     private bool $serializing = false;
@@ -485,6 +489,14 @@ abstract class Model implements JsonSerializable
         $this->fireModelEvent(new Retrieved($this));
     }
 
+    /**
+     * @internal used by ModelQuery to say which global scopes the row was read under
+     */
+    public function readUnder(ReadFilter $filter): void
+    {
+        $this->readFilter = $filter;
+    }
+
     // ========================================================================
     // GLOBAL SCOPES (Illuminate\Database\Eloquent\Concerns\HasGlobalScopes)
     // ========================================================================
@@ -621,7 +633,7 @@ abstract class Model implements JsonSerializable
         $model = static::find($id);
 
         if ($model === null) {
-            throw new MiddagNotFoundException(sprintf('%s not found for the given key.', static::class));
+            throw self::notFound();
         }
 
         return $model;
@@ -1019,6 +1031,16 @@ abstract class Model implements JsonSerializable
      * here so an override of the seams keeps its events: `saving`, then
      * `creating` or `updating`, the write, `created` or `updated`, `saved`. A
      * cancelled `-ing` event stops before any SQL and returns false.
+     *
+     * A record that was read under a global scope is written under it too. When
+     * the scope now gives another condition, such as the one of another
+     * customer, or the id is not the one that was read, the row is looked for
+     * under the scopes first, and a row that they hide is not found. A row that
+     * its own change took out of a scope, such as a post that is no longer
+     * published, is still saved. A record that was read with
+     * `withoutGlobalScopes()` is saved with none.
+     *
+     * @throws MiddagNotFoundException when a global scope hides the row
      */
     public function save(): bool
     {
@@ -1031,6 +1053,7 @@ abstract class Model implements JsonSerializable
                 return false;
             }
 
+            $this->assertReachable();
             $saved = $this->performUpdate();
 
             if ($saved) {
@@ -1065,11 +1088,13 @@ abstract class Model implements JsonSerializable
 
     /**
      * Delete by primary key: `deleting`, the write, `deleted`. There is no
-     * quiet form, as in Laravel. Global scopes never apply.
+     * quiet form, as in Laravel. The global scopes hold as in {@see self::save()}.
      *
      * True only when this call removed the row. When somebody removed it first,
      * the answer is false and `deleted` does not fire, unlike Laravel: a
      * listener writes history, and this call deleted nothing.
+     *
+     * @throws MiddagNotFoundException when a global scope hides the row
      */
     public function delete(): bool
     {
@@ -1081,6 +1106,7 @@ abstract class Model implements JsonSerializable
             return false;
         }
 
+        $this->assertReachable();
         $key = $this->requireKey();
         $removed = $this->newModelQuery()->where($this->primaryKey, $key)->delete();
         $this->exists = false;
@@ -1518,6 +1544,32 @@ abstract class Model implements JsonSerializable
         return $method->getDeclaringClass()->getName() !== self::class
             && !$method->isStatic()
             && $method->getNumberOfRequiredParameters() === 0;
+    }
+
+    private static function notFound(): MiddagNotFoundException
+    {
+        return new MiddagNotFoundException(sprintf('%s not found for the given key.', static::class));
+    }
+
+    /**
+     * Before a write by id: a row that the global scopes hide answers as one
+     * that does not exist.
+     *
+     * @throws MiddagNotFoundException when it does
+     */
+    private function assertReachable(): void
+    {
+        if (!$this->readFilter instanceof ReadFilter) {
+            return;
+        }
+
+        $key = $this->requireKey();
+        $read = $this->original[$this->primaryKey] ?? null;
+        $sameRow = is_scalar($key) && is_scalar($read) ? (string) $key === (string) $read : $key === $read;
+
+        if (!$this->readFilter->reaches($this, $key, $sameRow)) {
+            throw self::notFound();
+        }
     }
 
     private function requireKey(): mixed

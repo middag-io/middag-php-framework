@@ -1152,6 +1152,21 @@ final class QueryBuilder implements QueryBuilderInterface
     }
 
     /**
+     * A builder of the same table with only the joins and the conditions that
+     * this one has beyond `$before`, which is an earlier copy of it.
+     *
+     * @internal used by ModelQuery to keep what the global scopes added
+     */
+    public function addedSince(self $before): self
+    {
+        $added = new self($this->table, $this->connection);
+        $added->wheres = array_slice($this->wheres, count($before->wheres));
+        $added->joins = array_slice($this->joins, count($before->joins));
+
+        return $added;
+    }
+
+    /**
      * Compile with $dialect: a union member is written in the dialect of the
      * query that owns the union, not in its own (an OFF-mode member has none).
      *

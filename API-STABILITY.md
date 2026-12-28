@@ -956,8 +956,11 @@ The decisions and their tests are in
   `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`); an `-ing`
   event can be cancelled. `saveQuietly()` and `withoutEvents()` fire nothing,
   and mass updates and deletes fire no event. There is no after-commit event.
-- **Scopes:** global and local, as in Laravel. Saving, updating or deleting an
-  instance by its key never applies a scope.
+- **Scopes:** global and local, as in Laravel. Saving or deleting an instance
+  that was read under a global scope does not reach a row that the scope now
+  hides: it throws `MiddagNotFoundException`. A row that left the scope by its
+  own change is still written, and an instance read with
+  `withoutGlobalScopes()` is written with none.
 - **Casts** implement Laravel's `CastsAttributes`; the native casts are `int`,
   `float`, `bool`, `string`, `array`, `json`, `datetime`,
   `immutable_datetime`, `date`, `timestamp` and backed enums.

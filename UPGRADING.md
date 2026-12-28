@@ -408,6 +408,19 @@ What to check:
 - Servers that run the two versions at the same time during the update: a person
   who passes from one to the other signs in again.
 
+**`save()` and `delete()` of a `Model` do not reach a row that a global scope
+hides.** A record that was read under a global scope, such as the one of the
+customer, is written under it too. When the customer changed between the read and
+the write, or the id of the record was changed to one that the scope hides,
+`MiddagNotFoundException` is thrown and nothing is written. Before, the write went
+by the id alone.
+
+What to check: a worker that keeps records while it goes from one customer to the
+next. Write each record while its customer is the current one, or read it with
+`withoutGlobalScopes()` when the write across customers is on purpose. A record
+that its own change took out of a scope, such as a post that is no longer
+published, is still saved.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
