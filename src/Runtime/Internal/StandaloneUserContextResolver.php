@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Runtime\Internal;
 
 use Closure;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -47,7 +48,7 @@ final readonly class StandaloneUserContextResolver implements UserContextResolve
     public function getCurrentUserId(): int|string|null
     {
         if ($this->frame instanceof UserContextFrame && $this->frame->isOpen()) {
-            return $this->frame->current();
+            return $this->frame->current()->getUserId();
         }
 
         if (!$this->requestStack?->getMainRequest() instanceof Request) {
@@ -55,5 +56,14 @@ final readonly class StandaloneUserContextResolver implements UserContextResolve
         }
 
         return ($this->authenticator)()->id();
+    }
+
+    /**
+     * Who acted when the message in hand was sent. The composition has no entry
+     * as another person: an application that has one binds its own resolver.
+     */
+    public function getImpersonation(): ?Impersonation
+    {
+        return $this->frame instanceof UserContextFrame && $this->frame->isOpen() ? $this->frame->current()->getImpersonation() : null;
     }
 }

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Fixture\UserContext;
 
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use RuntimeException;
 
@@ -21,6 +22,8 @@ use RuntimeException;
 final class SettableUserContextResolver implements UserContextResolverInterface
 {
     public int|string|null $userId = null;
+
+    public ?Impersonation $impersonation = null;
 
     public int $calls = 0;
 
@@ -35,5 +38,10 @@ final class SettableUserContextResolver implements UserContextResolverInterface
         }
 
         return $this->userId;
+    }
+
+    public function getImpersonation(): ?Impersonation
+    {
+        return $this->impersonation;
     }
 }

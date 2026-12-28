@@ -32,8 +32,9 @@ use Symfony\Component\Messenger\Transport\Sender\SendersLocatorInterface;
  *    {@see UserContextFrameMiddleware}, right after `dispatch_after_current_bus`,
  *    opens the same frame again where a deferred envelope is actually handled.
  * 3. An envelope no sender takes is not stamped, and the resolver is not called.
- * 4. Inside a frame, a sent envelope gets the frame's user id.
- * 5. Otherwise it gets the resolver's answer; an exception of the resolver
+ * 4. Inside a frame, a sent envelope gets the frame's context: its user id and,
+ *    when somebody acts as that user, who acts and the limit.
+ * 5. Otherwise it gets the resolver's two answers; an exception of the resolver
  *    propagates and nothing is sent.
  *
  * The resolver may be given as a closure that returns it, so it is built only
@@ -57,16 +58,24 @@ final readonly class UserContextMiddleware implements MiddlewareInterface
         $stamp = $envelope->last(UserContextStamp::class);
 
         if ($envelope->last(ReceivedStamp::class) instanceof StampInterface || $stamp instanceof UserContextStamp) {
-            return $this->inFrame($stamp?->getUserId(), $envelope, $stack);
+            return $this->inFrame($stamp, $envelope, $stack);
         }
 
         if (!$this->isSent($envelope)) {
             return $stack->next()->handle($envelope, $stack);
         }
 
-        $userId = $this->frame->isOpen() ? $this->frame->current() : $this->resolver()->getCurrentUserId();
+        return $stack->next()->handle($envelope->with($this->frame->isOpen() ? $this->frame->current() : $this->asked()), $stack);
+    }
 
-        return $stack->next()->handle($envelope->with(new UserContextStamp($userId)), $stack);
+    /**
+     * The answers of the resolver, both read at the moment of the dispatch.
+     */
+    private function asked(): UserContextStamp
+    {
+        $resolver = $this->resolver();
+
+        return new UserContextStamp($resolver->getCurrentUserId(), $resolver->getImpersonation());
     }
 
     private function resolver(): UserContextResolverInterface
@@ -74,9 +83,9 @@ final readonly class UserContextMiddleware implements MiddlewareInterface
         return $this->resolver instanceof Closure ? ($this->resolver)() : $this->resolver;
     }
 
-    private function inFrame(int|string|null $userId, Envelope $envelope, StackInterface $stack): Envelope
+    private function inFrame(?UserContextStamp $context, Envelope $envelope, StackInterface $stack): Envelope
     {
-        $this->frame->open($userId);
+        $this->frame->open($context);
 
         try {
             return $stack->next()->handle($envelope, $stack);

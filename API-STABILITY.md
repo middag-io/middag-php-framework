@@ -2039,7 +2039,16 @@ integer converts it. `UserContextStamp` refuses an empty string with an
 `InvalidArgumentException`. `CommandSerializer` writes the id as it is and reads
 it back with the type it was written with (a numeric string stays a string);
 `null`, an integer and a non-empty string are accepted, and anything else makes
-the decode fail with `MiddagInfrastructureException` as its cause. The standalone
+the decode fail with `MiddagInfrastructureException` as its cause.
+
+While a person acts as another one, the id is the one of the other person.
+`UserContextResolverInterface::getImpersonation()` and
+`UserContextStamp::getImpersonation()` answer `?Impersonation`: who acts, and the
+limit of the entry as named identifiers. A stamp with an impersonation and no
+user id is refused with an `InvalidArgumentException`. A row that lost part of
+it does not decode.
+
+The standalone
 `SessionCapabilityChecker` grants only the system scope, from the capability
 keys that `login()` stored under `attributes['capabilities']`.
 

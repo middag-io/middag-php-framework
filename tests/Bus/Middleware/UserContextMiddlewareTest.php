@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus\Middleware;
 
 use Closure;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\MessageBusFactory;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
@@ -114,6 +115,32 @@ final class UserContextMiddlewareTest extends TestCase
 
         self::assertSame([7], $this->sentUserIds());
         self::assertSame(1, $this->resolver->calls);
+    }
+
+    #[Test]
+    public function aMessageSentWhileAPersonActsAsAnotherCarriesTheTwoNamesAndTheLimit(): void
+    {
+        $this->resolver->userId = 42;
+        $this->resolver->impersonation = new Impersonation(7, ['course' => 3]);
+
+        $this->bus->dispatch(new SentMessage());
+
+        $stamp = $this->transport->getSent()[0]->last(UserContextStamp::class);
+        self::assertSame(42, $stamp?->getUserId());
+        self::assertSame(7, $stamp->getImpersonation()?->actorId);
+        self::assertSame(['course' => 3], $stamp->getImpersonation()->limit);
+    }
+
+    #[Test]
+    public function whatAHandlerSendsKeepsTheTwoNamesOfTheMessageInHand(): void
+    {
+        $impersonation = new Impersonation(7, ['course' => 3]);
+        $received = new SentMessage('received', fn (): Envelope => $this->bus->dispatch(new SentMessage('nested')));
+
+        $this->bus->dispatch($received, [new ReceivedStamp('async'), new UserContextStamp(42, $impersonation)]);
+
+        self::assertSame($impersonation, $this->transport->getSent()[0]->last(UserContextStamp::class)?->getImpersonation());
+        self::assertSame(0, $this->resolver->calls);
     }
 
     #[Test]

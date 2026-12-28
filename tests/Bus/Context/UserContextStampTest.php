@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus\Context;
 
 use InvalidArgumentException;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -35,5 +36,18 @@ final class UserContextStampTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new UserContextStamp('');
+    }
+
+    #[Test]
+    public function carriesWhoActsBesideThePersonAndNeverWithoutOne(): void
+    {
+        $impersonation = new Impersonation(7, ['course' => 3]);
+
+        $this->assertNull((new UserContextStamp(42))->getImpersonation());
+        $this->assertSame($impersonation, (new UserContextStamp(42, $impersonation))->getImpersonation());
+
+        $this->expectException(InvalidArgumentException::class);
+
+        new UserContextStamp(null, $impersonation);
     }
 }

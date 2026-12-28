@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Runtime;
 
+use Middag\Framework\Bus\Context\Impersonation;
+use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Runtime\Internal\StandaloneUserContextResolver;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
@@ -59,7 +61,7 @@ final class StandaloneUserContextResolverTest extends TestCase
     #[Test]
     public function aMessageStampedForAnotherUserCarriesThatUserInsideARequest(): void
     {
-        $this->frame->open('sender');
+        $this->frame->open(new UserContextStamp('sender'));
 
         self::assertSame('sender', $this->resolver()->getCurrentUserId());
     }
@@ -77,9 +79,23 @@ final class StandaloneUserContextResolverTest extends TestCase
     public function aFrameOpenWithNoRequestStillAnswersWithItsUser(): void
     {
         $this->requests->pop();
-        $this->frame->open(7);
+        $this->frame->open(new UserContextStamp(7));
 
         self::assertSame(7, $this->resolver()->getCurrentUserId());
+    }
+
+    #[Test]
+    public function aMessageSentWhileOnePersonActedAsAnotherKeepsTheTwoNames(): void
+    {
+        self::assertNull($this->resolver()->getImpersonation());
+
+        $this->frame->open(new UserContextStamp(42, new Impersonation(7, ['course' => 3])));
+
+        self::assertSame(42, $this->resolver()->getCurrentUserId());
+        self::assertSame(7, $this->resolver()->getImpersonation()?->actorId);
+
+        $this->frame->close();
+        self::assertNull($this->resolver()->getImpersonation());
     }
 
     #[Test]

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus;
 
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 
 /**
@@ -25,6 +26,11 @@ use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 final class NullUserContextResolver implements UserContextResolverInterface
 {
     public function getCurrentUserId(): int|string|null
+    {
+        return null;
+    }
+
+    public function getImpersonation(): ?Impersonation
     {
         return null;
     }

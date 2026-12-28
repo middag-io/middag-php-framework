@@ -9,6 +9,24 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.41
+
+**The bus carries who acts, and not only for whom.** While a person acts as
+another one, a message now takes the two names and the limit of the entry.
+`UserContextResolverInterface` has a second method, `getImpersonation(): ?Impersonation`,
+and `UserContextStamp` a second argument, which is optional.
+
+What to do: a class that implements `UserContextResolverInterface` adds the
+method, and answers `null` when no person can act as another in the
+application. A class that refused to send work during such an entry can answer
+with the two names, and with a limit made of identifiers.
+
+What to check: code that applies the stamp when a message is handled. It reads
+`getImpersonation()` too, applies the limit, and refuses the message when it
+cannot rebuild it. A worker of an earlier version does not read the second
+name: it would run the message without the limit, so stop the workers of the
+earlier version before the new one sends work.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

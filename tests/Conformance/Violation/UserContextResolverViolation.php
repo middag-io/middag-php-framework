@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
@@ -20,7 +21,8 @@ use Middag\Framework\Tests\Http\Support\StandaloneSession;
 /**
  * A host resolver that casts the id to an integer, so a string id is lost, and
  * that answers the user the process holds for work no user asked for, as a
- * resolver reading Moodle's cron user would.
+ * resolver reading Moodle's cron user would. It also says that somebody acts as
+ * every user.
  *
  * @internal
  */
@@ -30,7 +32,12 @@ final class UserContextResolverViolation extends UserContextResolverConformanceT
 
     public static function brokenClauses(): array
     {
-        return ['aLargeIdOrAStringIdComesBackWithItsType', 'systemWorkHasNoUserEvenWithAUserInTheProcess'];
+        return [
+            'aLargeIdOrAStringIdComesBackWithItsType',
+            'systemWorkHasNoUserEvenWithAUserInTheProcess',
+            'aUserWhoActsForThemselvesHasOneName',
+            'aPersonWhoActsAsAnotherIsTheSecondName',
+        ];
     }
 
     protected function createResolver(): UserContextResolverInterface
@@ -45,6 +52,11 @@ final class UserContextResolverViolation extends UserContextResolverConformanceT
                 $id = $this->authenticator->id();
 
                 return null === $id ? null : (int) $id;
+            }
+
+            public function getImpersonation(): Impersonation
+            {
+                return new Impersonation(1);
             }
         };
     }
