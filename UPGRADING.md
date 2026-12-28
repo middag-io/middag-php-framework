@@ -528,6 +528,24 @@ other way around. The field is now required, as the screen already said. A
 comparison of dates with `Gt` or `Lt` never holds: use a rule for it, such as an
 `Assert\Callback`.
 
+**A field that its condition hides is not required, and a value sent for it is
+left out.** The server applies `visibleWhen()` and `hiddenWhen()` again, to the
+values received. `validated()` has no key for a hidden field. Before, a required
+field that was hidden stopped the form, and a value sent for it was accepted.
+
+What to do: where the code that saves reads `$form->validated()['company_name']`,
+test the key with `array_key_exists()` and write only what is there. Do not fill
+the gap with `?? null`: it would erase what the record holds.
+
+What to check:
+
+- A program that posts to a form without a page. It sends the field that decides,
+  such as `kind`, or the ones that depend on it are left out.
+- A field that depends on another hidden field. It is read as if that one had not
+  been sent.
+- A field with two `visibleWhen()`, or two `hiddenWhen()`. Only the last one of
+  each counts, as on the screen.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

@@ -88,11 +88,21 @@ abstract class AbstractForm implements FormInterface
      * service never mass-assigns undeclared input. {@see self::state()} still
      * holds the whole submission, to repopulate the form.
      *
+     * A field that its conditions hide for the values received has no key here,
+     * whatever was sent for it: the absence of the key says "leave it as it is",
+     * so read it with `array_key_exists()` before writing to a record.
+     *
      * @return array<string, mixed>
      */
     public function validated(): array
     {
-        return array_intersect_key($this->state->values(), array_flip($this->fieldNames($this->schema())));
+        $schema = $this->schema();
+        $values = $this->state->values();
+
+        return array_diff_key(
+            array_intersect_key($values, array_flip($this->fieldNames($schema))),
+            array_flip((new FieldVisibility())->hidden($schema, $values)),
+        );
     }
 
     /**

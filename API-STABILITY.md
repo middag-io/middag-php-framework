@@ -2509,8 +2509,22 @@ section of the specification in its docblock:
 
 `AbstractField::visibleWhen()`, `hiddenWhen()`, `requiredWhen()` and
 `disabledWhen()` take a `ConditionOperator` and a value. Every kind reaches
-the client as a `middag-io/ui` `FormCondition`; the server evaluates only
-`requiredWhen()`, with these semantics:
+the client as a `middag-io/ui` `FormCondition`. The server applies
+`visibleWhen()`, `hiddenWhen()` and `requiredWhen()` again, to the values
+received; `disabledWhen()` is of the client only.
+
+- **A hidden field is not required, and a value sent for it is left out.** It is
+  not validated, and `AbstractForm::validated()` has no key for it, which says
+  "leave it as it is". `AbstractForm::state()` keeps what was sent, to show the
+  form again after an error.
+- A field that depends on a hidden one reads it as not sent. When fields depend
+  on each other in a circle and no answer holds, what was received decides.
+- A condition on a read-only or display field reads its default, which is what
+  the form shows, and never a value sent.
+- A field that declares several conditions of the same kind to show or to hide
+  uses the last one, the only one that reaches the client.
+
+The operators have these semantics:
 
 - `matches`: the value is a regular expression pattern in the subset that
   ECMAScript without flags and PCRE share, without delimiters or flags

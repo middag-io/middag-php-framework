@@ -45,12 +45,16 @@ Three ways to declare input exist in the framework, and a developer needs to kno
   - A value that may not be chosen any more is refused also when the record already holds it. The picker tells the source what the record holds (`saved()`), and the source answers that value with `allowed: false`, so a screen can show its name, marked.
   - Tags are typed by the person, so they are not a choice.
 - Conditional field behaviour (visible, hidden, required, disabled and loading conditions) is schema data read by every renderer and by `ConditionEvaluator`. It is never a callback that a renderer evaluates.
+- **The server applies the conditions again (amendment of 2026-12-28).** Until then it evaluated only the condition that makes a field required, so a hidden field that was required stopped the form, and a value sent for it was accepted.
+  - A field that its conditions hide, for the values received, is not required and not validated, and `validated()` has no key for it. The absent key means "leave the record as it is": it is never null and never empty.
+  - A field that depends on a hidden one reads it as not sent.
+  - The server compares as the screen does: as text, or as numbers for the four comparisons of order, where a side that is not a number never holds.
 
 ### The form lifecycle
 
 - `FormValueResolver` (FW-019) gives the action a new form for each resolution. On a method that is not safe it hydrates the form from the request payload and validates it. On a safe method it returns the empty form.
 - A form never throws for invalid input. It keeps `errors()` (structured `FieldMessage` values) and `isSubmittedAndValid()` in its state. The controller chooses between rendering it again and failing.
-- `validated()` returns only the declared fields. A display field, a static field or an undeclared key posted by a client is not part of it.
+- `validated()` returns only the declared fields. A display field, a static field or an undeclared key posted by a client is not part of it. Neither is a field that its conditions hide (above).
 
 ### FormRequest is an escalation
 
@@ -105,6 +109,7 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | A form request validates through `rules()` and throws the validation exception | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | coded |
 | Conditional behaviour is schema data | `tests/Form/ConditionEvaluatorTest` | coded |
+| A hidden field is not required, and a value sent for it does not arrive, also through a chain of hidden fields | `tests/Form/FormHiddenFieldTest` | coded |
 | The lifecycle, field catalog and escalation rules are documented | `docs-middag-dev:docs/framework/reference/form-lifecycle-and-validation.md` | coded |
 
 ## Consumer impact

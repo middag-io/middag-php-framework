@@ -63,7 +63,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
  * own treatment of null/empty for length and regex constraints and keeping
  * comparison constraints from firing on an empty string. A read-only field is
- * not validated: its posted value is discarded.
+ * not validated: its posted value is discarded. Neither is a field that its
+ * conditions hide ({@see FieldVisibility}): it is not required, and a condition
+ * of another field reads it as not sent.
  *
  * Returns per-field errors as ui {@see FieldMessage}s: one when there is
  * exactly one error, or a list when several constraints are violated. Each
@@ -95,9 +97,17 @@ final readonly class FormValidator implements FormValidatorInterface
     {
         $errors = [];
         $values = $this->normalizer->normalize($schema, $values);
+        $hidden = array_flip((new FieldVisibility($this->evaluator))->hidden($schema, $values));
+        $values = array_diff_key($values, $hidden);
 
         foreach (SchemaFields::flatten($schema) as $field) {
             $def = $field->toDefinition();
+
+            // Nobody sees the field, so nothing is asked for it, and what was
+            // sent for it is left out.
+            if (isset($hidden[$def->name])) {
+                continue;
+            }
 
             // A read-only value is discarded, so there is nothing to validate.
             if (($def->attributes['readonly'] ?? false) === true) {
