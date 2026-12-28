@@ -94,6 +94,11 @@ counts on the lock in a test with SQLite only. `PdoConnectionAdapter` now
 answers true to `supports(Capability::RowLock)` on MySQL, MariaDB and PostgreSQL,
 where the lock always worked.
 
+**A record of the fallback logger is one line.** Line breaks and control
+characters are written as text (`\n`, `\r`, `\x1B`).
+
+What to check: whatever reads that log counting on more than one line per record.
+
 **`joinRef()` refuses a relation with predicates of its own.** Before, it joined
 without them. What to do: write that join with the predicates in the query.
 
