@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Runtime;
 
-use Composer\InstalledVersions;
 use DateTimeZone;
 use Exception;
 use InvalidArgumentException;
@@ -273,7 +272,7 @@ final class StandaloneApp
         // flashBag; of the first four, only whether one was given). A DSN
         // enters only through the hash.
         $key = substr(hash('sha256', serialize([
-            self::packages(), $parameters, $modules, $transports, $failureTransport, $delivery, $databaseUrl, $mailerDsn,
+            $parameters, $modules, $transports, $failureTransport, $delivery, $databaseUrl, $mailerDsn,
             $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration, $schedule instanceof ScheduleOptions,
             $authenticated, $authenticatorClass, \is_string($authenticator), $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
             $trustedProxies, $trustedHeaders, $trustedHosts,
@@ -702,27 +701,6 @@ final class StandaloneApp
         if ($logger instanceof LoggerInterface) {
             $logger->warning('[boot] Modules that are off: {modules}', ['modules' => implode('; ', array_map(static fn (string $name, string $why): string => $name . ' (' . $why . ')', array_keys($off), $off))]);
         }
-    }
-
-    /**
-     * What Composer installed. The container has names of classes of each package,
-     * so one that changed starts another container.
-     *
-     * @return array<string, null|string> package => commit, or version when Composer knows no commit
-     */
-    private static function packages(): array
-    {
-        $packages = [];
-
-        foreach (InstalledVersions::getAllRawData() as $installed) {
-            foreach ($installed['versions'] as $name => $package) {
-                $packages[$name] ??= $package['reference'] ?? $package['version'] ?? null;
-            }
-        }
-
-        ksort($packages);
-
-        return $packages;
     }
 
     /**
