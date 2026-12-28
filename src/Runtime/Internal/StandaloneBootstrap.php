@@ -34,6 +34,7 @@ use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
@@ -359,11 +360,20 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         }
     }
 
+    /**
+     * The checker reads the capabilities from the source the application binds.
+     * {@see AccessConfigurationPass} stops the compile when a route needs it
+     * and there is none.
+     */
     private function registerAccess(ContainerBuilder $builder): void
     {
         if ($this->authenticated && !$builder->has(CapabilityCheckerInterface::class)) {
             $builder->register(SessionCapabilityChecker::class, SessionCapabilityChecker::class)
-                ->setArguments([new Reference(AuthenticatorInterface::class)]);
+                ->setArguments([
+                    new Reference(AuthenticatorInterface::class),
+                    new Reference(CapabilitySourceInterface::class),
+                    new Reference(RequestStack::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                ]);
             $builder->setAlias(CapabilityCheckerInterface::class, SessionCapabilityChecker::class);
         }
     }

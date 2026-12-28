@@ -14,16 +14,25 @@ namespace Middag\Framework\Http\Auth;
 
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use WeakMap;
 
 /**
- * The standalone capability checker: it reads the capability keys that
- * {@see AuthenticatorInterface::login()} stored under `attributes['capabilities']`.
+ * The standalone capability checker: it asks the {@see CapabilitySourceInterface}
+ * of the application for the capabilities of the person who signed in.
  *
  * It grants a requirement only when the user is authenticated, the requirement
- * has a key, its scope resolves to `system`/0 and the key is in that list. It
+ * has a key, its scope resolves to `system`/0 and the source gives that key. It
  * denies everything it cannot evaluate: a requirement with only a definition
  * class, a scope on another level, a refused (`null`) scope, a capability the
- * session does not list.
+ * source does not give.
+ *
+ * The source is read once in each main request; with no request, or no request
+ * stack, at each call. An error of the source propagates, and the access gate
+ * logs it and refuses. What `login()` received under `attributes['capabilities']`
+ * is data for the screen: it grants nothing.
  *
  * @api
  */
@@ -31,9 +40,16 @@ final readonly class SessionCapabilityChecker implements CapabilityCheckerInterf
 {
     private const string SYSTEM_LEVEL = 'system';
 
+    /** @var WeakMap<Request, array<int|string, list<string>>> the capabilities of each person, as this request read them */
+    private WeakMap $capabilitiesRead;
+
     public function __construct(
         private AuthenticatorInterface $authenticator,
-    ) {}
+        private CapabilitySourceInterface $source,
+        private ?RequestStack $requestStack = null,
+    ) {
+        $this->capabilitiesRead = new WeakMap();
+    }
 
     public function isGranted(CapabilityRequirement $requirement): bool
     {
@@ -41,9 +57,10 @@ final readonly class SessionCapabilityChecker implements CapabilityCheckerInterf
             return false;
         }
 
+        $userId = $this->authenticator->id();
         $key = $requirement->key();
 
-        if (null === $key) {
+        if (null === $userId || null === $key) {
             return false;
         }
 
@@ -53,11 +70,27 @@ final readonly class SessionCapabilityChecker implements CapabilityCheckerInterf
             return false;
         }
 
-        $record = $this->authenticator->user();
-        $granted = is_array($record) && is_array($record['attributes'] ?? null)
-            ? ($record['attributes']['capabilities'] ?? null)
-            : null;
+        return in_array($key, $this->capabilitiesOf($userId), true);
+    }
 
-        return is_array($granted) && in_array($key, $granted, true);
+    /**
+     * @return list<string>
+     */
+    private function capabilitiesOf(int|string $userId): array
+    {
+        $request = $this->requestStack?->getMainRequest();
+
+        if (!$request instanceof Request) {
+            return $this->source->capabilitiesOf($userId);
+        }
+
+        $read = $this->capabilitiesRead[$request] ?? [];
+
+        if (!isset($read[$userId])) {
+            $read[$userId] = $this->source->capabilitiesOf($userId);
+            $this->capabilitiesRead[$request] = $read;
+        }
+
+        return $read[$userId];
     }
 }

@@ -347,6 +347,32 @@ What to do, in a checker of yours: implement the method when you know which
 permissions exist. It is asked with no request and no user. A permission can
 belong to another plugin: in doubt, answer true.
 
+> **IMPORTANT for every application with no host that passed `capabilities` to
+> `login()`: that list gives no permission any more.** The permissions of a person
+> are now read on each request, from a source that your application binds. One that
+> was taken away stops at the next request, and not when the session ends.
+
+With a route that requires a permission, and neither a source nor a checker of
+your own, the application does not start, and the error says what to bind. An
+application with no such route changes nothing, and Moodle and WordPress neither.
+
+What to do:
+
+1. Write a class that implements
+   `Middag\Framework\Http\Contract\CapabilitySourceInterface`:
+   `capabilitiesOf(int|string $userId): array` returns the keys that the person has
+   now, from the place where you read them before calling `login()`. Do not read
+   them from the session.
+2. Bind it to that interface in `config/services.php`.
+   [The standalone guide](docs/standalone.md#say-who-has-a-capability) has the code.
+3. Code that builds `SessionCapabilityChecker` by hand passes the source as the
+   second argument.
+
+What to check: the source runs once in each request that needs a permission, so it
+has to answer fast. When it throws, the request is refused with a 403 and the error
+goes to the log. `user()['attributes']['capabilities']` is still there for a menu
+or a screen, with the values of the sign-in.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

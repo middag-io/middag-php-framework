@@ -22,6 +22,7 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\CsrfTokenVerifierFactory;
 use Middag\Framework\Http\Security\SymfonyCsrfTokenVerifier;
+use Middag\Framework\Tests\Http\Support\ArrayCapabilitySource;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -39,6 +40,8 @@ trait StandaloneAccessPorts
     private ?Session $standaloneSession = null;
 
     private ?SessionGenerationStoreInterface $standaloneGenerations = null;
+
+    private ?ArrayCapabilitySource $standaloneCapabilities = null;
 
     /** @var array<string, Session> */
     private array $openedSessions = [];
@@ -63,7 +66,7 @@ trait StandaloneAccessPorts
 
     protected function capabilityChecker(): CapabilityCheckerInterface
     {
-        return new SessionCapabilityChecker($this->authenticator());
+        return new SessionCapabilityChecker($this->authenticator(), $this->capabilities());
     }
 
     protected function actAsAnonymous(): void
@@ -73,7 +76,8 @@ trait StandaloneAccessPorts
 
     protected function actAsUser(int|string $id, array $grantedKeys = []): void
     {
-        $this->authenticator()->login($id, ['capabilities' => $grantedKeys]);
+        $this->capabilities()->capabilities[$id] = $grantedKeys;
+        $this->authenticator()->login($id);
     }
 
     protected function requirement(string $key): CapabilityRequirement
@@ -105,6 +109,11 @@ trait StandaloneAccessPorts
     protected function generations(): ?SessionGenerationStoreInterface
     {
         return $this->standaloneGenerations ??= StandaloneSession::generations();
+    }
+
+    private function capabilities(): ArrayCapabilitySource
+    {
+        return $this->standaloneCapabilities ??= new ArrayCapabilitySource();
     }
 
     private function standaloneSession(): Session

@@ -30,7 +30,7 @@ interface AuthenticatorInterface
     /**
      * Establish an authenticated session for the given user id.
      *
-     * @param array<string, mixed> $attributes optional profile data to keep alongside the id (name, email, capabilities, …)
+     * @param array<string, mixed> $attributes optional profile data to keep alongside the id (name, email, …), for the screen; it grants no capability
      */
     public function login(int|string $userId, array $attributes = []): void;
 

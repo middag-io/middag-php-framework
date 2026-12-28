@@ -281,6 +281,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`
+- `Middag\Framework\Http\Contract\CapabilitySourceInterface`
 - `Middag\Framework\Http\Contract\ContainerAwareInterface`
 - `Middag\Framework\Http\Contract\ControllerInterface`
 - `Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface`
@@ -678,6 +679,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Form\Contract\EntitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Filesystem\Contract\OpenFileInterface` | - | `@api` or `@internal` by its own tag | not a host port: the object a `FilesystemInterface` hands out |
+| `Middag\Framework\Http\Contract\CapabilitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port: a host checks its own capabilities. None: the application binds one for `Http\Auth\SessionCapabilityChecker` |
 | `Middag\Framework\Http\Contract\SessionGenerationStoreInterface` | - | `@api` or `@internal` by its own tag | not a host port: a host ends the sessions of a person by its own means. `Http\Session\DatabaseSessionGenerationStore`, bound by the application, which creates its table |
 | `Middag\Framework\Form\Contract\FormValidatorInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Http\Contract\ContainerAwareInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -1255,7 +1257,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 
 **Infrastructure.** The only `HttpClientInterface` is the guarded stack of `HttpClientFactory::create()` (no private networks); the mailer runs on `mailerDsn`; `cache.app` is a `FilesystemAdapter` in `<projectDir>/var/cache/<environment>/pools/app`, with a namespace seeded by the project directory, and an `ArrayAdapter` in `test`. The rate limiter counts in its own filesystem pool in every environment. `Symfony\Component\Routing\Generator\UrlGeneratorInterface` is Symfony's `UrlGenerator` over the compiled `RouteCollection` and the `RequestContext` that `RouterListener` fills from the current request, so `AbstractController::generateUrl()` and `redirectToRoute()` work. The console (`console()`) reads Symfony's Messenger and Scheduler commands (`messenger:consume`, `messenger:failed:*`, `messenger:setup-transports`, `messenger:stats`, `messenger:stop-workers`, `debug:scheduler`) and every `#[AsCommand]` service through the container command loader.
 
-**Ports.** The composition binds the standalone default of the ports the matrix ("Ports") gives one, each only when the project or a module has not bound it: `ConfigResolverInterface` to `EnvConfigResolver`, `MaintenanceGateInterface` to `NullMaintenanceGate`, `FilesystemInterface` to `LocalFilesystem` rooted at the `storageDirectory` option (default `<projectDir>/var/storage`), and `SignatureVerifierInterface` to `HmacSignatureVerifier` (SHA-256, hex, on the container's clock). `HookManagerInterface` is bound to `HookManager` by `FrameworkDefaults` for every host (FW-007), so the standalone and the adapters get it without a binding of their own; it is the accessor of `HookFacade`. A port without a standalone default, `HostComponentContextInterface` (the composition root injects it, FW-015) and `EntitySourceRegistry`, is left unbound: when a service that stays in the container needs it, the compile fails with `The standalone composition has no default <port>, <what needs it>. Bind <port> in config/services.php or in a module, or disable the service that needs it.`; when nothing needs it, nothing fails. A controller action argument typed on such a port fails the same way when the action is resolved.
+**Ports.** The composition binds the standalone default of the ports the matrix ("Ports") gives one, each only when the project or a module has not bound it: `ConfigResolverInterface` to `EnvConfigResolver`, `MaintenanceGateInterface` to `NullMaintenanceGate`, `FilesystemInterface` to `LocalFilesystem` rooted at the `storageDirectory` option (default `<projectDir>/var/storage`), and `SignatureVerifierInterface` to `HmacSignatureVerifier` (SHA-256, hex, on the container's clock). `HookManagerInterface` is bound to `HookManager` by `FrameworkDefaults` for every host (FW-007), so the standalone and the adapters get it without a binding of their own; it is the accessor of `HookFacade`. A port without a standalone default, `HostComponentContextInterface` (the composition root injects it, FW-015), `EntitySourceRegistry` and `CapabilitySourceInterface`, is left unbound: when a service that stays in the container needs it, the compile fails with `The standalone composition has no default <port>, <what needs it>. Bind <port> in config/services.php or in a module, or disable the service that needs it.`; when nothing needs it, nothing fails. A controller action argument typed on such a port fails the same way when the action is resolved.
 
 **Project configuration wins.** The composition registers its replaceable defaults after discovery and the project's `config/services.php`, and only for an id the project has not defined, as an application's configuration wins over a bundle's in Symfony: `cache.app`, `Psr\Log\LoggerInterface`, `HttpClientInterface`, the mailer `TransportInterface`, the DBAL `Connection`, `ConnectionAdapterInterface` and `UrlGeneratorInterface`. A `LoggerInterface` the project defines becomes the inner logger, still wrapped in `RedactingLogger`; defining it in `config/services.php` and passing the `logger` option fails with a `LogicException`. The listeners of the fixed order are not replaceable this way.
 
@@ -1822,7 +1824,9 @@ when there is one; `--format=json` is stable for a diff in CI.
 runtime.** `AccessConfigurationPass` throws a `LogicException` that names the
 route (when its `#[Route]` can be read), the class and the action, and the
 missing port, for `#[Auth]` with no `AuthenticatorInterface` and for a
-capability with no `CapabilityCheckerInterface`. What the boot cannot see (a
+capability with no `CapabilityCheckerInterface`. A capability also fails the
+boot when the checker is the `SessionCapabilityChecker` and no
+`CapabilitySourceInterface` is bound. What the boot cannot see (a
 closure, a gate assembled by hand) is refused at runtime: a missing
 authenticator is a 401 for every client and never a redirect, a missing or
 throwing checker is a 403, a throwing authenticator refuses. A checker that also
@@ -2099,7 +2103,9 @@ it does not decode.
 
 The standalone
 `SessionCapabilityChecker` grants only the system scope, from the capability
-keys that `login()` stored under `attributes['capabilities']`.
+keys that the `CapabilitySourceInterface` of the application gives, read once in
+each main request. The keys that `login()` received under
+`attributes['capabilities']` are data for the screen and grant nothing.
 
 ### Route env
 
