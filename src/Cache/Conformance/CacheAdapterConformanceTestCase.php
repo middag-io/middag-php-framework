@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Cache\Conformance;
 
 use Closure;
+use Middag\Framework\Cache\AreaCache;
+use Middag\Framework\Cache\CacheArea;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Cache\Internal\FailurePause;
 use Middag\Framework\Cache\Internal\GuardedPool;
@@ -50,6 +52,9 @@ use function uniqid;
  * backend leaves the `do*()` methods, so `AbstractAdapter` tells it to the
  * logger. A suite that can take its backend down says how in
  * {@see self::breakBackend()}.
+ *
+ * An entry of a {@see CacheArea} belongs to one customer, and one of another
+ * shape or of another format counts as absent.
  *
  * A value that was undone never stays: inside a transaction the pool is neither
  * read nor written, and an entry is cleared after the commit.
@@ -218,6 +223,26 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
         $transaction->commit();
 
         $this->assertFalse($pool->hasItem($key), 'The entry was not cleared after the commit.');
+    }
+
+    #[Test]
+    final public function anEntryOfAnAreaIsOfOneCustomerAndIsCheckedWhenItComesBack(): void
+    {
+        $pool = $this->createPool($this->createAdapter(), new MockClock(), new AfterCommitQueue(new NullLogger()));
+        $this->assertInstanceOf(CacheContract::class, $pool, 'What the application reads serves the Contracts cache.');
+        $cache = new AreaCache($pool);
+        $id = uniqid('', true);
+        $area = static fn (Closure $accepts, int $format = 1): CacheArea => CacheArea::ofCustomer('conformance', 3600, $accepts, $format);
+        $text = $area(is_string(...));
+
+        $this->assertSame('Of A', $cache->remember($text, $id, static fn (): string => 'Of A', 'a'));
+        $this->assertSame('Of B', $cache->remember($text, $id, static fn (): string => 'Of B', 'b'), 'A customer read the entry of another.');
+        $this->assertSame('Of A', $cache->remember($text, $id, static fn (): string => 'read again', 'a'), 'The entry was not kept.');
+        $this->assertSame(['new'], $cache->remember($area(is_array(...)), $id, static fn (): array => ['new'], 'a'), 'An entry of another shape was used.');
+        $this->assertSame('v2', $cache->remember($area(is_string(...), 2), $id, static fn (): string => 'v2', 'a'), 'A version of the program read the entry of another.');
+
+        $cache->forget($text, $id, 'b');
+        $this->assertSame('B again', $cache->remember($text, $id, static fn (): string => 'B again', 'b'), 'The entry was not cleared.');
     }
 
     /**

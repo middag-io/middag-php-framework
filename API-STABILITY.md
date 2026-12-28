@@ -172,6 +172,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Cache
 
+- `Middag\Framework\Cache\AreaCache`
+- `Middag\Framework\Cache\CacheArea`
 - `Middag\Framework\Cache\CacheBindings`
 - `Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase`
 

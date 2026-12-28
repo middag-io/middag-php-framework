@@ -315,6 +315,26 @@ What to do:
   `#[Assert\Choice([Status::Open])]`. The rules of such a property receive the
   case, in the form as on the object.
 
+**The cache of the application has areas.** `Middag\Framework\Cache\AreaCache` is
+new. An area says for how long an entry is kept, whether it is of one customer or
+of everybody, and what a value looks like. An entry that is broken or of another
+shape counts as absent, and a cache that fails never stops the work.
+
+What to do: nothing breaks, and the cache of the PSR-16 and of the Contracts is as
+it was. For what the application itself keeps, move to an area when you touch it:
+
+```php
+private static function summary(): CacheArea
+{
+    return CacheArea::ofCustomer('course_summary', seconds: 300, accepts: is_array(...));
+}
+
+$cache->remember(self::summary(), [$courseId, $locale], fn () => $this->read($courseId, $locale), owner: $customerId);
+```
+
+A host that extends `CacheAdapterConformanceTestCase` has one more clause, which
+needs nothing of the adapter.
+
 **A date of an address that does not exist is a 404.** A controller that receives a
 date from the route (`DateTimeImmutable $at`) got March 2 for `2026-02-30`. Now the
 address is not found. The same goes for an hour that does not exist.

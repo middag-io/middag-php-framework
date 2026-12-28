@@ -88,8 +88,8 @@ final class CacheBindings
 
     /**
      * Register `cache.app` (when the host did not), the AdapterInterface and
-     * Contracts aliases, and the PSR-16 cache, all over the pool with its pause
-     * after a failure and out of a transaction. Every binding is guarded: what
+     * Contracts aliases, the PSR-16 cache and the {@see AreaCache}, all over the
+     * pool with its pause after a failure and out of a transaction. Every binding is guarded: what
      * the host or the component already bound wins.
      *
      * @param null|string $cacheDirectory the kernel cache directory; the pool lives in `<dir>/pools/app`. Null uses `sys_get_temp_dir()/middag-cache`
@@ -113,6 +113,11 @@ final class CacheBindings
         if (!$container->has(Psr16CacheInterface::class)) {
             $container->register(Psr16CacheInterface::class, Psr16Cache::class)
                 ->setArguments([new Reference(self::PROXY_SERVICE_ID)]);
+        }
+
+        if (!$container->has(AreaCache::class)) {
+            $container->register(AreaCache::class, AreaCache::class)
+                ->setArguments([new Reference(CacheContract::class), new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
         }
     }
 
