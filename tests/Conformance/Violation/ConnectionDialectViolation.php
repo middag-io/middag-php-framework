@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 use Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Database\StandardSqlDialect;
 use PDO;
 
 /**
@@ -32,6 +33,6 @@ final class ConnectionDialectViolation extends ConnectionDialectConformanceTestC
 
     protected function createConnection(): ConnectionAdapterInterface
     {
-        return new OverClaimingConnection(new PdoConnectionAdapter(new PDO('sqlite::memory:')));
+        return new OverClaimingConnection(new PdoConnectionAdapter(new PDO('sqlite::memory:'), new StandardSqlDialect()));
     }
 }
