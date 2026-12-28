@@ -53,8 +53,13 @@ given to another worker while it still ran.
 What to do: nothing with `pcntl`. Without it, a handler that runs for long still
 asks for time (`DeliveryTimeInterface`). What to check:
 
-- A handler that waits with `sleep()` for more than a minute: the signal ends the
-  wait early. Compare the clock in a loop.
+- A handler that waits for more than a minute in `sleep()`, `flock()`, a write with
+  `LOCK_EX`, a Symfony lock kept in a file or `stream_select()`: the signal ends the
+  wait. With `LOCK_EX` the answer is `false` and nothing is written, so check it.
+  [The guide of the worker](docs/worker.md#a-handler-that-runs-for-long) says what
+  each one gives. A call to another system and a query do not change.
+- An application that sets a handler of `SIGALRM` when it starts: it is called at
+  each renewal. Set it inside the work that needs it.
 - A supervisor that passes `--keepalive`: the option goes on holding, in the place
   of this.
 - The number of connections of MySQL or PostgreSQL: a work of more than a minute

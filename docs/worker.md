@@ -145,7 +145,17 @@ A queue offers a message again when its delivery takes longer than the queue all
 **Where PHP has `pcntl`, there is nothing to do.** `messenger:consume` renews the message at each 60 seconds while its handler runs, and stops when the total time of the type is over ([`#[Delivery]`](decisions/FW-008-command-bus-async-job-model.md)). Work shorter than a minute never receives the signal. Two things to know:
 
 - PHP attends to the signal between two instructions. One call that blocks for longer than `redeliver_timeout`, such as one query of 2 hours, is not renewed meanwhile.
-- The signal ends a `sleep()` early. To wait for a whole time, compare the clock in a loop.
+- The signal ends the wait that is open at that second, and never a work that waits for nothing. A call to another system, a query and a file written with no lock do not see it.
+
+  | The handler waits in | What it sees | What to do |
+  | --- | --- | --- |
+  | `sleep()`, `usleep()` | It ends early | Compare the clock in a loop |
+  | `file_put_contents(..., LOCK_EX)`, with the file in use | `false`, and **nothing is written** | Check the answer, and try again |
+  | `flock()`, with the file in use | `false`, without the lock | Check the answer, and try again |
+  | `acquire(true)` of a Symfony lock kept in a file | `LockConflictedException` | Try again |
+  | `stream_select()`, `pcntl_waitpid()` | `false` and `-1` | Call it again |
+
+- A handler that uses `SIGALRM` for a limit of its own takes the place of the renewal while it runs. The worker takes the signal back for the next message. Do not set a handler of `SIGALRM` when the application starts: it is called at each renewal.
 
 `--keepalive=20` changes the interval, and `--keepalive=0` turns it off.
 

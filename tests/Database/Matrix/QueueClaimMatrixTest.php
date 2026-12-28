@@ -22,6 +22,7 @@ use Middag\Framework\Tests\Bus\Support\DeliveryClaimCases;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Messenger\Exception\TransportException;
 
 /**
  * The delivery of a `doctrine://` message is compared by the time the server
@@ -94,6 +95,43 @@ final class QueueClaimMatrixTest extends TestCase
 
             $this->dbal->executeStatement('DROP TABLE IF EXISTS ' . $rows);
         }
+    }
+
+    /**
+     * The work holds the row of its own message, as one that cleans the table of the
+     * queue does. The renewal waited for the work, and the work for the renewal.
+     */
+    #[Test]
+    public function aRenewalDoesNotWaitForTheWorkThatHoldsItsRow(): void
+    {
+        $worker = $this->worker();
+        $envelope = $this->take($worker, send: true);
+        // A longer wait would end here too, with an error.
+        $this->dbal->beginTransaction();
+
+        try {
+            $this->dbal->executeStatement('UPDATE ' . self::TABLE . " SET queue_name = 'default'");
+            $this->dbal->executeStatement('UPDATE ' . self::TABLE . " SET headers = '{}'");
+            $start = microtime(true);
+            $refused = false;
+
+            try {
+                $worker->keepalive($envelope, 7200);
+            } catch (TransportException) {
+                $refused = true;
+            }
+
+            self::assertTrue($refused);
+            self::assertLessThan(5, microtime(true) - $start);
+            self::assertTrue($this->dbal->isTransactionActive());
+            self::assertSame('{}', $this->dbal->fetchOne('SELECT headers FROM ' . self::TABLE), 'the work goes on');
+        } finally {
+            $this->dbal->rollBack();
+        }
+
+        $worker->keepalive($envelope, 7200);
+        $worker->ack($envelope);
+        self::assertSame(0, $this->rows('default'), 'the next renewal reaches the row');
     }
 
     private function dbal(): Connection

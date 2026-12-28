@@ -28,6 +28,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Command\ConsumeMessagesCommand as SymfonyConsumeMessagesCommand;
 use Symfony\Component\Messenger\EventListener\ResetServicesListener;
 use Symfony\Component\Messenger\RoutableMessageBus;
+use Throwable;
 
 /**
  * Symfony's `messenger:consume`, with the option `--stop-when-empty`: the
@@ -70,7 +71,7 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
         RoutableMessageBus $routableBus,
         ContainerInterface $receiverLocator,
         private readonly EventDispatcherInterface $dispatcher,
-        ?LoggerInterface $logger = null,
+        private readonly ?LoggerInterface $logger = null,
         array $receiverNames = [],
         ?ResetServicesListener $resetServicesListener = null,
         array $busIds = [],
@@ -99,13 +100,25 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
     public function handleSignal(int $signal, false|int $previousExitCode = 0): false|int
     {
         // The alarm keeps a message alive; every other signal asks to stop.
-        $this->asked = $this->asked || !\defined('SIGALRM') || \SIGALRM !== $signal;
+        if (!\defined('SIGALRM') || \SIGALRM !== $signal) {
+            $this->asked = true;
 
-        if (\defined('SIGALRM') && \SIGALRM === $signal && $this->keepAlive?->goesOn() === false) {
+            return parent::handleSignal($signal, $previousExitCode);
+        }
+
+        if ($this->keepAlive?->goesOn() === false) {
             return false;
         }
 
-        return parent::handleSignal($signal, $previousExitCode);
+        try {
+            return parent::handleSignal($signal, $previousExitCode);
+        } catch (Throwable $throwable) {
+            // The signal comes in the middle of the work, which would receive the
+            // exception as its own. The worker of Symfony 7.4.10 does not keep it.
+            $this->logger?->warning('Keepalive request failed: {error}', ['error' => $throwable->getMessage(), 'exception' => $throwable]);
+
+            return false;
+        }
     }
 
     protected function configure(): void
@@ -171,7 +184,18 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
             return null;
         }
 
-        return new KeepAlive($application->setAlarmInterval(...), $this->policies ?? new DeliveryPolicies());
+        $handler = pcntl_signal_get_handler(\SIGALRM);
+
+        return new KeepAlive(static function (int $seconds) use ($application, $handler): void {
+            if ($seconds > 0) {
+                // The work before may have taken the signal for a limit of its own,
+                // and this one would receive its exception.
+                pcntl_async_signals(true);
+                pcntl_signal(\SIGALRM, $handler);
+            }
+
+            $application->setAlarmInterval($seconds);
+        }, $this->policies ?? new DeliveryPolicies());
     }
 
     private function wait(InputInterface $input, OutputInterface $output): void

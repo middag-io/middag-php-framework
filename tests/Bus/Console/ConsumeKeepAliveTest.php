@@ -32,6 +32,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
@@ -89,6 +90,65 @@ final class ConsumeKeepAliveTest extends TestCase
         self::assertGreaterThan(new DateTimeImmutable($seen['taken']), new DateTimeImmutable($seen['renewed']));
         self::assertGreaterThan(50, $seen['next'], 'there is another alarm after the first one');
         self::assertSame(0, (int) $container->get(DbalConnection::class)->fetchOne('SELECT COUNT(*) FROM messenger_messages'));
+    }
+
+    /**
+     * A work with a limit of its own that does not give the signal back: the next
+     * long one received the exception of it.
+     */
+    #[Test]
+    public function aSignalThatAWorkTookIsBackForTheNextOne(): void
+    {
+        $container = $this->container();
+        $at = static fn (): string => (string) $container->get(DbalConnection::class)->fetchOne('SELECT delivered_at FROM messenger_messages WHERE delivered_at IS NOT NULL');
+        $seen = [];
+        ProgrammedHandler::$program = static function () use ($at, &$seen): void {
+            if (ProgrammedHandler::$calls === 1) {
+                pcntl_async_signals(false);
+                pcntl_signal(SIGALRM, static function (): never {
+                    throw new RuntimeException('The first work took too long.');
+                });
+                pcntl_alarm(30);
+
+                return;
+            }
+
+            $seen['taken'] = $at();
+            $seen['alarm'] = pcntl_alarm(2);
+            self::pass(3);
+            $seen['renewed'] = $at();
+        };
+        $container->get('messenger.bus.default')->dispatch(new RecordCommand('the first'));
+
+        $this->consume($container);
+
+        self::assertSame(2, ProgrammedHandler::$calls, 'nothing failed, so nothing is tried again');
+        self::assertEqualsWithDelta(KeepAlive::INTERVAL, $seen['alarm'], 2);
+        self::assertGreaterThan(new DateTimeImmutable($seen['taken']), new DateTimeImmutable($seen['renewed']));
+    }
+
+    /**
+     * The signal comes in the middle of the work, which must not receive the error.
+     */
+    #[Test]
+    public function aRenewalThatFailsDoesNotReachTheWork(): void
+    {
+        $container = $this->container();
+        $ended = false;
+        ProgrammedHandler::$program = static function () use ($container, &$ended): void {
+            $dbal = $container->get(DbalConnection::class);
+            $dbal->executeStatement('ALTER TABLE messenger_messages RENAME TO away');
+            pcntl_alarm(1);
+            self::pass(2);
+            pcntl_alarm(0);
+            $dbal->executeStatement('ALTER TABLE away RENAME TO messenger_messages');
+            $ended = true;
+        };
+
+        $this->consume($container);
+
+        self::assertTrue($ended);
+        self::assertSame(1, ProgrammedHandler::$calls);
     }
 
     #[Test]

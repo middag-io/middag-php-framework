@@ -180,6 +180,10 @@ final class ClaimingConnection extends Connection
     /**
      * The connection of the renewals. SQLite has one writer at a time, and a
      * database in memory has one connection, so there it is the same one.
+     *
+     * It waits for a lock for one second. The work that holds the row of its own
+     * message is stopped by the signal, so it would never let go of it; the renewal
+     * is lost, and the next one comes in a minute.
      */
     private function renewals(): DbalConnection
     {
@@ -189,7 +193,16 @@ final class ClaimingConnection extends Connection
             return $this->driverConnection;
         }
 
-        return $this->renewals ??= DriverManager::getConnection($this->driverConnection->getParams(), $this->driverConnection->getConfiguration());
+        if ($this->renewals instanceof DbalConnection) {
+            return $this->renewals;
+        }
+
+        $connection = DriverManager::getConnection($this->driverConnection->getParams(), $this->driverConnection->getConfiguration());
+        $connection->executeStatement($platform instanceof PostgreSQLPlatform
+            ? "SET lock_timeout = '1s'"
+            : 'SET SESSION innodb_lock_wait_timeout = 1, lock_wait_timeout = 1');
+
+        return $this->renewals = $connection;
     }
 
     private function closeRenewals(): void
