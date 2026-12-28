@@ -16,6 +16,7 @@ use Middag\Framework\Form\Validation\EcmaScriptPattern;
 use Middag\Framework\Shared\Util\Debug;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
+use Stringable;
 
 /**
  * Evaluates a condition against a set of form values.
@@ -26,9 +27,9 @@ use Middag\Ui\Shared\Enum\ConditionOperator;
  * Semantics (the server side of the `middag-io/ui` FormCondition contract):
  *
  * - `equals`, `not_equals`, `in`, `not_in`: compared as text, because the
- *   screen receives the condition value as text: `18` and `'18'` are the same.
- *   In a form an empty field is no value, so null, a missing key and `''` are
- *   the same too.
+ *   screen receives the condition value as text: `18` and `'18'` are the same,
+ *   and `true` is `'true'`. As on the screen, null and a missing key are not
+ *   `''`; {@see FieldVisibility} says which of them an empty field is.
  * - `gt`, `gte`, `lt`, `lte`: compared as numbers. When one side is missing or
  *   is not a number, the answer is no: a missing age is not under 18.
  * - `truthy`/`falsy`: falsy is null, false, 0, '0', '' and []; every other
@@ -65,12 +66,13 @@ final class ConditionEvaluator
     public function evaluate(Condition $cond, array $values): bool
     {
         $actual = $values[$cond->field] ?? null;
+        $text = array_key_exists($cond->field, $values) ? $this->fieldText($actual) : 'undefined';
 
         return match ($cond->operator) {
-            ConditionOperator::Eq => $this->isSame($actual, $cond->value),
-            ConditionOperator::Neq => !$this->isSame($actual, $cond->value),
-            ConditionOperator::In => is_array($cond->value) && $this->isOneOf($actual, $cond->value),
-            ConditionOperator::NotIn => is_array($cond->value) && !$this->isOneOf($actual, $cond->value),
+            ConditionOperator::Eq => $this->isSame($text, $cond->value),
+            ConditionOperator::Neq => !$this->isSame($text, $cond->value),
+            ConditionOperator::In => is_array($cond->value) && $this->isOneOf($text, $cond->value),
+            ConditionOperator::NotIn => is_array($cond->value) && !$this->isOneOf($text, $cond->value),
             ConditionOperator::Gt => $this->compare($actual, $cond->value, static fn (float|int $a, float|int $b): bool => $a > $b),
             ConditionOperator::Gte => $this->compare($actual, $cond->value, static fn (float|int $a, float|int $b): bool => $a >= $b),
             ConditionOperator::Lt => $this->compare($actual, $cond->value, static fn (float|int $a, float|int $b): bool => $a < $b),
@@ -84,28 +86,32 @@ final class ConditionEvaluator
     }
 
     /**
-     * Whether a field value and a condition value are the same: identical, or
-     * the same text on the screen.
+     * The value of a condition as the text the screen receives.
      */
-    private function isSame(mixed $actual, mixed $expected): bool
+    public static function wireText(mixed $value): string
     {
-        if ($actual === $expected) {
-            return true;
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
         }
 
-        $text = $this->fieldText($actual);
+        return is_scalar($value) || $value instanceof Stringable ? (string) $value : '';
+    }
 
-        // The renderer sends the condition value as `(string) $value`.
-        return $text !== null && ($expected === null || is_scalar($expected)) && $text === (string) $expected;
+    /**
+     * Whether a field and a condition value are the same text on the screen.
+     */
+    private function isSame(?string $text, mixed $expected): bool
+    {
+        return $text !== null && !is_array($expected) && $text === self::wireText($expected);
     }
 
     /**
      * @param array<mixed> $expected
      */
-    private function isOneOf(mixed $actual, array $expected): bool
+    private function isOneOf(?string $text, array $expected): bool
     {
         foreach ($expected as $value) {
-            if ($this->isSame($actual, $value)) {
+            if ($this->isSame($text, $value)) {
                 return true;
             }
         }
@@ -115,8 +121,8 @@ final class ConditionEvaluator
 
     /**
      * A field value as the text the screen compares: a boolean is `true` or
-     * `false`, and a list is its entries joined by a comma. Null when it has
-     * no text, such as a file.
+     * `false`, null is `null`, and a list is its entries joined by a comma, where
+     * null is empty. Null when it has no text, such as a file.
      */
     private function fieldText(mixed $value): ?string
     {
@@ -124,7 +130,11 @@ final class ConditionEvaluator
             return $value ? 'true' : 'false';
         }
 
-        if ($value === null || is_scalar($value)) {
+        if ($value === null) {
+            return 'null';
+        }
+
+        if (is_scalar($value)) {
             return (string) $value;
         }
 
@@ -132,7 +142,7 @@ final class ConditionEvaluator
             return null;
         }
 
-        $texts = array_map($this->fieldText(...), $value);
+        $texts = array_map(fn (mixed $entry): ?string => $entry === null ? '' : $this->fieldText($entry), $value);
 
         return in_array(null, $texts, true) ? null : implode(',', $texts);
     }

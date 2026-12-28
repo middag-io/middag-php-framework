@@ -624,10 +624,26 @@ What to check:
 
 - A program that posts to a form without a page. It sends the field that decides,
   such as `kind`, or the ones that depend on it are left out.
-- A field that depends on another hidden field. It is read as if that one had not
-  been sent.
+- A field that depends on another hidden field. That one is read as empty. The
+  React client does not send it, though it still holds its value; then a field
+  that depends on it and was sent was on the screen, and its value is accepted.
 - A field with two `visibleWhen()`, or two `hiddenWhen()`. Only the last one of
   each counts, as on the screen.
+
+**A condition gives the same answer on the server and on the screen.** In 32 of
+864 combinations the server hid a field that the person saw and filled, and the
+value was lost with no message. Now:
+
+- `true` and `false` go to the page as `true` and `false`. They went as `1` and as
+  an empty text, so `visibleWhen('accepts', Eq, true)` never held on the screen.
+- An empty field is what the screen keeps for it: an empty text, no entries for a
+  list, `false` for a box, and nothing for a number. So `Eq ''` holds for an empty
+  text and not for an empty number.
+- A text is compared as it was typed, with the spaces around it.
+
+What to check: a condition that compares a box with `1` or `'1'`. It holds in
+neither place; write `true`, or use the operator `Truthy`. For "the number is
+empty", use the operator `Empty`.
 
 **A form may ask to erase what the record held in a field that is now hidden.**
 Nothing changes until a form asks: a hidden field has no key in `validated()`, so

@@ -46,6 +46,9 @@ abstract class AbstractForm implements FormInterface
 {
     private FormState $state;
 
+    /** @var array<string, mixed> what was sent, which the conditions of the fields read */
+    private array $received = [];
+
     public function __construct(protected readonly FormValidatorInterface $validator)
     {
         $this->state = new FormState();
@@ -68,6 +71,7 @@ abstract class AbstractForm implements FormInterface
      */
     public function hydrate(array $input): void
     {
+        $this->received = $input;
         $this->state = $this->state->withValues((new InputNormalizer())->normalize($this->schema(), $input));
     }
 
@@ -81,7 +85,9 @@ abstract class AbstractForm implements FormInterface
     {
         $schema = $this->schema();
         $values = $this->state->values();
-        $errors = $this->validator->validate($schema, $values);
+        // The default validator types the values by itself, and its conditions read
+        // what was sent. Another one receives the values typed.
+        $errors = $this->validator->validate($schema, $this->validator instanceof FormValidator ? $this->received : $values);
 
         if ($this->refusesUnknownFields()) {
             $unknown = SchemaFields::unknownNames($schema, $values);
@@ -120,7 +126,7 @@ abstract class AbstractForm implements FormInterface
 
         return array_diff_key(
             array_intersect_key($values, array_flip($this->fieldNames($schema))),
-            array_flip((new FieldVisibility())->hidden($schema, $values)),
+            array_flip((new FieldVisibility())->hidden($schema, $this->received)),
         );
     }
 
@@ -151,7 +157,7 @@ abstract class AbstractForm implements FormInterface
             }
         }
 
-        return array_values(array_diff((new FieldVisibility())->hidden($schema, $this->state->values()), $fixed));
+        return array_values(array_diff((new FieldVisibility())->hidden($schema, $this->received), $fixed));
     }
 
     /**

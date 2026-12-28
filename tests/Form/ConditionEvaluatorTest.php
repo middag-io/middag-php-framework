@@ -99,9 +99,11 @@ final class ConditionEvaluatorTest extends TestCase
 
         yield 'an unchecked box is not a checked one' => [true, ['v' => false], false];
 
-        yield 'an empty field' => ['', ['v' => null], true];
+        yield 'an empty text' => ['', ['v' => ''], true];
 
-        yield 'a missing field' => ['', [], true];
+        yield 'nothing is not an empty text, as on the screen' => ['', ['v' => null], false];
+
+        yield 'a missing field' => ['', [], false];
 
         yield 'a missing field and a value' => ['a', [], false];
 

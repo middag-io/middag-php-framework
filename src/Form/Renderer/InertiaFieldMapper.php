@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Form\Renderer;
 
 use Closure;
+use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
 use Middag\Ui\Shared\Enum\FieldType;
@@ -184,10 +185,10 @@ final class InertiaFieldMapper
     private function conditionValue(mixed $value): array|string
     {
         if (is_array($value)) {
-            return array_values(array_map(static fn (mixed $v): string => (string) $v, $value));
+            return array_values(array_map(ConditionEvaluator::wireText(...), $value));
         }
 
-        return $value === null ? '' : (string) $value;
+        return ConditionEvaluator::wireText($value);
     }
 
     /**

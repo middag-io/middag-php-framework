@@ -93,6 +93,9 @@ final readonly class FormValidator implements FormValidatorInterface
     /**
      * Validate the given values against the schema.
      *
+     * Give them as they were sent: the conditions read what was typed, and the
+     * rules read what it becomes ({@see InputNormalizer}).
+     *
      * @param array<int, FieldInterface|LayoutElementInterface> $schema
      * @param array<string, mixed>                              $values
      *
@@ -101,9 +104,11 @@ final readonly class FormValidator implements FormValidatorInterface
     public function validate(array $schema, array $values): array
     {
         $errors = [];
-        $values = $this->normalizer->normalize($schema, $values);
-        $hidden = array_flip((new FieldVisibility($this->evaluator))->hidden($schema, $values));
-        $values = array_diff_key($values, $hidden);
+        $visibility = new FieldVisibility($this->evaluator, $this->normalizer);
+        $hiddenNames = $visibility->hidden($schema, $values);
+        $onTheScreen = $visibility->valuesOnTheScreen($schema, $values, $hiddenNames);
+        $hidden = array_flip($hiddenNames);
+        $values = array_diff_key($this->normalizer->normalize($schema, $values), $hidden);
 
         foreach (SchemaFields::flatten($schema) as $field) {
             $def = $field->toDefinition();
@@ -120,7 +125,7 @@ final readonly class FormValidator implements FormValidatorInterface
             }
 
             $value = $values[$def->name] ?? null;
-            $isRequired = $this->isFieldRequired($def, $values);
+            $isRequired = $this->isFieldRequired($def, $onTheScreen);
 
             // Optional + empty: nothing to validate.
             if (!$isRequired && in_array($value, [null, '', []], true)) {
