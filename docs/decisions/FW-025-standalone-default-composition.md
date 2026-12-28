@@ -461,6 +461,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | coded |
 | `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | coded |
 | The environment is said with a known name, by the option or by a variable, and production does not start with `debug` on; staging may (amendment of 2026-12-28) | `tests/Runtime/StandaloneEnvironmentTest` (`theEnvironmentIsSaidWithAKnownNameAndProductionHasNoDetails`, `aStagingEnvironmentIsBuiltAsProductionAndIsNotTheProduction`) | coded |
+| The error of a command is shown with what looks like a secret hidden, by the redactor of the log (amendment of 2026-12-28) | `tests/Runtime/StandaloneConsoleRulesTest` (`theErrorOfACommandHidesOnlyTheSecret`) | coded |
 | Every route is read when the container is compiled, and the start names each one that cannot work (amendment of 2026-12-28) | `tests/Runtime/StandaloneRouteTableTest` | coded |
 | Every wrong option is told in one error, and an empty value counts as not given (amendment of 2026-12-28) | `tests/Kernel/StartErrorsTest` (`everyWrongOptionIsToldInOneError`, `oneErrorIsThrownAsItIs`) | coded |
 | Listener table: events, priorities and the order session, flash, access gate (CSRF inside it), token share | `tests/Runtime/StandaloneCompositionTest` (`listenerOrder`) | coded |

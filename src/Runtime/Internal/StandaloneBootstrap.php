@@ -59,6 +59,7 @@ use Middag\Framework\Kernel\Bootstrap\MaintenanceStop;
 use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
@@ -72,6 +73,7 @@ use Middag\Framework\Logging\Handler\DebugSwitchHandler;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Middag\Framework\Logging\TraceLogger;
 use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
@@ -364,6 +366,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->register(DefaultSecretRedactor::class, DefaultSecretRedactor::class);
             $builder->setAlias(SecretRedactorInterface::class, DefaultSecretRedactor::class);
         }
+
+        $builder->register(StandaloneConsole::ERROR_REDACTOR_ID, ThrowableTextRedactor::class)
+            ->setArguments([new Reference(SecretRedactorInterface::class)])
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
 
         $builder->register(LoggerInterface::class, FailSafeLogger::class)
             ->setArguments([new Definition(RedactingLogger::class, [

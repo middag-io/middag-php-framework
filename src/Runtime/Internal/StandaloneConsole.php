@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Runtime\Internal;
 
 use InvalidArgumentException;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
@@ -40,12 +42,18 @@ use Throwable;
  */
 final class StandaloneConsole extends Application
 {
+    /** The id of the redactor of the errors that the console shows. */
+    public const string ERROR_REDACTOR_ID = 'middag.standalone.console.error_redactor';
+
     /** Before the listeners of the application, so one of them may choose another code. */
     private const int PRIORITY = 1024;
 
-    public function __construct(string $name, EventDispatcherInterface $dispatcher)
+    private readonly ThrowableTextRedactor $errors;
+
+    public function __construct(string $name, EventDispatcherInterface $dispatcher, ?ThrowableTextRedactor $errors = null)
     {
         parent::__construct($name);
+        $this->errors = $errors ?? new ThrowableTextRedactor(new DefaultSecretRedactor());
 
         $dispatcher->addListener(ConsoleEvents::ERROR, self::onError(...), self::PRIORITY);
         $this->setDispatcher($dispatcher);
@@ -59,6 +67,15 @@ final class StandaloneConsole extends Application
         }
 
         return parent::doRun($input, $output);
+    }
+
+    /**
+     * The history of a terminal, and the log of a job, keep what is written there.
+     * What looks like a secret is hidden, and the rest is shown.
+     */
+    public function renderThrowable(Throwable $e, OutputInterface $output): void
+    {
+        parent::renderThrowable($this->errors->redact($e), $output);
     }
 
     private static function onError(ConsoleErrorEvent $event): void

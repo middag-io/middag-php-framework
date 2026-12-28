@@ -40,6 +40,7 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\StartErrors;
 use Middag\Framework\Logging\LogTrace;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\Internal\StandaloneConsole;
@@ -403,7 +404,8 @@ final class StandaloneApp
             throw new LogicException(sprintf('The service "%s" must be a Symfony event dispatcher: got %s.', EventDispatcherRegistrar::SERVICE_ID, get_debug_type($dispatcher)));
         }
 
-        $console = new StandaloneConsole('middag', $dispatcher);
+        $errors = $this->container->get(StandaloneConsole::ERROR_REDACTOR_ID);
+        $console = new StandaloneConsole('middag', $dispatcher, $errors instanceof ThrowableTextRedactor ? $errors : null);
         $loader = $this->container->get(ConsoleEntryPass::COMMAND_LOADER);
 
         if ($loader instanceof CommandLoaderInterface) {

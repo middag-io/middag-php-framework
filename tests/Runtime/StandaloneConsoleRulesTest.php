@@ -38,6 +38,7 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
@@ -131,6 +132,30 @@ final class StandaloneConsoleRulesTest extends TestCase
         yield 'an option that does not exist' => [['order:send', 'o-9', '--other'], Command::INVALID];
 
         yield 'an option without its value' => [['order:send', 'o-9', '--to'], Command::INVALID];
+    }
+
+    #[Test]
+    public function theErrorOfACommandHidesOnlyTheSecret(): void
+    {
+        $output = new BufferedOutput(OutputInterface::VERBOSITY_VERBOSE);
+        $console = new StandaloneConsole('app', new EventDispatcher());
+        $console->setAutoExit(false);
+        $command = new Command('order:send');
+        $command->setCode(static fn (): int => throw new RuntimeException(
+            'The other system refused token=abc123 for the order o-9.',
+            previous: new LogicException('GET https://ana:hunter2@example.org/orders'),
+        ));
+        $console->addCommand($command);
+
+        self::assertSame(Command::FAILURE, $console->run(new ArrayInput(['command' => 'order:send']), $output));
+
+        $shown = $output->fetch();
+        self::assertStringContainsString('token=[REDACTED] for the order o-9.', $shown);
+        self::assertStringContainsString('example.org/orders', $shown);
+        self::assertStringNotContainsString('abc123', $shown);
+        self::assertStringNotContainsString('hunter2', $shown);
+        self::assertStringContainsString('RuntimeException', $shown);
+        self::assertStringContainsString(basename(__FILE__) . ':', $shown, 'the trace of -v stays');
     }
 
     #[Test]

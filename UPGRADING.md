@@ -1264,6 +1264,12 @@ stays for a command that fails while it works. On every host,
 What to do: a script that reads the exit code learns the 2. It says that calling again
 in the same way is of no use.
 
+**With no host, the console hides what looks like a secret in the error of a command.**
+The history of a terminal and the log of a job keep that text. The value of a field
+such as `token` or `password`, and the credentials of an address, are `[REDACTED]`;
+the rest of the message, and the trace of `-v`, are as before. The rule is the one of
+the log, so a `SecretRedactorInterface` of yours holds here too. What to do: nothing.
+
 **With no host and no terminal, a yes or no question receives no.** Before, a command
 run by a schedule or by a script took the default of the question, which may be yes. A
 text sent through a pipe, such as `yes | bin/console ...`, does not answer either. The
