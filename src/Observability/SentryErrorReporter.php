@@ -14,6 +14,8 @@ namespace Middag\Framework\Observability;
 
 use LogicException;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Sentry\Dsn;
+use Sentry\SentrySdk;
 use Sentry\State\Scope;
 use Throwable;
 
@@ -45,6 +47,14 @@ final readonly class SentryErrorReporter implements ErrorReporterInterface
         if (!\function_exists('Sentry\captureException') || !\function_exists('Sentry\withScope')) {
             throw new LogicException('SentryErrorReporter needs sentry/sentry; run "composer require sentry/sentry".');
         }
+    }
+
+    /**
+     * Whether what is reported gets anywhere: `Sentry\init()` ran, and there is a DSN.
+     */
+    public function hasDestination(): bool
+    {
+        return SentrySdk::getCurrentHub()->getClient()?->getOptions()->getDsn() instanceof Dsn;
     }
 
     public function report(Throwable $throwable, array $context = []): void

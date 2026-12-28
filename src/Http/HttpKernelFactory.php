@@ -74,8 +74,12 @@ use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -569,6 +573,28 @@ final readonly class HttpKernelFactory
     }
 
     /**
+     * With no logger bound the reports go on, and nobody reads the notices about them.
+     */
+    private static function registerErrorReports(ContainerBuilder $container): void
+    {
+        if (!$container->has(ErrorReporterInterface::class) || !$container->has(LogTrace::class)) {
+            return;
+        }
+
+        $container->register(ErrorReports::class, ErrorReports::class)
+            ->setArguments([
+                new ServiceClosureArgument(new Reference(ErrorReporterInterface::class)),
+                new Reference(LogTrace::class),
+                new Definition(ThrowableTextRedactor::class, [
+                    $container->has(SecretRedactorInterface::class) ? new Reference(SecretRedactorInterface::class) : new Definition(DefaultSecretRedactor::class),
+                ]),
+                new Reference(self::ERROR_LOGGER_ID),
+            ])
+            ->addTag('kernel.event_subscriber')
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+    }
+
+    /**
      * Symfony's own listeners, wired as FrameworkBundle wires them.
      */
     private static function registerSymfonyListeners(ContainerBuilder $container): void
@@ -589,6 +615,8 @@ final readonly class HttpKernelFactory
 
         // controller: null, so it maps the status and logs but renders nothing;
         // the framework renders in ExceptionRenderListener.
+        self::registerErrorReports($container);
+
         $container->register('exception_listener', ErrorListener::class)
             ->setArguments([
                 null,

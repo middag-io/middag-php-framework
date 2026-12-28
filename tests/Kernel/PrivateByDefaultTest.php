@@ -26,6 +26,7 @@ use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Util\Environment;
@@ -85,6 +86,7 @@ final class PrivateByDefaultTest extends TestCase
         ResponseEmitterInterface::class,
         HookManagerInterface::class,
         LoggerFactory::class,
+        ErrorReports::class,
         PersonalData::class,
         GreetingInterface::class,
         ProbeController::class,

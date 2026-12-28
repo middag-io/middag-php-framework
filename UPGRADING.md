@@ -1264,6 +1264,19 @@ stays for a command that fails while it works. On every host,
 What to do: a script that reads the exit code learns the 2. It says that calling again
 in the same way is of no use.
 
+**An unexpected error reaches the `ErrorReporterInterface` that you bind.** Until now
+the library called it nowhere. It is told once, with what looks like a secret hidden:
+
+- a request that was answered with 500 or more, after the answer went out;
+- a command that ended with an error, except one that was called in a wrong way;
+- a queued work that failed and is not tried again.
+
+The context has one entry, `error`, with `code` (`server_error`, `command_failed` or
+`work_failed`), `requestId`, `version` and `environment`. It has no id of a person.
+What to check: when your own listener also reports to the tool, each error arrives
+twice, so remove yours. With no reporter bound, nothing changes. With no host, the
+start writes a warning when `SentryErrorReporter` is bound and Sentry has no DSN.
+
 **With no host, the console hides what looks like a secret in the error of a command.**
 The history of a terminal and the log of a job keep that text. The value of a field
 such as `token` or `password`, and the credentials of an address, are `[REDACTED]`;

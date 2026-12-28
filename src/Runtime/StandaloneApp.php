@@ -41,6 +41,7 @@ use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\StartErrors;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\Internal\StandaloneConsole;
@@ -328,6 +329,13 @@ final class StandaloneApp
         $enabledClasses = $container->getParameter(ModuleLoader::ENABLED_PARAMETER);
         $enabled = $moduleLoader->modulesOf(\is_array($enabledClasses) ? $enabledClasses : []);
 
+        $reports = $container->get(ErrorReports::class);
+
+        // Not at every request: when the container is compiled, and in console().
+        if ($moduleLoader->compiled() && $reports instanceof ErrorReports) {
+            $reports->warnWithoutDestination();
+        }
+
         self::tellModulesOff($container, $moduleLoader->off());
         $factory->bootModules($factory->registerModules($enabled, $container));
 
@@ -410,6 +418,12 @@ final class StandaloneApp
 
         if ($loader instanceof CommandLoaderInterface) {
             $console->setCommandLoader($loader);
+        }
+
+        $reports = $this->container->get(ErrorReports::class);
+
+        if ($reports instanceof ErrorReports) {
+            $reports->warnWithoutDestination();
         }
 
         $logger = $this->container->get(LoggerInterface::class);

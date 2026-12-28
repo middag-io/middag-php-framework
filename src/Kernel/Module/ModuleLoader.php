@@ -70,6 +70,8 @@ final class ModuleLoader implements ModuleLoaderInterface
     /** @var array<string, string> */
     private array $off = [];
 
+    private bool $compiled = false;
+
     /**
      * @param list<class-string<AbstractModule>> $modules
      */
@@ -202,6 +204,14 @@ final class ModuleLoader implements ModuleLoaderInterface
     }
 
     /**
+     * Whether this start compiled the container, and did not load it from the disk.
+     */
+    public function compiled(): bool
+    {
+        return $this->compiled;
+    }
+
+    /**
      * Compose the enabled modules ({@see self::enabled()}) on the builder:
      * register the extension, load it with no configuration when none was
      * given, then call `build()`.
@@ -218,6 +228,7 @@ final class ModuleLoader implements ModuleLoaderInterface
      */
     public function applyTo(ContainerBuilder $container): array
     {
+        $this->compiled = true;
         [$enabled, $off] = $this->separate();
         $this->assertUniqueHooks($enabled);
         $this->off = array_map(static fn (array $one): string => $one[1] === [] ? $one[0]->whyDisabled() : sprintf('it needs "%s", which is off', implode('", "', $one[1])), $off);
