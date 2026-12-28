@@ -45,6 +45,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Validator\Validation;
@@ -334,9 +335,61 @@ final class DateInputRuleTest extends TestCase
 
         yield 'a day' => ['2026-12-11', 'routeDate', 'America/Sao_Paulo', '2026-12-11T03:00:00Z'];
 
+        yield 'February 29 of a year that has it' => ['2028-02-29', 'routeDate', null, '2028-02-29T00:00:00Z'];
+
+        yield 'a day whose midnight the clock skipped' => ['2018-11-04', 'routeDate', 'America/Sao_Paulo', '2018-11-04T03:00:00Z'];
+
         yield 'a timestamp' => ['86400', 'routeDate', 'America/Sao_Paulo', '1970-01-02T00:00:00Z'];
 
         yield 'a declared format' => ['2026-12-11 10:00', 'routeDateFormat', 'America/Sao_Paulo', '2026-12-11T13:00:00Z'];
+    }
+
+    #[Test]
+    #[DataProvider('addressesOfNoDate')]
+    public function aDateOfAnAddressThatDoesNotExistIsNotFound(string $value, string $action, ?string $zone = null): void
+    {
+        $this->expectException(NotFoundHttpException::class);
+
+        $this->dispatch(Request::create('/'), $action, $zone, ['at' => $value]);
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: string, 2?: string}>
+     */
+    public static function addressesOfNoDate(): iterable
+    {
+        yield 'a day' => ['2026-02-30', 'routeDate'];
+
+        yield 'February 29 of a year that has none' => ['2026-02-29', 'routeDate'];
+
+        yield 'a day with a time' => ['2026-02-30T10:00', 'routeDate'];
+
+        yield 'a day with an offset' => ['2026-02-30T10:00Z', 'routeDate'];
+
+        yield 'a day in the format of a database' => ['2026-04-31 10:00:00', 'routeDate'];
+
+        yield 'a day with the month in words' => ['30 February 2026', 'routeDate'];
+
+        yield 'a month' => ['2026-13-01', 'routeDate'];
+
+        yield 'an hour' => ['2026-02-01T25:00', 'routeDate'];
+
+        yield 'an hour that the clock skipped' => ['2026-03-08T02:30', 'routeDate', 'America/New_York'];
+
+        yield 'the attribute with no format' => ['2026-02-30', 'routeDateAttribute'];
+
+        yield 'a declared format' => ['2026-02-30 10:00', 'routeDateFormat'];
+
+        yield 'an argument that may be null' => ['2026-02-30', 'optionalRouteDate'];
+
+        yield 'no date at all' => ['abc', 'routeDate'];
+    }
+
+    #[Test]
+    public function aDateOfAnAddressMayBeMissingWhenTheArgumentAllows(): void
+    {
+        self::assertSame([null], $this->dispatch(Request::create('/'), 'optionalRouteDate', null, ['at' => null])->received);
+        self::assertSame([null], $this->dispatch(Request::create('/'), 'optionalRouteDate', null, ['at' => ''])->received);
     }
 
     #[Test]

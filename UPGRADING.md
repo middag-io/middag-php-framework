@@ -315,6 +315,13 @@ What to do:
   `#[Assert\Choice([Status::Open])]`. The rules of such a property receive the
   case, in the form as on the object.
 
+**A date of an address that does not exist is a 404.** A controller that receives a
+date from the route (`DateTimeImmutable $at`) got March 2 for `2026-02-30`. Now the
+address is not found. The same goes for an hour that does not exist.
+
+What to do: nothing, unless an address of yours is built by adding to the number
+of the day. Build it from a date object.
+
 **With no host, a public page opens no session.** A visitor who has no session
 gets no session cookie, no `XSRF-TOKEN` cookie and `csrfToken: null` on a route
 with `#[Auth(login: false)]`, or on any route of an application with no

@@ -834,7 +834,8 @@ The decisions and their tests are in
   - The **date of an address** that a controller receives as an argument
     (`DateTimeInterface $at`) is read by Symfony's resolver, with or without
     `#[MapDateTime]`. A value without an offset is read in the input time zone,
-    and not in the one of the server.
+    and not in the one of the server. A date or a time that does not exist
+    (`2026-02-30`) is a 404, and is not moved to another day.
   - The **input time zone** comes only from the bound
     `Shared\Contract\InputTimeZoneProviderInterface`, UTC by default
     (`UtcInputTimeZoneProvider`). The plugin or the adapter binds it at that

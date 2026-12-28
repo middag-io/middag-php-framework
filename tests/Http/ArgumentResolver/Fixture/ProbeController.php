@@ -220,6 +220,20 @@ final class ProbeController
         return new Response('ok');
     }
 
+    public function routeDateAttribute(#[MapDateTime] DateTimeImmutable $at): Response
+    {
+        $this->received = [$at];
+
+        return new Response('ok');
+    }
+
+    public function optionalRouteDate(?DateTimeImmutable $at): Response
+    {
+        $this->received = [$at];
+
+        return new Response('ok');
+    }
+
     public function routeDateFormat(#[MapDateTime(format: 'Y-m-d H:i')] DateTimeImmutable $at): Response
     {
         $this->received = [$at];

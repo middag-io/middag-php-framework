@@ -48,7 +48,8 @@ The list is the Symfony list with its priorities, plus the own-named resolvers. 
 |---|---|---|
 | 120 | `RequestValueResolver`, `SessionValueResolver` | Symfony |
 | 110 | `InertiaValueResolver`, `FormRequestValueResolver`, `FormValueResolver` | own, `Middag\Framework\Http\ArgumentResolver` |
-| 100 | `BackedEnumValueResolver`, `UidValueResolver`, `DateTimeValueResolver` | Symfony |
+| 100 | `BackedEnumValueResolver`, `UidValueResolver` | Symfony |
+| 100 | `RouteDateValueResolver`, with Symfony's `DateTimeValueResolver` inside and under its name | own |
 | 100 | `RouteScalarValueResolver`, registered after the three above | own |
 | 0 | resolvers a component adds | component |
 | -50 | `ServiceValueResolver` | Symfony |
@@ -312,6 +313,7 @@ Two readings did not ask the bound input time zone and used the one of the serve
 
 - Both now read a value without an offset in the zone of `InputTimeZoneProviderInterface`, UTC when nothing else is bound. A value that carries its own offset keeps it, and so does a property whose context has a `datetime_timezone`. The `@N` timestamp of a route argument has no zone and does not change.
 - `DateTimeValueResolver` reads in the zone of its clock, so the framework gives it a clock in the input time zone (`InputZoneClock`). The resolver stays Symfony's.
+- **A date of an address that does not exist is a 404 (second amendment of 2026-12-28).** PHP moves `2026-02-30` to March 2, so a wrong address opened the page of another day. `RouteDateValueResolver` refuses a day, an hour or a minute that is not in the calendar, and a time that a daylight saving change skips in the input time zone, before Symfony's resolver reads the value. What else Symfony accepts does not change, such as `tomorrow` or `@N`. It has the name of Symfony's resolver, so `#[MapDateTime]` finds it too.
 - The adapter of a host binds the zone of the host, and the application may bind another one before it. This replaces "neither imposes it" above.
 - Output, and what is already saved, do not change.
 
@@ -338,6 +340,7 @@ Two readings did not ask the bound input time zone and used the one of the serve
 | The date input rule: each accepted format and each refused case (relative text, slash, short year, impossible date or time, number, offset on a calendar date, a form time skipped by a daylight saving change); a DTO date-time without an offset is a 422 and one with an offset is that instant; a form value without an offset is read in the bound input time zone (`2026-12-11T10:00` in `America/Sao_Paulo` is 13:00Z); a header, query parameter or field never changes the zone; the form and the DTO give the same instant for the same input with an offset; a `#[Field]` DTO date-time without an offset is read in the input time zone (the same instant as the form engine, JSON and form post), a plain property of the same DTO is a 422, and a `#[Field]` property with a declared format keeps Symfony's parsing | `tests/Shared/Date/IsoDateParserTest`, `tests/Http/ArgumentResolver/DateInputRuleTest`, `tests/Form/FormDateInputTimeZoneTest` | coded |
 | A required property with only spaces is refused, the text is not changed, and a password keeps its spaces | `tests/Http/Validation/VisibleTextNotBlankValidatorTest` | coded |
 | A DTO date with a declared format and the date of an address are read in the input time zone, UTC when none is bound; an offset in the value and a `datetime_timezone` win | `tests/Http/ArgumentResolver/DateInputRuleTest` | coded |
+| A date or a time of an address that does not exist is a 404, with and without `#[MapDateTime]` | `tests/Http/ArgumentResolver/DateInputRuleTest` | coded |
 | `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | coded |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | coded |
