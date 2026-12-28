@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Conformance;
 
+use LogicException;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -28,7 +30,8 @@ use PHPUnit\Framework\TestCase;
  *
  * `supportsStringIds()` answers for the host: false for a host whose user ids
  * are integers, which then proves the integer path with a large id instead of
- * a string one. It never skips a clause.
+ * a string one. `supportsImpersonation()` does the same for a person who acts as
+ * another. Neither skips a clause.
  *
  * @api
  */
@@ -92,6 +95,50 @@ abstract class UserContextResolverConformanceTestCase extends TestCase
         $this->assertNull($resolver->getCurrentUserId(), 'work no user asked for runs with no user');
     }
 
+    #[Test]
+    final public function aUserWhoActsForThemselvesHasOneName(): void
+    {
+        $resolver = $this->createResolver();
+
+        $this->actAsUser(42);
+
+        $this->assertNull($resolver->getImpersonation());
+
+        $this->actAsAnonymous();
+
+        $this->assertNull($resolver->getImpersonation());
+    }
+
+    #[Test]
+    final public function aPersonWhoActsAsAnotherIsTheSecondName(): void
+    {
+        $resolver = $this->createResolver();
+
+        if (!$this->supportsImpersonation()) {
+            $this->actAsUser(42);
+            $this->actAsSystemWork();
+            $this->assertNull($resolver->getImpersonation(), 'a host with no such entry names nobody');
+
+            return;
+        }
+
+        $limit = $this->actAsAnother(7, 42);
+
+        $this->assertSame(42, $resolver->getCurrentUserId(), 'the work is of the other person');
+        $impersonation = $resolver->getImpersonation();
+        $this->assertInstanceOf(Impersonation::class, $impersonation);
+        $this->assertSame(7, $impersonation->actorId, 'and this is who acts');
+        $this->assertSame($limit, $impersonation->limit);
+
+        $this->actAsUser(7);
+        $this->assertNull($resolver->getImpersonation(), 'the entry ended');
+
+        $this->actAsAnother(7, 42);
+        $this->actAsSystemWork();
+        $this->assertNull($resolver->getCurrentUserId());
+        $this->assertNull($resolver->getImpersonation(), 'work no user asked for has no name at all');
+    }
+
     abstract protected function createResolver(): UserContextResolverInterface;
 
     /**
@@ -111,6 +158,25 @@ abstract class UserContextResolverConformanceTestCase extends TestCase
      * user, a session still open).
      */
     abstract protected function actAsSystemWork(): void;
+
+    /**
+     * True when a person can act as another one in this host. Then the host
+     * also overrides {@see actAsAnother()}.
+     */
+    protected function supportsImpersonation(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Make one user act as another, with the limit the host gives to that entry.
+     *
+     * @return array<string, int|string> the limit the resolver has to answer
+     */
+    protected function actAsAnother(int|string $actorId, int|string $userId): array
+    {
+        throw new LogicException(sprintf('%s says that the host supports impersonation and does not override actAsAnother().', static::class));
+    }
 
     /**
      * True when the host's user ids may be strings (a UUID).

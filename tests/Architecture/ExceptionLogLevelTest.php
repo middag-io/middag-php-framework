@@ -93,6 +93,8 @@ final class ExceptionLogLevelTest extends TestCase
             'MiddagPersistenceException' => LogLevel::ERROR,
             'MiddagLifecycleViolationException' => LogLevel::ERROR,
             'MiddagDomainException' => LogLevel::INFO,
+            'MiddagConflictException' => LogLevel::INFO,
+            'MiddagDuplicateRecordException' => LogLevel::ERROR,
             'MiddagNotFoundException' => LogLevel::INFO,
             'MiddagValidationException' => LogLevel::INFO,
             'MiddagAuthenticationException' => LogLevel::NOTICE,

@@ -58,9 +58,11 @@ final class ErrorCodeTest extends TestCase
 
         yield '400' => [400, 'http_error'];
 
-        yield '409' => [409, 'http_error'];
+        yield '410' => [410, 'http_error'];
 
-        yield '429' => [429, 'http_error'];
+        yield '409' => [409, 'conflict'];
+
+        yield '429' => [429, 'rate_limited'];
     }
 
     #[Test]

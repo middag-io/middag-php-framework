@@ -24,19 +24,35 @@ use Symfony\Component\Messenger\Stamp\StampInterface;
  * identifier; it does not impose host policy. A consumer that needs an
  * integer converts it.
  *
+ * While a person acts as another one, the identifier is the one of the other
+ * person, and the {@see Impersonation} beside it says who acts and the limit of
+ * the entry. The host that runs the message applies that limit, and refuses the
+ * message when it cannot rebuild it: it never runs without the limit.
+ *
  * @api
  */
 final readonly class UserContextStamp implements StampInterface
 {
-    public function __construct(private int|string|null $userId)
-    {
+    public function __construct(
+        private int|string|null $userId,
+        private ?Impersonation $impersonation = null,
+    ) {
         if ('' === $userId) {
             throw new InvalidArgumentException('A user context id must be null, an integer or a non-empty string.');
+        }
+
+        if (null === $userId && $impersonation instanceof Impersonation) {
+            throw new InvalidArgumentException('Nobody acts as another person with no id of that person.');
         }
     }
 
     public function getUserId(): int|string|null
     {
         return $this->userId;
+    }
+
+    public function getImpersonation(): ?Impersonation
+    {
+        return $this->impersonation;
     }
 }

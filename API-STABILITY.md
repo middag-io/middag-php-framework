@@ -212,6 +212,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Exception\MiddagException`
 - `Middag\Framework\Exception\MiddagInfrastructureException`
 - `Middag\Framework\Exception\MiddagLifecycleViolationException`
+- `Middag\Framework\Exception\MiddagConflictException`
+- `Middag\Framework\Exception\MiddagDuplicateRecordException`
 - `Middag\Framework\Exception\MiddagNotFoundException`
 - `Middag\Framework\Exception\MiddagPersistenceException`
 - `Middag\Framework\Exception\MiddagValidationException`
@@ -2044,7 +2046,16 @@ integer converts it. `UserContextStamp` refuses an empty string with an
 `InvalidArgumentException`. `CommandSerializer` writes the id as it is and reads
 it back with the type it was written with (a numeric string stays a string);
 `null`, an integer and a non-empty string are accepted, and anything else makes
-the decode fail with `MiddagInfrastructureException` as its cause. The standalone
+the decode fail with `MiddagInfrastructureException` as its cause.
+
+While a person acts as another one, the id is the one of the other person.
+`UserContextResolverInterface::getImpersonation()` and
+`UserContextStamp::getImpersonation()` answer `?Impersonation`: who acts, and the
+limit of the entry as named identifiers. A stamp with an impersonation and no
+user id is refused with an `InvalidArgumentException`. A row that lost part of
+it does not decode.
+
+The standalone
 `SessionCapabilityChecker` grants only the system scope, from the capability
 keys that `login()` stored under `attributes['capabilities']`.
 
@@ -2274,7 +2285,9 @@ which writes the body. Status, log and body are three separate steps:
   | 403 | `forbidden` |
   | 404 | `not_found` |
   | 405 | `method_not_allowed` |
+  | 409 | `conflict` |
   | 422 | `validation_failed` |
+  | 429 | `rate_limited` |
   | any other 4xx | `http_error` |
   | 403 from the CSRF check (`MiddagCsrfTokenMismatchException`) | `csrf_token_mismatch` |
 

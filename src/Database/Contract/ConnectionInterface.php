@@ -27,7 +27,9 @@ use Middag\Framework\Exception\MiddagPersistenceException;
  *   are order-independent: the order of the map does not matter.
  * - Failures: a failed statement raises `MiddagPersistenceException` with the
  *   original host or driver exception kept as `previous` (as
- *   `PdoConnectionAdapter` does). An adapter that cannot wrap a host failure
+ *   `PdoConnectionAdapter` does). A write that repeats a primary or a unique
+ *   key raises its subclass `MiddagDuplicateRecordException`, whose message
+ *   carries no text of the database. An adapter that cannot wrap a host failure
  *   yet says so in its own documentation.
  *
  * @api

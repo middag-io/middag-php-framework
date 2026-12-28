@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Auth;
 
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
@@ -37,5 +38,10 @@ final readonly class SessionUserContextResolver implements UserContextResolverIn
     public function getCurrentUserId(): int|string|null
     {
         return $this->authenticator->id();
+    }
+
+    public function getImpersonation(): ?Impersonation
+    {
+        return null;
     }
 }

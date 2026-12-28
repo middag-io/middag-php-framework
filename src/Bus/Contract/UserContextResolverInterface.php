@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Contract;
 
+use Middag\Framework\Bus\Context\Impersonation;
+
 /**
  * Contract for resolving the current user context.
  *
@@ -39,4 +41,15 @@ interface UserContextResolverInterface
      * An adapter whose ids are integers may narrow the return type to `?int`.
      */
     public function getCurrentUserId(): int|string|null;
+
+    /**
+     * Who acts, and the limit of the entry, while a person acts as the one of
+     * {@see getCurrentUserId()}; null when nobody acts as another person, and
+     * always null when there is no user. The bus stamps this answer beside the
+     * id, so the work that is sent keeps the two names and its limit.
+     *
+     * A host with no such entry answers null. One whose limit does not fit in
+     * identifiers throws, and the work is not sent.
+     */
+    public function getImpersonation(): ?Impersonation;
 }

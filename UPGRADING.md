@@ -39,6 +39,39 @@ connection of Doctrine. Its end is not seen, so work asked for inside it does no
 run, and the log says it. Open the transaction with the manager or with
 `transaction()` of the connection.
 
+**An action that the moment does not allow has its own error.**
+`MiddagConflictException` is a 409. `MiddagDomainException` stays with 400. In
+the body of an error, 409 is now `conflict` and 429 is `rate_limited`; both were
+`http_error`.
+
+What to check: a client that looks for `http_error` in an answer of 409 or 429.
+A code that an exception declares still comes first.
+
+**A repeated key has its own error.** A write that repeats a primary or a unique
+key raises `MiddagDuplicateRecordException`. It extends
+`MiddagPersistenceException`, so a `catch` of today still works. Its message no
+longer has the text of the database, which is in the `previous`.
+
+What to do: an adapter that implements `ConnectionInterface` raises it too; the
+connection kit asks for it. Code that read "Duplicate entry" or "UNIQUE
+constraint" in the message catches the class.
+
+**The bus carries who acts, and not only for whom.** While a person acts as
+another one, a message now takes the two names and the limit of the entry.
+`UserContextResolverInterface` has a second method, `getImpersonation(): ?Impersonation`,
+and `UserContextStamp` a second argument, which is optional.
+
+What to do: a class that implements `UserContextResolverInterface` adds the
+method, and answers `null` when no person can act as another in the
+application. A class that refused to send work during such an entry can answer
+with the two names, and with a limit made of identifiers.
+
+What to check: code that applies the stamp when a message is handled. It reads
+`getImpersonation()` too, applies the limit, and refuses the message when it
+cannot rebuild it. A worker of an earlier version does not read the second
+name: it would run the message without the limit, so stop the workers of the
+earlier version before the new one sends work.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

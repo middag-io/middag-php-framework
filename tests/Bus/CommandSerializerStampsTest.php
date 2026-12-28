@@ -14,9 +14,11 @@ namespace Middag\Framework\Tests\Bus;
 
 use DateTimeImmutable;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -133,6 +135,49 @@ final class CommandSerializerStampsTest extends TestCase
             $stamp = $this->roundTrip(new UserContextStamp($userId))->last(UserContextStamp::class);
             self::assertSame($userId, $stamp?->getUserId());
         }
+    }
+
+    #[Test]
+    public function theTwoNamesAndTheLimitRoundTrip(): void
+    {
+        foreach ([[7, ['course' => 3, 'unit' => 'north']], ['0190d5b4', []]] as [$actorId, $limit]) {
+            $stamp = $this->roundTrip(new UserContextStamp(42, new Impersonation($actorId, $limit)))->last(UserContextStamp::class);
+
+            self::assertSame(42, $stamp?->getUserId());
+            self::assertSame($actorId, $stamp->getImpersonation()?->actorId);
+            self::assertSame($limit, $stamp->getImpersonation()->limit);
+        }
+
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [new UserContextStamp(42)]));
+        self::assertSame('[{"userId":42}]', $encoded['headers']['X-Message-Stamp-user-context'], 'the row of a user who acts for themselves does not change');
+    }
+
+    #[Test]
+    #[DataProvider('brokenImpersonations')]
+    public function aRowThatLostPartOfTheLimitIsRefused(string $header): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), []));
+        $encoded['headers']['X-Message-Stamp-user-context'] = $header;
+
+        $this->expectException(MessageDecodingFailedException::class);
+
+        $this->serializer->decode($encoded);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function brokenImpersonations(): iterable
+    {
+        yield 'no limit' => ['[{"userId":42,"actorId":7}]'];
+
+        yield 'a limit and nobody who acts' => ['[{"userId":42,"limit":{"course":3}}]'];
+
+        yield 'a limit that is not of identifiers' => ['[{"userId":42,"actorId":7,"limit":{"course":[3]}}]'];
+
+        yield 'a limit with no name' => ['[{"userId":42,"actorId":7,"limit":[3]}]'];
+
+        yield 'nobody to act as' => ['[{"userId":null,"actorId":7,"limit":{}}]'];
     }
 
     #[Test]

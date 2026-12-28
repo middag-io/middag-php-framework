@@ -53,7 +53,7 @@ final class ErrorStatusPrecedenceTest extends TestCase
         });
 
         self::assertSame(409, $response->getStatusCode());
-        self::assertSame('http_error', $this->body($response)['error']);
+        self::assertSame('conflict', $this->body($response)['error']);
         self::assertSame('conflict', $this->body($response)['message']);
     }
 

@@ -15,6 +15,8 @@ namespace Middag\Framework\Database\Conformance;
 use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -232,6 +234,32 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
             $this->assertSame($returned ? $ids : [], $saved, $returned ? 'transaction() returned, and the work is not saved.' : 'transaction() threw, and part of the work is saved.');
             $connection->execute("DELETE FROM {$table}");
         }
+    }
+
+    #[Test]
+    final public function aRepeatedKeyHasAnErrorOfItsOwnWithNoTextOfTheDatabase(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (4242, 'one')");
+
+        try {
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (4242, 'two')");
+            $this->fail('A repeated key was accepted.');
+        } catch (MiddagDuplicateRecordException $duplicate) {
+            $this->assertStringNotContainsString('4242', $duplicate->getMessage(), 'The message names no value.');
+            $this->assertStringNotContainsStringIgnoringCase('constraint', $duplicate->getMessage());
+            $this->assertStringNotContainsStringIgnoringCase('duplicate entry', $duplicate->getMessage());
+        }
+
+        try {
+            $connection->execute("INSERT INTO {$table} (id, no_such_column) VALUES (4243, 'x')");
+            $this->fail('A column that does not exist was accepted.');
+        } catch (MiddagPersistenceException $failure) {
+            $this->assertNotInstanceOf(MiddagDuplicateRecordException::class, $failure, 'Only a repeated key is a duplicate.');
+        }
+
+        $this->assertSame(1, $this->rowCount());
     }
 
     #[Test]
