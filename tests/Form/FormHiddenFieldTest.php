@@ -192,6 +192,51 @@ final class FormHiddenFieldTest extends TestCase
         self::assertSame(['kind'], array_keys($this->submit($schema, ['kind' => 'other', 'document' => '1'])->validated()));
     }
 
+    #[Test]
+    public function whatTheRecordHadIsLeftAsItIsUnlessTheFormAsks(): void
+    {
+        $sent = ['kind' => 'person', 'name' => 'Ana', 'age' => '30', 'accepts' => '1', 'company_name' => ''];
+        $form = $this->submit($this->enrolment(...), $sent);
+
+        self::assertSame([], $form->clearedFields());
+        self::assertArrayNotHasKey('company_name', $form->validated());
+        self::assertSame(
+            ['company_name' => 'ACME', 'kind' => 'person', 'name' => 'Ana', 'age' => 30, 'accepts' => true],
+            array_replace(['company_name' => 'ACME'], $form->validated()),
+        );
+    }
+
+    #[Test]
+    public function aFormThatAsksReceivesTheFieldsToEmpty(): void
+    {
+        $sent = ['kind' => 'person', 'name' => 'Ana', 'age' => '30', 'accepts' => '1', 'company_name' => 'Sneaky'];
+        $person = $this->submit($this->enrolment(...), $sent, clears: true);
+
+        self::assertSame(['company_name'], $person->clearedFields());
+        self::assertArrayNotHasKey('company_name', $person->validated());
+        self::assertSame([], $this->submit($this->enrolment(...), ['kind' => 'company'] + $sent, clears: true)->clearedFields());
+    }
+
+    #[Test]
+    public function aFormWithAnErrorOrNotSentEmptiesNothing(): void
+    {
+        self::assertSame([], $this->submit($this->enrolment(...), ['kind' => 'person'], clears: true)->clearedFields());
+        self::assertSame([], $this->form($this->enrolment(...), clears: true)->clearedFields());
+    }
+
+    #[Test]
+    public function aFieldThatThePersonCannotChangeIsNeverEmptied(): void
+    {
+        $schema = static fn (): array => [
+            FieldFactory::text('kind'),
+            FieldFactory::text('owner')->readonly()->visibleWhen('kind', ConditionOperator::Eq, 'company'),
+            FieldFactory::display('note')->visibleWhen('kind', ConditionOperator::Eq, 'company'),
+            FieldFactory::text('company_name')->visibleWhen('kind', ConditionOperator::Eq, 'company'),
+        ];
+
+        self::assertSame(['company_name'], $this->submit($schema, ['kind' => 'person'], clears: true)->clearedFields());
+    }
+
     /**
      * @return array<int, FieldInterface>
      */
@@ -211,11 +256,24 @@ final class FormHiddenFieldTest extends TestCase
      * @param Closure(): array<int, mixed> $schema
      * @param array<string, mixed>         $sent
      */
-    private function submit(Closure $schema, array $sent): AbstractForm
+    private function submit(Closure $schema, array $sent, bool $clears = false): AbstractForm
+    {
+        $form = $this->form($schema, $clears);
+        $form->hydrate($sent);
+        $form->validate();
+
+        return $form;
+    }
+
+    /**
+     * @param Closure(): array<int, mixed> $schema
+     */
+    private function form(Closure $schema, bool $clears = false): AbstractForm
     {
         $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
-        $form = new class($validator, $schema) extends AbstractForm {
-            public function __construct(FormValidatorInterface $validator, private readonly Closure $fields)
+
+        return new class($validator, $schema, $clears) extends AbstractForm {
+            public function __construct(FormValidatorInterface $validator, private readonly Closure $fields, private readonly bool $clears)
             {
                 parent::__construct($validator);
             }
@@ -224,11 +282,11 @@ final class FormHiddenFieldTest extends TestCase
             {
                 return ($this->fields)();
             }
+
+            protected function clearsHiddenFields(): bool
+            {
+                return $this->clears;
+            }
         };
-
-        $form->hydrate($sent);
-        $form->validate();
-
-        return $form;
     }
 }

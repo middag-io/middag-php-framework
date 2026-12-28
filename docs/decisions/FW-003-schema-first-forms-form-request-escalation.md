@@ -47,6 +47,7 @@ Three ways to declare input exist in the framework, and a developer needs to kno
 - Conditional field behaviour (visible, hidden, required, disabled and loading conditions) is schema data read by every renderer and by `ConditionEvaluator`. It is never a callback that a renderer evaluates.
 - **The server applies the conditions again (amendment of 2026-12-28).** Until then it evaluated only the condition that makes a field required, so a hidden field that was required stopped the form, and a value sent for it was accepted.
   - A field that its conditions hide, for the values received, is not required and not validated, and `validated()` has no key for it. The absent key means "leave the record as it is": it is never null and never empty.
+  - Erasing what the record held is a choice of the form, off by default, because it cannot be undone: a person who changes an option by mistake and saves would lose the value. A form that overrides `clearsHiddenFields()` gives the names in `clearedFields()`, and the code that saves empties them. The alternative of always erasing was rejected for that reason.
   - A field that depends on a hidden one reads it as not sent.
   - The server compares as the screen does: as text, or as numbers for the four comparisons of order, where a side that is not a number never holds.
 
@@ -110,6 +111,7 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | coded |
 | Conditional behaviour is schema data | `tests/Form/ConditionEvaluatorTest` | coded |
 | A hidden field is not required, and a value sent for it does not arrive, also through a chain of hidden fields | `tests/Form/FormHiddenFieldTest` | coded |
+| The record keeps what it had in a hidden field, unless the form asks for the list of the fields to empty | `tests/Form/FormHiddenFieldTest` | coded |
 | The lifecycle, field catalog and escalation rules are documented | `docs-middag-dev:docs/framework/reference/form-lifecycle-and-validation.md` | coded |
 
 ## Consumer impact

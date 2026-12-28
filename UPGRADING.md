@@ -546,6 +546,15 @@ What to check:
 - A field with two `visibleWhen()`, or two `hiddenWhen()`. Only the last one of
   each counts, as on the screen.
 
+**A form may ask to erase what the record held in a field that is now hidden.**
+Nothing changes until a form asks: a hidden field has no key in `validated()`, so
+the record keeps what it had.
+
+What to do, only in a form where the old value must go: override
+`clearsHiddenFields()` to return `true`, and empty in the record the fields that
+`$form->clearedFields()` names. The value is lost: tell the person on the page
+before the form is sent.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

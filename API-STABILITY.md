@@ -2517,6 +2517,10 @@ received; `disabledWhen()` is of the client only.
   not validated, and `AbstractForm::validated()` has no key for it, which says
   "leave it as it is". `AbstractForm::state()` keeps what was sent, to show the
   form again after an error.
+- **Erasing the old value is asked for by the form.** `AbstractForm::clearedFields()`
+  names the hidden fields that whoever saves should empty. It is an empty list
+  unless the form overrides `clearsHiddenFields()` to return `true`, and while the
+  form is not sent or has an error. A read-only or display field is never in it.
 - A field that depends on a hidden one reads it as not sent. When fields depend
   on each other in a circle and no answer holds, what was received decides.
 - A condition on a read-only or display field reads its default, which is what

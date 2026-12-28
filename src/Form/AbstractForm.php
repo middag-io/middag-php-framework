@@ -14,6 +14,7 @@ namespace Middag\Framework\Form;
 
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\Input\InputNormalizer;
+use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -90,7 +91,8 @@ abstract class AbstractForm implements FormInterface
      *
      * A field that its conditions hide for the values received has no key here,
      * whatever was sent for it: the absence of the key says "leave it as it is",
-     * so read it with `array_key_exists()` before writing to a record.
+     * so read it with `array_key_exists()` before writing to a record. A form
+     * that also wants to erase it asks with {@see self::clearsHiddenFields()}.
      *
      * @return array<string, mixed>
      */
@@ -103,6 +105,36 @@ abstract class AbstractForm implements FormInterface
             array_intersect_key($values, array_flip($this->fieldNames($schema))),
             array_flip((new FieldVisibility())->hidden($schema, $values)),
         );
+    }
+
+    /**
+     * The names of the fields that whoever saves should empty in the record,
+     * because their conditions hide them for the values received.
+     *
+     * Always empty unless the form asks for it with
+     * {@see self::clearsHiddenFields()}. A field that the person cannot change is
+     * never here.
+     *
+     * @return list<string>
+     */
+    public function clearedFields(): array
+    {
+        if (!$this->clearsHiddenFields() || !$this->isSubmittedAndValid()) {
+            return [];
+        }
+
+        $schema = $this->schema();
+        $fixed = [];
+
+        foreach (SchemaFields::flatten($schema) as $field) {
+            $definition = $field->toDefinition();
+
+            if (FieldVisibility::isFixed($definition)) {
+                $fixed[] = $definition->name;
+            }
+        }
+
+        return array_values(array_diff((new FieldVisibility())->hidden($schema, $this->state->values()), $fixed));
     }
 
     /**
@@ -122,6 +154,21 @@ abstract class AbstractForm implements FormInterface
     public function state(): FormState
     {
         return $this->state;
+    }
+
+    /**
+     * Whether saving this form also erases what the record holds in the fields
+     * that are hidden. No, unless a form overrides it: somebody who changes an
+     * option by mistake, saves and goes back would lose what was there.
+     *
+     * With true, {@see self::clearedFields()} names the fields, and the code that
+     * saves empties them. A submission that leaves out the field that decides
+     * also hides the ones that depend on it, so use it in a form that a page
+     * always sends whole.
+     */
+    protected function clearsHiddenFields(): bool
+    {
+        return false;
     }
 
     /**
