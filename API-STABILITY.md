@@ -2816,8 +2816,11 @@ Each port is a Symfony contract; the decisions and their tests are in
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
   default. A host transport extends `AbstractHostTransport`.
 - **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound
-  `AdapterInterface`, a filesystem pool by default (in memory only in the
-  `test` environment).
+  pool, a filesystem one by default (in memory only in the `test`
+  environment). After a failure the pool is not asked for 30 seconds
+  (`CacheBindings::DEFAULT_FAILURE_PAUSE`, or the container parameter
+  `CacheBindings::FAILURE_PAUSE_PARAMETER`) and counts as empty. The service
+  `cache.app` is the pool as it was bound, without that.
 - **Translation:** Symfony's `TranslatorInterface`, plus
   `TranslationProbeInterface::has()`.
 - **HMAC:** `SignatureVerifierInterface::verify()` and `verifyFresh()`, whose

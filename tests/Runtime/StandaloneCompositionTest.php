@@ -20,6 +20,7 @@ use LogicException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
+use Middag\Framework\Cache\Internal\GuardedPool;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Form\FormValidator;
@@ -75,7 +76,6 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use SplFileInfo;
 use Symfony\Component\Cache\Adapter\AdapterInterface as CacheAdapterInterface;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
@@ -390,7 +390,7 @@ final class StandaloneCompositionTest extends TestCase
             FilesystemInterface::class => LocalFilesystem::class,
             ConfigResolverInterface::class => EnvConfigResolver::class,
             MaintenanceGateInterface::class => NullMaintenanceGate::class,
-            CacheAdapterInterface::class => ArrayAdapter::class,
+            CacheAdapterInterface::class => GuardedPool::class,
             TransportInterface::class => NullTransport::class,
             HttpClientInterface::class => GuardedHttpClient::class,
             TranslatorInterface::class => Translator::class,

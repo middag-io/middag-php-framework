@@ -466,6 +466,29 @@ it in Moodle, where the host records the version.
 What to check: a class of yours that extends `MigrationRunner` and already has a
 method with this name.
 
+**A cache that failed is not asked again for 30 seconds.** Meanwhile it counts as
+empty: the application reads its source, and nothing is kept. What was cleared
+in that time is cleared when the cache comes back. It holds for who receives the
+cache by a contract: `Psr\SimpleCache\CacheInterface`,
+`Symfony\Contracts\Cache\CacheInterface` or `AdapterInterface`. The three are
+now a guard of the library around the pool. The service `cache.app` is still the
+pool that was bound, of its own class, and has no pause.
+
+What to do: nothing, in most applications. To use another number, set the
+container parameter `middag.cache.failure_pause`, in seconds; 0 turns the pause
+off.
+
+What to check:
+
+- Code that receives `AdapterInterface` or the cache of the Contracts and tests
+  its class, such as `instanceof RedisAdapter`: inject the service `cache.app`.
+- A connection to a cache server that is opened when the pool is built. If it
+  fails there, the pool does not exist and nothing can pause it. Open it lazily,
+  as with `RedisAdapter::createConnection($dsn, ['lazy' => true])`.
+- An adapter of yours: let the exception of the backend leave the `do*()` methods.
+  `AbstractAdapter` catches it and tells it to the logger, and that is how the
+  failure is seen. In the cache kit, override `breakBackend()` to prove it.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cache;
 
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Cache\Internal\GuardedPool;
 use Middag\Framework\Tests\Cache\Support\PlainPool;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -22,7 +23,6 @@ use Psr\SimpleCache\CacheInterface as Psr16;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
-use Symfony\Component\Cache\Adapter\ProxyAdapter;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\Filesystem\Filesystem;
@@ -56,8 +56,10 @@ final class CacheBindingTest extends TestCase
         $container = $this->compile('prod');
 
         $this->assertInstanceOf(FilesystemAdapter::class, $container->get('cache.app'));
-        $this->assertSame($container->get('cache.app'), $container->get(AdapterInterface::class));
-        $this->assertSame($container->get('cache.app'), $container->get(CacheContract::class));
+        $this->assertInstanceOf(GuardedPool::class, $container->get(AdapterInterface::class));
+        $this->assertSame($container->get(AdapterInterface::class), $container->get(CacheContract::class));
+        $this->assertSame('w', $container->get(CacheContract::class)->get('j', static fn (): string => 'w'));
+        $this->assertSame('w', $container->get('cache.app')->getItem('j')->get());
 
         $psr16 = $container->get(Psr16::class);
         $psr16->set('k', 'v');
@@ -65,7 +67,7 @@ final class CacheBindingTest extends TestCase
     }
 
     #[Test]
-    public function aPoolWithoutContractsSupportIsWrappedInProxyAdapter(): void
+    public function aPoolWithoutContractsSupportServesThemToo(): void
     {
         $container = new ContainerBuilder();
         $container->register('cache.app', PlainPool::class)->setPublic(true);
@@ -74,7 +76,7 @@ final class CacheBindingTest extends TestCase
         $container->compile();
 
         $contracts = $container->get(CacheContract::class);
-        $this->assertInstanceOf(ProxyAdapter::class, $contracts);
+        $this->assertInstanceOf(CacheContract::class, $contracts);
         $this->assertSame('computed', $contracts->get('k', static fn (): string => 'computed'));
         $this->assertSame('computed', $container->get(Psr16::class)->get('k'));
     }
@@ -123,7 +125,8 @@ final class CacheBindingTest extends TestCase
         $container->compile();
 
         $this->assertInstanceOf(ArrayAdapter::class, $container->get('cache.app'));
-        $this->assertSame($container->get('cache.app'), $container->get(CacheContract::class));
+        $container->get(CacheContract::class)->get('k', static fn (): string => 'v');
+        $this->assertSame('v', $container->get('cache.app')->getItem('k')->get());
     }
 
     private function compile(string $environment): ContainerBuilder
