@@ -53,6 +53,18 @@ final readonly class RecurringCommandDeclaration
     }
 
     /**
+     * The name of this declaration, apart from any other of the same class: 8
+     * hexadecimal digits of what it declares, the same in every process.
+     */
+    public function id(): string
+    {
+        return substr(hash('sha256', serialize([
+            $this->commandClass, $this->schedule, $this->kind->value, $this->cron, $this->frequency,
+            $this->timezone, $this->arguments, $this->transports, $this->from, $this->until,
+        ])), 0, 8);
+    }
+
+    /**
      * Builds the command through its constructor with the named arguments.
      */
     public function createCommand(): object

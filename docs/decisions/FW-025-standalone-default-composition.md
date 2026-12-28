@@ -65,6 +65,8 @@ final class StandaloneApp
         ?InertiaConfiguration $inertia = null,      // Inertia pages; null renders none (FW-016)
         ?string $storageDirectory = null,            // root of the default filesystem; null is <projectDir>/var/storage
         array $delivery = [],                        // array<class-string, Delivery> (FW-008)
+        string $scheduleTimezone = 'UTC',            // the zone of a schedule that names none (FW-008)
+        ?ScheduleOptions $schedule = null,           // the turn and the state of the schedules (FW-008)
         int $sessionLifetime = 43200,                // seconds from the login to the end of a session (amendment of 2026-12-28)
     ): self;
 
@@ -103,6 +105,7 @@ Option table:
 | `delivery` | `array<class-string, Delivery>` | What happens with a lost delivery and the total time, by message class (FW-008, Delivery of each type). Default `[]`. |
 | `failureTransport` | `?string` | Must name a key of `transports`. Required when a durable transport is configured. |
 | `scheduleTimezone` | `string` | The time zone of a schedule that names none (FW-008, Scheduler). Default `UTC`, whatever the server has. |
+| `schedule` | `?ScheduleOptions` | A `LockFactory` of `symfony/lock` and a cache: the turn and the state of the schedules (FW-008, Scheduler, amendment of 2026-12-28). Default null: a schedule does not start, and the error names this option. `symfony/lock` stays a suggested package. |
 | `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. Needs `doctrine/dbal` (a suggest); without the option the composition loads no Doctrine DBAL class, so the package may be absent. |
 | `mailerDsn` | `string` | Default `null://null`. |
 | `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only and never answers a preflight (see "CORS"). Null means no global policy. |
@@ -271,7 +274,7 @@ The commands of Messenger and the Scheduler are Symfony's own classes, registere
 
 The framework's own commands (the route and access listing of FW-020, log cleanup and `middag:rate-limiter:prune`) join the same loader. An application adds commands by writing a class with `#[AsCommand]` under `src/` or in a module.
 
-The scheduler transport `schedule://default` is always registered as the receiver `scheduler_default`, so `messenger:consume async scheduler_default` runs queue and schedule in one worker. `#[RecurringCommand]` declarations become the schedule provider of FW-008.
+The composition gives each `schedule://` transport the turn and the state of the `schedule` option (`Bus\Transport\ScheduleTransportFactory`, `@internal`, under Symfony's id `scheduler.messenger_transport_factory`). The scheduler transport `schedule://default` is always registered as the receiver `scheduler_default`, so `messenger:consume async scheduler_default` runs queue and schedule in one worker. `#[RecurringCommand]` declarations become the schedule provider of FW-008.
 
 ### Queue transport by DSN
 

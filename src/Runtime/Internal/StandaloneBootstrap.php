@@ -21,6 +21,8 @@ use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
+use Middag\Framework\Bus\Schedule\ScheduleTurns;
+use Middag\Framework\Bus\Transport\ScheduleTransportFactory;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -56,6 +58,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
+use Middag\Framework\Runtime\ScheduleOptions;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\Framework\Security\HmacSignatureVerifier;
@@ -135,6 +138,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
      * @param array<string, string|TransportOptions>    $transports         transport name => DSN or options
      * @param null|class-string<AuthenticatorInterface> $authenticatorClass the authenticator given as a class, registered here as an autowired service
      * @param array<class-string, Delivery>             $delivery           what the application says about the delivery of a type
+     * @param bool                                      $schedule           whether the application says where its schedules keep their turn
      */
     public function __construct(
         private string $projectDir,
@@ -151,6 +155,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         private bool $inertia,
         private ?string $authenticatorClass = null,
         private array $delivery = [],
+        private bool $schedule = false,
     ) {}
 
     public function configure(ContainerBuilder $builder): void
@@ -450,6 +455,19 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     private function registerMessenger(ContainerBuilder $builder): void
     {
         MessengerDefinitions::register($builder);
+
+        // The schedules of this composition: with no host, the turn of each one
+        // is kept where the application says, and without that they do not start.
+        if ($this->schedule) {
+            $builder->register(ScheduleTurns::class, ScheduleTurns::class)
+                ->setFactory([StandaloneSchedule::class, 'turns'])
+                ->setArguments([new Reference(ScheduleOptions::class), new Reference(ClockInterface::class), '%' . ComponentIdentity::PARAMETER . '%']);
+        }
+
+        $builder->getDefinition('scheduler.messenger_transport_factory')
+            ->setClass(ScheduleTransportFactory::class)
+            ->addArgument(new Reference(ScheduleTurns::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
+            ->addArgument(new Reference(LoggerInterface::class));
 
         $transports = [];
 

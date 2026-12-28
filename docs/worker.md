@@ -33,6 +33,22 @@ bin/console debug:scheduler
 
 Recurring commands use `#[RecurringCommand]`; `scheduler_<name>` is the receiver to consume.
 
+A schedule needs a place for its turn and for its state, so that it has one run at a time and one run after the time lost while no worker was running. Say it with the `schedule` option of `StandaloneApp`. It needs `symfony/lock`:
+
+```php
+use Middag\Framework\Runtime\ScheduleOptions;
+use Symfony\Component\Cache\Adapter\PdoAdapter;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\PdoStore;
+
+schedule: new ScheduleOptions(new LockFactory(new PdoStore($dsn)), new PdoAdapter($dsn)),
+```
+
+- **A lock on files serves one server only.** `FlockStore` is enough for an application with one server. With two, each one would run every schedule: use a store that they share, such as the database or Redis. The same is true for the state.
+- The state is a cache that a deploy does not empty. Without it, what was due while the worker was off is forgotten.
+- A time that comes while the run before did not end is skipped, with a warning in the log. A run has the turn for 1 hour at most; work that needs more asks for it with `DeliveryTimeInterface::extend()`.
+- A command that is sent to a queue leaves the turn when it is sent.
+
 ## Delivery is at least once
 
 A message is delivered at least once, so a handler can run more than once for the same message. It runs again from the start when:
