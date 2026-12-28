@@ -16,7 +16,9 @@ use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\DestinationGuardInterface;
 use Middag\Framework\Http\Client\FinalRefusalRetryStrategy;
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface;
 use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\HttpClient\Retry\RetryStrategyInterface;
@@ -39,12 +41,16 @@ final class HttpClientFactory
     /**
      * Builds the standalone stack, outermost first: `RetryableHttpClient` (only
      * with a `$retry` strategy) over {@see GuardedHttpClient} with the
-     * {@see DefaultDestinationGuard} (left out only when `$allowPrivateNetwork`
-     * is true) over `HttpClient::create()`. The guard sits inside the retry
+     * {@see DefaultDestinationGuard} over `HttpClient::create()`. The guard sits inside the retry
      * decorator, so every retry attempt passes it again.
      *
-     * `$allowPrivateNetwork` is the one opt-out of the guard and exists on this
-     * call only: no option array and no environment variable turns it off.
+     * `$allowPrivateNetwork` lets the client reach a private address and exists
+     * on this call only: no option array and no environment variable does it.
+     *
+     * Only an `https://` destination is accepted, on the first request and on
+     * every redirect, whatever the other arguments. An internal service or a
+     * local server with a certificate of its own is reached with the `cafile`
+     * option.
      *
      * With the guard on, the `base_uri` and `max_redirects` options (and the
      * `$baseUri` argument) apply at the guard level too: a relative URL is
@@ -68,7 +74,7 @@ final class HttpClientFactory
      * connection it kept open closes with no answer.
      *
      * The stack ignores the proxy variables of the environment (`HTTP_PROXY`,
-     * `http_proxy`, `ALL_PROXY`). A component that needs a proxy passes the
+     * `HTTPS_PROXY`, `ALL_PROXY`). A component that needs a proxy passes the
      * `proxy` option in `$options`: a proxy given only per request is ignored by
      * this stack (it sets `no_proxy` to `*` when `$options` has no proxy). With a
      * proxy active the guard still checks the destination URL host on every hop, so a private destination is
@@ -87,7 +93,7 @@ final class HttpClientFactory
         int $maxRetries = 3,
         bool $allowPrivateNetwork = false,
     ): HttpClientInterface {
-        return self::assemble($options, $baseUri, $retry, $maxRetries, $allowPrivateNetwork ? null : new DefaultDestinationGuard());
+        return self::assemble($options, $baseUri, $retry, $maxRetries, $allowPrivateNetwork ? self::anyDestination() : new DefaultDestinationGuard());
     }
 
     /**
@@ -96,6 +102,32 @@ final class HttpClientFactory
     public static function createPsr18(HttpClientInterface $client): Psr18Client
     {
         return new Psr18Client($client);
+    }
+
+    /**
+     * A guard that accepts every address, a private one too.
+     */
+    private static function anyDestination(): ProxyResolvingDestinationGuardInterface
+    {
+        return new class implements ProxyResolvingDestinationGuardInterface {
+            public function pin(string $host, string $url): string
+            {
+                return $this->resolveProxy($host)[0];
+            }
+
+            public function resolveProxy(string $host): array
+            {
+                $addresses = false !== filter_var($host, \FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+
+                if ([] === $addresses) {
+                    throw new TransportException(\sprintf('Could not resolve host "%s".', $host));
+                }
+
+                return $addresses;
+            }
+
+            public function assertConnected(string $ip, string $url): void {}
+        };
     }
 
     /**

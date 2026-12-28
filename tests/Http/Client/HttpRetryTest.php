@@ -16,6 +16,8 @@ use Closure;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\ServerProcess;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -120,10 +122,10 @@ final class HttpRetryTest extends TestCase
     {
         // The server accepts the connection and closes it with no answer: the request may have been processed.
         $connections = $this->withResetServer(function (int $port): void {
-            $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(), new ScriptedGuard(['down.pin.invalid' => '127.0.0.1'])), new GenericRetryStrategy(delayMs: 1), 3);
+            $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), new ScriptedGuard(['down.pin.invalid' => '127.0.0.1'])), new GenericRetryStrategy(delayMs: 1), 3);
 
             try {
-                $client->request('POST', 'http://down.pin.invalid:' . $port . '/', ['body' => 'x'])->getStatusCode();
+                $client->request('POST', 'https://down.pin.invalid:' . $port . '/', ['body' => 'x'])->getStatusCode();
                 self::fail('The connection must fail.');
             } catch (TransportExceptionInterface) {
                 // expected
@@ -137,10 +139,10 @@ final class HttpRetryTest extends TestCase
     public function aGetIsRetriedOnATransportError(): void
     {
         $connections = $this->withResetServer(function (int $port): void {
-            $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(), new ScriptedGuard(['down.pin.invalid' => '127.0.0.1'])), new GenericRetryStrategy(delayMs: 1), 2);
+            $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), new ScriptedGuard(['down.pin.invalid' => '127.0.0.1'])), new GenericRetryStrategy(delayMs: 1), 2);
 
             try {
-                $client->request('GET', 'http://down.pin.invalid:' . $port . '/')->getStatusCode();
+                $client->request('GET', 'https://down.pin.invalid:' . $port . '/')->getStatusCode();
                 self::fail('The connection must fail.');
             } catch (TransportExceptionInterface) {
                 // expected
@@ -155,10 +157,10 @@ final class HttpRetryTest extends TestCase
     {
         // Nothing listens on the pinned address: the connection is refused before it is made, so primary_ip is empty.
         $guard = new ScriptedGuard(['refused.pin.invalid' => '127.0.0.1']);
-        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(), $guard), new GenericRetryStrategy(delayMs: 1), 2);
+        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard), new GenericRetryStrategy(delayMs: 1), 2);
 
         try {
-            $client->request('POST', 'http://refused.pin.invalid:' . $this->closedPort() . '/', ['body' => 'x'])->getStatusCode();
+            $client->request('POST', 'https://refused.pin.invalid:' . ServerProcess::freePort() . '/', ['body' => 'x'])->getStatusCode();
             self::fail('The connection must be refused.');
         } catch (TransportExceptionInterface) {
             // expected
@@ -171,7 +173,7 @@ final class HttpRetryTest extends TestCase
     public function aPostIsRetriedOnADnsFailure(): void
     {
         // The native transport cannot resolve the name (the guard is not in the stack): primary_ip is empty.
-        $counter = new class(HttpClient::create()) implements HttpClientInterface {
+        $counter = new class(HttpClient::create(TestCertificate::trusted())) implements HttpClientInterface {
             public int $attempts = 0;
 
             public function __construct(private readonly HttpClientInterface $inner) {}
@@ -196,7 +198,7 @@ final class HttpRetryTest extends TestCase
         $client = new RetryableHttpClient($counter, new GenericRetryStrategy(delayMs: 1), 2);
 
         try {
-            $client->request('POST', 'http://no-such-host.invalid/', ['body' => 'x', 'timeout' => 5])->getStatusCode();
+            $client->request('POST', 'https://no-such-host.invalid/', ['body' => 'x', 'timeout' => 5])->getStatusCode();
             self::fail('The name must not resolve.');
         } catch (TransportExceptionInterface) {
             // expected
@@ -219,7 +221,7 @@ final class HttpRetryTest extends TestCase
 
     private function client(bool $retry): HttpClientInterface
     {
-        $client = new GuardedHttpClient(HttpClient::create(), $this->guard);
+        $client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $this->guard);
 
         return $retry ? new RetryableHttpClient($client, new GenericRetryStrategy(delayMs: 1), 3) : $client;
     }
@@ -236,16 +238,12 @@ final class HttpRetryTest extends TestCase
      */
     private function withResetServer(Closure $run): int
     {
-        $port = $this->closedPort();
-        $log = sys_get_temp_dir() . '/mfw-reset-' . bin2hex(random_bytes(4));
-        touch($log);
-        $process = proc_open([\PHP_BINARY, __DIR__ . '/Support/reset_server.php', (string) $port, $log], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
-        self::assertIsResource($process);
+        $log = (string) tempnam(sys_get_temp_dir(), 'mfw-reset-');
+        $port = ServerProcess::freePort();
+        $server = new ServerProcess([\PHP_BINARY, __DIR__ . '/Support/reset_server.php', (string) $port, $log], $port);
+        $tls = ServerProcess::tlsInFrontOf($port);
 
         try {
-            for ($i = 0; $i < 100 && false === @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1); ++$i) {
-                usleep(50_000);
-            }
             $count = static fn (): int => \count(file($log, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) ?: []);
 
             // The readiness probe is a connection too: wait for it to be logged, then count from there.
@@ -253,22 +251,13 @@ final class HttpRetryTest extends TestCase
                 usleep(20_000);
             }
             $baseline = $count();
-            $run($port);
+            $run($tls->port);
 
             return $count() - $baseline;
         } finally {
-            proc_terminate($process, 9);
-            proc_close($process);
+            $tls->stop();
+            $server->stop();
             @unlink($log);
         }
-    }
-
-    private function closedPort(): int
-    {
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        $name = stream_socket_get_name($socket, false);
-        fclose($socket);
-
-        return (int) substr($name, (int) strrpos($name, ':') + 1);
     }
 }

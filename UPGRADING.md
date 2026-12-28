@@ -846,6 +846,22 @@ What to check:
   dispatcher, or that asks for `instanceof EventDispatcher`: the interfaces now give
   a view with the limit. The service `event_dispatcher` is still Symfony's class.
 
+**The HTTP client only calls `https://`, in development too.** An `http://`
+address is refused with a `TransportException`, on the first request as on a
+redirect, and the message names the address to change. It holds for the client
+of the framework, for the one of a host built on `GuardedHttpClient`, and with
+`allowPrivateNetwork: true`. No option brings the old behaviour back. A proxy
+that speaks `http` keeps working, because the rule is of the destination.
+
+What to check: the addresses that are configured, such as the one of an
+integration, a webhook or an internal service. Change `http://` to `https://`.
+A server with a certificate of its own, as a local one, is reached with the
+option `cafile`: `HttpClientFactory::create(['cafile' => $file])`.
+
+What to do, if you wrote your own HTTP decorator: the kit
+`HttpClientDecoratorConformanceTestCase` now calls `https://` addresses, and has
+a clause that an `http://` one is refused and never reaches the inner client.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

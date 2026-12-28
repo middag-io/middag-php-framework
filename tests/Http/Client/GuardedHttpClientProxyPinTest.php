@@ -91,7 +91,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         $client = new GuardedHttpClient($inner, $this->guard([]));
 
         try {
-            $client->request('GET', 'http://public.example/', ['proxy' => 'http://proxy.example:3128']);
+            $client->request('GET', 'https://public.example/', ['proxy' => 'http://proxy.example:3128']);
             self::fail('A proxy without an address must be refused.');
         } catch (TransportExceptionInterface $transportException) {
             self::assertStringContainsString('proxy.example', $transportException->getMessage());
@@ -117,12 +117,12 @@ final class GuardedHttpClientProxyPinTest extends TestCase
             $proxies[] = $options['proxy'] ?? null;
 
             return str_contains($url, 'first.example')
-                ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://second.example/', 'response_headers' => ['Location: http://second.example/']])
+                ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'https://second.example/', 'response_headers' => ['Location: https://second.example/']])
                 : new MockResponse('ok');
         });
         $guard = $this->guard(['10.0.0.9']);
 
-        (new GuardedHttpClient($inner, $guard))->request('GET', 'http://first.example/', ['proxy' => 'http://proxy.example:3128'])->getContent();
+        (new GuardedHttpClient($inner, $guard))->request('GET', 'https://first.example/', ['proxy' => 'http://proxy.example:3128'])->getContent();
 
         self::assertSame(['http://10.0.0.9:3128', 'http://10.0.0.9:3128'], $proxies);
         self::assertSame(['proxy.example'], $guard->lookups, 'the hop goes through the address already checked');
@@ -134,7 +134,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         $guard = $this->guard(['10.0.0.9']);
         $inner = new MockHttpClient(new MockResponse('ok', ['primary_ip' => '10.0.0.9']));
 
-        self::assertSame('ok', (new GuardedHttpClient($inner, $guard))->request('GET', 'http://public.example/', ['proxy' => 'http://proxy.example:3128'])->getContent());
+        self::assertSame('ok', (new GuardedHttpClient($inner, $guard))->request('GET', 'https://public.example/', ['proxy' => 'http://proxy.example:3128'])->getContent());
         self::assertSame(['proxy.example'], $guard->lookups);
         self::assertSame([], $guard->connected, 'the proxy address is not checked as a destination');
     }
@@ -146,7 +146,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         $inner = new MockHttpClient(new MockResponse('ok', ['primary_ip' => '10.0.0.10']));
 
         try {
-            (new GuardedHttpClient($inner, $guard))->request('GET', 'http://public.example/', ['proxy' => 'http://proxy.example:3128'])->getContent();
+            (new GuardedHttpClient($inner, $guard))->request('GET', 'https://public.example/', ['proxy' => 'http://proxy.example:3128'])->getContent();
             self::fail('Only the pinned address is the proxy.');
         } catch (TransportExceptionInterface) {
             self::assertSame(['10.0.0.10'], $guard->connected);
@@ -177,11 +177,11 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         // The first hop bypasses the proxy, the redirect goes through it: the
         // connection the redirect makes is the pinned proxy's, not a destination.
         $inner = new MockHttpClient(static fn (string $method, string $url): MockResponse => str_contains($url, 'direct.example')
-            ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://public.example/', 'primary_ip' => '93.184.216.34'])
+            ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'https://public.example/', 'primary_ip' => '93.184.216.34'])
             : new MockResponse('ok', ['primary_ip' => '10.0.0.9']));
         $guard = $this->guard(['10.0.0.9'], connectedIsRefused: false);
 
-        $content = (new GuardedHttpClient($inner, $guard))->request('GET', 'http://direct.example/', ['proxy' => 'http://proxy.example:3128', 'no_proxy' => 'direct.example'])->getContent();
+        $content = (new GuardedHttpClient($inner, $guard))->request('GET', 'https://direct.example/', ['proxy' => 'http://proxy.example:3128', 'no_proxy' => 'direct.example'])->getContent();
 
         self::assertSame('ok', $content);
         self::assertSame(['proxy.example'], $guard->lookups, 'resolved once, when the redirect first used the proxy');
@@ -207,14 +207,14 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         };
 
         try {
-            (new GuardedHttpClient($inner, $guard))->request('GET', 'http://public.example/', ['proxy' => 'http://proxy.example:3128']);
+            (new GuardedHttpClient($inner, $guard))->request('GET', 'https://public.example/', ['proxy' => 'http://proxy.example:3128']);
             self::fail('A proxy name needs a guard that resolves it.');
         } catch (TransportExceptionInterface $transportException) {
             self::assertStringContainsString('proxy.example', $transportException->getMessage());
         }
 
         self::assertSame(0, $sent);
-        self::assertSame('ok', (new GuardedHttpClient($inner, $guard))->request('GET', 'http://public.example/', ['proxy' => 'http://10.0.0.9:3128'])->getContent(), 'an IP literal is accepted');
+        self::assertSame('ok', (new GuardedHttpClient($inner, $guard))->request('GET', 'https://public.example/', ['proxy' => 'http://10.0.0.9:3128'])->getContent(), 'an IP literal is accepted');
     }
 
     private function sentProxy(ProxyResolvingDestinationGuardInterface $guard, string $proxy, ?string $noProxy = null): ?string
@@ -227,7 +227,7 @@ final class GuardedHttpClientProxyPinTest extends TestCase
         });
         $options = ['proxy' => $proxy] + (null === $noProxy ? [] : ['no_proxy' => $noProxy]);
 
-        (new GuardedHttpClient($inner, $guard))->request('GET', 'http://public.example/', $options)->getContent();
+        (new GuardedHttpClient($inner, $guard))->request('GET', 'https://public.example/', $options)->getContent();
 
         return $sent;
     }

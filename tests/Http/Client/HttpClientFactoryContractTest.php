@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Client;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -26,6 +27,7 @@ use ReflectionProperty;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\HttpClient\Retry\GenericRetryStrategy;
 use Symfony\Component\HttpClient\RetryableHttpClient;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Throwable;
 
@@ -64,9 +66,12 @@ final class HttpClientFactoryContractTest extends TestCase
     }
 
     #[Test]
-    public function theOptOutLeavesTheGuardOut(): void
+    public function theOptOutDoesNotOpenHttp(): void
     {
-        self::assertNotInstanceOf(GuardedHttpClient::class, HttpClientFactory::create(allowPrivateNetwork: true));
+        $this->expectException(TransportExceptionInterface::class);
+        $this->expectExceptionMessage('only HTTPS is allowed');
+
+        HttpClientFactory::create(allowPrivateNetwork: true)->request('GET', 'http://127.0.0.1:1/');
     }
 
     #[Test]
@@ -113,7 +118,7 @@ final class HttpClientFactoryContractTest extends TestCase
         }
 
         try {
-            $psr = HttpClientFactory::createPsr18(HttpClientFactory::create(allowPrivateNetwork: true));
+            $psr = HttpClientFactory::createPsr18(HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true));
             $response = $psr->sendRequest((new Psr18Client())->createRequest('GET', $server->url('/ok')));
 
             self::assertSame(200, $response->getStatusCode());

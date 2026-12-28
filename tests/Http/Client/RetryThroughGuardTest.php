@@ -20,6 +20,7 @@ use Middag\Framework\Http\Client\RefusedDestinationException;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -66,7 +67,7 @@ final class RetryThroughGuardTest extends TestCase
     public function everyRetryAttemptIsPinnedAgain(): void
     {
         $guard = new ScriptedGuard(['retry.pin.invalid' => '127.0.0.1']);
-        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(), $guard), new GenericRetryStrategy(delayMs: 1), 3);
+        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard), new GenericRetryStrategy(delayMs: 1), 3);
 
         $response = $client->request('GET', $this->server->url('/flaky?id=' . uniqid('h') . '&times=2&retry_after=0', 'retry.pin.invalid'));
 
@@ -87,7 +88,7 @@ final class RetryThroughGuardTest extends TestCase
 
                 return null;
             });
-        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(), $guard), new GenericRetryStrategy(delayMs: 1), 3);
+        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard), new GenericRetryStrategy(delayMs: 1), 3);
 
         try {
             $client->request('GET', $this->server->url('/flaky?id=' . uniqid('i') . '&times=1&retry_after=0', 'retry.pin.invalid'))->getStatusCode();
@@ -175,7 +176,7 @@ final class RetryThroughGuardTest extends TestCase
         };
 
         try {
-            $this->retrying(new GuardedHttpClient(HttpClient::create(), $guard))->request('GET', $this->server->url('/ok', 'retry.pin.invalid'))->getStatusCode();
+            $this->retrying(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard))->request('GET', $this->server->url('/ok', 'retry.pin.invalid'))->getStatusCode();
             self::fail('The connection must be refused.');
         } catch (TransportExceptionInterface $transportException) {
             self::assertStringContainsString('IP "127.0.0.1" is blocked', $transportException->getMessage());
@@ -204,7 +205,7 @@ final class RetryThroughGuardTest extends TestCase
     {
         $guard = new ScriptedGuard(['retry.pin.invalid' => '127.0.0.1']);
         // A strategy that would wait a minute; the server says "now".
-        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(), $guard), new GenericRetryStrategy(delayMs: 60_000, jitter: 0.0), 1);
+        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard), new GenericRetryStrategy(delayMs: 60_000, jitter: 0.0), 1);
 
         $start = microtime(true);
         $response = $client->request('GET', $this->server->url('/flaky?id=' . uniqid('j') . '&times=1&retry_after=0', 'retry.pin.invalid'));

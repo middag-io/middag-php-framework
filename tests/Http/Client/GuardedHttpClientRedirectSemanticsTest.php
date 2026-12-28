@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Client;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -42,7 +43,7 @@ final class GuardedHttpClientRedirectSemanticsTest extends TestCase
             self::markTestSkipped('proc_open is unavailable.');
         }
 
-        $this->client = new GuardedHttpClient(HttpClient::create(), new ScriptedGuard([
+        $this->client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), new ScriptedGuard([
             'origin.pin.invalid' => '127.0.0.1',
             'other.pin.invalid' => '127.0.0.1',
         ]));

@@ -99,7 +99,7 @@ final class InfrastructureBindingsTest extends TestCase
         self::assertInstanceOf(GuardedHttpClient::class, (new ReflectionProperty(RequestIdHttpClient::class, 'client'))->getValue($client));
 
         $this->expectException(TransportExceptionInterface::class);
-        $client->request('GET', 'http://127.0.0.1:1/')->getStatusCode();
+        $client->request('GET', 'https://127.0.0.1:1/')->getStatusCode();
     }
 
     #[Test]

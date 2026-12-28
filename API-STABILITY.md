@@ -1958,10 +1958,11 @@ and every redirect hop, pins the address it checked, and refuses a connection
 to another address: loopback, private, link-local and metadata addresses are
 refused, as literals, in IPv6-mapped, decimal or octal forms, or by name. The
 one opt-out is `allowPrivateNetwork: true` on that call. A host client uses the
-host's own protection through `DestinationGuardInterface`. A redirect hop from
-HTTPS to HTTP is refused with a `TransportException`, even to the same host,
-and there is no option to allow it: a client that needs HTTP calls the HTTP URL
-itself. A host written with percent-encoding is checked, pinned and connected
+host's own protection through `DestinationGuardInterface`. Only an HTTPS
+destination is accepted, on the first request and on a redirect, even to the
+same host. An `http://` address is refused with a `TransportException` that says
+what to change, and there is no option to allow it. The rule is of the
+destination, so a proxy may speak plain HTTP. A host written with percent-encoding is checked, pinned and connected
 to in its decoded form. With a proxy the checked address is still pinned, and a
 numeric proxy host that is not a canonical IP literal is refused. A proxy passes
 the guard's proxy policy before any request, an IP literal as it is and a name by

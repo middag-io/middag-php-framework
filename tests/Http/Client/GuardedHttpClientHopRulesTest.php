@@ -27,7 +27,7 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
 /**
  * FW-023: the rules of each hop that are not Symfony's or that Symfony leaves
- * to the transport. A hop never leaves HTTPS for HTTP; the connected address
+ * to the transport. Only HTTPS leaves, on every hop; the connected address
  * of every hop is checked; a percent-encoded host is decoded before the guard,
  * the pin and the transport see it; a SOCKS proxy that resolves locally keeps
  * the pin; a proxy given as an IP literal passes the proxy policy before any
@@ -73,8 +73,39 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         yield 'upper-case scheme' => ['https://one.example/a', 'HTTP://two.example/b'];
     }
 
+    /**
+     * @param array<string, string> $options
+     */
     #[Test]
-    public function aDowngradeAfterAnUpgradeIsRefusedAtTheSecondHop(): void
+    #[DataProvider('plainAddresses')]
+    public function anAddressThatIsNotHttpsIsRefusedAndTheMessageSaysWhatToChange(string $url, array $options): void
+    {
+        $client = $this->client([])->withOptions($options);
+
+        try {
+            $client->request('GET', $url)->getStatusCode();
+            self::fail('The HTTP address was requested.');
+        } catch (TransportExceptionInterface $transportException) {
+            self::assertSame('The address "http://one.example:8080" is not HTTPS, and only HTTPS is allowed. Change it to "https://" where it is configured.', $transportException->getMessage());
+        }
+
+        self::assertSame([], $this->reached);
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>}>
+     */
+    public static function plainAddresses(): iterable
+    {
+        yield 'the address' => ['http://user:pw@one.example:8080/a?token=s3cret', []];
+
+        yield 'the base address' => ['a?token=s3cret', ['base_uri' => 'http://one.example:8080/']];
+
+        yield 'upper-case scheme' => ['HTTP://one.example:8080/a', []];
+    }
+
+    #[Test]
+    public function aDowngradeIsRefusedAtTheSecondHopToo(): void
     {
         $client = $this->client([
             'one.example' => 'https://two.example/b',
@@ -82,13 +113,13 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         ]);
 
         try {
-            $client->request('GET', 'http://one.example/a')->getStatusCode();
+            $client->request('GET', 'https://one.example/a')->getStatusCode();
             self::fail('The downgrade was followed.');
         } catch (TransportExceptionInterface $transportException) {
             self::assertStringContainsString('"https://two.example" to "http://three.example"', $transportException->getMessage());
         }
 
-        self::assertSame(['http://one.example/a', 'https://two.example/b'], array_column($this->reached, 0));
+        self::assertSame(['https://one.example/a', 'https://two.example/b'], array_column($this->reached, 0));
     }
 
     #[Test]
@@ -106,11 +137,11 @@ final class GuardedHttpClientHopRulesTest extends TestCase
     }
 
     #[Test]
-    public function anUpgradeAndAnHttpsHopAreFollowed(): void
+    public function anHttpsHopIsFollowed(): void
     {
         $client = $this->client(['one.example' => 'https://two.example/b', 'two.example' => 'https://three.example/c']);
 
-        self::assertSame(200, $client->request('GET', 'http://one.example/a')->getStatusCode());
+        self::assertSame(200, $client->request('GET', 'https://one.example/a')->getStatusCode());
         self::assertCount(3, $this->reached);
     }
 
@@ -132,9 +163,9 @@ final class GuardedHttpClientHopRulesTest extends TestCase
     public function theConnectedAddressOfEveryHopIsCheckedEvenWhenItRepeats(): void
     {
         $guard = new ScriptedGuard(['one.example' => self::PUBLIC_IP, 'two.example' => self::PUBLIC_IP]);
-        $client = new GuardedHttpClient($this->inner(['one.example' => 'http://two.example/b'], 302, self::PUBLIC_IP), $guard);
+        $client = new GuardedHttpClient($this->inner(['one.example' => 'https://two.example/b'], 302, self::PUBLIC_IP), $guard);
 
-        $client->request('GET', 'http://one.example/a')->getContent();
+        $client->request('GET', 'https://one.example/a')->getContent();
 
         self::assertSame([self::PUBLIC_IP, self::PUBLIC_IP], $guard->connected);
     }
@@ -145,7 +176,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         $guard = new ScriptedGuard(['public.example' => self::PUBLIC_IP]);
         $client = new GuardedHttpClient($this->inner([]), $guard);
 
-        $client->request('GET', 'http://us%65r@PUBLIC.ex%61mple:8080/a%2Fb')->getStatusCode();
+        $client->request('GET', 'https://us%65r@PUBLIC.ex%61mple:8080/a%2Fb')->getStatusCode();
 
         self::assertSame(['public.example'], $guard->pinned);
         self::assertSame(self::PUBLIC_IP, $this->reached[0][1]['resolve']['public.example'] ?? null);
@@ -158,13 +189,13 @@ final class GuardedHttpClientHopRulesTest extends TestCase
     public function aPercentEncodedRedirectHostIsCheckedDecoded(): void
     {
         $guard = new ScriptedGuard(['one.example' => self::PUBLIC_IP, 'localhost' => '127.0.0.1']);
-        $client = new GuardedHttpClient($this->inner(['one.example' => 'http://loc%61lhost/admin']), $guard);
+        $client = new GuardedHttpClient($this->inner(['one.example' => 'https://loc%61lhost/admin']), $guard);
 
-        $client->request('GET', 'http://one.example/')->getStatusCode();
+        $client->request('GET', 'https://one.example/')->getStatusCode();
 
         self::assertSame(['one.example', 'localhost'], $guard->pinned);
         self::assertSame('127.0.0.1', $this->reached[1][1]['resolve']['localhost'] ?? null);
-        self::assertSame('http://localhost/admin', $this->reached[1][0]);
+        self::assertSame('https://localhost/admin', $this->reached[1][0]);
     }
 
     #[Test]
@@ -176,7 +207,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         $this->expectException(TransportExceptionInterface::class);
 
         try {
-            $client->request('GET', 'http://loc%61lhost/')->getStatusCode();
+            $client->request('GET', 'https://loc%61lhost/')->getStatusCode();
         } finally {
             self::assertSame([], $this->reached);
         }
@@ -202,15 +233,15 @@ final class GuardedHttpClientHopRulesTest extends TestCase
      */
     public static function invalidEncodedHosts(): iterable
     {
-        yield 'slash' => ['http://a%2Fb.example/'];
+        yield 'slash' => ['https://a%2Fb.example/'];
 
-        yield 'at sign' => ['http://a%40b.example/'];
+        yield 'at sign' => ['https://a%40b.example/'];
 
-        yield 'nul' => ['http://a%00b.example/'];
+        yield 'nul' => ['https://a%00b.example/'];
 
-        yield 'double encoding' => ['http://a%2561.example/'];
+        yield 'double encoding' => ['https://a%2561.example/'];
 
-        yield 'space' => ['http://a%20b.example/'];
+        yield 'space' => ['https://a%20b.example/'];
     }
 
     #[Test]
@@ -221,7 +252,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         // the address when the transport connects directly (a no_proxy entry it reads differently).
         $client = new GuardedHttpClient($this->inner([], 302, '10.0.0.9'), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
 
-        $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+        $client->request('GET', 'https://public.example/', ['proxy' => $proxy])->getStatusCode();
 
         self::assertSame(['public.example' => self::PUBLIC_IP], $this->reached[0][1]['resolve'] ?? [], $localResolution ? 'local resolution' : 'remote resolution');
     }
@@ -244,7 +275,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
             $this->expectException(TransportExceptionInterface::class);
         }
 
-        $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+        $client->request('GET', 'https://public.example/', ['proxy' => $proxy])->getStatusCode();
 
         self::assertSame([], $this->reached[0][1]['resolve'] ?? []);
     }
@@ -276,7 +307,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         $this->expectException(TransportExceptionInterface::class);
 
         try {
-            $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+            $client->request('GET', 'https://public.example/', ['proxy' => $proxy])->getStatusCode();
         } finally {
             self::assertSame([], $this->reached);
         }
@@ -305,7 +336,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         $this->expectException(TransportExceptionInterface::class);
 
         try {
-            $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode();
+            $client->request('GET', 'https://public.example/', ['proxy' => $proxy])->getStatusCode();
         } finally {
             self::assertSame([], $this->reached);
         }
@@ -336,7 +367,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
             $this->reached = [];
             $client = new GuardedHttpClient($this->inner([]), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
 
-            self::assertSame(200, $client->request('GET', 'http://public.example/', ['proxy' => $proxy])->getStatusCode(), $proxy);
+            self::assertSame(200, $client->request('GET', 'https://public.example/', ['proxy' => $proxy])->getStatusCode(), $proxy);
         }
     }
 
@@ -363,7 +394,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         };
         $client = new GuardedHttpClient($this->inner([], 302, '10.0.0.9'), $guard);
 
-        $client->request('GET', 'http://public.example/', ['proxy' => 'http://10.0.0.9:3128'])->getContent();
+        $client->request('GET', 'https://public.example/', ['proxy' => 'http://10.0.0.9:3128'])->getContent();
 
         self::assertContains('10.0.0.9', $guard->proxies);
         self::assertInstanceOf(DestinationGuardInterface::class, $guard);

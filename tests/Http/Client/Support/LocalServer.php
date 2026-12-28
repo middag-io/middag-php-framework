@@ -12,73 +12,41 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Client\Support;
 
-use PHPUnit\Framework\Assert;
-
 /**
- * PHP's built-in web server on loopback for the HTTP client tests: a real
- * network round trip, with a request log a test reads to prove what reached the
- * server and what did not.
+ * A server on 127.0.0.1 for the HTTP client tests, over TLS: PHP's built-in
+ * server, which speaks plain HTTP, behind a relay that holds a certificate. A
+ * client of the test trusts it with {@see TestCertificate::trusted()}. Every
+ * request is written to a log, so a test can prove that a refused destination
+ * was never connected to.
  *
  * @internal
  */
 final class LocalServer
 {
-    /** @var null|resource */
-    private $process;
+    private ?ServerProcess $php = null;
+
+    private ?ServerProcess $tls = null;
 
     private string $log = '';
 
-    private int $port = 0;
-
     public function start(): bool
     {
-        if (!\function_exists('proc_open')) {
+        if (!\function_exists('proc_open') || !\extension_loaded('openssl')) {
             return false;
         }
 
-        $this->log = sys_get_temp_dir() . '/mfw-http-client-' . bin2hex(random_bytes(4)) . '.log';
-        touch($this->log);
-        putenv('MFW_LOG=' . $this->log);
+        $this->log = (string) tempnam(sys_get_temp_dir(), 'mfw-http-client-');
+        $plain = ServerProcess::freePort();
+        $this->php = new ServerProcess([\PHP_BINARY, '-S', '127.0.0.1:' . $plain, __DIR__ . '/router.php'], $plain, ['MFW_LOG' => $this->log]);
+        $this->tls = ServerProcess::tlsInFrontOf($plain);
 
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        Assert::assertNotFalse($socket);
-        $name = stream_socket_get_name($socket, false);
-        fclose($socket);
-        Assert::assertIsString($name);
-        $this->port = (int) substr($name, (int) strrpos($name, ':') + 1);
-
-        $process = proc_open(
-            [\PHP_BINARY, '-S', '127.0.0.1:' . $this->port, __DIR__ . '/router.php'],
-            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-            $pipes,
-        );
-        putenv('MFW_LOG');
-        Assert::assertIsResource($process);
-        $this->process = $process;
-
-        for ($i = 0; $i < 100; ++$i) {
-            $probe = @fsockopen('127.0.0.1', $this->port, $errno, $errstr, 0.1);
-
-            if (false !== $probe) {
-                fclose($probe);
-
-                // The probe itself is a request-less connection: nothing is logged for it.
-                return true;
-            }
-
-            usleep(50_000);
-        }
-
-        Assert::fail('The built-in web server did not start.');
+        return true;
     }
 
     public function stop(): void
     {
-        if (\is_resource($this->process)) {
-            proc_terminate($this->process, 9);
-            proc_close($this->process);
-            $this->process = null;
-        }
+        $this->tls?->stop();
+        $this->php?->stop();
 
         if ('' !== $this->log) {
             @unlink($this->log);
@@ -91,12 +59,12 @@ final class LocalServer
 
     public function port(): int
     {
-        return $this->port;
+        return $this->tls->port ?? 0;
     }
 
     public function url(string $path = '/ok', string $host = '127.0.0.1'): string
     {
-        return 'http://' . $host . ':' . $this->port . $path;
+        return 'https://' . $host . ':' . $this->port() . $path;
     }
 
     /**

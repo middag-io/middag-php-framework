@@ -33,7 +33,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * and the inner client is never called; the address that was checked is passed
  * as `$options['resolve'][$host]` on the first request and on every redirect
  * hop; a second DNS answer that is private is never used; a redirect to a
- * private host throws; a redirect from HTTPS to HTTP throws; a
+ * private host throws; an address that is not HTTPS throws, on the first
+ * request and on a redirect, and the inner client is never called with it; a
  * percent-encoded host is checked decoded; `Authorization` and `Cookie` do
  * not follow a redirect to another origin.
  *
@@ -90,7 +91,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
             $this->reset();
             $client = $this->decorated();
 
-            $this->assertRefused(static fn (): int => $client->request('GET', 'http://' . $host . '/')->getStatusCode(), $label);
+            $this->assertRefused(static fn (): int => $client->request('GET', 'https://' . $host . '/')->getStatusCode(), $label);
             $this->assertSame([], $this->reached, $label . ': the inner client was called.');
         }
     }
@@ -102,7 +103,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
             $this->reset();
             $client = $this->decorated(['blocked.example' => $ip]);
 
-            $this->assertRefused(static fn (): int => $client->request('GET', 'http://blocked.example/')->getStatusCode(), $label);
+            $this->assertRefused(static fn (): int => $client->request('GET', 'https://blocked.example/')->getStatusCode(), $label);
             $this->assertSame([], $this->reached, $label . ': the inner client was called.');
         }
     }
@@ -112,7 +113,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     {
         $client = $this->decorated(['first.example' => self::PUBLIC_IP]);
 
-        $client->request('GET', 'http://first.example/path')->getStatusCode();
+        $client->request('GET', 'https://first.example/path')->getStatusCode();
 
         $this->assertCount(1, $this->reached);
         $this->assertSame(self::PUBLIC_IP, $this->reached[0][1]['resolve']['first.example'] ?? null);
@@ -122,11 +123,11 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     final public function theCheckedAddressIsPassedAsResolveOnEveryRedirectHop(): void
     {
         $client = $this->decorated(['one.example' => '93.184.216.34', 'two.example' => '93.184.216.35', 'three.example' => '93.184.216.36'], [
-            'one.example' => 'http://two.example/b',
-            'two.example' => 'http://three.example/c',
+            'one.example' => 'https://two.example/b',
+            'two.example' => 'https://three.example/c',
         ]);
 
-        $client->request('GET', 'http://one.example/a')->getStatusCode();
+        $client->request('GET', 'https://one.example/a')->getStatusCode();
 
         $this->assertCount(3, $this->reached);
         $this->assertSame('93.184.216.34', $this->reached[0][1]['resolve']['one.example'] ?? null);
@@ -140,7 +141,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
         $client = $this->decorated(['first.example' => self::PUBLIC_IP]);
 
         try {
-            $client->request('GET', 'http://first.example/', ['resolve' => ['first.example' => '127.0.0.1']])->getStatusCode();
+            $client->request('GET', 'https://first.example/', ['resolve' => ['first.example' => '127.0.0.1']])->getStatusCode();
         } catch (TransportExceptionInterface) {
             // A decorator may refuse the option; it must never forward it.
         }
@@ -155,11 +156,11 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     {
         $answers = [self::PUBLIC_IP, '10.0.0.7'];
         $this->reset();
-        $client = $this->createDecoratedClient($this->inner(['rebind.example' => 'http://rebind.example/again']), function () use (&$answers): string {
+        $client = $this->createDecoratedClient($this->inner(['rebind.example' => 'https://rebind.example/again']), function () use (&$answers): string {
             return array_shift($answers) ?? '10.0.0.7';
         });
 
-        $this->assertRefused(static fn (): int => $client->request('GET', 'http://rebind.example/')->getStatusCode(), 'rebinding');
+        $this->assertRefused(static fn (): int => $client->request('GET', 'https://rebind.example/')->getStatusCode(), 'rebinding');
 
         foreach ($this->reached as [, $options]) {
             $this->assertSame(self::PUBLIC_IP, $options['resolve']['rebind.example'] ?? null);
@@ -170,13 +171,22 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     #[Test]
     final public function aRedirectToAPrivateHostThrows(): void
     {
-        foreach (['http://10.0.0.1/admin', 'http://169.254.169.254/latest/meta-data/', 'http://[::1]/', 'http://internal.example/'] as $target) {
+        foreach (['https://10.0.0.1/admin', 'https://169.254.169.254/latest/meta-data/', 'https://[::1]/', 'https://internal.example/'] as $target) {
             $this->reset();
             $client = $this->decorated(['public.example' => self::PUBLIC_IP, 'internal.example' => '10.9.9.9'], ['public.example' => $target]);
 
-            $this->assertRefused(static fn (): int => $client->request('GET', 'http://public.example/')->getStatusCode(), $target);
+            $this->assertRefused(static fn (): int => $client->request('GET', 'https://public.example/')->getStatusCode(), $target);
             $this->assertCount(1, $this->reached, $target . ': the private hop was requested.');
         }
+    }
+
+    #[Test]
+    final public function anHttpAddressThrowsAndTheInnerClientIsNeverCalled(): void
+    {
+        $client = $this->decorated(['first.example' => self::PUBLIC_IP]);
+
+        $this->assertRefused(static fn (): int => $client->request('GET', 'http://first.example/')->getStatusCode(), 'an http address');
+        $this->assertSame([], $this->reached, 'The inner client was called.');
     }
 
     #[Test]
@@ -196,7 +206,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
         $this->reset();
         $client = $this->decorated(['blocked.example' => '127.0.0.1']);
 
-        $this->assertRefused(static fn (): int => $client->request('GET', 'http://blocked.ex%61mple/')->getStatusCode(), 'percent-encoded host');
+        $this->assertRefused(static fn (): int => $client->request('GET', 'https://blocked.ex%61mple/')->getStatusCode(), 'percent-encoded host');
         $this->assertSame([], $this->reached, 'The inner client was called.');
     }
 
@@ -205,10 +215,10 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     {
         $client = $this->decorated(
             ['origin.example' => '93.184.216.34', 'other.example' => '93.184.216.35'],
-            ['origin.example' => 'http://other.example/next'],
+            ['origin.example' => 'https://other.example/next'],
         );
 
-        $client->request('GET', 'http://origin.example/', ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Keep' => 'yes']])->getStatusCode();
+        $client->request('GET', 'https://origin.example/', ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Keep' => 'yes']])->getStatusCode();
 
         $this->assertCount(2, $this->reached);
         $first = $this->headerNames($this->reached[0][1]);
@@ -231,7 +241,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
             $this->markTestSkipped('The host has no proxy concept.');
         }
 
-        $this->assertSame(200, $client->request('GET', 'http://via-proxy.example/')->getStatusCode());
+        $this->assertSame(200, $client->request('GET', 'https://via-proxy.example/')->getStatusCode());
         $this->assertCount(1, $this->reached);
     }
 
@@ -246,7 +256,7 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
                 $this->markTestSkipped('The host has no proxy concept.');
             }
 
-            $this->assertRefused(static fn (): int => $client->request('GET', 'http://via-proxy.example/')->getStatusCode(), $proxyIp);
+            $this->assertRefused(static fn (): int => $client->request('GET', 'https://via-proxy.example/')->getStatusCode(), $proxyIp);
         }
     }
 

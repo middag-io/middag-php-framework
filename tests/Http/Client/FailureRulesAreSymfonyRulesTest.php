@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http\Client;
 
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -61,17 +62,17 @@ final class FailureRulesAreSymfonyRulesTest extends TestCase
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         $name = stream_socket_get_name($socket, false);
         fclose($socket);
-        $client = HttpClientFactory::create(allowPrivateNetwork: true);
+        $client = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true);
 
         $this->expectException(TransportExceptionInterface::class);
 
-        $client->request('GET', 'http://' . $name . '/')->getStatusCode();
+        $client->request('GET', 'https://' . $name . '/')->getStatusCode();
     }
 
     #[Test]
     public function aClientErrorStatusThrowsAtGetContent(): void
     {
-        $response = HttpClientFactory::create(allowPrivateNetwork: true)->request('GET', $this->server->url('/status/404'));
+        $response = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true)->request('GET', $this->server->url('/status/404'));
 
         self::assertSame(404, $response->getStatusCode());
         $this->expectException(ClientExceptionInterface::class);
@@ -82,7 +83,7 @@ final class FailureRulesAreSymfonyRulesTest extends TestCase
     #[Test]
     public function aServerErrorStatusThrowsAtGetContent(): void
     {
-        $response = HttpClientFactory::create(allowPrivateNetwork: true)->request('GET', $this->server->url('/status/500'));
+        $response = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true)->request('GET', $this->server->url('/status/500'));
 
         $this->expectException(ServerExceptionInterface::class);
 
@@ -92,7 +93,7 @@ final class FailureRulesAreSymfonyRulesTest extends TestCase
     #[Test]
     public function getContentWithoutThrowingReturnsTheErrorBody(): void
     {
-        $response = HttpClientFactory::create(allowPrivateNetwork: true)->request('GET', $this->server->url('/status/404'));
+        $response = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true)->request('GET', $this->server->url('/status/404'));
 
         self::assertSame('status 404', $response->getContent(false));
     }

@@ -41,8 +41,9 @@ use Symfony\Contracts\Service\ResetInterface;
  * 308 to another origin sends the body again), and `Authorization` and
  * `Cookie` do not leave the original scheme, host and port; every other
  * header follows, as in Symfony and the Fetch standard. One rule is not
- * Symfony's: a hop from HTTPS to HTTP is refused with a `TransportException`,
- * even to the same host.
+ * Symfony's: only HTTPS leaves. An `http://` destination is refused with a
+ * `TransportException`, on the first request and on a redirect, even to the
+ * same host. The rule is of the destination: a proxy may speak plain HTTP.
  *
  * A host written with percent-encoding is decoded before the guard sees it,
  * and the transport gets the decoded host, so the guard, the pin and the
@@ -168,6 +169,11 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         }
 
         $url = implode('', $url);
+
+        if (!self::isHttps($url)) {
+            throw new TransportException(\sprintf('The address "%s" is not HTTPS, and only HTTPS is allowed. Change it to "https://" where it is configured.', self::origin($url)));
+        }
+
         $guard = $this->guard;
 
         // The proxy this request connects through, pinned on the first hop
@@ -241,10 +247,8 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
             try {
                 // A hop never leaves HTTPS for HTTP, not even on the same host (FW-023, Deliberate exceptions).
-                $from = (string) $context->getInfo('url');
-
-                if ('https' === strtolower((string) parse_url($from, \PHP_URL_SCHEME)) && 'http' === strtolower((string) parse_url($url, \PHP_URL_SCHEME))) {
-                    throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin($from), self::origin($url)));
+                if (!self::isHttps($url)) {
+                    throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin((string) $context->getInfo('url')), self::origin($url)));
                 }
 
                 [$url, $hopHost] = self::normalizeUrlHost($url);
@@ -611,6 +615,11 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $offset = false === $at ? (false === $start ? 0 : $start + 2) : $at + 1;
 
         return [substr($url, 0, $offset) . $normalized . substr($url, $offset + \strlen($host)), $normalized];
+    }
+
+    private static function isHttps(string $url): bool
+    {
+        return 'https' === strtolower((string) parse_url($url, \PHP_URL_SCHEME));
     }
 
     /**
