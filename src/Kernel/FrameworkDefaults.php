@@ -138,7 +138,7 @@ final class FrameworkDefaults
         if (!$hookManagerBound) {
             $container->register(HookManagerInterface::class, HookManager::class)
                 ->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)])
-                ->setArgument('$debug', $container->hasParameter('kernel.debug') ? '%kernel.debug%' : false);
+                ->setArgument('$debug', '%kernel.debug%');
         }
 
         if (!$container->has(ClockInterface::class)) {

@@ -103,12 +103,18 @@ final class HookManagerForgottenReturnTest extends TestCase
     #[Test]
     public function theDebugOfTheContainerTurnsItOn(): void
     {
-        foreach ([true, false] as $debug) {
+        // The host may say it before or after the defaults.
+        foreach ([[true, true], [true, false], [false, true], [false, false]] as [$debug, $before]) {
             $this->log->clear();
             $container = new ContainerBuilder();
-            $container->setParameter('kernel.debug', $debug);
             $container->register(LoggerInterface::class)->setSynthetic(true);
+
+            if ($before) {
+                $container->setParameter('kernel.debug', $debug);
+            }
+
             FrameworkDefaults::register($container);
+            $container->setParameter('kernel.debug', $debug);
             $container->getDefinition(HookManagerInterface::class)->setPublic(true);
             $container->compile();
             $container->set(LoggerInterface::class, new Logger('test', [$this->log]));
