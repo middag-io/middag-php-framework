@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Session;
 
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Storage\Handler\StrictSessionHandler;
 use Symfony\Component\HttpFoundation\Session\Storage\NativeSessionStorage;
 
 /**
@@ -28,6 +29,10 @@ use Symfony\Component\HttpFoundation\Session\Storage\NativeSessionStorage;
  * at construction, so a stricter host value is never loosened and a trusted
  * proxy counts through `Request::isSecure()`.
  *
+ * The record is kept under the hash of the session id
+ * ({@see HashedIdSessionHandler}), over the save handler of the PHP
+ * configuration.
+ *
  * @internal
  */
 final class RequestAwareNativeSessionStorage extends NativeSessionStorage
@@ -41,7 +46,9 @@ final class RequestAwareNativeSessionStorage extends NativeSessionStorage
         private readonly bool $allowSameSiteNone,
         private readonly ?RequestStack $requestStack,
     ) {
-        parent::__construct($resolver->resolve($ini, false, $allowSameSiteNone));
+        // The strict handler, as Symfony builds it by default, reads the id of the
+        // cookie; only the handler inside it knows the key of the record.
+        parent::__construct($resolver->resolve($ini, false, $allowSameSiteNone), new StrictSessionHandler(new HashedIdSessionHandler()));
     }
 
     public function start(): bool

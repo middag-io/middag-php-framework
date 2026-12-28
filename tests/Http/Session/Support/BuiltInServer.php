@@ -134,6 +134,16 @@ final class BuiltInServer
     }
 
     /**
+     * The names of the records that PHP keeps, without the `sess_` prefix.
+     *
+     * @return list<string>
+     */
+    public function records(): array
+    {
+        return array_map(static fn (string $file): string => substr(basename($file), 5), glob($this->dir . '/sessions/sess_*') ?: []);
+    }
+
+    /**
      * The `Set-Cookie` line of the session cookie.
      *
      * @param array{headers: list<string>, body: string} $response

@@ -69,6 +69,16 @@ $request->attributes->set('_controller', static function (Request $request) use 
         return new Response('done ' . ($authenticator->check() ? 'identity' : 'anonymous'));
     }
 
+    if ('/me' === $path) {
+        return new Response((string) ($authenticator->id() ?? 'nobody'));
+    }
+
+    if ('/logout' === $path) {
+        $authenticator->logout();
+
+        return new Response('out');
+    }
+
     $request->getSession()->set('seen', 1);
 
     return new Response('ok');

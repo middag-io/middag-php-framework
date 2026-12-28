@@ -1660,6 +1660,11 @@ that reaches the kernel carries the session, so `$request->getSession()` works.
   exceptions extend `MiddagException`. When `supportsSave()` is false, `save()`
   does nothing. `Http\Session\Conformance\HostSessionStorageConformanceTestCase`
   is the kit an adapter extends.
+- **The server keeps the hash of the session id.** With no host, the record of a
+  session is kept under the SHA-256 of the id, over the save handler that the PHP
+  configuration names (`session.save_handler`, `session.save_path`), so what is in
+  the store opens no session. The storage of a host is not wrapped. Test:
+  `tests/Http/Session/HashedIdSessionHandlerTest`.
 - **Limit.** The native storage is the PHP request model, one request per
   process. A long-running worker builds the kernel per request or uses another
   storage; the framework does not reset the `Session` between requests.
@@ -1977,6 +1982,7 @@ removed, or when this table stops pointing to it.
 | The XSRF-TOKEN cookie is Secure on a secure request | `tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme` |
 | Login regenerates the session id and the CSRF tokens | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens` |
 | Logout invalidates the session | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens` |
+| With no host, the server keeps the hash of the session id and never the id | `tests/Http/Session/HashedIdSessionHandlerTest::theRecordIsUnderTheHashAndTheSessionGoesOnWorking` |
 | A session ends at a fixed time after the login, even in use | `tests/Integration/StandaloneEndSessionsTest::aSessionEndsTwelveHoursAfterTheLoginEvenInUse` |
 | Ending the sessions of a person refuses each one and nobody else's, with a store of generations bound | `tests/Integration/StandaloneEndSessionsTest::everySessionOfOnePersonEndsAndOnlyOfThatPerson` |
 | A response that used the session is Cache-Control private | `tests/Http/Session/SessionCacheControlListenerTest::aUsedSessionIsPrivateMustRevalidateMaxAgeZero` |

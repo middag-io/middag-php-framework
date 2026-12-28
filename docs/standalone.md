@@ -187,6 +187,8 @@ StandaloneApp::create(
 
 The option reaches `SessionAuthenticator`, also when an authenticator of your own wraps it as a service. An authenticator that keeps the session by itself checks its own time.
 
+The server keeps each session under the hash of the value of the cookie, over the save handler of your PHP configuration (`session.save_handler` and `session.save_path`), so reading the store opens no session.
+
 The record of a session that nobody closed is erased by the sweep of PHP, one day after its last use (or after `sessionLifetime`, when that is longer): the composition raises `session.gc_maxlifetime` to that value, and leaves a larger one as it is. Two things of the server count here:
 
 - Applications that share one `session.save_path` share the sweep, and the smallest value erases for all. Give each application a directory of its own.

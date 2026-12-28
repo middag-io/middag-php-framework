@@ -388,6 +388,26 @@ What to check:
 - An error page of yours that is built with Inertia: on a 429 it has no props of
   the providers.
 
+**With no host, everybody signs in again once, at the update.** The server now
+keeps each session under the hash of the value of the cookie, and never under
+the value, so the sessions that were open are not found. What was in them, such
+as a cart of a visitor, is not found either. Inside Moodle and WordPress nothing
+changes.
+
+What to do: nothing. The handler that your PHP configuration names in
+`session.save_handler`, such as `files` or `redis`, goes on keeping the sessions
+in the same place. The records of before are erased by its sweep.
+
+What to check:
+
+- A script outside the application that opens the same session with
+  `session_start()`, or a tool that looks for a record by the value of the
+  cookie: the record is now under `hash('sha256', $id)`.
+- `session.upload_progress` of PHP: its data is no longer in the session of the
+  application, because PHP writes it before the application starts.
+- Servers that run the two versions at the same time during the update: a person
+  who passes from one to the other signs in again.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
