@@ -35,8 +35,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * hop; a second DNS answer that is private is never used; a redirect to a
  * private host throws; an address that is not HTTPS throws, on the first
  * request and on a redirect, and the inner client is never called with it; a
- * percent-encoded host is checked decoded; `Authorization` and `Cookie` do
- * not follow a redirect to another origin.
+ * percent-encoded host is checked decoded; `Authorization`, `Cookie` and a key
+ * in a header of its own do not follow a redirect to another origin.
  *
  * A host whose client can sit behind a proxy supplies
  * {@see self::createProxiedClient()} too; the kit then asserts the proxy rule
@@ -211,14 +211,14 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
     }
 
     #[Test]
-    final public function authorizationAndCookieDoNotFollowARedirectToAnotherOrigin(): void
+    final public function aCredentialDoesNotFollowARedirectToAnotherOrigin(): void
     {
         $client = $this->decorated(
             ['origin.example' => '93.184.216.34', 'other.example' => '93.184.216.35'],
             ['origin.example' => 'https://other.example/next'],
         );
 
-        $client->request('GET', 'https://origin.example/', ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Keep' => 'yes']])->getStatusCode();
+        $client->request('GET', 'https://origin.example/', ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Api-Key' => 'k', 'Accept-Language' => 'pt-br']])->getStatusCode();
 
         $this->assertCount(2, $this->reached);
         $first = $this->headerNames($this->reached[0][1]);
@@ -227,7 +227,8 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
         $this->assertContains('cookie', $first);
         $this->assertNotContains('authorization', $second);
         $this->assertNotContains('cookie', $second);
-        $this->assertContains('x-keep', $second);
+        $this->assertNotContains('x-api-key', $second);
+        $this->assertContains('accept-language', $second);
     }
 
     #[Test]

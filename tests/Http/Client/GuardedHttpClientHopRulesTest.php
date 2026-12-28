@@ -156,7 +156,39 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         self::assertSame('payload', $this->reached[1][1]['body']);
         $headers = implode("\n", (array) $this->reached[1][1]['headers']);
         self::assertStringNotContainsStringIgnoringCase('authorization:', $headers);
-        self::assertStringContainsStringIgnoringCase('x-api-key: k', $headers);
+        self::assertStringNotContainsStringIgnoringCase('x-api-key', $headers);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    #[Test]
+    #[DataProvider('credentials')]
+    public function aCredentialGoesOnlyToTheAddressItWasGivenFor(array $options, string $kept): void
+    {
+        $client = $this->client(['one.example' => 'https://two.example/b', 'two.example' => 'https://one.example.test/c'])->withOptions($options);
+
+        $client->request('GET', 'https://one.example/a', ['headers' => ['Accept-Language' => 'pt-br']])->getStatusCode();
+
+        [$first, $second, $third] = array_map(static fn (array $request): string => json_encode($request[1], \JSON_THROW_ON_ERROR | \JSON_PARTIAL_OUTPUT_ON_ERROR), $this->reached);
+        self::assertStringContainsString($kept, $first);
+        self::assertStringNotContainsString($kept, $second);
+        self::assertStringNotContainsString($kept, $third);
+        self::assertStringContainsString('Accept-Language: pt-br', $third);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function credentials(): iterable
+    {
+        yield 'a key in a header of its own' => [['headers' => ['X-Api-Key' => 's3cret']], 's3cret'];
+
+        yield 'a header with a name that says nothing' => [['headers' => ['X-Tenant' => 's3cret']], 's3cret'];
+
+        yield 'a bearer of the client' => [['auth_bearer' => 's3cret'], 's3cret'];
+
+        yield 'a client certificate' => [['local_cert' => 'client.pem', 'local_pk' => 'client.key'], 'client.pem'];
     }
 
     #[Test]

@@ -1974,13 +1974,12 @@ never resolves the name again; an `https://` proxy keeps its name for the
 certificate check.
 
 On a redirect to another origin (another scheme, host or port, whatever the
-status), `Authorization` and `Cookie` are dropped, as in Symfony; every other
-header follows to the new destination, as in Symfony and the Fetch standard,
-and a 307 or 308 sends the body again. A secret carried in another header, such
-as `X-Api-Key` or an HMAC signature header, therefore reaches the destination
-the server redirects to. A caller that must not send it there passes
-`max_redirects: 0` and follows the redirect itself, after checking the
-`Location`. Tests:
+status), a credential does not follow. A key or a signature may be in a header of
+any name, so only the headers that describe the content go on (`Accept`,
+`Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Content-*`, `Range`,
+`Transfer-Encoding` and `User-Agent`), and the client certificate stays behind.
+Within the same origin every header follows. A 307 or 308 sends the body again,
+as in Symfony and the Fetch standard. Tests:
 `tests/Http/Client/HttpClientSsrfTest` (over real HTTP),
 `tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest`,
 `tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest`,

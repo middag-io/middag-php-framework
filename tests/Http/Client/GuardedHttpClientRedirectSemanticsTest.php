@@ -115,13 +115,14 @@ final class GuardedHttpClientRedirectSemanticsTest extends TestCase
     }
 
     #[Test]
-    public function authorizationAndCookieDoNotFollowARedirectToAnotherOrigin(): void
+    public function credentialHeadersDoNotFollowARedirectToAnotherOrigin(): void
     {
-        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Keep' => 'yes']], 'other.pin.invalid');
+        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Api-Key' => 'k', 'Accept-Language' => 'pt-br']], 'other.pin.invalid');
 
         self::assertArrayNotHasKey('authorization', $echo['headers']);
         self::assertArrayNotHasKey('cookie', $echo['headers']);
-        self::assertSame('yes', $echo['headers']['x-keep']);
+        self::assertArrayNotHasKey('x-api-key', $echo['headers']);
+        self::assertSame('pt-br', $echo['headers']['accept-language']);
     }
 
     #[Test]
@@ -151,12 +152,13 @@ final class GuardedHttpClientRedirectSemanticsTest extends TestCase
     }
 
     #[Test]
-    public function authorizationFollowsARedirectWithinTheSameOrigin(): void
+    public function credentialHeadersFollowARedirectWithinTheSameOrigin(): void
     {
-        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1']]);
+        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Api-Key' => 'k']]);
 
         self::assertSame('Bearer s3cret', $echo['headers']['authorization']);
         self::assertSame('sid=1', $echo['headers']['cookie']);
+        self::assertSame('k', $echo['headers']['x-api-key']);
     }
 
     #[Test]

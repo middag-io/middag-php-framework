@@ -862,6 +862,25 @@ What to do, if you wrote your own HTTP decorator: the kit
 `HttpClientDecoratorConformanceTestCase` now calls `https://` addresses, and has
 a clause that an `http://` one is refused and never reaches the inner client.
 
+**A credential does not follow a redirect to another address.** Before, only
+`Authorization` and `Cookie` stayed behind, and a key in a header of its own,
+such as `X-Api-Key`, went to the address that the other system chose. Now, when a
+redirect leaves the scheme, the host or the port of the first address, only the
+headers that describe the content follow: `Accept`, `Accept-Encoding`,
+`Accept-Language`, `Cache-Control`, `Content-*`, `Range`, `Transfer-Encoding` and
+`User-Agent`. The client certificate stays behind too. Within the same address
+nothing changes.
+
+What to check: a call that is redirected to another host and needs a header of
+yours there, such as the name of a customer. Pass `max_redirects: 0`, read the
+`location` header, and call that address with the header it needs.
+
+What to do, if you build `GuardedHttpClient` yourself over a client that has
+default headers: give them with `withOptions(['headers' => [...]])` on the guarded
+client. It keeps back only the headers that it knows. If you wrote your own
+decorator, the kit has the clause `aCredentialDoesNotFollowARedirectToAnotherOrigin`
+in place of `authorizationAndCookieDoNotFollowARedirectToAnotherOrigin`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

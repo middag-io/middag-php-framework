@@ -135,6 +135,18 @@ final class HttpClientFactoryOptionsTest extends TestCase
         self::assertCount(2, $this->server->requests());
     }
 
+    #[Test]
+    public function aDefaultHeaderIsSentAndDoesNotFollowARedirectToAnotherOrigin(): void
+    {
+        $client = $this->stack(['headers' => ['X-Api-Key' => 's3cret']]);
+
+        $same = $client->request('GET', $this->server->url('/echo', 'api.pin.invalid'))->toArray();
+        $other = $client->request('GET', $this->server->url('/redirect?to=' . rawurlencode($this->server->url('/echo', 'hop.pin.invalid')), 'api.pin.invalid'))->toArray();
+
+        self::assertSame('s3cret', $same['headers']['x-api-key'] ?? null);
+        self::assertArrayNotHasKey('x-api-key', $other['headers']);
+    }
+
     /**
      * @param array<string, mixed> $options
      */

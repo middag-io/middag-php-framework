@@ -38,10 +38,16 @@ use Symfony\Contracts\Service\ResetInterface;
  * {@see AsyncContext::replaceRequest()}, so every hop passes the guard. The rules
  * are Symfony's: 303 turns any method into GET (HEAD stays HEAD), 301 and 302
  * turn POST into GET, the body and its headers go with the method (a 307 or
- * 308 to another origin sends the body again), and `Authorization` and
- * `Cookie` do not leave the original scheme, host and port; every other
- * header follows, as in Symfony and the Fetch standard. One rule is not
- * Symfony's: only HTTPS leaves. An `http://` destination is refused with a
+ * 308 to another origin sends the body again). Two rules are not Symfony's.
+ *
+ * A credential does not leave the original scheme, host and port. A key or a
+ * signature travels in a header of any name, so only the headers that describe
+ * the content ({@see self::FOLLOWING_HEADERS}) go to another origin, and the
+ * client certificate stays behind too. Give default headers with
+ * {@see self::withOptions()}, and not to the decorated client: this decorator
+ * cannot hold back the ones that it does not know.
+ *
+ * Only HTTPS leaves. An `http://` destination is refused with a
  * `TransportException`, on the first request and on a redirect, even to the
  * same host. The rule is of the destination: a proxy may speak plain HTTP.
  *
@@ -106,6 +112,13 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
      */
     public const array REVIEWED_MAJORS = [7, 8];
 
+    /** The headers that follow a redirect to another origin: none of them says who calls. */
+    private const array FOLLOWING_HEADERS = [
+        'accept', 'accept-encoding', 'accept-language', 'cache-control',
+        'content-encoding', 'content-language', 'content-length', 'content-type',
+        'range', 'transfer-encoding', 'user-agent',
+    ];
+
     /** @var array<string, mixed> */
     private array $defaultOptions = self::OPTIONS_DEFAULTS;
 
@@ -113,7 +126,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     private array $configuredOptions = [];
 
     /** @var array<string, null> */
-    private array $noAuthOptions = ['auth_basic' => null, 'auth_bearer' => null];
+    private array $noAuthOptions = ['auth_basic' => null, 'auth_bearer' => null, 'local_cert' => null, 'local_pk' => null, 'passphrase' => null];
 
     private HttpClientInterface $client;
 
@@ -218,17 +231,17 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         // $url already contains the query: it must not be added again to redirect targets.
         unset($options['query']);
         $options['max_redirects'] = 0;
-        $redirectHeaders['with_auth'] = $redirectHeaders['no_auth'] = $options['headers'];
-        $bodyOffset = \is_resource($options['body']) && stream_get_meta_data($options['body'])['seekable'] ? ftell($options['body']) : false;
+        $redirectHeaders['with_auth'] = $options['headers'];
+        $redirectHeaders['no_auth'] = array_filter($options['headers'], static fn (string $line): bool => \in_array(strtolower((string) strstr($line, ':', true)), self::FOLLOWING_HEADERS, true));
 
-        if (isset($options['normalized_headers']['host']) || isset($options['normalized_headers']['authorization']) || isset($options['normalized_headers']['cookie'])) {
-            $redirectHeaders['no_auth'] = array_filter($redirectHeaders['no_auth'], static fn ($h): bool => 0 !== stripos($h, 'Host:') && 0 !== stripos($h, 'Authorization:') && 0 !== stripos($h, 'Cookie:'));
-        }
+        // An empty value keeps the decorated client from adding its default for the name. `Host` is the transport's own to set.
+        $withheld = array_fill_keys(array_diff(array_keys($options['normalized_headers']), self::FOLLOWING_HEADERS, ['host']), []) + ['authorization' => [], 'cookie' => []];
+        $bodyOffset = \is_resource($options['body']) && stream_get_meta_data($options['body'])['seekable'] ? ftell($options['body']) : false;
 
         $noAuthOptions = $this->noAuthOptions;
         $redirectCount = 0;
 
-        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $noAuthOptions, $self, $bodyOffset, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
+        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
             if (null !== $chunk->getError() || $chunk->isTimeout() || !$chunk->isFirst()) {
                 yield $chunk;
 
@@ -275,7 +288,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
                 fseek($options['body'], $bodyOffset);
             }
 
-            // Authorization and Cookie MUST NOT follow, except within the initial scheme, host and port.
+            // A credential does not follow, except within the initial scheme, host and port.
             $port = parse_url($url, \PHP_URL_PORT);
             $sameOrigin = parse_url($url, \PHP_URL_SCHEME) . ':' === $redirectHeaders['scheme'] && $redirectHeaders['host'] === $hopHost && ($redirectHeaders['port'] ?? null) === $port;
             $options['headers'] = $sameOrigin ? $redirectHeaders['with_auth'] : $redirectHeaders['no_auth'];
@@ -287,7 +300,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
             // The decorated client must not add its default credentials either.
             $hop = $context->replaceRequest($method, $url, $sameOrigin ? $options : [
-                'headers' => $options['headers'] + ['Authorization' => [], 'Cookie' => []],
+                'headers' => $options['headers'] + $withheld,
                 'extra' => ['skip_default_credentials' => true] + ($options['extra'] ?? []),
             ] + $noAuthOptions + $options);
 

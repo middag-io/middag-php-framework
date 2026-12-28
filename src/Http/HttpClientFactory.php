@@ -55,7 +55,8 @@ final class HttpClientFactory
      * With the guard on, the `base_uri` and `max_redirects` options (and the
      * `$baseUri` argument) apply at the guard level too: a relative URL is
      * resolved against the base URI before the destination check, and the
-     * guard's own redirect loop honours `max_redirects` (0 returns the 3xx). Every
+     * guard's own redirect loop honours `max_redirects` (0 returns the 3xx). It
+     * gets the default `headers` too, to keep them from another origin. Every
      * other option goes to the transport only.
      *
      * Retry is Symfony's `RetryableHttpClient` and its rules are kept. A POST is
@@ -171,8 +172,9 @@ final class HttpClientFactory
     /**
      * Wraps the transport in the guard and gives the guard the options it needs
      * itself: the proxy (or that there is none) to tell the proxy's address from
-     * a destination's, and `base_uri` and `max_redirects`, which the guard's
-     * request and redirect loop apply (the transport gets `max_redirects` 0).
+     * a destination's, and `base_uri`, `max_redirects` and `headers`, which the
+     * guard's request and redirect loop apply (the transport gets
+     * `max_redirects` 0).
      *
      * @param array<string, mixed> $options
      */
@@ -183,7 +185,7 @@ final class HttpClientFactory
             ? ['no_proxy' => '*']
             : ['proxy' => $proxy] + (isset($options['no_proxy']) ? ['no_proxy' => $options['no_proxy']] : []);
 
-        foreach (['base_uri', 'max_redirects'] as $key) {
+        foreach (['base_uri', 'max_redirects', 'headers'] as $key) {
             if (isset($options[$key])) {
                 $guardOptions[$key] = $options[$key];
             }
