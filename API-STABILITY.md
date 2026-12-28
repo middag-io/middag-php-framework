@@ -481,6 +481,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 - `Middag\Framework\Observability\Contract\ErrorReporterInterface`
 - `Middag\Framework\Observability\Contract\ProfileCollectorInterface`
+- `Middag\Framework\Observability\ErrorReports`
 - `Middag\Framework\Observability\NullErrorReporter`
 - `Middag\Framework\Observability\ProfileCollector`
 - `Middag\Framework\Observability\RequestId`

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Observability;
 
 use Closure;
+use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
@@ -37,7 +38,10 @@ use Throwable;
  * `error`, with `code` and `requestId`, `version` and `environment`, the same of the
  * line of the log. A reporter that throws costs one line in the log.
  *
- * @internal
+ * The container builds it: {@see KernelPasses} registers it for every host. A host
+ * calls {@see self::warnWithoutDestination()} when it compiles its container.
+ *
+ * @api
  */
 final class ErrorReports implements EventSubscriberInterface
 {
