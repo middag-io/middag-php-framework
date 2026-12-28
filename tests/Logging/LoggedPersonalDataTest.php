@@ -38,7 +38,7 @@ final class LoggedPersonalDataTest extends TestCase
     #[Test]
     public function theEmailAndThePhoneAreHiddenByTheNameOfTheField(): void
     {
-        $names = ['email', 'EMAIL', 'e-mail', 'E_Mail', 'eMail', 'userEmail', 'user_e_mail', 'emails', 'phone', 'phone_number', 'cellPhone', 'telephone'];
+        $names = ['email', 'EMAIL', 'e-mail', 'E_Mail', 'eMail', 'userEmail', 'user_e_mail', 'emails', 'phone', 'phone_number', 'cellPhone', 'telephone', 'telefone', 'telefono_fijo', 'celular', 'userCelular', 'whatsapp', 'msisdn', 'mobile', 'user_mobile', 'mobileNumber', 'movil', 'tel', 'homeTel', 'cel', 'fone', 'fax'];
 
         self::assertSame(
             ['person' => array_fill_keys($names, DefaultSecretRedactor::REDACTED), 'personId' => 'p-7'],
@@ -49,7 +49,7 @@ final class LoggedPersonalDataTest extends TestCase
     #[Test]
     public function aNameThatOnlyLooksLikeOneStaysReadable(): void
     {
-        $fields = ['template_mail' => 'welcome', 'mail' => 'queued', 'mailer' => 'smtp', 'document' => 'contract.pdf'];
+        $fields = ['template_mail' => 'welcome', 'mail' => 'queued', 'mailer' => 'smtp', 'document' => 'contract.pdf', 'automobile' => 'car', 'mobile_app_version' => '2.1', 'hotel' => 'Central', 'excel' => 'list.xlsx', 'cancel' => 'no', 'telemetry' => 'on'];
 
         self::assertSame($fields, $this->fields(new DefaultSecretRedactor(), $fields));
     }
@@ -75,6 +75,8 @@ final class LoggedPersonalDataTest extends TestCase
         yield 'phone in groups' => ['phone: +55 11 5550-1234, retry', 'phone: [REDACTED], retry'];
 
         yield 'phone with an area code' => ['phone=(11) 5550 1234; n=2', 'phone=[REDACTED]; n=2'];
+
+        yield 'phone in Portuguese' => ['celular: (11) 5550 1234, retry', 'celular: [REDACTED], retry'];
 
         yield 'card in groups' => ['card_number: 4111 1111 1111 1111.', 'card_number: [REDACTED].'];
 

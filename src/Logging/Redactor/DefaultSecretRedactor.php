@@ -29,8 +29,11 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
  * `authenticated`, `token_type` and the number of `max_tokens`.
  *
  * The e-mail and the phone of a person are hidden by the name of the field too
- * (`email`, `e-mail`, `userEmail`, `phone_number`), whatever the value, so
- * `email_sent` is hidden as well: give a harmless field another name.
+ * (`email`, `e-mail`, `userEmail`, `phone_number`, `telefone`, `celular`,
+ * `whatsapp`; `mobile`, `tel`, `cel`, `fone` and `fax` as the last word), whatever
+ * the value, so `email_sent` is hidden as well: give a harmless field another name.
+ * A name in another language, or one that does not say what it holds (`contact`),
+ * is not known: say it in `$additionalKeys`.
  *
  * The built-in key list covers the common credentials and these two; it knows
  * no country, so it names no national document. A project that logs one says
@@ -73,6 +76,11 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         'ssn',
         'email',
         'phone',
+        'telefon',
+        'celular',
+        'whatsapp',
+        'msisdn',
+        'mobile_number',
     ];
 
     /**
@@ -87,7 +95,7 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
      *
      * @var list<string>
      */
-    private const array DEFAULT_LAST_WORDS = ['session', 'sign'];
+    private const array DEFAULT_LAST_WORDS = ['session', 'sign', 'mobile', 'movil', 'tel', 'cel', 'fone', 'fax'];
 
     /** `e-mail` and `e_mail`. The two words joined would also be in `template_mail`. */
     private const string E_MAIL = '/(?<![a-z])e[^a-z0-9]mail/';
@@ -135,14 +143,6 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
      */
     public function redact(array $context): array
     {
-        $result = [];
-
-        foreach ($context as $key => $value) {
-            if (is_string($key) && $this->isSensitive($key, $value)) {
-                $result[$key] = self::REDACTED;
-
-                continue;
-    {
         return $this->redactFields(EndlessList::end($context));
     }
 
@@ -152,6 +152,14 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
      * @return mixed[]
      */
     private function redactFields(array $context): array
+    {
+        $result = [];
+
+        foreach ($context as $key => $value) {
+            if (is_string($key) && $this->isSensitive($key, $value)) {
+                $result[$key] = self::REDACTED;
+
+                continue;
             }
 
             $result[$key] = is_array($value) ? $this->redactFields($value) : $value;

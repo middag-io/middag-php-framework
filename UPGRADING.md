@@ -792,7 +792,9 @@ What to do, only in a form where the old value must go: override
 before the form is sent.
 
 **The e-mail and the phone of a person are hidden in the log.** A field whose name
-holds `email`, `e-mail` or `phone` is written as `[REDACTED]`, at any depth, and so
+holds `email`, `e-mail`, `phone`, `telefon`, `celular`, `whatsapp`, `msisdn` or
+`mobile_number`, or that ends with the word `mobile`, `movil`, `tel`, `cel`, `fone`
+or `fax`, is written as `[REDACTED]`, at any depth, and so
 is the value beside such a name in a text, as in `email=ana@example.org`. An
 address in the middle of a sentence, with no such name, is still written. In a
 text, a hidden number that is written in groups, such as a phone or a card, is now
@@ -800,7 +802,10 @@ hidden whole, and not only up to the first space.
 
 What to check: who looks in the log for the e-mail of a person finds nothing any
 more: write the id of the person, and look for it. A harmless field with such a
-name, as `email_sent`, is hidden too: give it another name.
+name, as `email_sent` or `is_mobile`, is hidden too: give it another name. A name in
+another language, or one that does not say what it holds, such as `contact` or
+`whats`, is not known, and its value is written. Say it in the first argument of
+`DefaultSecretRedactor`.
 
 What to do, when your application keeps a national document: the library knows no
 country, so say the name of the field and how the number is written, in
@@ -1140,11 +1145,6 @@ $client = HttpClientFactory::create(allowPrivateNetwork: true);
 $client = HttpClientFactory::create(internalHost: 'erp.test');
 ```
 
-**The line of the log says who acted.** Its end, the part that already has the id of
-the request, gains `actorId`. When a person acts as another one, `actorId` is who
-acts and `onBehalfOfId` is the other person. They are ids, never a name: an id
-that is an e-mail or has a space is left out. The two are absent where nobody acts
-or nobody is known yet. The beginning of the line does not change, and still says
 **A list that contains itself no longer stops the process that logs it.** The line
 shows `[the same list]` where it begins again. What to do: nothing.
 
@@ -1153,6 +1153,11 @@ the one of the proxy (`NullOriginResolver`). It needs `trustedProxies`, and with
 it nothing changes. What to do: the address of a person is data of that person, so
 check for how long the log is kept.
 
+**The line of the log says who acted.** Its end, the part that already has the id of
+the request, gains `actorId`. When a person acts as another one, `actorId` is who
+acts and `onBehalfOfId` is the other person. They are ids, never a name: an id
+that is an e-mail or has a space is left out. The two are absent where nobody acts
+or nobody is known yet. The beginning of the line does not change, and still says
 `system` in an application with no host. Writing a line never opens a session.
 The hiding of secrets does not read the two: they are written as they are.
 
@@ -1192,6 +1197,12 @@ try {
 What to do, if you wrote your own HTTP decorator: the kit has a clause for it.
 Throw `new UnknownOutcomeException($failure)` when a write may have arrived.
 
+**An e-mail that the server refuses for now leaves no address in the log.** When the
+server does not take the message and names nobody as refused for good, the exception
+is the same `UnexpectedResponseException`, with the numbers of the answer and without
+its text, which repeats the address of the person. What to do: nothing. The whole
+conversation is in `getDebug()`, which holds addresses: do not log it.
+
 **An e-mail that is dropped leaves a line in the log.** With no mail server, which is
 the DSN `null://null`, each message was dropped in silence. Now each one leaves a
 warning, with the id of the message and the number of recipients, and neither an
@@ -1205,12 +1216,6 @@ messages. Its log grows by one line for each.
 address. Over one SMTP server, all the ones refused for good are there, and not only the first;
 nothing was sent to the others, as before. One that the server only takes later is not
 in the list. When the server leaves before it says all, who it was not asked about is in
-**An e-mail that the server refuses for now leaves no address in the log.** When the
-server does not take the message and names nobody as refused for good, the exception
-is the same `UnexpectedResponseException`, with the numbers of the answer and without
-its text, which repeats the address of the person. What to do: nothing. The whole
-conversation is in `getDebug()`, which holds addresses: do not log it.
-
 `unknown`. A transport of a host refuses in the same
 way who is not in `acceptedRecipients()`.
 
