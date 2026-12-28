@@ -11,6 +11,26 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**Each type of message says what happens when its delivery is lost, and how long
+it may take.** `#[Delivery(onLost, deadlineSeconds)]` declares it on the class,
+and `MessengerOptions::$delivery` (or the `delivery` option of `StandaloneApp`)
+declares it for a class that you cannot change. With no declaration, the work
+repeats as today.
+
+What changes with no declaration: work has a total time of 3 days, from its
+first dispatch. After it, a message does not start, and goes to the failure
+transport. A message that was already in the queue counts from its first
+reading, and a delay that the sender asked for is not counted. The log names,
+once for each type and process, a type that is tried again and declares nothing.
+
+What to do: declare `OnLost::Hold` on work that must not run twice, such as a
+charge, and `OnLost::Repeat` on work that is safe to repeat. Give a longer
+`deadlineSeconds` to work that waits for more than 3 days. A host receiver keeps
+the `FirstDispatchStamp`; the receiver kit asks for it, and `CommandSerializer`
+writes it. An application that wrote its own service under
+`messenger.middleware.reject_redelivered_message_middleware` applies the two
+rules there.
+
 **An action that the moment does not allow has its own error.**
 `MiddagConflictException` is a 409. `MiddagDomainException` stays with 400. In
 the body of an error, 409 is now `conflict` and 429 is `rate_limited`; both were

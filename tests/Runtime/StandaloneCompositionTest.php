@@ -130,6 +130,7 @@ final class StandaloneCompositionTest extends TestCase
         'securityHeaders' => false,
         'inertia' => false,
         'storageDirectory' => false,
+        'delivery' => false,
     ];
 
     public static function setUpBeforeClass(): void
@@ -164,7 +165,7 @@ final class StandaloneCompositionTest extends TestCase
             $type = $parameter->getType();
 
             if ($type instanceof ReflectionNamedType && 'array' === $type->getName()) {
-                self::assertContains($parameter->getName(), ['trustedProxies', 'trustedHosts', 'modules', 'transports'], 'only the documented lists are arrays');
+                self::assertContains($parameter->getName(), ['trustedProxies', 'trustedHosts', 'modules', 'transports', 'delivery'], 'only the documented lists are arrays');
             }
         }
 

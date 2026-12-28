@@ -14,6 +14,7 @@ namespace Middag\Framework\Bus\Command;
 
 use DateTimeImmutable;
 use JsonException;
+use Middag\Framework\Bus\Context\FirstDispatchStamp;
 use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\Contract\CommandInterface;
@@ -91,6 +92,7 @@ final class CommandSerializer implements SerializerInterface
         TransportNamesStamp::class => 'transport-names',
         BusNameStamp::class => 'bus-name',
         UserContextStamp::class => 'user-context',
+        FirstDispatchStamp::class => 'first-dispatch',
         HandledStamp::class => 'handled',
     ];
 
@@ -239,6 +241,11 @@ final class CommandSerializer implements SerializerInterface
                 $stamps = array_slice($stamps, -1);
             }
 
+            // The last one is the one that counts.
+            if ($stampClass === FirstDispatchStamp::class) {
+                $stamps = array_slice($stamps, -1);
+            }
+
             $headers[self::STAMP_HEADER_PREFIX . $alias] = json_encode(
                 array_map(fn (StampInterface $stamp): array => $this->stampToArray($stamp), $stamps),
                 JSON_THROW_ON_ERROR,
@@ -318,6 +325,7 @@ final class CommandSerializer implements SerializerInterface
                 'busName' => $stamp->getBusName(),
             ],
             $stamp instanceof UserContextStamp => ['userId' => $stamp->getUserId()] + $this->impersonationToArray($stamp->getImpersonation()),
+            $stamp instanceof FirstDispatchStamp => ['at' => $stamp->at()],
             // The handler result is for a synchronous caller; a retry only needs
             // the names of the handlers that already ran.
             $stamp instanceof HandledStamp => [
@@ -358,6 +366,7 @@ final class CommandSerializer implements SerializerInterface
                 $this->decodeUserId($data['userId'] ?? null),
                 $this->decodeImpersonation($data),
             ),
+            FirstDispatchStamp::class => new FirstDispatchStamp($this->nonNegativeInt($data['at'] ?? null, 'at')),
             HandledStamp::class => new HandledStamp(null, $this->nonEmptyString($data['handlerName'] ?? null, 'handlerName')),
             default => throw new MiddagInfrastructureException(sprintf(
                 'CommandSerializer has no decoding rule for listed stamp %s.',

@@ -14,6 +14,7 @@ namespace Middag\Framework\Runtime;
 
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
@@ -115,6 +116,7 @@ final class StandaloneApp
      * @param list<class-string<AbstractModule>>                                          $modules          the closed module list
      * @param array<string, string|TransportOptions>                                      $transports       transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
      * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport, and not `sync://` for one in prod
+     * @param array<class-string, Delivery>                                               $delivery         what happens with a lost delivery and the total time, by message class, for a type that the application cannot annotate with `#[Delivery]`
      * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
      * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
      * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
@@ -148,6 +150,7 @@ final class StandaloneApp
         SecurityHeaders $securityHeaders = new SecurityHeaders(),
         ?InertiaConfiguration $inertia = null,
         ?string $storageDirectory = null,
+        array $delivery = [],
     ): self {
         $projectDir = self::projectDir($projectDir);
         $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
@@ -200,6 +203,7 @@ final class StandaloneApp
             $cors,
             $inertia instanceof InertiaConfiguration,
             \is_string($authenticator) ? $authenticatorClass : null,
+            $delivery,
         );
 
         // The key of the dump: every option except the object options set as
@@ -207,7 +211,7 @@ final class StandaloneApp
         // flashBag; of the first four, only whether one was given). A DSN
         // enters only through the hash.
         $key = substr(hash('sha256', serialize([
-            $parameters, $modules, $transports, $failureTransport, $databaseUrl, $mailerDsn,
+            $parameters, $modules, $transports, $failureTransport, $delivery, $databaseUrl, $mailerDsn,
             $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration,
             $authenticated, $authenticatorClass, \is_string($authenticator), $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
             $trustedProxies, $trustedHeaders, $trustedHosts,

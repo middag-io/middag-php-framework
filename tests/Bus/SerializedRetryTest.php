@@ -206,7 +206,7 @@ final class SerializedRetryTest extends TestCase
         $written = $this->recorder($container, 'async')->written;
 
         self::assertCount(1, $written);
-        self::assertSame(['type', 'X-Message-Stamp-bus-name'], array_keys($written[0]['headers']), 'the stamp was not written');
+        self::assertSame(['type', 'X-Message-Stamp-bus-name', 'X-Message-Stamp-first-dispatch'], array_keys($written[0]['headers']), 'the stamp was not written');
 
         $this->drainUntilQuiet($container);
 

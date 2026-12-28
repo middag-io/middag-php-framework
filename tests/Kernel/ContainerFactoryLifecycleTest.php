@@ -288,7 +288,8 @@ final class ContainerFactoryLifecycleTest extends TestCase
         // The defaults are bound and private: the logger factory is a host
         // entry, the clock is reached by injection only.
         self::assertTrue($container->has(LoggerFactory::class));
-        self::assertFalse($container->has(ClockInterface::class));
+        self::assertInstanceOf(ContainerBuilder::class, $container);
+        self::assertFalse($container->findDefinition(ClockInterface::class)->isPublic());
     }
 
     #[Test]

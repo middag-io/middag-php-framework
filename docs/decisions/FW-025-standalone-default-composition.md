@@ -98,6 +98,7 @@ Option table:
 | `logger` | `?LoggerInterface` | Null means a Monolog logger on the PHP error log. Either way the logger is wrapped, see "Logging and rendering". |
 | `modules` | `list<class-string<AbstractModule>>` | Closed list. See "Modules". |
 | `transports` | `array<string, string>` | Transport name to Messenger DSN. Empty means every message is handled in the request (`sync://`). |
+| `delivery` | `array<class-string, Delivery>` | What happens with a lost delivery and the total time, by message class (FW-008, Delivery of each type). Default `[]`. |
 | `failureTransport` | `?string` | Must name a key of `transports`. Required when a durable transport is configured. |
 | `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. Needs `doctrine/dbal` (a suggest); without the option the composition loads no Doctrine DBAL class, so the package may be absent. |
 | `mailerDsn` | `string` | Default `null://null`. |

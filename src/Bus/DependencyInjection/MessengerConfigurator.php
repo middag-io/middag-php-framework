@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Bus\DependencyInjection;
 
 use LogicException;
+use Middag\Framework\Bus\Attribute\Delivery;
+use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Symfony\Component\DependencyInjection\ChildDefinition;
@@ -110,6 +112,7 @@ final class MessengerConfigurator
 
         self::registerBuses($container, $buses, $defaultBus);
         self::registerTransports($container, $options);
+        self::registerDelivery($container, $options->delivery);
     }
 
     /**
@@ -278,6 +281,24 @@ final class MessengerConfigurator
         $container->setParameter(self::FAILURE_PARAMETER, $options->failureTransport);
         MessengerConsoleCommands::useFailureTransport($container, $options->failureTransport);
         $container->setParameter(self::ROUTING_PARAMETER, $options->routing);
+    }
+
+    /**
+     * @param array<class-string, Delivery> $delivery
+     */
+    private static function registerDelivery(ContainerBuilder $container, array $delivery): void
+    {
+        $declared = [];
+
+        foreach ($delivery as $type => $declaration) {
+            if (!class_exists($type) && !interface_exists($type)) {
+                throw new LogicException(sprintf('Invalid Messenger configuration: MessengerOptions::$delivery names "%s", which is not a class or an interface.', $type));
+            }
+
+            $declared[$type] = new Definition(Delivery::class, [$declaration->onLost, $declaration->deadlineSeconds]);
+        }
+
+        $container->getDefinition(DeliveryPolicies::class)->replaceArgument(0, $declared);
     }
 
     private static function registerRetryStrategy(ContainerBuilder $container, string $name, TransportOptions $transport): Reference

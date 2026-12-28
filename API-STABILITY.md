@@ -136,6 +136,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\DependencyInjection\BusOptions`
+- `Middag\Framework\Bus\DeliveryPolicies`
 - `Middag\Framework\Bus\DeliveryPolicy`
 - `Middag\Framework\Bus\Enum\OnLost`
 - `Middag\Framework\Bus\DependencyInjection\DurableFailureTransports`
@@ -1195,6 +1196,7 @@ StandaloneApp::create(
 | `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`; the default is Monolog on the PHP error log. |
 | `modules` | `[]` | Closed list of `AbstractModule` classes (`ModuleLoader`). |
 | `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; so does `sync://` as the failure transport of a queue; `doctrine://` needs `databaseUrl`. |
+| `delivery` | `[]` | Message class to `Delivery`: what happens with a lost delivery and the total time, for a type that the application cannot annotate. |
 | `databaseUrl` | none | DBAL URL of the one connection; the framework's `ConnectionAdapterInterface` wraps its native PDO. |
 | `mailerDsn` | `null://null` | Symfony Mailer DSN. |
 | `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |
