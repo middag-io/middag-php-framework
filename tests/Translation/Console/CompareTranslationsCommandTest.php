@@ -131,6 +131,48 @@ final class CompareTranslationsCommandTest extends TestCase
             TXT, $tester->getDisplay(true));
     }
 
+    /**
+     * A translation that was lost whole, or whose file has a name that says no
+     * language, must not pass as one that is the same.
+     */
+    #[Test]
+    public function withNoLanguageToCompareTheCallIsWrong(): void
+    {
+        $this->write('shop.pot', self::po(['Save' => '']));
+        $this->write('pt_BR.po', self::po(['Save' => 'Salvar']));
+
+        foreach ([[], ['--format' => 'json']] as $options) {
+            $tester = $this->compare($options);
+
+            self::assertSame(Command::INVALID, $tester->getStatusCode());
+            self::assertStringContainsString('no other language to compare', $tester->getDisplay());
+        }
+    }
+
+    /**
+     * `Order` of a menu and `Order` of a list are two texts in gettext.
+     */
+    #[Test]
+    public function theSameTextInTwoContextsIsTwoTexts(): void
+    {
+        $contexts = static fn (string $menu, string $list): string => self::po(['Order' => $menu === '' ? '' : 'Pedido'])
+            . "msgctxt \"menu\"\nmsgid \"Order\"\nmsgstr \"{$menu}\"\n\n"
+            . "msgctxt \"\"\n\"a \\\"list\\\"\"\nmsgid \"\"\n\"Order\"\nmsgstr \"{$list}\"\n";
+        $this->write('shop.pot', $contexts('', ''));
+        $this->write('shop-pt_BR.po', $contexts('Pedidos', ''));
+
+        $tester = $this->compare([]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringStartsWith("pt_BR: shop \"Order (a \"list\")\" is missing\nThe texts", $tester->getDisplay(true));
+
+        unlink($this->folder . '/shop-pt_BR.po');
+        $catalogue = new MessageCatalogue('pt_BR', ['shop' => ['Order' => 'Pedido', "menu\x04Order" => 'Pedidos', "a \"list\"\x04Order" => 'Ordem']]);
+        $this->write('shop-pt_BR.mo', (new MoFileDumper())->formatCatalogue($catalogue, 'shop'));
+
+        self::assertSame(Command::SUCCESS, $this->compare([])->getStatusCode());
+    }
+
     #[Test]
     public function aBinaryFileOfGettextIsReadWhenItIsAlone(): void
     {

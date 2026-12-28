@@ -1260,11 +1260,13 @@ because `run()` of the other command alone does not follow this rule.
 `middag:translations:compare <folder>` compares each language with the reference one,
 `en` or the one of `--reference`. It names the texts that are missing, the ones that are
 left over and the ones that receive other values, such as `%day%` and `%dia%`, and ends
-with 1. An empty text is one that is missing. The folder has one of three shapes:
+with 1. An empty text is one that is missing. With no language to compare it ends with
+2, so a translation that is lost whole does not pass. The folder has one of three shapes:
 
 - the one of Symfony, `<domain>.<locale>.php`, `json`, `xlf`, `yaml`, `po` or `mo`;
 - `languages/` of a plugin of WordPress: `<domain>.pot` and `<domain>-<locale>.po`
-  or `.mo`. The values are also the ones of `sprintf()`, such as `%s`;
+  or `.mo`. The values are also the ones of `sprintf()`, such as `%s`, and a text
+  with a context (`msgctxt`) is apart from the same text without it;
 - `lang/` of a plugin of Moodle: `<locale>/<component>.php`.
 
 What to do: run it in the job that has to pass before a publication. A plugin has no

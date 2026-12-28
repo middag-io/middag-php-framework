@@ -40,6 +40,9 @@ final readonly class TextFolder
 
     private const string WORDPRESS = '/^(?<domain>.+)-(?<locale>[a-z]{2,3}(?:_[A-Za-z0-9]+)*)\.(?<format>po|mo)$/D';
 
+    /** What gettext puts between the context of a text and its id. */
+    private const string CONTEXT = "\x04";
+
     /**
      * @param array<string, array<string, array<string, string>>> $texts  by language, domain and key
      * @param bool                                                $printf whether a file is of gettext, whose values are the ones of `sprintf()`
@@ -73,8 +76,8 @@ final readonly class TextFolder
 
             if (str_ends_with($file, '.pot')) {
                 $domain = basename($file, '.pot');
-                $ids = array_map(strval(...), array_keys((new PoFileLoader())->load($path, $reference, $domain)->all($domain)));
-                $texts[$reference][$domain] = array_combine($ids, $ids);
+                $ids = array_map(strval(...), array_keys(self::po($path)));
+                $texts[$reference][$domain] = array_combine($ids, array_map(self::withNoContext(...), $ids));
                 $printf = true;
 
                 continue;
@@ -91,7 +94,7 @@ final readonly class TextFolder
 
             $locale = self::locale($name['locale']);
             $domain = str_ends_with($name['domain'], '+intl-icu') ? substr($name['domain'], 0, -strlen('+intl-icu')) : $name['domain'];
-            $found = self::loader($name['format'])->load($path, $locale, $domain)->all($domain);
+            $found = $name['format'] === 'po' ? self::po($path) : self::loader($name['format'])->load($path, $locale, $domain)->all($domain);
 
             if (in_array($name['format'], ['po', 'mo'], true)) {
                 $printf = true;
@@ -112,6 +115,14 @@ final readonly class TextFolder
         return str_replace('-', '_', $locale);
     }
 
+    /** The name of a text for a person to read: `Order (menu)` for the one of the context `menu`. */
+    public static function name(string $key): string
+    {
+        [$context, $text] = array_pad(explode(self::CONTEXT, $key, 2), 2, null);
+
+        return $text === null ? $key : sprintf('%s (%s)', $text, $context);
+    }
+
     /**
      * @return list<string>
      */
@@ -120,6 +131,35 @@ final readonly class TextFolder
         $entries = is_dir($folder) ? scandir($folder) : [];
 
         return $entries === false ? [] : $entries;
+    }
+
+    private static function withNoContext(string $key): string
+    {
+        return str_contains($key, self::CONTEXT) ? explode(self::CONTEXT, $key, 2)[1] : $key;
+    }
+
+    /**
+     * The texts of a `.po` or `.pot`. Symfony's reader forgets the context, and two
+     * texts with the same id would be one, so it reads a copy where the context is in
+     * the id, as in a `.mo`.
+     *
+     * @return array<array-key, string>
+     */
+    private static function po(string $path): array
+    {
+        $copy = (string) tempnam(sys_get_temp_dir(), 'mfw-po-');
+
+        try {
+            file_put_contents($copy, preg_replace_callback(
+                '/^msgctxt\h+((?:"(?:[^"\\\]|\\\.)*"\s*)+)^msgid\h+"/m',
+                static fn (array $found): string => 'msgid "' . preg_replace('/"\s*"/', '', substr(trim($found[1]), 1, -1)) . self::CONTEXT,
+                (string) file_get_contents($path),
+            ));
+
+            return (new PoFileLoader())->load($copy, 'en')->all('messages');
+        } finally {
+            unlink($copy);
+        }
     }
 
     /**
@@ -183,7 +223,6 @@ final readonly class TextFolder
             'php' => new PhpFileLoader(),
             'json' => new JsonFileLoader(),
             'yaml', 'yml' => new YamlFileLoader(),
-            'po' => new PoFileLoader(),
             'mo' => new MoFileLoader(),
             default => new XliffFileLoader(),
         };

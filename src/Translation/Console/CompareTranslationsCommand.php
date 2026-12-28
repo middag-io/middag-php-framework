@@ -70,6 +70,12 @@ final class CompareTranslationsCommand extends Command
             return Command::INVALID;
         }
 
+        if (count($texts) === 1) {
+            $output->writeln(sprintf('<error>The folder "%s" has no other language to compare with "%s". The name of a file says its language, such as messages.pt_BR.php, my-plugin-pt_BR.po or pt_br/local_plugin.php.</error>', OutputFormatter::escape($folder), OutputFormatter::escape($reference)));
+
+            return Command::INVALID;
+        }
+
         $different = [];
 
         foreach (array_diff_key($texts, [$reference => true]) as $locale => $domains) {
@@ -77,7 +83,7 @@ final class CompareTranslationsCommand extends Command
                 $comparison = CatalogueComparison::between($texts[$reference][$domain] ?? [], $domains[$domain] ?? [], $read->printf);
 
                 if (!$comparison->isSame()) {
-                    $different[] = ['language' => $locale, 'domain' => $domain, 'missing' => $comparison->missing, 'extra' => $comparison->extra, 'values' => $comparison->values];
+                    $different[] = ['language' => $locale, 'domain' => $domain, 'missing' => array_map(TextFolder::name(...), $comparison->missing), 'extra' => array_map(TextFolder::name(...), $comparison->extra), 'values' => array_map(TextFolder::name(...), $comparison->values)];
                 }
             }
         }
