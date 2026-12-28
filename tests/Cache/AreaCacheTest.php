@@ -44,6 +44,8 @@ use Symfony\Contracts\Cache\CacheInterface;
  */
 #[CoversClass(AreaCache::class)]
 #[CoversClass(CacheArea::class)]
+#[CoversClass(GuardedPool::class)]
+#[CoversClass(OpenTransaction::class)]
 final class AreaCacheTest extends TestCase
 {
     private int $readings = 0;

@@ -16,6 +16,8 @@ use Middag\Framework\Form\AbstractForm;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\EntitySourceRegistry;
 use Middag\Framework\Form\Field\AbstractField;
+use Middag\Framework\Form\Field\EntityPickerField;
+use Middag\Framework\Form\Field\SelectField;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Renderer\InertiaRenderer;
@@ -41,6 +43,8 @@ use Symfony\Component\DependencyInjection\Reference;
 #[CoversClass(InertiaFieldMapper::class)]
 #[CoversClass(InertiaRenderer::class)]
 #[CoversClass(ChoiceDeclaration::class)]
+#[CoversClass(EntityPickerField::class)]
+#[CoversClass(SelectField::class)]
 final class SavedChoiceOnThePageTest extends TestCase
 {
     #[Test]

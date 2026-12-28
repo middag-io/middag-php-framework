@@ -17,7 +17,9 @@ use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Validation\PatternCompiler;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Form\Validation\ViolationPrivacy;
 use Middag\Framework\Form\Validation\WholeValuePattern;
+use Middag\Framework\Form\Validation\WholeValuePatternValidator;
 use Middag\Framework\Tests\Form\Fixture\PrivateViolations;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
@@ -40,6 +42,8 @@ use Symfony\Component\Validator\Validation;
  */
 #[CoversClass(ViolationMessages::class)]
 #[CoversClass(FormValidator::class)]
+#[CoversClass(WholeValuePatternValidator::class)]
+#[CoversClass(ViolationPrivacy::class)]
 final class ViolationParamsTest extends TestCase
 {
     #[Test]

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Runtime;
 
 use InvalidArgumentException;
+use Middag\Framework\Http\EventListener\HttpsRedirectListener;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
@@ -37,6 +38,7 @@ use Symfony\Component\HttpFoundation\Response;
  * @internal
  */
 #[CoversClass(SecurityHeaders::class)]
+#[CoversClass(HttpsRedirectListener::class)]
 final class SecurityHeadersTest extends TestCase
 {
     private const string APP = __DIR__ . '/../Fixtures/App';

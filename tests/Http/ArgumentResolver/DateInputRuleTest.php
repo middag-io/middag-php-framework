@@ -22,6 +22,7 @@ use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Form\Validation\ServerConstraints;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Http\ArgumentResolver\RouteDateValueResolver;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Http\Serializer\FieldDateInputLoader;
 use Middag\Framework\Http\Serializer\IsoDateTimeNormalizer;
@@ -64,6 +65,7 @@ use Symfony\Component\Validator\Validation;
 #[CoversClass(IsoDateTimeNormalizer::class)]
 #[CoversClass(FieldDateInputLoader::class)]
 #[CoversClass(InputZoneClock::class)]
+#[CoversClass(RouteDateValueResolver::class)]
 final class DateInputRuleTest extends TestCase
 {
     #[Test]

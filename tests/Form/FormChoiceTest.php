@@ -48,6 +48,7 @@ use Symfony\Component\Validator\Validation;
  */
 #[CoversClass(FormValidator::class)]
 #[CoversClass(ChoiceDeclaration::class)]
+#[CoversClass(EntityPickerField::class)]
 final class FormChoiceTest extends TestCase
 {
     private StudentSource $students;

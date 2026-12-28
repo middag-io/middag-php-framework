@@ -23,6 +23,7 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\RateLimitPolicy;
 use Middag\Framework\Runtime\StandaloneApp;
@@ -43,6 +44,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * @internal
  */
 #[CoversClass(StandaloneApp::class)]
+#[CoversClass(InertiaRequestListener::class)]
+#[CoversClass(StandaloneBootstrap::class)]
 final class StandaloneInertiaTest extends TestCase
 {
     private const string APP = __DIR__ . '/../Fixtures/App';
