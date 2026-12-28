@@ -62,7 +62,8 @@ interface RecordConnectionInterface extends ConnectionInterface
      * Delete records matching the given conditions.
      *
      * Empty conditions are refused with an exception instead of deleting every
-     * row; an intentional bulk delete goes through the query builder.
+     * row; an intentional delete of the whole table is `deleteAll()` of the
+     * query builder.
      *
      * @param array<string, mixed> $conditions Column => value equality conditions
      *

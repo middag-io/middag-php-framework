@@ -324,10 +324,10 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'kept')");
 
         $writes = [
-            'update with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->limit(1)->offset(1)->update(['name' => 'changed']),
-            'delete with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->offset(1)->delete(),
-            'update with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->update(['name' => 'changed']),
-            'delete with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->delete(),
+            'update with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->where('name', 'kept')->limit(1)->offset(1)->update(['name' => 'changed']),
+            'delete with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->where('name', 'kept')->offset(1)->delete(),
+            'update with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->where('name', 'kept')->update(['name' => 'changed']),
+            'delete with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->where('name', 'kept')->delete(),
         ];
 
         foreach ($writes as $write => $run) {

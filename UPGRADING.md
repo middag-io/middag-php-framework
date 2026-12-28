@@ -166,6 +166,16 @@ What to check: code that reads `true` as "the record is not there any more", and
 a listener of `Deleted` that has to run also when somebody else removed the
 record first.
 
+**`update()` and `delete()` of a query with no condition are refused.** They
+throw a `LogicException` when the caller wrote no `where()`, on `QueryBuilder`
+and on a query of a `Model`. Before, they ran on the whole table. A condition
+that a global scope adds does not count, and neither does a group that added
+nothing.
+
+What to do: where the whole table is meant, call `updateAll($values)` or
+`deleteAll()`. The global scopes still apply to both. An `orderBy()` with a
+`limit()` is not a condition: write one, or call `updateAll()`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

@@ -14,6 +14,7 @@ namespace Middag\Framework\Persistence;
 
 use BadMethodCallException;
 use Closure;
+use LogicException;
 use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\Page;
 use Middag\Framework\Persistence\Query\QueryBuilder;
@@ -499,9 +500,12 @@ final class ModelQuery
 
     /**
      * Mass update. It fires no model event, because no model is loaded; global
-     * scopes apply (FW-013).
+     * scopes apply (FW-013). Refused when the caller wrote no condition; the one
+     * a global scope adds does not count. Every row is {@see self::updateAll()}.
      *
      * @param array<string, mixed> $values
+     *
+     * @throws LogicException when the caller wrote no condition
      */
     public function update(array $values): int
     {
@@ -509,12 +513,35 @@ final class ModelQuery
     }
 
     /**
+     * Mass update of every row the query reaches, also with no condition. The
+     * global scopes still apply, and no model event fires.
+     *
+     * @param array<string, mixed> $values
+     */
+    public function updateAll(array $values): int
+    {
+        return $this->scoped()->updateAll($values);
+    }
+
+    /**
      * Mass delete. It fires no model event, because no model is loaded; global
-     * scopes apply (FW-013).
+     * scopes apply (FW-013). Refused when the caller wrote no condition; the one
+     * a global scope adds does not count. Every row is {@see self::deleteAll()}.
+     *
+     * @throws LogicException when the caller wrote no condition
      */
     public function delete(): int
     {
         return $this->scoped()->delete();
+    }
+
+    /**
+     * Mass delete of every row the query reaches, also with no condition. The
+     * global scopes still apply, and no model event fires.
+     */
+    public function deleteAll(): int
+    {
+        return $this->scoped()->deleteAll();
     }
 
     public function toSql(): string
@@ -616,6 +643,7 @@ final class ModelQuery
 
         $copy = clone $this;
         $copy->scopes = [];
+        $callerWroteNone = $copy->query->countWheres() === 0;
 
         foreach ($this->scopes as $scope) {
             $copy->callScope(function () use ($copy, $scope): void {
@@ -627,6 +655,10 @@ final class ModelQuery
 
                 $scope($copy, $this->model);
             });
+        }
+
+        if ($callerWroteNone) {
+            $copy->query->markWheresAsScope();
         }
 
         return $copy->query;

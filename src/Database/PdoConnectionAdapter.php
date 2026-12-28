@@ -219,7 +219,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         if ($conditions === []) {
             // Empty conditions would compile to `DELETE FROM <table>` and wipe
             // every row. Refuse it (consistent with the insert/update guards);
-            // an intentional bulk delete goes through the query builder.
+            // an intentional one is deleteAll() of the query builder.
             throw new MiddagPersistenceException('SQL delete failed: refusing to delete all rows (empty conditions).');
         }
 
