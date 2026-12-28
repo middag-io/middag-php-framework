@@ -502,6 +502,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\ModelQuery`
 - `Middag\Framework\Persistence\OwnsModelSlot`
 - `Middag\Framework\Persistence\Query\Expression`
+- `Middag\Framework\Persistence\Query\ListReader`
 - `Middag\Framework\Persistence\Query\Page`
 - `Middag\Framework\Persistence\Query\QueryBuilder`
 - `Middag\Framework\Persistence\Query\RelationRef`

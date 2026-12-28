@@ -45,6 +45,7 @@ use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
+use Middag\Framework\Persistence\Query\ListReader;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
@@ -377,6 +378,10 @@ final class FrameworkDefaults
         if (!$container->has(EntityTypeRegistrar::class)) {
             $container->register(EntityTypeRegistrar::class, EntityTypeRegistrar::class)
                 ->setArguments([new Reference(EntityTypeRegistryInterface::class)]);
+        }
+
+        if (!$container->has(ListReader::class)) {
+            $container->register(ListReader::class, ListReader::class);
         }
     }
 
