@@ -59,6 +59,10 @@ use Symfony\Component\Routing\RouteCollection;
  * symfony/expression-language: without it, loading a route with a condition
  * throws a LogicException.
  *
+ * A `condition` protects nothing. It chooses the route, so it runs before the
+ * access check, for every caller. It must not read data of a person nor change
+ * anything. Who has to protect a route uses `#[Auth]`.
+ *
  * A routed controller that is not a service of the container fails at load
  * with a `LogicException` naming the class (FW-019); a static action fails
  * too. Controllers are registered by discovery or configuration, never here.

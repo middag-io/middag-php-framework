@@ -2104,6 +2104,9 @@ Otherwise:
   request that carries the requested method: `request` has the preflight's
   headers, and `request.getMethod()` and `context.getMethod()` give the
   requested method.
+- A condition protects nothing: it chooses the route, so it runs before the
+  access check, for every caller. It must not read data of a person nor change
+  anything. Who has to protect a route uses `#[Auth]`.
 - A condition needs `symfony/expression-language`, which the framework only
   suggests. Without it, loading a route that has a condition (its own or the
   class's) throws a `LogicException` with Symfony's message (it ends with

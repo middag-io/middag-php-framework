@@ -48,6 +48,8 @@ Differences:
 
 **Routes are collected at warm-up**, as in Symfony: the collection is built when the router is built, from `RouteLoaderInterface` and the host adapter's loaders, and the matcher is built from it. Symfony dumps a compiled matcher into the cache; this kernel rebuilds it on every request, and a `2.x` MINOR may dump it too without that being a break. As in Symfony, that means a route added to the live collection after the router is built is not supported, and `kernel.debug` rebuilds the router so a changed route source is seen on the next request. See [Route sources](../API-STABILITY.md#route-sources).
 
+**A `condition` does not protect a route.** It chooses the route, so it runs before the access check, for a caller that nobody has checked yet. It must not read data of a person nor change anything. To protect a route, use `#[Auth]`.
+
 Differences, all three deliberate and all stated in [Route attributes](../API-STABILITY.md#route-attributes):
 
 - **A route with a `condition` fails when the routes load** if `symfony/expression-language` is missing, instead of on the first request that reaches the matcher.

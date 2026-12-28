@@ -124,6 +124,8 @@ A request without an `Origin` header is not a CORS request: it gets no CORS head
 
 - Order is fixed: access gate (priority 128), route middleware first phase (64), controller lifecycle (40), argument resolution, controller call.
 - It holds because both listeners run on `kernel.controller`, and `HttpKernel` resolves arguments after that event and before `kernel.controller_arguments`.
+- **The `condition` of a route runs before the gate (amendment of 2026-12-28).** It is part of the choice of the route, on `kernel.request`, and the gate needs the route to know what it asks. So a condition does not protect: it runs for a caller that nobody has checked. It must not read data of a person nor change anything, and who has to protect a route uses `#[Auth]`.
+- **What was sent is read after the gate (amendment of 2026-12-28).** The body becomes an argument, such as a DTO of `#[MapRequestPayload]`, so a caller without the login or the capability never reaches its reading. The one thing that the gate itself reads there is the field of the CSRF token, after the login and the capability.
 - A listener on `kernel.controller` cannot return a response. A refusing listener calls `Middag\Framework\Http\EventListener\RefuseController::apply(ControllerEvent $event, Response $response): void`. It does two things:
   - `$event->setController(static fn (): Response => $response)`, so the argument resolver reads a closure with no parameters and the original action's arguments are never resolved. No attributes are passed, so Symfony recomputes them from the closure (none). The grouped-by-class shape of 7.4 and the flat list of 8.1 never come into play;
   - `$event->stopPropagation()`, so later `kernel.controller` listeners do not run.
@@ -346,6 +348,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | A sub-request runs the gate and the route middleware | tests/Http/KernelSubRequestTest | coded |
 | `terminate()` dispatches `kernel.terminate` after the response is emitted | tests/Http/KernelTerminateTest | coded |
 | Order gate, route middleware, arguments: a refusing middleware leaves an uncoercible route value, a DTO and a service argument untouched | tests/Http/EventListener/RouteMiddlewareOrderTest (`aRefusingMiddlewareRunsNoResolverNoServiceConstructionNoDeserialization`) | coded |
+| The `condition` of a route runs before the gate, and the body of a request that the gate refuses is not read for a DTO | tests/Http/EventListener/RouteAccessOrderTest (`theConditionOfARouteRunsBeforeTheGate`, `whatWasSentIsReadOnlyAfterTheGate`) | coded |
 | A gate refusal stops the middleware and the lifecycle listener | tests/Http/EventListener/RefuseControllerTest | coded |
 | A capability the logged-in user lacks is refused by the gate before any middleware runs | tests/Http/EventListener/RouteAccessOrderTest (`aLoggedInUserWithoutTheCapabilityIsRefusedByTheGateBeforeAnyMiddleware`) | coded |
 | A shared controller gets the parent request back when a sub-request finishes | tests/Http/EventListener/ControllerListenersTest (`aSharedControllerGetsTheParentRequestBackWhenASubRequestFinishes`) | coded |
