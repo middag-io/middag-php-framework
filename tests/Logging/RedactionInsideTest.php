@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Logging;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -54,6 +55,18 @@ final class RedactionInsideTest extends TestCase
     }
 
     #[Test]
+    public function aStreamIsNotReadOnTheWay(): void
+    {
+        $body = (new Psr17Factory())->createStream('token=abc123');
+        $body->rewind();
+
+        $context = (new ThrowableTextRedactor(new DefaultSecretRedactor()))->redactContext(['body' => $body]);
+
+        self::assertSame($body, $context['body']);
+        self::assertSame('token=abc123', $body->getContents());
+    }
+
+    #[Test]
     #[DataProvider('addresses')]
     public function anAddressIsReadAsWhoReceivesItReadsIt(string $text, string $expected): void
     {
@@ -66,6 +79,10 @@ final class RedactionInsideTest extends TestCase
     public static function addresses(): iterable
     {
         yield 'nested name' => ['GET /a?user[password]=hunter2&x=1', 'GET /a?user[password]=[REDACTED]&x=1'];
+
+        yield 'nested name in double quotes' => ['user["password"]=hunter2', 'user["password"]=[REDACTED]'];
+
+        yield 'nested name in single quotes' => ["user['password']=hunter2", "user['password']=[REDACTED]"];
 
         yield 'encoded nested name' => ['GET /a?user%5Bpassword%5D=hunter2', 'GET /a?user%5Bpassword%5D=[REDACTED]'];
 

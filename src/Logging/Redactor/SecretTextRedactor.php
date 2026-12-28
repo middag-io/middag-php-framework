@@ -55,7 +55,7 @@ final readonly class SecretTextRedactor
     private const string ESCAPED_PAIR = '/\\\+"(?<key>[\w.-]+)\\\+"\s*:\s*\\\+"(?<value>[^"\\\]*)/';
 
     /** A key and its `=`, `:` or `=>`. The place of a line (`Auth.php:42`) and a call (`Auth::run()`) are not pairs. */
-    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+(?:\[[\w.-]*+\])*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
+    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+(?:\[["\']?[\w.-]*+["\']?\])*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
 
     /** A run of an address, up to the next parameter, that has something percent-encoded. */
     private const string ENCODED = '/(?<run>[^\s"\'<>&;,]*%[0-9A-Fa-f]{2}[^\s"\'<>&;,]*+)/';

@@ -16,6 +16,7 @@ use Error;
 use Exception;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\UnreadableValue;
+use Psr\Http\Message\StreamInterface;
 use ReflectionClass;
 use ReflectionProperty;
 use RuntimeException;
@@ -91,6 +92,11 @@ final readonly class ThrowableTextRedactor
      */
     private function redactObject(object $value): mixed
     {
+        // Reading a stream moves it, and its owner would find nothing left.
+        if ($value instanceof StreamInterface) {
+            return $value;
+        }
+
         try {
             $encoded = json_encode($value, JSON_PARTIAL_OUTPUT_ON_ERROR);
             $data = $encoded === false ? null : json_decode($encoded, true);
