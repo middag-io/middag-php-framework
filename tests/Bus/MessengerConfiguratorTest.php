@@ -125,9 +125,9 @@ final class MessengerConfiguratorTest extends TestCase
     }
 
     #[Test]
-    public function everyTransportGetsAMultiplierRetryStrategyWithSymfonysDefaults(): void
+    public function aTransportThatNamesAWaitGetsAMultiplierRetryStrategyWithSymfonysDefaults(): void
     {
-        $container = BusContainer::builder([], $this->options());
+        $container = BusContainer::builder([], new MessengerOptions(transports: ['async' => new TransportOptions('in-memory://', retryStrategy: ['delay' => 1000])]));
 
         $strategy = $container->getDefinition('messenger.retry.multiplier_retry_strategy.async');
 

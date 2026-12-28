@@ -11,6 +11,16 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**A failed message waits longer before each new attempt.** The waits are now 30
+seconds, 2 minutes and 10 minutes, each with a random part of at most one fifth.
+They were 1, 2 and 4 seconds. The number of attempts does not change.
+
+What to do: nothing, if your transport names `delay`, `multiplier` or
+`max_delay`: it keeps what it has. To keep the waits of before, pass
+`retryStrategy: ['delay' => 1000]`. A test that lets a worker run its retries
+passes a short wait of its own. `TransportOptions::defaultRetryStrategy()` now
+returns the interface, `RetryStrategyInterface`.
+
 **The libraries of the family go up together.** This version changes contracts
 that the adapters implement, so Composer refuses it beside `middag-io/moodle`
 before 2.0.0-rc.33 or `middag-io/wordpress` before 2.0.0-rc.20.
