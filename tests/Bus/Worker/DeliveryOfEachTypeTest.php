@@ -361,7 +361,8 @@ final class DeliveryOfEachTypeTest extends TestCase
             [ProgrammedHandler::class],
             new MessengerOptions(
                 transports: [
-                    'async' => new TransportOptions('doctrine://default', retryStrategy: ['max_retries' => 10, 'delay' => 1]),
+                    // Longer than the test: only runWorker() ends the wait, never the speed of the machine.
+                    'async' => new TransportOptions('doctrine://default', retryStrategy: ['max_retries' => 10, 'delay' => 3_600_000]),
                     'failed' => new TransportOptions('doctrine://default?queue_name=failed'),
                 ],
                 failureTransport: 'failed',
