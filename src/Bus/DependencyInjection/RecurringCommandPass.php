@@ -18,6 +18,7 @@ use DateTimeZone;
 use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Bus\Schedule\PlaceHourTrigger;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
@@ -71,12 +72,23 @@ final class RecurringCommandPass implements CompilerPassInterface
      */
     public const string READY_PARAMETER = '.middag.recurring_commands.ready';
 
+    /**
+     * Container parameter, optional: the time zone of a declaration that names
+     * none, for `#[RecurringCommand]` and for Symfony's own task attributes. An
+     * application with no host has it (`UTC`, or the `scheduleTimezone` of
+     * `StandaloneApp`). An adapter that does not set it reads `null` in the
+     * catalog, and its host decides.
+     */
+    public const string TIMEZONE_PARAMETER = 'middag.schedule.timezone';
+
     /** The service id of `middag:recurring:run`. */
     public const string RUN_COMMAND_ID = 'middag.console.recurring_run';
 
     public const string PROVIDER_PREFIX = 'middag.recurring_commands.';
 
     private const string SCHEDULE_PROVIDER_TAG = 'scheduler.schedule_provider';
+
+    private const string TASK_TAG = 'scheduler.task';
 
     /**
      * Registers the attribute autoconfiguration and the pass on any builder. The
@@ -123,6 +135,7 @@ final class RecurringCommandPass implements CompilerPassInterface
         /** @var list<RecurringCommandDeclaration> $declarations */
         $declarations = [];
         $messages = [];
+        $timezone = $this->timezone($container);
 
         foreach ($container->findTaggedResourceIds(self::TAG) as $id => $tags) {
             // A tagged resource is a class the discovery registered, so the
@@ -131,7 +144,7 @@ final class RecurringCommandPass implements CompilerPassInterface
             $class = $container->getDefinition($id)->getClass() ?? $id;
 
             foreach ($tags as $attributes) {
-                $declaration = $this->declaration($class, $attributes);
+                $declaration = $this->declaration($class, $attributes, $timezone);
                 $this->validate($declaration);
 
                 $declarations[] = $declaration;
@@ -139,15 +152,60 @@ final class RecurringCommandPass implements CompilerPassInterface
             }
         }
 
+        $this->nameTheZoneOfTasks($container, $timezone);
         $this->registerProviders($container, $messages);
         $this->registerCatalog($container, $declarations);
+    }
+
+    private function timezone(ContainerBuilder $container): ?string
+    {
+        if (!$container->hasParameter(self::TIMEZONE_PARAMETER)) {
+            return null;
+        }
+
+        $timezone = $container->getParameterBag()->resolveValue($container->getParameter(self::TIMEZONE_PARAMETER));
+
+        try {
+            return (new DateTimeZone(is_string($timezone) ? $timezone : ''))->getName();
+        } catch (Throwable $throwable) {
+            throw new LogicException(sprintf('The parameter "%s" is not a time zone: %s', self::TIMEZONE_PARAMETER, $throwable->getMessage()), 0, $throwable);
+        }
+    }
+
+    /**
+     * `#[AsCronTask]` and `#[AsPeriodicTask]` with no zone, in the same
+     * schedule, run in the same zone.
+     */
+    private function nameTheZoneOfTasks(ContainerBuilder $container, ?string $timezone): void
+    {
+        if ($timezone === null) {
+            return;
+        }
+
+        foreach ($container->findTaggedServiceIds(self::TASK_TAG) as $id => $tags) {
+            $definition = $container->getDefinition($id)->clearTag(self::TASK_TAG);
+
+            foreach ($tags as $tag) {
+                if (($tag['trigger'] ?? null) === 'cron') {
+                    $tag['timezone'] ??= $timezone;
+                }
+
+                foreach (['from', 'until'] as $bound) {
+                    if (is_string($tag[$bound] ?? null)) {
+                        $tag[$bound] = $this->inZone($tag[$bound], $timezone);
+                    }
+                }
+
+                $definition->addTag(self::TASK_TAG, $tag);
+            }
+        }
     }
 
     /**
      * @param class-string         $class
      * @param array<string, mixed> $attributes
      */
-    private function declaration(string $class, array $attributes): RecurringCommandDeclaration
+    private function declaration(string $class, array $attributes, ?string $timezone): RecurringCommandDeclaration
     {
         $cron = $attributes['cron'] ?? null;
         $every = $attributes['every'] ?? null;
@@ -159,13 +217,25 @@ final class RecurringCommandPass implements CompilerPassInterface
             $cron !== null && $cron !== '' ? RecurrenceKind::Cron : RecurrenceKind::Frequency,
             $cron !== '' ? $cron : null,
             $every !== '' ? $every : null,
-            $attributes['timezone'] ?? null,
+            $attributes['timezone'] ?? ($cron !== null && $cron !== '' ? $timezone : null),
             $attributes['jitter'] ?? null,
             (array) ($attributes['arguments'] ?? []),
             $transports === null ? null : array_values((array) $transports),
-            $attributes['from'] ?? null,
-            $attributes['until'] ?? null,
+            $this->inZone($attributes['from'] ?? null, $timezone),
+            $this->inZone($attributes['until'] ?? null, $timezone),
         );
+    }
+
+    /**
+     * The date of an interval with the zone written in it, when it names none.
+     */
+    private function inZone(?string $date, ?string $timezone): ?string
+    {
+        if ($date === null || $timezone === null || date_parse($date)['is_localtime']) {
+            return $date;
+        }
+
+        return $date . ' ' . $timezone;
     }
 
     private function validate(RecurringCommandDeclaration $declaration): void
@@ -268,7 +338,7 @@ final class RecurringCommandPass implements CompilerPassInterface
 
         if ($declaration->kind === RecurrenceKind::Cron) {
             $recurring = (new Definition(RecurringMessage::class))
-                ->setFactory([RecurringMessage::class, 'cron'])
+                ->setFactory([$declaration->timezone === null ? RecurringMessage::class : PlaceHourTrigger::class, 'cron'])
                 ->setArguments([$declaration->cron, $message, $declaration->timezone]);
         } else {
             $everyArguments = ['$frequency' => $declaration->frequency, '$message' => $message];

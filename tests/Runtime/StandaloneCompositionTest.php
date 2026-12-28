@@ -131,6 +131,7 @@ final class StandaloneCompositionTest extends TestCase
         'inertia' => false,
         'storageDirectory' => false,
         'delivery' => false,
+        'scheduleTimezone' => false,
     ];
 
     public static function setUpBeforeClass(): void
