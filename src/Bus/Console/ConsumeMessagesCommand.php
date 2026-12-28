@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Console;
 
+use Middag\Framework\Bus\Worker\StopWorkerOnMaintenanceListener;
 use Middag\Framework\Bus\Worker\StopWorkerWhenIdleListener;
+use Middag\Framework\Kernel\Bootstrap\MaintenanceStop;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -39,6 +41,10 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
 {
     public const string STOP_WHEN_EMPTY = 'stop-when-empty';
 
+    private ?MaintenanceStop $maintenance = null;
+
+    private bool $asked = false;
+
     /**
      * The arguments of Symfony's command, in its order.
      *
@@ -60,6 +66,22 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
         parent::__construct($routableBus, $receiverLocator, $dispatcher, $logger, $receiverNames, $resetServicesListener, $busIds, $rateLimiterLocator, $signals);
     }
 
+    /**
+     * @internal the standalone composition gives it when the application has a maintenance gate
+     */
+    public function standDownDuring(MaintenanceStop $maintenance): void
+    {
+        $this->maintenance = $maintenance;
+    }
+
+    public function handleSignal(int $signal, false|int $previousExitCode = 0): false|int
+    {
+        // The alarm keeps a message alive; every other signal asks to stop.
+        $this->asked = $this->asked || !\defined('SIGALRM') || \SIGALRM !== $signal;
+
+        return parent::handleSignal($signal, $previousExitCode);
+    }
+
     protected function configure(): void
     {
         parent::configure();
@@ -69,17 +91,49 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        if (true !== $input->getOption(self::STOP_WHEN_EMPTY)) {
-            return parent::execute($input, $output);
+        $this->asked = false;
+
+        // Started during a maintenance: it waits and takes nothing. When the
+        // maintenance ends it leaves with 0, so that who supervises it starts it
+        // again with the code of now. Leaving at once would look like a crash.
+        if ($this->maintenance?->active()) {
+            $this->wait($input, $output);
+
+            return self::SUCCESS;
         }
 
-        $listener = new StopWorkerWhenIdleListener();
-        $this->dispatcher->addSubscriber($listener);
+        $listeners = [];
+
+        if ($this->maintenance instanceof MaintenanceStop) {
+            $listeners[] = new StopWorkerOnMaintenanceListener($this->maintenance);
+        }
+
+        if (true === $input->getOption(self::STOP_WHEN_EMPTY)) {
+            $listeners[] = new StopWorkerWhenIdleListener();
+        }
+
+        foreach ($listeners as $listener) {
+            $this->dispatcher->addSubscriber($listener);
+        }
 
         try {
             return parent::execute($input, $output);
         } finally {
-            $this->dispatcher->removeSubscriber($listener);
+            foreach ($listeners as $listener) {
+                $this->dispatcher->removeSubscriber($listener);
+            }
+        }
+    }
+
+    private function wait(InputInterface $input, OutputInterface $output): void
+    {
+        $output->writeln('<comment>The application is under maintenance: the worker waits and takes no message.</comment>');
+
+        $limit = $input->getOption('time-limit');
+        $end = is_numeric($limit) ? time() + (int) $limit : null;
+
+        while (!$this->asked && (null === $end || time() < $end) && $this->maintenance?->active()) {
+            sleep(1);
         }
     }
 }

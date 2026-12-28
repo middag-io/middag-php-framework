@@ -18,6 +18,7 @@ use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
@@ -40,9 +41,11 @@ use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\CapabilitySourceInterface;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\HttpsRedirectListener;
+use Middag\Framework\Http\EventListener\MaintenanceListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
 use Middag\Framework\Http\EventListener\SecurityHeadersListener;
 use Middag\Framework\Http\HttpClientFactory;
@@ -50,6 +53,8 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
+use Middag\Framework\Kernel\Bootstrap\FileMaintenanceGate;
+use Middag\Framework\Kernel\Bootstrap\MaintenanceStop;
 use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
@@ -141,6 +146,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     /** The parameter holding the seconds a session lasts after the login (the `sessionLifetime` option). */
     public const string SESSION_LIFETIME_PARAMETER = self::PREFIX . 'session_lifetime';
 
+    /** The id of the maintenance gate that the application gave. */
+    public const string MAINTENANCE_GATE_ID = self::PREFIX . 'maintenance_gate';
+
     /** The directory under the project that holds the cache and other runtime files. */
     public const string VAR_DIRECTORY = 'var';
 
@@ -150,6 +158,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
      * @param null|class-string<AuthenticatorInterface> $authenticatorClass the authenticator given as a class, registered here as an autowired service
      * @param array<class-string, Delivery>             $delivery           what the application says about the delivery of a type
      * @param bool                                      $schedule           whether the application says where its schedules keep their turn
+     * @param null|class-string                         $maintenance        the class of the maintenance gate the application gave
      */
     public function __construct(
         private string $projectDir,
@@ -167,6 +176,8 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         private ?string $authenticatorClass = null,
         private array $delivery = [],
         private bool $schedule = false,
+        private ?string $maintenance = null,
+        private ?string $maintenanceCapability = null,
     ) {}
 
     public function configure(ContainerBuilder $builder): void
@@ -192,6 +203,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $this->registerConsole($builder);
         $this->registerRoutes($builder);
         $this->registerEntityTypes($builder);
+        $this->registerMaintenance($builder);
         $this->registerPorts($builder);
         $this->discoverModules($builder);
         $this->moduleLoader->applyTo($builder);
@@ -629,6 +641,46 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // loader exists and is tagged before it is published.
         $builder->addCompilerPass(new AddConsoleCommandPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
         $builder->addCompilerPass(new ConsoleEntryPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -12);
+    }
+
+    /**
+     * Nothing without a gate. With one, the pages and the worker stand down
+     * during its maintenance; the other commands go on.
+     */
+    private function registerMaintenance(ContainerBuilder $builder): void
+    {
+        if (null === $this->maintenance) {
+            return;
+        }
+
+        $gate = new Reference(self::MAINTENANCE_GATE_ID);
+        $logger = new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+        $builder->setAlias(MaintenanceGateInterface::class, self::MAINTENANCE_GATE_ID);
+        $builder->register(MaintenanceStop::class, MaintenanceStop::class)->setArguments([$gate, $logger]);
+
+        $capability = null !== $this->maintenanceCapability;
+        $builder->register(self::PREFIX . 'listener.maintenance', MaintenanceListener::class)
+            ->setArguments([
+                new Reference(MaintenanceStop::class),
+                new Reference(ExceptionRendererInterface::class),
+                $this->authenticated ? new Reference(AuthenticatorInterface::class) : null,
+                $capability ? new Reference(HttpKernelFactory::ACCESS_GATE_ID) : null,
+                $this->maintenanceCapability,
+                $logger,
+            ])
+            // After the access gate (128) and before the route middleware (64).
+            ->addTag('kernel.event_listener', ['event' => 'kernel.controller', 'method' => '__invoke', 'priority' => 96]);
+
+        $builder->getDefinition(MessengerConsoleCommands::CONSUME)
+            ->addMethodCall('standDownDuring', [new Reference(MaintenanceStop::class)]);
+
+        if (is_a($this->maintenance, FileMaintenanceGate::class, true)) {
+            foreach (['on' => MaintenanceOnCommand::class, 'off' => MaintenanceOffCommand::class] as $name => $command) {
+                $builder->register($command, $command)
+                    ->setArguments([$gate, $logger])
+                    ->addTag('console.command', ['command' => 'maintenance:' . $name]);
+            }
+        }
     }
 
     private function registerRoutes(ContainerBuilder $builder): void

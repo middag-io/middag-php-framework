@@ -34,6 +34,7 @@ use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\ContainerFactory;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
+use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
@@ -119,28 +120,30 @@ final class StandaloneApp
     /**
      * Build the application.
      *
-     * @param string                                                                      $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
-     * @param bool                                                                        $debug            required, as for Symfony's kernel; true is refused in production
-     * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator    an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
-     * @param AccessDefault                                                               $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
-     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null reads it from `MIDDAG_ENV` or `APP_ENV`, and nobody saying it is refused; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
-     * @param list<string>                                                                $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
-     * @param int                                                                         $trustedHeaders   a `Request::HEADER_*` bit set
-     * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
-     * @param list<class-string<AbstractModule>>                                          $modules          the closed module list
-     * @param array<string, string|TransportOptions>                                      $transports       transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
-     * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport, and not `sync://` for one in prod
-     * @param array<class-string, Delivery>                                               $delivery         what happens with a lost delivery and the total time, by message class, for a type that the application cannot annotate with `#[Delivery]`
-     * @param string                                                                      $scheduleTimezone the time zone of a schedule that names none
-     * @param null|ScheduleOptions                                                        $schedule         where the schedules keep their turn and their state; without it, `messenger:consume scheduler_<name>` is refused
-     * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
-     * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
-     * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
-     * @param null|InertiaConfiguration                                                   $inertia          the Inertia settings; null renders no Inertia page
-     * @param null|string                                                                 $storageDirectory absolute root of the default filesystem; null is `<projectDir>/var/storage`
-     * @param int                                                                         $sessionLifetime  seconds from the login to the end of a session of `SessionAuthenticator`, even in use; 12 hours by default
-     * @param null|string                                                                 $version          the version of the application, which each line of the log says; null writes `unknown`
-     * @param null|BootFailurePolicyInterface                                             $failurePolicy    what happens when a module fails in `register()` or `boot()`; null stops the start
+     * @param string                                                                      $projectDir            absolute, existing directory with `src/` and a `composer.json` that maps it
+     * @param bool                                                                        $debug                 required, as for Symfony's kernel; true is refused in production
+     * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator         an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
+     * @param AccessDefault                                                               $accessDefault         `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
+     * @param null|string                                                                 $environment           `dev`, `test`, `prod` or an alias; null reads it from `MIDDAG_ENV` or `APP_ENV`, and nobody saying it is refused; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
+     * @param list<string>                                                                $trustedProxies        IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
+     * @param int                                                                         $trustedHeaders        a `Request::HEADER_*` bit set
+     * @param list<string>                                                                $trustedHosts          host regexes; required when debug is false
+     * @param list<class-string<AbstractModule>>                                          $modules               the closed module list
+     * @param array<string, string|TransportOptions>                                      $transports            transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
+     * @param null|string                                                                 $failureTransport      a key of `transports`; required with a durable transport, and not `sync://` for one in prod
+     * @param array<class-string, Delivery>                                               $delivery              what happens with a lost delivery and the total time, by message class, for a type that the application cannot annotate with `#[Delivery]`
+     * @param string                                                                      $scheduleTimezone      the time zone of a schedule that names none
+     * @param null|ScheduleOptions                                                        $schedule              where the schedules keep their turn and their state; without it, `messenger:consume scheduler_<name>` is refused
+     * @param null|string                                                                 $databaseUrl           the DBAL URL of the one connection
+     * @param null|Cors                                                                   $cors                  global CORS response headers; never a preflight answer
+     * @param null|RateLimitPolicy                                                        $rateLimit             on by default; null turns it off
+     * @param null|InertiaConfiguration                                                   $inertia               the Inertia settings; null renders no Inertia page
+     * @param null|string                                                                 $storageDirectory      absolute root of the default filesystem; null is `<projectDir>/var/storage`
+     * @param int                                                                         $sessionLifetime       seconds from the login to the end of a session of `SessionAuthenticator`, even in use; 12 hours by default
+     * @param null|string                                                                 $version               the version of the application, which each line of the log says; null writes `unknown`
+     * @param null|BootFailurePolicyInterface                                             $failurePolicy         what happens when a module fails in `register()` or `boot()`; null stops the start
+     * @param null|MaintenanceGateInterface                                               $maintenance           when it says so, every route answers 503 and `messenger:consume` takes no message; `new FileMaintenanceGate($path)` brings `maintenance:on` and `:off`; null has no maintenance
+     * @param null|string                                                                 $maintenanceCapability who holds it, signed in, still uses the application during a maintenance; it needs `maintenance` and an authenticator
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
@@ -175,6 +178,8 @@ final class StandaloneApp
         int $sessionLifetime = SessionAuthenticator::DEFAULT_LIFETIME,
         ?string $version = null,
         ?BootFailurePolicyInterface $failurePolicy = null,
+        ?MaintenanceGateInterface $maintenance = null,
+        ?string $maintenanceCapability = null,
     ): self {
         // Every option is checked before the first error is thrown, so all of
         // them are told at once. An empty value counts as one not given.
@@ -201,6 +206,13 @@ final class StandaloneApp
         self::checkTransports($errors, $resolved, $transports, $failureTransport, $databaseUrl);
         $errors->attempt(static fn () => self::checkMailerDsn($mailerDsn));
         $errors->attempt(static fn () => self::checkScheduleTimezone($scheduleTimezone));
+
+        $maintenanceCapability = '' === trim((string) $maintenanceCapability) ? null : $maintenanceCapability;
+        $errors->attempt(static function () use ($maintenance, $maintenanceCapability, $authenticated): void {
+            if (null !== $maintenanceCapability && (!$maintenance instanceof MaintenanceGateInterface || !$authenticated)) {
+                throw new InvalidArgumentException('The "maintenanceCapability" option needs the "maintenance" option and an authenticator.');
+            }
+        });
 
         $moduleLoader = new ModuleLoader($modules);
         $moduleLoader->collect($errors);
@@ -249,6 +261,8 @@ final class StandaloneApp
             \is_string($authenticator) ? $authenticatorClass : null,
             $delivery,
             $schedule instanceof ScheduleOptions,
+            $maintenance instanceof MaintenanceGateInterface ? $maintenance::class : null,
+            $maintenanceCapability,
         );
 
         // The key of the dump: every option except the object options set as
@@ -260,6 +274,7 @@ final class StandaloneApp
             $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration, $schedule instanceof ScheduleOptions,
             $authenticated, $authenticatorClass, \is_string($authenticator), $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
             $trustedProxies, $trustedHeaders, $trustedHosts,
+            $maintenance instanceof MaintenanceGateInterface ? $maintenance::class : null, $maintenanceCapability,
         ])), 0, 16);
 
         $factory = new ContainerFactory($failurePolicy, cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
@@ -290,6 +305,10 @@ final class StandaloneApp
 
         if ($schedule instanceof ScheduleOptions) {
             $synthetics[ScheduleOptions::class] = $schedule;
+        }
+
+        if ($maintenance instanceof MaintenanceGateInterface) {
+            $synthetics[StandaloneBootstrap::MAINTENANCE_GATE_ID] = $maintenance;
         }
 
         $definitions = [];

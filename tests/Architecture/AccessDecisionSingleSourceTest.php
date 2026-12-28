@@ -55,6 +55,8 @@ final class AccessDecisionSingleSourceTest extends TestCase
         'Http/Contract/AuthenticatorInterface.php',
         'Http/Contract/CapabilityCheckerInterface.php',
         'Http/DependencyInjection/AccessConfigurationPass.php',
+        // Reads the login path only; the gate decides for it.
+        'Http/EventListener/MaintenanceListener.php',
         'Http/EventListener/RouteAccessListener.php',
         'Http/HttpKernelFactory.php',
         'Http/Security/AccessGate.php',

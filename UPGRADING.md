@@ -1133,6 +1133,19 @@ redirect repeats.
 fails the write when it differs from what was given. It is off by default. What
 to do: nothing.
 
+**An application with no host can be stopped for maintenance.**
+`StandaloneApp::create()` takes `maintenance:`, off by default. With
+`new FileMaintenanceGate('/absolute/path')`, `maintenance:on --reason=...
+--until="+30 minutes"` stops it and `maintenance:off` brings it back.
+While it stands, **every route answers 503**, with `Retry-After`: if the server
+restarts the application when a route fails, check something else during a
+maintenance. `messenger:consume` finishes the message it has and takes no other;
+one started during the maintenance waits and leaves with 0 when it ends. The
+other commands go on. `maintenanceCapability:` names the capability of who still
+uses the application, signed in; the login path of the authenticator stays open.
+A maintenance past its declared end goes on until it is turned off. What to do:
+nothing.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
