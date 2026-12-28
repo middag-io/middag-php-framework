@@ -62,6 +62,7 @@ use Psr\Clock\ClockInterface;
 use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Console\Command\Command;
@@ -144,7 +145,7 @@ final class FrameworkDefaults
         self::registerCacheDefaults($container);
         self::registerInfrastructureDefaults($container);
 
-        self::registerClockAlias($container);
+        self::registerSymfonyClock($container);
         self::registerFormDefaults($container);
         self::registerBusDefaults($container);
         self::registerPersistenceDefaults($container);
@@ -232,19 +233,16 @@ final class FrameworkDefaults
     }
 
     /**
-     * Alias Symfony's clock contract to the PSR-20 clock when the bound clock
-     * implements it, so services can type either one.
+     * Give Symfony's clock contract the time of the PSR-20 clock, so services
+     * can type either one. It is a service over that clock, and not an alias:
+     * a product may bind its own PSR-20 clock after these defaults, and that
+     * one may not implement Symfony's contract.
      */
-    private static function registerClockAlias(ContainerBuilder $container): void
+    private static function registerSymfonyClock(ContainerBuilder $container): void
     {
-        if ($container->has(SymfonyClockInterface::class)) {
-            return;
-        }
-
-        $class = $container->findDefinition(ClockInterface::class)->getClass();
-
-        if ($class !== null && is_a($class, SymfonyClockInterface::class, true)) {
-            $container->setAlias(SymfonyClockInterface::class, ClockInterface::class);
+        if (!$container->has(SymfonyClockInterface::class)) {
+            $container->register(SymfonyClockInterface::class, Clock::class)
+                ->setArguments([new Reference(ClockInterface::class)]);
         }
     }
 

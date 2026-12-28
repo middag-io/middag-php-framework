@@ -1082,6 +1082,16 @@ one.
 What to do: add the text of `validation.file.empty` to your catalogue. A field with no
 `accept()` or no `maxSize()` still has no limit of type or of size: say both.
 
+**Symfony's clock always has the time of the bound clock.** The defaults register
+`Symfony\Component\Clock\ClockInterface` as Symfony's `Clock` over the service
+`Psr\Clock\ClockInterface`, and no longer as an alias of it. A product may bind a
+clock that only has the PSR contract, also after the defaults. Before, that one
+reached the queue and ended it with a `TypeError`.
+
+What to do: nothing, in most cases. A clock that you bind to Symfony's contract
+is kept. Code that expects the two services to be the same object, such as a test
+that reads a `MockClock` by Symfony's contract, reads it by the PSR one.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
