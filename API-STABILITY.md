@@ -122,6 +122,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Bus
 
 - `Middag\Framework\Bus\Attribute\RecurringCommand`
+- `Middag\Framework\Bus\Attribute\Delivery`
 - `Middag\Framework\Bus\Command\CommandSerializer`
 - `Middag\Framework\Bus\Conformance\ConformanceCommand`
 - `Middag\Framework\Bus\Conformance\ConformanceCommandHandler`
@@ -130,9 +131,13 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase`
 - `Middag\Framework\Bus\Context\UserContextStamp`
+- `Middag\Framework\Bus\Context\Impersonation`
+- `Middag\Framework\Bus\Context\FirstDispatchStamp`
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\DependencyInjection\BusOptions`
+- `Middag\Framework\Bus\DeliveryPolicy`
+- `Middag\Framework\Bus\Enum\OnLost`
 - `Middag\Framework\Bus\DependencyInjection\DurableFailureTransports`
 - `Middag\Framework\Bus\DependencyInjection\MessageRoutingPass`
 - `Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration`
@@ -213,12 +218,14 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 - `Middag\Framework\Filesystem\Conformance\FilesystemConformanceTestCase`
 - `Middag\Framework\Filesystem\Contract\FilesystemInterface`
+- `Middag\Framework\Filesystem\Contract\OpenFileInterface`
 - `Middag\Framework\Filesystem\LocalFilesystem`
 
 ### Form
 
 - `Middag\Framework\Form\AbstractForm`
 - `Middag\Framework\Form\Attribute\Field`
+- `Middag\Framework\Form\ChoiceContext`
 - `Middag\Framework\Form\Contract\EntitySourceInterface`
 - `Middag\Framework\Form\Contract\FormValidatorInterface`
 - `Middag\Framework\Form\EntitySourceRegistry`
@@ -277,6 +284,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\ResponseEmitterInterface`
 - `Middag\Framework\Http\Contract\RouteLoaderInterface`
 - `Middag\Framework\Http\Contract\RouteMiddlewareInterface`
+- `Middag\Framework\Http\Contract\SessionGenerationStoreInterface`
 - `Middag\Framework\Http\Controller\AbstractApiController`
 - `Middag\Framework\Http\Controller\AbstractController`
 - `Middag\Framework\Http\Controller\ApiResponses`
@@ -378,6 +386,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Container\HostVisibilityPass`
 - `Middag\Framework\Kernel\Container\KernelPasses`
 - `Middag\Framework\Kernel\Container\TestServiceContainerPass`
+- `Middag\Framework\Kernel\ConfigOrigin`
 - `Middag\Framework\Kernel\Contract\BootFailurePolicyInterface`
 - `Middag\Framework\Kernel\Contract\BootstrapInterface`
 - `Middag\Framework\Kernel\Contract\ComponentNameResolverInterface`
@@ -401,6 +410,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
 - `Middag\Framework\Kernel\Facade\FacadeSwapPass`
 - `Middag\Framework\Kernel\Facade\HookFacade`
+- `Middag\Framework\Kernel\Enum\ConfigSource`
 - `Middag\Framework\Kernel\FrameworkDefaults`
 - `Middag\Framework\Kernel\HostContext`
 - `Middag\Framework\Kernel\Loader\HookfileLoader`
@@ -495,6 +505,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\Scope\Scope`
 - `Middag\Framework\Persistence\Scope\ScopedBy`
 - `Middag\Framework\Persistence\SingleConnectionResolver`
+- `Middag\Framework\Persistence\WriteResult`
 
 ### Runtime
 
@@ -653,6 +664,8 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Database\Contract\ConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Form\Contract\EntitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Filesystem\Contract\OpenFileInterface` | - | `@api` or `@internal` by its own tag | not a host port: the object a `FilesystemInterface` hands out |
+| `Middag\Framework\Http\Contract\SessionGenerationStoreInterface` | - | `@api` or `@internal` by its own tag | not a host port: a host ends the sessions of a person by its own means |
 | `Middag\Framework\Form\Contract\FormValidatorInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Http\Contract\ContainerAwareInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Http\Contract\ControllerInterface` | - | `@api` or `@internal` by its own tag | not a host port |
