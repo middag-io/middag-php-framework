@@ -208,6 +208,11 @@ final readonly class LocalFilesystem implements FilesystemInterface
             fclose($created);
         }
 
+        // Writing into a link with no file behind it would create its target.
+        if (is_link($target) && !file_exists($target)) {
+            return false;
+        }
+
         return @file_put_contents($target, $contents) === \strlen($contents) && $this->arrived($target, $contents);
     }
 
@@ -290,7 +295,8 @@ final readonly class LocalFilesystem implements FilesystemInterface
      * Resolve a logical path to an absolute one confined to the root.
      *
      * Normalizes `.`/`..` segments lexically (so the target need not exist yet)
-     * and rejects anything that would land outside the root.
+     * and rejects anything that would land outside the root, in the text or on
+     * the disk.
      *
      * @throws MiddagInfrastructureException when the path escapes the root or holds a null byte
      */
@@ -322,6 +328,43 @@ final readonly class LocalFilesystem implements FilesystemInterface
             throw new MiddagInfrastructureException(sprintf('Path "%s" escapes the filesystem root.', $path));
         }
 
+        $this->assertStaysInside($resolved, $path);
+
         return $resolved;
+    }
+
+    /**
+     * Ask the disk where the deepest part of the path that exists leads. It is
+     * compared with where the root leads, so a root that is itself a link to
+     * another disk keeps working, and so does a link that stays inside.
+     *
+     * @throws MiddagInfrastructureException when a link leads out of the root, or nowhere
+     */
+    private function assertStaysInside(string $resolved, string $path): void
+    {
+        $current = $resolved;
+
+        while ($current !== $this->root && !file_exists($current) && !is_link($current)) {
+            $current = \dirname($current);
+        }
+
+        // With no root on the disk yet, there is nothing below it.
+        $root = realpath($this->root === '' ? '/' : $this->root);
+
+        if ($root === false) {
+            return;
+        }
+
+        // A link with no file behind it, at the name itself, is a taken name:
+        // no operation goes through it, and {@see self::putInPlace()} refuses it.
+        if ($current === $resolved && is_link($current) && !file_exists($current)) {
+            $current = \dirname($current);
+        }
+
+        $real = realpath($current);
+
+        if ($real === false || ($real !== $root && !str_starts_with($real, rtrim($root, '/') . '/'))) {
+            throw new MiddagInfrastructureException(sprintf('Path "%s" escapes the filesystem root.', $path));
+        }
     }
 }

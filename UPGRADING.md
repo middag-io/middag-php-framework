@@ -94,6 +94,11 @@ counts on the lock in a test with SQLite only. `PdoConnectionAdapter` now
 answers true to `supports(Capability::RowLock)` on MySQL, MariaDB and PostgreSQL,
 where the lock always worked.
 
+**A link inside the storage folder that leads out of it is refused.** The folder
+itself may still be a link, and so may a link whose target is inside it.
+
+What to check: a link that was put inside the folder to reach another place.
+
 **Outside production, the console warns about failed messages that are not
 kept.** A queue whose failure transport is `sync://` or `in-memory://` gives one
 warning when the console starts. In production it is refused, as before.
