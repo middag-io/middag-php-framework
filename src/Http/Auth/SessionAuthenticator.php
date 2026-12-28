@@ -129,7 +129,11 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
 
         // A failed migration (headers already sent) keeps the old id: abort
         // before the identity is written, or the login would sit on a fixable id.
-        if (!$this->session->migrate(true)) {
+        // What another login left is not handed to this one, nor what a login
+        // that ended had. What a visitor did before signing in stays.
+        $renewed = $this->leftByAnotherLogin($userId, $generation) ? $this->session->invalidate() : $this->session->migrate(true);
+
+        if (!$renewed) {
             throw new SessionRegenerationFailedException('The session id could not be regenerated for the login; the identity was not written.');
         }
 
@@ -266,6 +270,23 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
         $read = $request instanceof Request ? ($this->generationsRead[$request] ?? []) : [];
 
         return isset($read[$id]) && $read[$id] === $this->generationIn($record);
+    }
+
+    /**
+     * Whether the open session holds the login of another person, or one that
+     * is over or was ended. 42 and '42' are the same person.
+     */
+    private function leftByAnotherLogin(int|string $userId, ?int $generation): bool
+    {
+        $record = $this->session->get(self::SESSION_KEY);
+
+        if (!is_array($record)) {
+            return false;
+        }
+
+        return (string) $this->idIn($record) !== (string) $userId
+            || $this->isOver($record)
+            || (null !== $generation && $this->generationIn($record) !== $generation);
     }
 
     /**

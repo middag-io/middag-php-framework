@@ -1437,6 +1437,11 @@ MariaDB the limit holds, with the `orderBy()` before it. On PostgreSQL and SQLit
 and on Moodle with any database, both calls throw a `LogicException`. `updateOrInsert()` goes on as before. What to
 do there: read the ids first and write them with `whereIn()`.
 
+**`login()` starts an empty session for another person,** and after a login that is
+over. What a visitor did before signing in stays, and so does what the same person
+has while the login holds. What to do: save elsewhere what must survive a change of
+person.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
