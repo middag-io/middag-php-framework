@@ -326,6 +326,8 @@ exit(StandaloneApp::create(
 
 The console lists Symfony's own Messenger and Scheduler commands (`messenger:consume`, `messenger:failed:show`, `messenger:failed:retry`, `messenger:failed:remove`, `messenger:setup-transports`, `messenger:stats`, `messenger:stop-workers`, `debug:scheduler`), the framework's commands, and any class with `#[AsCommand]` under `src/` or in a module. Build the console with the same options as the web entry, so both read one container.
 
+A command called wrong ends with 2, and one that fails while it works ends with 1. With no terminal, as in a schedule, a yes or no question receives no: give the command an option that confirms.
+
 ## 8. A queue
 
 Messages go where `#[AsMessage(transport:)]` says; a message with no transport is handled in the request. A durable queue uses the database:

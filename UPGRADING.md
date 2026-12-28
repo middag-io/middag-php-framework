@@ -1018,6 +1018,23 @@ What to check: a `catch (TransportException)` of `Symfony\Component\Mailer\Excep
 around the sending. This exception has the interface, `TransportExceptionInterface`, and
 not that class: catch the interface. And a test that reads the text `cannot deliver to`.
 
+**With no host, a command called wrong ends with 2.** It is the case of a command, an
+option or an argument that does not exist or is missing, and of a value that the
+command refuses with the `InvalidArgumentException` of Symfony Console. It was 1, which
+stays for a command that fails while it works. On every host,
+`middag:recurring:run` ends with 2 for a name that is unknown or not unique.
+
+What to do: a script that reads the exit code learns the 2. It says that calling again
+in the same way is of no use.
+
+**With no host and no terminal, a yes or no question receives no.** Before, a command
+run by a schedule or by a script took the default of the question, which may be yes. A
+text sent through a pipe, such as `yes | bin/console ...`, does not answer either. The
+other questions keep their default.
+
+What to do: give the command an option that confirms, such as `--force`, and use it in
+the schedule.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

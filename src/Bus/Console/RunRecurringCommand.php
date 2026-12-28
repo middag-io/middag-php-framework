@@ -38,7 +38,8 @@ use Symfony\Component\Messenger\Stamp\ReceivedStamp;
  * It takes the turn of the schedule ({@see RecurringTurnInterface}): over a run
  * that did not end it does nothing, says so, and answers
  * {@see self::ALREADY_RUNNING}. The log says who asked: the `--by` option, or
- * the system account of the process.
+ * the system account of the process. A name that is unknown
+ * or not unique ends with 2.
  *
  * @api
  */
@@ -83,7 +84,7 @@ final class RunRecurringCommand extends Command
         if ([] === $matches) {
             $output->writeln(\sprintf('<error>No recurring command "%s". Known: %s.</error>', $name, implode(', ', array_map(static fn (RecurringCommandDeclaration $d): string => $d->commandClass, $this->catalog->all())) ?: 'none'));
 
-            return Command::FAILURE;
+            return Command::INVALID;
         }
 
         if (\count($matches) > 1) {
@@ -93,7 +94,7 @@ final class RunRecurringCommand extends Command
                 $output->writeln('  ' . OutputFormatter::escape($this->describe($match)));
             }
 
-            return Command::FAILURE;
+            return Command::INVALID;
         }
 
         $declaration = $matches[0];

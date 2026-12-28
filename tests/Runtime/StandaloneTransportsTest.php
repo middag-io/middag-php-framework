@@ -314,7 +314,7 @@ final class StandaloneTransportsTest extends TestCase
 
         $status = $console->run(new ArrayInput(['command' => RunRecurringCommand::NAME, RunRecurringCommand::ARGUMENT => 'Missing']), $output);
 
-        self::assertSame(1, $status);
+        self::assertSame(2, $status);
         self::assertStringContainsString('No recurring command "Missing"', $output->fetch());
     }
 }

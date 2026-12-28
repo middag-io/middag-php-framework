@@ -41,6 +41,7 @@ use Middag\Framework\Kernel\StartErrors;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
+use Middag\Framework\Runtime\Internal\StandaloneConsole;
 use Middag\Framework\Runtime\Internal\StandaloneSecrets;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
@@ -49,6 +50,7 @@ use ReflectionClass;
 use SensitiveParameter;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\CommandLoader\CommandLoaderInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -56,7 +58,6 @@ use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
-use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
  * The standalone default composition (FW-025): one call assembles the
@@ -366,6 +367,9 @@ final class StandaloneApp
      * `console.terminate` and `console.signal` reach the listeners that
      * `ConsoleEvents::ALIASES` already lets `#[AsEventListener]` subscribe to
      * (see {@see EventDispatcherRegistrar}).
+     *
+     * A command called wrong ends with 2, and with no terminal every yes or no
+     * question receives no, also when its default is yes.
      */
     public function console(): Application
     {
@@ -373,17 +377,17 @@ final class StandaloneApp
             return $this->console;
         }
 
-        $console = new Application('middag');
+        $dispatcher = $this->container->get(EventDispatcherRegistrar::SERVICE_ID);
+
+        if (!$dispatcher instanceof EventDispatcherInterface) {
+            throw new LogicException(sprintf('The service "%s" must be a Symfony event dispatcher: got %s.', EventDispatcherRegistrar::SERVICE_ID, get_debug_type($dispatcher)));
+        }
+
+        $console = new StandaloneConsole('middag', $dispatcher);
         $loader = $this->container->get(ConsoleEntryPass::COMMAND_LOADER);
 
         if ($loader instanceof CommandLoaderInterface) {
             $console->setCommandLoader($loader);
-        }
-
-        $dispatcher = $this->container->get(EventDispatcherRegistrar::SERVICE_ID);
-
-        if ($dispatcher instanceof EventDispatcherInterface) {
-            $console->setDispatcher($dispatcher);
         }
 
         $logger = $this->container->get(LoggerInterface::class);

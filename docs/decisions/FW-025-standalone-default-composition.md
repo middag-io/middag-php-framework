@@ -274,6 +274,11 @@ CORS has one implementation, the listener `Middag\Framework\Http\EventListener\C
 
 `StandaloneApp::console()` returns a `Symfony\Component\Console\Application` that reads its commands from a `ContainerCommandLoader`. Commands are services tagged `console.command`, collected by Symfony's `AddConsoleCommandPass`, with `#[AsCommand]` autoconfigured. The application uses neither `add()` nor `addCommand()`, so the rename between 7.4 and 8.1 does not touch it.
 
+It is `Runtime\Internal\StandaloneConsole` (`@internal`, amendment of 2026-12-28; until then it was Symfony's class), with two rules of its own:
+
+- **A command called wrong ends with 2** (`Command::INVALID`), and one that fails while it works ends with 1. Whoever schedules a command tells the two apart: the first never passes by itself. Wrong is a name, an option or an argument that does not exist or is missing, and a value refused with the console's `InvalidArgumentException`. A `console.error` listener of the application may still choose another code.
+- **With no terminal, a yes or no question receives no**, also when its default is yes: nobody read the question. A command that may run unattended has an option that confirms. The other questions keep their default. `SymfonyStyle` builds its own question helper, so the rule is in the input (`Runtime\Internal\UnattendedInput`), the one object that every question passes through.
+
 The commands of Messenger and the Scheduler are Symfony's own classes, registered as they are: no subclass, no wrapper, no renamed command.
 
 | Command | Class |
@@ -471,6 +476,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | coded |
 | Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest`, `tests/Runtime/StandaloneModuleOwnershipTest` (`eachHookRunsOnceFromTheModuleThatOwnsIt`) | coded |
 | Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | coded |
+| A command called wrong ends with 2 and one that fails ends with 1; with no terminal a yes or no question receives no, and the other questions keep their default | `tests/Runtime/StandaloneConsoleRulesTest` | coded |
 | Outside prod, a failure transport that keeps nothing gives one warning in the console | `tests/Runtime/StandaloneTransportsTest` (`outsideProdAPlaceForFailuresThatKeepsNothingIsToldOnce`) | coded |
 | Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `sync://` refused in prod as the failure transport of a queue, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` (`aRefusedQueueOptionFailsEarly`, `aSyncFailureTransportThatNoQueueUsesInProdCompiles`) | coded |
 | The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Kernel/InfrastructureBindingsTest` (`theStandaloneHttpClientIsTheGuardedStack`), `tests/Http/Client/HttpClientSsrfTest`, `tests/Http/Client/DefaultDestinationGuardTest` | coded |

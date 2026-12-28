@@ -91,7 +91,7 @@ final class RunRecurringCommandTest extends TestCase
     {
         $tester = $this->tester([new RecurringCommandDeclaration(HourlyCommand::class, 'default', RecurrenceKind::Frequency, frequency: 3600)]);
 
-        self::assertSame(Command::FAILURE, $tester->execute(['recurring' => 'Missing']));
+        self::assertSame(Command::INVALID, $tester->execute(['recurring' => 'Missing']));
         self::assertStringContainsString(HourlyCommand::class, $tester->getDisplay());
         self::assertSame([], $this->dispatched);
     }
@@ -105,7 +105,7 @@ final class RunRecurringCommandTest extends TestCase
             new RecurringCommandDeclaration(Fixture\NightlyCommand::class, 'default', RecurrenceKind::Cron, cron: '0 5 * * *'),
         ]);
 
-        self::assertSame(Command::FAILURE, $tester->execute(['recurring' => 'NightlyCommand']));
+        self::assertSame(Command::INVALID, $tester->execute(['recurring' => 'NightlyCommand']));
         self::assertStringContainsString('more than one', $tester->getDisplay());
         self::assertSame([], $this->dispatched);
     }
@@ -118,7 +118,7 @@ final class RunRecurringCommandTest extends TestCase
         $tester = $this->tester([$first, $second]);
 
         self::assertNotSame($first->id(), $second->id());
-        self::assertSame(Command::FAILURE, $tester->execute(['recurring' => ArgumentCommand::class]), 'it does not choose one in silence');
+        self::assertSame(Command::INVALID, $tester->execute(['recurring' => ArgumentCommand::class]), 'it does not choose one in silence');
         self::assertStringContainsString('ArgumentCommand#' . $first->id(), $tester->getDisplay());
         self::assertStringContainsString('ArgumentCommand#' . $second->id(), $tester->getDisplay());
         self::assertSame([], $this->dispatched);
