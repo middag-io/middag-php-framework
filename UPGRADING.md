@@ -11,6 +11,13 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**Outside production, the console warns about failed messages that are not
+kept.** A queue whose failure transport is `sync://` or `in-memory://` gives one
+warning when the console starts. In production it is refused, as before.
+
+What to do: nothing, or point the failure transport to one that keeps messages,
+as production needs.
+
 **A recurring command that a person runs by hand takes the turn of its
 schedule.** `middag:recurring:run` over a run that did not end does nothing and
 answers 3. The log has one line that says who asked: the new `--by` option, or

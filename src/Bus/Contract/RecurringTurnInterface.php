@@ -24,6 +24,10 @@ use Throwable;
  * same turn. It ends with the run, also when the run fails, and it does not
  * outlive for ever a process that died.
  *
+ * A host whose lock does not answer, because the database has none for example,
+ * runs the work: a guard that is missing does not stop a task. It decides the
+ * same for its scheduler and for a person.
+ *
  * @api
  */
 interface RecurringTurnInterface

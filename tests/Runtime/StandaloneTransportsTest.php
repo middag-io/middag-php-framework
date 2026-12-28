@@ -30,7 +30,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Psr\Log\AbstractLogger;
 use stdClass;
+use Stringable;
 use Symfony\Component\Console\Command\LazyCommand;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -186,6 +188,59 @@ final class StandaloneTransportsTest extends TestCase
             'kept' => new TransportOptions('doctrine://default?queue_name=kept', failureTransport: 'kept'),
             'failed' => 'sync://',
         ]];
+    }
+
+    /**
+     * @param array<string, string|TransportOptions> $transports
+     * @param list<array<string, string>>            $expected
+     */
+    #[Test]
+    #[DataProvider('placesForFailures')]
+    public function outsideProdAPlaceForFailuresThatKeepsNothingIsToldOnce(array $transports, array $expected): void
+    {
+        $told = [];
+        $logger = new class($told) extends AbstractLogger {
+            /** @param list<array<string, string>> $told */
+            public function __construct(private array &$told) {}
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                if (isset($context['failure'])) {
+                    $this->told[] = $context;
+                }
+            }
+        };
+        $app = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+            logger: $logger,
+            transports: $transports,
+            failureTransport: 'failed',
+            databaseUrl: 'sqlite:///:memory:',
+        );
+        self::assertSame([], $told, 'a request says nothing');
+
+        $app->console();
+        $app->console();
+
+        self::assertSame($expected, $told);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string|TransportOptions>, list<array<string, string>>}>
+     */
+    public static function placesForFailures(): iterable
+    {
+        yield 'sync' => [['async' => 'doctrine://default', 'failed' => 'sync://'], [['queue' => 'async', 'failure' => 'failed']]];
+
+        yield 'in memory' => [['async' => 'doctrine://default', 'failed' => 'in-memory://'], [['queue' => 'async', 'failure' => 'failed']]];
+
+        yield 'one that keeps them' => [['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'], []];
+
+        yield 'a queue that keeps nothing either' => [['async' => 'in-memory://', 'failed' => 'in-memory://'], []];
     }
 
     #[Test]
