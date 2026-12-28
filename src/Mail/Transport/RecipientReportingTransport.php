@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Mail\Transport;
+
+use Middag\Framework\Mail\RefusedRecipientsException;
+use Symfony\Component\Mailer\Envelope;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Mime\Address;
+use Symfony\Component\Mime\RawMessage;
+
+/**
+ * An SMTP transport that says who was refused.
+ *
+ * Symfony's stops at the first recipient that the server refuses, and nothing is
+ * sent to anybody. That stays, so a repetition writes to nobody twice. After such
+ * a refusal this one asks the server about each recipient, with no message, and
+ * throws a {@see RefusedRecipientsException} with all that it refuses.
+ *
+ * @internal built by `MailerFactory`
+ */
+final readonly class RecipientReportingTransport implements TransportInterface
+{
+    public function __construct(private SmtpTransport $transport) {}
+
+    public function __toString(): string
+    {
+        return (string) $this->transport;
+    }
+
+    public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
+    {
+        try {
+            return $this->transport->send($message, $envelope);
+        } catch (UnexpectedResponseException $refusal) {
+            $refused = $this->refused($refusal, $envelope ?? Envelope::create($message));
+
+            if ([] === $refused) {
+                throw $refusal;
+            }
+
+            $exception = new RefusedRecipientsException($refused, reason: \sprintf('Nothing was sent to the others. The server answered %d.', $refusal->getCode()), code: $refusal->getCode());
+            $exception->appendDebug($refusal->getDebug());
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * The recipients that the server refuses, or none when the refusal was not
+     * of a recipient of this envelope or the server does not say it again.
+     *
+     * @return list<Address>
+     */
+    private function refused(UnexpectedResponseException $refusal, Envelope $envelope): array
+    {
+        $recipients = $envelope->getRecipients();
+        preg_match_all('/> (RCPT TO:<.*>|DATA)$/m', $refusal->getDebug(), $commands);
+        $last = end($commands[1]);
+
+        if (!\in_array($last, array_map(self::command(...), $recipients), true)) {
+            return [];
+        }
+
+        $refused = [];
+
+        try {
+            $this->transport->executeCommand(\sprintf("MAIL FROM:<%s>\r\n", $envelope->getSender()->getEncodedAddress()), [250]);
+
+            foreach ($recipients as $recipient) {
+                try {
+                    $this->transport->executeCommand(self::command($recipient) . "\r\n", [250, 251, 252]);
+                } catch (UnexpectedResponseException) {
+                    $refused[] = $recipient;
+                }
+            }
+
+            $this->transport->executeCommand("RSET\r\n", [250]);
+        } catch (TransportExceptionInterface) {
+            // The server left: what it said until here is what is known.
+            $this->transport->stop();
+        }
+
+        return $refused;
+    }
+
+    private static function command(Address $recipient): string
+    {
+        return \sprintf('RCPT TO:<%s>', $recipient->getEncodedAddress());
+    }
+}

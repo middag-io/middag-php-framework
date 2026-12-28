@@ -12,13 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Mail;
 
+use Middag\Framework\Mail\RefusedRecipientsException;
 use Middag\Framework\Mail\Transport\AbstractHostTransport;
 use Middag\Framework\Tests\Mail\Support\RecordingHostTransport;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Envelope;
-use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 
@@ -37,8 +37,10 @@ final class HostTransportRejectsUnsupportedRecipientsTest extends TestCase
         try {
             $transport->send($email);
             $this->fail('A Bcc recipient must be refused.');
-        } catch (TransportException $transportException) {
-            $this->assertStringContainsString('hidden@example.com', $transportException->getMessage());
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            $this->assertEquals([new Address('hidden@example.com')], $refusedRecipientsException->refused);
+            $this->assertSame([[], []], [$refusedRecipientsException->delivered, $refusedRecipientsException->unknown]);
+            $this->assertStringNotContainsString('hidden@example.com', $refusedRecipientsException->getMessage());
         }
 
         $this->assertSame([], $transport->delivered);
@@ -51,7 +53,7 @@ final class HostTransportRejectsUnsupportedRecipientsTest extends TestCase
         $email = (new Email())->from('a@example.com')->to('b@example.com')->subject('s')->text('t');
         $envelope = new Envelope(new Address('a@example.com'), [new Address('b@example.com'), new Address('extra@example.com')]);
 
-        $this->expectException(TransportException::class);
+        $this->expectException(RefusedRecipientsException::class);
 
         try {
             $transport->send($email, $envelope);
@@ -68,7 +70,7 @@ final class HostTransportRejectsUnsupportedRecipientsTest extends TestCase
 
         $email = (new Email())->from('a@example.com')->to('b@example.com')->cc('c@example.com')->subject('s')->text('t');
 
-        $this->expectException(TransportException::class);
+        $this->expectException(RefusedRecipientsException::class);
 
         try {
             $transport->send($email);

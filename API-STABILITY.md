@@ -470,6 +470,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 - `Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase`
 - `Middag\Framework\Mail\MailerFactory`
+- `Middag\Framework\Mail\RefusedRecipientsException`
 - `Middag\Framework\Mail\Transport\AbstractHostTransport`
 
 ### Observability
@@ -2932,7 +2933,9 @@ Each port is a Symfony contract; the decisions and their tests are in
   `UnknownOutcomeException::isCauseOf($failure)` is true: nobody knows whether the
   other system did it.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
-  default, which drops each message and leaves one warning in the log. A host transport extends `AbstractHostTransport`.
+  default, which drops each message and leaves one warning in the log. When
+  recipients are refused, `Mail\RefusedRecipientsException` names them. A host
+  transport extends `AbstractHostTransport`.
 - **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound
   pool, a filesystem one by default (in memory only in the `test`
   environment). After a failure the pool is not asked for 30 seconds

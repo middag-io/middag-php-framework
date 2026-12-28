@@ -1001,6 +1001,23 @@ address nor the subject. With no logger, it goes to the error log of PHP.
 What to check: an environment that has no mail server on purpose and sends many
 messages. Its log grows by one line for each.
 
+**The sending says who was refused.** When recipients are refused, the exception is
+`Middag\Framework\Mail\RefusedRecipientsException`, with three lists: `refused`, `delivered` and `unknown`. Its text has the numbers and no
+address. Over one SMTP server, all the refused ones are there, and not only the first;
+nothing was sent to the others, as before. A transport of a host refuses in the same
+way who is not in `acceptedRecipients()`.
+
+What to do, to send to who is left: take the ones of `refused` out of the message and
+send it again. Do not write again to who is in `delivered`.
+
+What to do, in an adapter: when the host says which recipients it refused, throw this
+exception in `deliver()`. When it only says that the message failed, put everybody in
+`unknown`.
+
+What to check: a `catch (TransportException)` of `Symfony\Component\Mailer\Exception`
+around the sending. This exception has the interface, `TransportExceptionInterface`, and
+not that class: catch the interface. And a test that reads the text `cannot deliver to`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

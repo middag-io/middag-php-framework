@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Mail\Transport;
 
+use Middag\Framework\Mail\RefusedRecipientsException;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
@@ -53,6 +54,10 @@ abstract class AbstractHostTransport extends AbstractTransport
     /**
      * Hand the validated message to the host. Throw {@see TransportException}
      * for anything the host cannot do; never drop silently.
+     *
+     * When the host says which recipients it refused, throw
+     * {@see RefusedRecipientsException} with them. Put in `unknown` the ones of
+     * whom the host says nothing, and never guess who was refused.
      */
     abstract protected function deliver(Email $email, Envelope $envelope): void;
 
@@ -69,10 +74,13 @@ abstract class AbstractHostTransport extends AbstractTransport
         foreach ($this->acceptedRecipients($original) as $address) {
             $accepted[strtolower($address->getAddress())] = true;
         }
-        foreach ($envelope->getRecipients() as $recipient) {
-            if (!isset($accepted[strtolower($recipient->getAddress())])) {
-                throw new TransportException(\sprintf('The host transport cannot deliver to "%s".', $recipient->getAddress()));
-            }
+        $refused = array_values(array_filter(
+            $envelope->getRecipients(),
+            static fn (Address $recipient): bool => !isset($accepted[strtolower($recipient->getAddress())]),
+        ));
+
+        if ([] !== $refused) {
+            throw new RefusedRecipientsException($refused, reason: 'The host transport cannot deliver to the refused ones, and nothing was sent to the others.');
         }
 
         $this->assertNoLineBreaks($original);
