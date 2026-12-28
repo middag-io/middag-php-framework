@@ -64,9 +64,21 @@ final class CatalogueComparisonTest extends TestCase
 
         yield 'an ICU plural of another value' => ['{n, plural, other {# files}}', '{total, plural, other {# arquivos}}', false];
 
+        yield 'a value beside an ICU plural' => ['Hi {name}, {n, plural, one {# file} other {# files}}', 'Oi {nome}, {n, plural, one {# arquivo} other {# arquivos}}', false];
+
+        yield 'an ICU value with a type, another name' => ['On {day, date, short}', 'Em {dia, date, short}', false];
+
+        yield 'an ICU value that one language writes with no type' => ['{n, number} files', '{n} arquivos', true];
+
+        yield 'a language with no plural' => ['{n, plural, one {# day} other {# days}}', '{n} 日', true];
+
+        yield 'an ICU choice inside another' => ['{g, select, other {{n, plural, other {# files}}}}', '{g, select, other {{n, plural, other {# arquivos}}}}', true];
+
         yield 'Moodle' => ['Hello, {$a->name}', 'Olá, {$a->nome}', false];
 
         yield 'Moodle, one value' => ['Hello, {$a}', 'Olá, {$a}', true];
+
+        yield 'a range of percentages is not a value' => ['From 10%-20% off', 'De 10% a 20%', true];
 
         yield 'a percentage is not a value' => ['Save 10% of 50% now', 'Economize 10% de 50% agora', true];
     }

@@ -23,6 +23,7 @@ use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FileValue;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -183,6 +184,41 @@ final class FormServerConstraintsTest extends TestCase
         self::assertSame([], $send("id;name\n1;Ana\n", 'people.csv'), 'a CSV is read as plain text');
         self::assertArrayHasKey('doc', $send('<html><script>steal()</script></html>', 'face.gif'));
         self::assertSame([], $this->validate(FieldFactory::file('doc'), ['doc' => new UploadedFile($this->tempFile($gif), 'report.pdf', null, null, true)]), 'a field that says no type checks none');
+    }
+
+    /**
+     * One format has several names, and the content says another one of them.
+     */
+    #[Test]
+    #[DataProvider('filesOfTheirKind')]
+    public function aFileWhoseContentIsOfTheKindOfItsNameIsAccepted(string $content, string $name, string $accept, bool $accepted): void
+    {
+        $file = new UploadedFile($this->tempFile((string) hex2bin($content)), $name, null, null, true);
+
+        self::assertSame($accepted, $this->validate(FieldFactory::file('doc')->accept([$accept]), ['doc' => $file]) === [], (string) $file->getMimeType());
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, bool}>
+     */
+    public static function filesOfTheirKind(): iterable
+    {
+        $tiff = '49492a0008000000000000000000';
+        $mp4 = '00000018667479706d703432000000006d70343269736f6d';
+        $pdf = bin2hex("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+        $zip = '504b03041400' . str_repeat('00', 40);
+
+        yield 'a raw photo' => [$tiff, 'photo.nef', 'image/*', true];
+
+        yield 'a sound in the container of a video' => [$mp4, 'voice.m4a', 'video/mp4', true];
+
+        yield 'a drawing saved as PDF' => [$pdf, 'logo.ai', 'application/pdf', true];
+
+        yield 'a picture that the server cannot read' => ['0001020300ff', 'photo.heic', 'application/octet-stream', true];
+
+        yield 'a PDF with the name of a page' => [$pdf, 'report.html', 'application/pdf', false];
+
+        yield 'a PDF with the name of a picture' => [$pdf, 'photo.png', 'application/pdf', false];
     }
 
     #[Test]

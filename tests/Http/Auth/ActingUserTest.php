@@ -29,8 +29,11 @@ use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
 
 /**
@@ -155,6 +158,33 @@ final class ActingUserTest extends TestCase
 
         self::assertNull($authenticator->id());
         self::assertNull($session->get('cart'), 'the reading of the application ends it');
+    }
+
+    #[Test]
+    public function aLineAfterALogoutDoesNotOpenTheSessionAgain(): void
+    {
+        $session = new Session(new MockArraySessionStorage());
+        $request = Request::create('/', cookies: [$session->getName() => 'x']);
+        $request->setSession($session);
+        $stack = new RequestStack();
+        $stack->push($request);
+        $authenticator = new SessionAuthenticator($session, new SessionTokenStorage($stack), requestStack: $stack);
+        $acting = new ActingUser(
+            static fn (): SessionUserContextResolver => new SessionUserContextResolver($authenticator),
+            hostSession: false,
+            requestStack: $stack,
+            authenticator: static fn (): SessionAuthenticator => $authenticator,
+        );
+        $authenticator->login(7);
+        $acting->accept(new ControllerEvent($this->createStub(HttpKernelInterface::class), static fn (): Response => new Response(), $request, HttpKernelInterface::MAIN_REQUEST));
+        self::assertSame(7, $acting->getCurrentUserId());
+
+        $authenticator->logout();
+        self::assertNull($acting->getCurrentUserId());
+        $session->save();
+
+        self::assertNull($acting->getCurrentUserId());
+        self::assertFalse($session->isStarted());
     }
 
     /**

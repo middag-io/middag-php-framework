@@ -485,21 +485,32 @@ final class ServerConstraints
     }
 
     /**
-     * Whether the name says one type and the content is of another, such as a
-     * picture named `report.pdf`. Only a content that is told with no doubt
-     * counts: a CSV is read as plain text, and a document of an office as a
-     * compressed file.
+     * Whether the name says one kind of file and the content is of another, such
+     * as a picture named `report.pdf`, or a PDF named `page.html`.
+     *
+     * Kinds are compared, and not types: one format has several names, such as a
+     * raw photo that is read as TIFF and a sound that is read as a video. Only a
+     * content that is told with no doubt counts: a CSV is read as plain text, and
+     * a document of an office as a compressed file.
      */
     private static function contradicts(?string $mime, string $extension): bool
     {
         $types = MimeTypes::getDefault();
+        $named = $types->getMimeTypes($extension);
 
-        return $mime !== null
-            && !in_array($mime, self::DOUBTFUL_TYPES, true)
-            && !str_starts_with($mime, 'text/')
-            && $types->getExtensions($mime) !== []
-            && $types->getMimeTypes($extension) !== []
-            && !self::typeHasExtension($mime, $extension);
+        if ($mime === null || $named === [] || in_array($mime, $named, true) || in_array($mime, self::DOUBTFUL_TYPES, true) || str_starts_with($mime, 'text/') || $types->getExtensions($mime) === []) {
+            return false;
+        }
+
+        // The first type is the usual one: a PDF is also `image/pdf` to some.
+        return in_array('text', array_map(self::kind(...), $named), true) || self::kind($mime) !== self::kind($named[0]);
+    }
+
+    private static function kind(string $mime): string
+    {
+        $kind = explode('/', $mime)[0];
+
+        return $kind === 'audio' ? 'video' : $kind;
     }
 
     private static function typeHasExtension(?string $mime, string $extension): bool

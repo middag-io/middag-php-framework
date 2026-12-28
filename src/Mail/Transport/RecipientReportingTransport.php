@@ -28,7 +28,8 @@ use Symfony\Component\Mime\RawMessage;
  * Symfony's stops at the first recipient that the server refuses, and nothing is
  * sent to anybody. That stays, so a repetition writes to nobody twice. After such
  * a refusal this one asks the server about each recipient, with no message, and
- * throws a {@see RefusedRecipientsException} with all that it refuses.
+ * throws a {@see RefusedRecipientsException} with all that it refuses for good. A
+ * recipient that it only takes later, such as over a limit, is not one of them.
  *
  * @internal built by `MailerFactory`
  */
@@ -75,16 +76,25 @@ final readonly class RecipientReportingTransport implements TransportInterface
             return [];
         }
 
+        // The same line as before: a listener may have given the sender, and the
+        // server may have been told of addresses that are not ASCII.
+        preg_match_all('/> (MAIL FROM:<.*>.*?)\r?$/m', $refusal->getDebug(), $senders);
         $refused = [];
 
         try {
-            $this->transport->executeCommand(\sprintf("MAIL FROM:<%s>\r\n", $envelope->getSender()->getEncodedAddress()), [250]);
+            $this->transport->executeCommand(end($senders[1]) . "\r\n", [250]);
 
             foreach ($recipients as $recipient) {
                 try {
                     $this->transport->executeCommand(self::command($recipient) . "\r\n", [250, 251, 252]);
-                } catch (UnexpectedResponseException) {
-                    $refused[] = $recipient;
+                } catch (UnexpectedResponseException $answer) {
+                    if (\in_array($answer->getCode(), [0, 421], true)) {
+                        throw $answer;
+                    }
+
+                    if ($answer->getCode() >= 500) {
+                        $refused[] = $recipient;
+                    }
                 }
             }
 

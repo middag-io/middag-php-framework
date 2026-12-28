@@ -69,6 +69,12 @@ final class FileResponseTest extends TestCase
 
         yield 'a GIF with the name of a document' => [(string) base64_decode(self::GIF, true), 'report.pdf', 'image/gif'];
 
+        yield 'a photo whose size comes later in the file' => ["\xff\xd8\xff\xe1\xff\xfeExif", 'photo.jpg', 'image/jpeg'];
+
+        yield 'a WebP' => ["RIFF\n\x00\x00\x00WEBPVP8 ", 'face.webp', 'image/webp'];
+
+        yield 'a sound' => ["RIFF\n\x00\x00\x00WAVEfmt ", 'voice.wav', null];
+
         yield 'a page dressed as a picture' => ['<html><script>steal()</script></html>', 'face.gif', null];
 
         yield 'a drawing that may hold a script' => ['<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><script>steal()</script></svg>', 'face.svg', null];
@@ -148,6 +154,19 @@ final class FileResponseTest extends TestCase
         try {
             $this->sent($response);
             self::fail('Half of a file is not the file.');
+        } catch (MiddagInfrastructureException) {
+            self::assertTrue($file->closed);
+        }
+    }
+
+    #[Test]
+    public function aPictureThatCannotBeReadIsClosed(): void
+    {
+        $file = $this->file([], new MiddagInfrastructureException('The file could not be read.'));
+
+        try {
+            FileResponse::picture($file, 'face.png');
+            self::fail('The failure is told.');
         } catch (MiddagInfrastructureException) {
             self::assertTrue($file->closed);
         }

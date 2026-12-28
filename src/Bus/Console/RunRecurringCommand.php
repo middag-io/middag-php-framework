@@ -101,15 +101,16 @@ final class RunRecurringCommand extends Command
         $by = $input->getOption(self::BY);
         $by = \is_string($by) && '' !== $by ? $by : $this->account();
         $context = ['command' => $declaration->commandClass, 'id' => $declaration->id(), 'by' => $by];
+        // A warning, so the log of production has it: who asked is kept.
         $work = function () use ($declaration, $context): void {
-            $this->logger?->notice('The recurring command {command} ({id}) runs by hand, asked by {by}.', $context);
+            $this->logger?->warning('The recurring command {command} ({id}) runs by hand, asked by {by}.', $context);
             $this->bus->dispatch($declaration->createCommand(), [new ReceivedStamp(self::RECEIVED_FROM)]);
         };
 
         if (!$this->turn instanceof RecurringTurnInterface) {
             $work();
         } elseif (!$this->turn->run($declaration, $work)) {
-            $this->logger?->notice('The recurring command {command} ({id}), asked by {by}, did not run by hand: another run did not end.', $context);
+            $this->logger?->warning('The recurring command {command} ({id}), asked by {by}, did not run by hand: another run did not end.', $context);
             $output->writeln(\sprintf('<error>%s is already running, and was not run again. Try when that run ends.</error>', $declaration->commandClass));
 
             return self::ALREADY_RUNNING;

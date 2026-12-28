@@ -27,6 +27,7 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -76,6 +77,24 @@ final class StandaloneScheduleTest extends TestCase
         $this->runCommand('messenger:consume', ['receivers' => ['scheduler_default'], '--limit' => 1, '--sleep' => 0.05, '--time-limit' => 10], new ScheduleOptions(new LockFactory(new InMemoryStore()), new ArrayAdapter()));
 
         self::assertSame(1, TickHandler::$runs);
+    }
+
+    #[Test]
+    public function aRunByHandHasTheTurnOfTheSchedule(): void
+    {
+        $store = new class extends InMemoryStore {
+            public int $taken = 0;
+
+            public function save(Key $key): void
+            {
+                ++$this->taken;
+                parent::save($key);
+            }
+        };
+
+        $this->runCommand('middag:recurring:run', ['recurring' => 'TickCommand'], new ScheduleOptions(new LockFactory($store), new ArrayAdapter()));
+
+        self::assertSame([1, 1], [TickHandler::$runs, $store->taken]);
     }
 
     /**

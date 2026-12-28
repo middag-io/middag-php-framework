@@ -11,7 +11,8 @@ declare(strict_types=1);
  */
 
 // An SMTP server that refuses every recipient whose address begins with "no-",
-// and writes in the log each command and the subject of each message it takes.
+// asks to try later for "later-", leaves after a second "leave-", says that it
+// takes addresses that are not ASCII, and writes in the log each command and the subject of each message it takes.
 //
 // Usage: smtp_server.php <port> <log>
 [, $port, $log] = $argv;
@@ -25,6 +26,7 @@ if (false === $server) {
 while (false !== ($client = @stream_socket_accept($server, 60))) {
     stream_set_timeout($client, 10);
     fwrite($client, "220 test\r\n");
+    $leaves = 0;
 
     while (false !== ($line = fgets($client))) {
         $line = rtrim($line, "\r\n");
@@ -44,7 +46,16 @@ while (false !== ($client = @stream_socket_accept($server, 60))) {
             continue;
         }
 
+        if (str_starts_with($line, 'RCPT TO:<leave-') && 2 === ++$leaves) {
+            fwrite($client, "421 bye\r\n");
+
+            break;
+        }
+
         fwrite($client, match (true) {
+            str_starts_with($line, 'EHLO') => "250-test\r\n250 SMTPUTF8\r\n",
+            str_starts_with($line, 'RCPT TO:<later-') => "452 4.5.3 too many recipients\r\n",
+            str_starts_with($line, 'RCPT TO:<leave-') => "550 5.1.1 unknown\r\n",
             1 === preg_match('/^RCPT TO:<(no-.*)>$/', $line, $match) => '550 5.1.1 <' . $match[1] . ">: user unknown\r\n",
             'MAIL FROM:<refused@example.com>' === $line => "553 5.7.1 <refused@example.com>: sender refused\r\n",
             'QUIT' === $line => "221 bye\r\n",

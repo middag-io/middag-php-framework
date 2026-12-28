@@ -961,13 +961,15 @@ acts and `onBehalfOfId` is the other person. They are ids, never a name: an id
 that is an e-mail or has a space is left out. The two are absent where nobody acts
 or nobody is known yet. The beginning of the line does not change, and still says
 `system` in an application with no host. Writing a line never opens a session.
+The hiding of secrets does not read the two: they are written as they are.
 
 What to do, in an adapter: nothing, when it binds `UserContextResolverInterface`
 and `getImpersonation()` answers. One that throws while a person acts as another
 one loses the two ids in those lines.
 
 What to check: how long the log is kept. A line with the id of a person is data of
-that person.
+that person. And what your id is: a login name, or the number of a document, is
+written in each line. Answer `getCurrentUserId()` with a number of your own.
 
 **No answer to a write is "nobody knows", and not "it failed".** When a write left
 and no status came back, the exception you catch is a `TransportExceptionInterface`
@@ -978,7 +980,9 @@ is a read.
 
 What to check: each place that catches a failure of a write, such as a charge, and
 then says "failed" or tries again. Separate this case there: say that it is not
-known, and ask the other system before you repeat.
+known, and ask the other system before you repeat. The opposite is not a proof: a
+write that was answered may fail after it, such as in the page that a redirect names or
+in a body that was cut. Repeat only with an `Idempotency-Key`.
 
 ```php
 use Middag\Framework\Http\Client\UnknownOutcomeException;
@@ -986,7 +990,9 @@ use Middag\Framework\Http\Client\UnknownOutcomeException;
 try {
     $charge = $client->request('POST', $url, ['json' => $data])->toArray();
 } catch (TransportExceptionInterface $failure) {
-    $known = !UnknownOutcomeException::isCauseOf($failure);
+    if (UnknownOutcomeException::isCauseOf($failure)) {
+        // Nobody knows: ask the other system.
+    }
 }
 ```
 
@@ -1003,8 +1009,9 @@ messages. Its log grows by one line for each.
 
 **The sending says who was refused.** When recipients are refused, the exception is
 `Middag\Framework\Mail\RefusedRecipientsException`, with three lists: `refused`, `delivered` and `unknown`. Its text has the numbers and no
-address. Over one SMTP server, all the refused ones are there, and not only the first;
-nothing was sent to the others, as before. A transport of a host refuses in the same
+address. Over one SMTP server, all the ones refused for good are there, and not only the first;
+nothing was sent to the others, as before. One that the server only takes later is not
+in the list. A transport of a host refuses in the same
 way who is not in `acceptedRecipients()`.
 
 What to do, to send to who is left: take the ones of `refused` out of the message and
@@ -1033,7 +1040,10 @@ text sent through a pipe, such as `yes | bin/console ...`, does not answer eithe
 other questions keep their default.
 
 What to do: give the command an option that confirms, such as `--force`, and use it in
-the schedule.
+the schedule. `messenger:failed:remove` of Symfony asks also with `--force` when it
+removes by `--class-filter`: in a schedule, give it the ids, or `--all`. A
+command that calls another one uses `$this->getApplication()->doRun($input, $output)`,
+because `run()` of the other command alone does not follow this rule.
 
 **A command stops the publication of a text with no translation.**
 `middag:translations:compare <folder>` compares each language with the reference one,

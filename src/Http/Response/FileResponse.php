@@ -16,6 +16,7 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * The answer that gives a file which somebody sent, and never as a page of the
@@ -41,8 +42,13 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 final class FileResponse extends StreamedResponse
 {
-    /** The types that open in the page, as the content says them. */
-    private const array PICTURES = [\IMAGETYPE_PNG, \IMAGETYPE_JPEG, \IMAGETYPE_GIF, \IMAGETYPE_WEBP];
+    /** The types that open in the page, by how the content begins. */
+    private const array PICTURES = [
+        'image/png' => '/^\x89PNG\r\n\x1a\n/',
+        'image/jpeg' => '/^\xff\xd8\xff/',
+        'image/gif' => '/^GIF8[79]a/',
+        'image/webp' => '/^RIFF.{4}WEBP/s',
+    ];
 
     public static function download(OpenFileInterface $file, string $name): self
     {
@@ -57,13 +63,21 @@ final class FileResponse extends StreamedResponse
         // Read once: a store may allow only one reading.
         $pieces = (static fn () => yield from $file->pieces())();
 
-        if (!$pieces->valid()) {
-            return self::of($file, [], $name, null);
+        try {
+            $start = $pieces->valid() ? $pieces->current() : '';
+        } catch (Throwable $throwable) {
+            $file->close();
+
+            throw $throwable;
         }
 
-        $size = @getimagesizefromstring($pieces->current());
+        foreach (self::PICTURES as $type => $signature) {
+            if (1 === preg_match($signature, $start)) {
+                return self::of($file, $pieces, $name, $type);
+            }
+        }
 
-        return self::of($file, $pieces, $name, false !== $size && \in_array($size[2], self::PICTURES, true) ? $size['mime'] : null);
+        return self::of($file, $pieces->valid() ? $pieces : [], $name, null);
     }
 
     /**

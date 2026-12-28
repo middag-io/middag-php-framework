@@ -30,10 +30,11 @@ namespace Middag\Framework\Translation;
  */
 final readonly class CatalogueComparison
 {
-    private const string VALUE = '/%[\w.-]+%|\{\{\s*[\w.-]+\s*\}\}|\{\$a(?:->\w+)?\}|\{\w+\}/u';
+    /** A percent after a number is not the beginning of a value, as in `10%-20%`. */
+    private const string VALUE = '/(?<!\d)%[\w.-]+%|\{\{\s*[\w.-]+\s*\}\}|\{\$a(?:->\w+)?\}/u';
 
-    /** A text of ICU that chooses a form: what is in braces inside it is text, and not a value. */
-    private const string CHOICE = '/\{\s*(\w+)\s*,\s*(?:plural|select|selectordinal)\s*,/u';
+    /** A value of ICU, simple or with a type, to its last brace: what is inside it is text, and not another value. */
+    private const string ICU = '/(?<!\{)\{\s*(\w+)\s*(?:,(?:[^{}]|(\{(?:[^{}]|(?2))*+\}))*+)?\}/u';
 
     /**
      * @param list<string> $missing keys that only the reference has
@@ -77,12 +78,12 @@ final readonly class CatalogueComparison
      */
     private static function valuesOf(string $text): array
     {
-        if (preg_match_all(self::CHOICE, $text, $choices) > 0) {
-            $values = $choices[1];
-        } else {
-            preg_match_all(self::VALUE, $text, $found);
-            $values = array_map(static fn (string $value): string => (string) preg_replace('/\s+/', '', $value), $found[0]);
-        }
+        preg_match_all(self::ICU, $text, $icu);
+        preg_match_all(self::VALUE, (string) preg_replace(self::ICU, '', $text), $found);
+        $values = [
+            ...array_map(static fn (string $name): string => '{' . $name . '}', $icu[1]),
+            ...array_map(static fn (string $value): string => (string) preg_replace('/\s+/', '', $value), $found[0]),
+        ];
 
         $values = array_values(array_unique($values));
         sort($values);

@@ -119,6 +119,66 @@ final class RefusedRecipientsTest extends TestCase
         self::assertStringNotContainsString('ana@example.org', implode("\n", $this->commands()));
     }
 
+    #[Test]
+    public function aRecipientThatTheServerTakesLaterIsNotRefused(): void
+    {
+        try {
+            MailerFactory::transport($this->dsn())->send($this->email('no-rui@example.org', 'later-ana@example.org', 'eva@example.org'));
+            self::fail('One recipient is refused.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertSame(['no-rui@example.org'], self::addresses($refusedRecipientsException->refused));
+        }
+
+        $this->expectException(UnexpectedResponseException::class);
+        $this->expectExceptionCode(452);
+
+        MailerFactory::transport($this->dsn())->send($this->email('eva@example.org', 'later-ana@example.org'));
+    }
+
+    #[Test]
+    public function whoWasNotAskedAboutWhenTheServerLeavesIsNotRefused(): void
+    {
+        $transport = MailerFactory::transport($this->dsn());
+
+        try {
+            $transport->send($this->email('no-rui@example.org', 'leave-1@example.org', 'leave-2@example.org', 'eva@example.org'));
+            self::fail('Two recipients are refused.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertSame(['no-rui@example.org', 'leave-1@example.org'], self::addresses($refusedRecipientsException->refused));
+        }
+
+        $transport->send($this->email('eva@example.org'));
+        self::assertContains('Subject: Your receipt', $this->commands(), 'a new connection was opened');
+    }
+
+    /**
+     * The server hears the same sender again, with what it was told of the message.
+     */
+    #[Test]
+    public function theQuestionHasTheSenderOfAListenerAndSaysThatAnAddressIsNotAscii(): void
+    {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(MessageEvent::class, static function (MessageEvent $event): void {
+            $message = $event->getMessage();
+            self::assertInstanceOf(Email::class, $message);
+            $message->from('shop@example.com');
+        });
+        $message = (new Email())->to('josé@example.org', 'no-rui@example.org')->subject('Your receipt')->text('Thank you');
+
+        try {
+            MailerFactory::transport($this->dsn(), $dispatcher)->send($message);
+            self::fail('One recipient is refused.');
+        } catch (RefusedRecipientsException $refusedRecipientsException) {
+            self::assertSame(['no-rui@example.org'], self::addresses($refusedRecipientsException->refused));
+        }
+
+        $senders = array_values(array_filter($this->commands(), static fn (string $line): bool => str_starts_with($line, 'MAIL FROM')));
+        self::assertCount(2, $senders);
+        self::assertSame($senders[0], $senders[1]);
+        self::assertStringContainsString('shop@example.com', $senders[1]);
+        self::assertStringContainsString('SMTPUTF8', $senders[1]);
+    }
+
     private function dsn(): string
     {
         return 'smtp://127.0.0.1:' . $this->server?->port;

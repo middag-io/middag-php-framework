@@ -142,7 +142,7 @@ final class ActingUser implements UserContextResolverInterface
 
         if ($this->isOpen($request)) {
             if (!$this->holdsALogin($request)) {
-                unset($this->known[$request]);
+                unset($this->known[$request], $this->accepted[$request]);
 
                 return null;
             }
