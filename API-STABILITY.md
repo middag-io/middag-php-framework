@@ -2663,6 +2663,11 @@ private services:
   `#[Autowire]`, `#[Target]` and the other Symfony DI attributes work as in
   Symfony. A project interface with exactly one discovered implementation is
   aliased to it.
+- `ServiceDiscovery::leftOut(ContainerBuilder $container)` returns, sorted,
+  the classes that `#[When]` or `#[WhenNot]` kept out of a production
+  container, and an empty list in any other environment. `ContainerFactory`
+  reads it before the compile and writes them in one warning, once for each
+  compile. A host that builds its own `ContainerBuilder` does the same.
 - There is no suffix rule. A class under the source directory that cannot be autowired (a
   scalar constructor argument without a default, a private constructor) fails
   the compile with Symfony's message. Exclude it with `#[Exclude]` or a glob.

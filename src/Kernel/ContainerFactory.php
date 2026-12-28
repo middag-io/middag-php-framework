@@ -30,6 +30,7 @@ use Middag\Framework\Persistence\OwnsModelSlot;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Config\ConfigCache;
 use Symfony\Component\Config\ConfigCacheInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -84,6 +85,9 @@ final class ContainerFactory
 
     /** @var class-string<AbstractFacade> The facade base whose slot {@see self::build()} bound. */
     private string $facadeBase = AbstractFacade::class;
+
+    /** @var list<class-string> What production left out in the compile of this build. */
+    private array $leftOut = [];
 
     private readonly BootFailurePolicyInterface $failurePolicy;
 
@@ -180,6 +184,7 @@ final class ContainerFactory
 
         $this->container = $container;
         $this->built = true;
+        $this->logLeftOut($container);
 
         return $container;
     }
@@ -351,6 +356,7 @@ final class ContainerFactory
 
         KernelPasses::register($container, $facades);
 
+        $this->leftOut = ServiceDiscovery::leftOut($container);
         $container->compile();
 
         if (!$cache instanceof ConfigCacheInterface) {
@@ -385,6 +391,32 @@ final class ContainerFactory
         $cache->write(sprintf("<?php\n\nreturn %s;\n", var_export($class, true)), $container->getResources());
 
         return $this->loadDumped($cache->getPath());
+    }
+
+    /**
+     * One line that names what production left out, written by the build that
+     * compiled: a later start from the dump repeats nothing. It is a warning,
+     * the lowest level a production log keeps by default, and a logger that
+     * fails never stops the start.
+     */
+    private function logLeftOut(SymfonyContainerInterface $container): void
+    {
+        $leftOut = $this->leftOut;
+        $this->leftOut = [];
+
+        if ($leftOut === [] || !$container->has(LoggerInterface::class)) {
+            return;
+        }
+
+        try {
+            $logger = $container->get(LoggerInterface::class);
+
+            if ($logger instanceof LoggerInterface) {
+                $logger->warning('[boot] Left out in production, by #[When] or #[WhenNot]: {classes}', ['classes' => implode(', ', $leftOut)]);
+            }
+        } catch (Throwable) {
+            // The start matters more than the log line.
+        }
     }
 
     /**

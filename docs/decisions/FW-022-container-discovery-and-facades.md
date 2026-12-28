@@ -2,7 +2,7 @@
 title: 'Container, service discovery and facades on Symfony DependencyInjection'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-05
+last-updated: 2026-12-28
 lang: en
 domains: [framework, kernel, container]
 deciders: [leadership]
@@ -61,6 +61,8 @@ The adapter reports its hint with the `@api` static `Environment::reportHostHint
 | None of the above | | `prod` |
 
 `#[When('prod')]` resolves against these names.
+
+Amendment of 2026-12-28. A class that `#[When]` or `#[WhenNot]` keeps out of production stays out, as before, and no longer in silence: the build that compiles the container writes one warning that names every such class. A start from the dump writes nothing, and production is never refused for it. Only the environment decides; the debug flag of the build lets nothing in. `ServiceDiscovery::leftOut(ContainerBuilder $container): array` gives the list to a host that builds its own `ContainerBuilder`.
 
 ### Private by default, and locators for every core lookup
 
@@ -335,6 +337,7 @@ An earlier run measured the cost quoted above, and showed `set()` failing on the
 | Clause | Test | State |
 |---|---|---|
 | Discovery by `registerClasses()`, `exclude` glob, `#[Exclude]`, `#[When('prod')]` | `tests/Kernel/ServiceDiscoveryTest` (`registersEveryClassOfTheResourceWithoutASuffixRule`, `theDefaultExcludeSkipsEntityDtoAndDomainModelAtAnyDepth`, `aCustomExcludeReplacesTheDefault`, `theExcludeAttributeSkipsAClass`, `whenProdRegistersOnlyInProd`, `aClassThatCannotBeAutowiredFailsTheCompileUntilItIsExcluded`) | coded |
+| Production names in the log what it left out, once for each compile, and starts, also with a logger that fails (amendment of 2026-12-28) | `tests/Kernel/ServiceDiscoveryTest` (`productionNamesWhatItLeftOutAndTheOtherEnvironmentsNameNothing`, `productionStartsAndWritesOneLineForEachCompileWithWhatItLeftOut`, `aLoggerThatFailsDoesNotStopTheStart`) | coded |
 | `config/services.php` loads after discovery and its definitions win | `tests/Kernel/ServiceDiscoveryTest` (`servicesFileWins`) | coded |
 | Symfony's `#[Lazy]` honoured | `tests/Kernel/ServiceDiscoveryTest` (`lazy`) | coded |
 | `dev`/`test`/`prod`, the host table, unknown value never matches `#[When]` | `tests/Kernel/EnvironmentNamesTest` | coded |

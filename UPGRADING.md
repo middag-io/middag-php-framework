@@ -578,6 +578,15 @@ country, so say the name of the field and how the number is written, in
 `SecretRedactorInterface`. [The standalone guide](docs/standalone.md#9-production)
 has the code.
 
+**Production now says in the log what it left out.** A class with `#[When]` or
+`#[WhenNot]` that is not for production stays out, as before, and production
+starts, as before. What is new is one line, at the level `warning`, with the name
+of each such class. It is written when the container is compiled, and not on the
+starts that read it from the cache.
+
+What to check: an alert of yours that counts the warnings of the log receives one
+more after each publication, when the code has such a class.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
