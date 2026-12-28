@@ -22,7 +22,8 @@ use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
  * `RetryStrategyInterface`, or an array of options. With no wait in it, or with
  * null, the waits between tries are {@see self::RETRY_WAITS}: 30 seconds, 2
  * minutes and 10 minutes, the last one repeated, each with a random part of at
- * most one fifth (`jitter`), and `max_retries` is 3.
+ * most one fifth (`jitter`), and `max_retries` is 3. A failure transport waits
+ * 30 seconds each time.
  *
  * An array that names `delay`, `multiplier` or `max_delay` fills a
  * `MultiplierRetryStrategy`, with Symfony's defaults for the missing keys:

@@ -24,6 +24,7 @@ use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Worker\DeliveryListener;
+use Middag\Framework\Bus\Worker\FailedMessageKeeper;
 use Middag\Framework\Bus\Worker\FailureDetailsListener;
 use Middag\Framework\Bus\Worker\FailureLogger;
 use Middag\Framework\Bus\Worker\WorkerDeliveryTime;
@@ -113,6 +114,9 @@ final class MessengerDefinitions
     public const string RETRY_LISTENER = 'messenger.retry.send_failed_message_for_retry_listener';
 
     public const string FAILURE_LISTENER = 'messenger.failure.send_failed_message_to_failure_transport_listener';
+
+    /** @internal */
+    public const string FAILURE_KEEPER = 'middag.bus.failed_message_keeper';
 
     public const string RESET_SERVICES_LISTENER = 'messenger.listener.reset_services';
 
@@ -334,6 +338,15 @@ final class MessengerDefinitions
                 new AbstractArgument('failure transports'),
                 new Definition(FailureLogger::class, [$logger, $redactor]),
                 new AbstractArgument('failure transports by name'),
+            ])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: what is repeated and fails stays in the failure transport.
+        $container->register(self::FAILURE_KEEPER, FailedMessageKeeper::class)
+            ->setArguments([
+                new AbstractArgument('senders service locator'),
+                new Reference(self::RETRY_STRATEGY_LOCATOR),
+                new AbstractArgument('failure transports'),
             ])
             ->addTag(self::SUBSCRIBER_TAG);
 

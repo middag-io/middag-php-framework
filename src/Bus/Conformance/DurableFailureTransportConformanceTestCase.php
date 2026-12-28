@@ -44,9 +44,10 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * - keeps it when a retry fails with retries left: Symfony's retry listener
  *   sends the message again, with a `DelayStamp` and a `RedeliveryStamp`, and
  *   the worker then acks the copy it was retrying. The message is found by the
- *   id `send()` returned, and listed at most once. Symfony drops the message
- *   when the retries of the failure transport run out; the kit does not ask a
- *   transport to keep it then;
+ *   id `send()` returned, and listed at most once;
+ * - keeps it when a retry fails for good: the framework sends the message again
+ *   and the worker then rejects the copy it was retrying, as many times as
+ *   somebody repeats it;
  * - comes from a factory whose `supports()` accepts its own durable scheme and
  *   whose `createTransport()` builds a transport of this contract.
  *
@@ -163,6 +164,32 @@ abstract class DurableFailureTransportConformanceTestCase extends TestCase
         self::assertSame('again', $this->valueOf($found));
         self::assertLessThanOrEqual(1, \count($this->listed($reopened)), 'the copy that was retried is not listed beside the one sent again');
         self::assertLessThanOrEqual(1, $reopened->getMessageCount());
+    }
+
+    #[Test]
+    final public function aRetryThatFailsForGoodKeepsTheFailure(): void
+    {
+        $transport = $this->createFailureTransport();
+        $transport->send($this->failedEnvelope('refused'));
+        $retried = $this->only($transport);
+
+        // Past any count of retries, and with a failure that is not tried
+        // again: the message goes back, and the worker rejects its copy.
+        foreach ([4, 5] as $attempt) {
+            $resent = $transport->send($retried->with(
+                new DelayStamp(1000),
+                new RedeliveryStamp($attempt),
+                new ErrorDetailsStamp(RuntimeException::class, 0, 'refused again'),
+            ));
+            $transport->reject($retried);
+
+            $transport = $this->reopenFailureTransport();
+            $retried = $transport->find($this->idOf($resent));
+
+            self::assertNotNull($retried, 'what failed is still there after it is repeated and fails for good');
+            self::assertSame('refused', $this->valueOf($retried));
+            self::assertLessThanOrEqual(1, \count($this->listed($transport)));
+        }
     }
 
     #[Test]

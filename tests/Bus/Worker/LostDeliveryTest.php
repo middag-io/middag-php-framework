@@ -115,9 +115,8 @@ final class LostDeliveryTest extends TestCase
     }
 
     /**
-     * The failure transport keeps a message until somebody retries or removes
-     * it. Counting there would remove it: Symfony sends a message that fails in
-     * its own failure transport nowhere.
+     * The failure transport keeps a message until it works or somebody removes
+     * it, and nothing is counted there.
      */
     #[Test]
     public function aMessageOfTheFailureTransportIsNeverLostToAWorkerThatStops(): void

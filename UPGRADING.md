@@ -11,6 +11,18 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**A failed message that is repeated and fails again is no longer removed.** It
+goes back to the failure transport, and is in the list again within 36 seconds.
+Before, it was removed after the third time, and at once for a failure that is
+not tried again, such as a refused value.
+
+What to do: remove with `messenger:failed:remove` what will never work. Do not
+leave a worker on the failure transport (`messenger:consume failed`): it would
+repeat each message without end. An adapter or a plugin with a failure transport
+of its own runs `DurableFailureTransportConformanceTestCase`, which has one more
+clause: after `send()`, a `reject()` of the copy that was retried must not remove
+the message.
+
 **Without a host, a schedule that names no time zone runs in UTC.** It used the
 zone of the server. This is for `StandaloneApp`; the adapters do not change.
 
