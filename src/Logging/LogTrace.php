@@ -12,8 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Logging;
 
+use Closure;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Logging\Processor\TraceProcessor;
 use Middag\Framework\Observability\RequestId;
+use Throwable;
 
 /**
  * What every line of the log carries, besides what the code wrote: the id of the
@@ -24,9 +27,15 @@ use Middag\Framework\Observability\RequestId;
  * `middag.version` and `middag.environment` of the container. With none, the
  * line says `unknown`, and never `prod`.
  *
+ * With the user context, the line also says who acted, as `actorId`, and, when
+ * somebody acts as another person, in whose name, as `onBehalfOfId`. They are the
+ * ids of the application, never a name: a text that does not look like an id is
+ * left out. Where nobody is known to act, the two are absent. A resolver that
+ * fails, or that writes to the log while it is asked, costs only these two fields.
+ *
  * @api
  */
-final readonly class LogTrace
+final class LogTrace
 {
     /** The parameter with the version of the application. */
     public const string VERSION_PARAMETER = 'middag.version';
@@ -42,10 +51,19 @@ final readonly class LogTrace
     /** A name that nobody has to fill in, so all the lines of one event are found by it. */
     private const string EVENT = '/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/D';
 
+    /** What an id may be: enough for a UUID, and no e-mail, no name of a person with a space and no second line. */
+    private const string ID = '/^[A-Za-z0-9._:-]{1,64}$/D';
+
+    private bool $asking = false;
+
+    /**
+     * @param null|Closure(): UserContextResolverInterface|UserContextResolverInterface $userContext a closure is called at the first line that needs it: the resolver can itself need the logger
+     */
     public function __construct(
-        private RequestId $requestId,
-        private string $version = self::UNKNOWN,
-        private string $environment = self::UNKNOWN,
+        private readonly RequestId $requestId,
+        private readonly string $version = self::UNKNOWN,
+        private readonly string $environment = self::UNKNOWN,
+        private readonly Closure|UserContextResolverInterface|null $userContext = null,
     ) {}
 
     /**
@@ -54,7 +72,7 @@ final readonly class LogTrace
      *
      * @param array<array-key, mixed> $context the fields of the line
      *
-     * @return array{requestId: null|string, externalRequestId?: string, version: string, environment: string, event: string}
+     * @return array{requestId: null|string, externalRequestId?: string, version: string, environment: string, event: string, actorId?: int|string, onBehalfOfId?: int|string}
      */
     public function of(string $message, array $context = []): array
     {
@@ -66,7 +84,35 @@ final readonly class LogTrace
                 'version' => $this->version,
                 'environment' => $this->environment,
                 'event' => $this->event($message, $context['event'] ?? null),
-            ];
+            ]
+            + $this->who();
+    }
+
+    /**
+     * @return array{actorId?: int|string, onBehalfOfId?: int|string}
+     */
+    private function who(): array
+    {
+        if ($this->asking || $this->userContext === null) {
+            return [];
+        }
+
+        $this->asking = true;
+
+        try {
+            $context = $this->userContext instanceof Closure ? ($this->userContext)() : $this->userContext;
+            $userId = $context->getCurrentUserId();
+            $impersonation = $userId === null ? null : $context->getImpersonation();
+
+            return array_filter([
+                'actorId' => $impersonation === null ? $userId : $impersonation->actorId,
+                'onBehalfOfId' => $impersonation === null ? null : $userId,
+            ], static fn (int|string|null $id): bool => is_int($id) || (is_string($id) && preg_match(self::ID, $id) === 1));
+        } catch (Throwable) {
+            return [];
+        } finally {
+            $this->asking = false;
+        }
     }
 
     private function event(string $message, mixed $field): string

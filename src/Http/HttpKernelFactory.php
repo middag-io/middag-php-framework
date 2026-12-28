@@ -13,9 +13,12 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use InvalidArgumentException;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
+use Middag\Framework\Http\Auth\ActingUser;
 use Middag\Framework\Http\Console\RoutesAccessCommand;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -372,6 +375,9 @@ final readonly class HttpKernelFactory
             throw new InvalidArgumentException('The "lifetime" option is a positive number of seconds.');
         }
 
+        // The log asks who acts in another way where the host owns the session.
+        $container->setParameter(ActingUser::HOST_SESSION_PARAMETER, SessionTarget::Host === $target);
+
         $environment = $options['environment'] ?? ($container->hasParameter('kernel.environment') ? $container->getParameter('kernel.environment') : null);
         $hostStorageId = $options['host_storage'] ?? HostSessionStorage::class;
 
@@ -463,6 +469,31 @@ final readonly class HttpKernelFactory
         if (!$container->has(ViolationKeyMap::class)) {
             $container->register(ViolationKeyMap::class, ViolationKeyMap::class);
         }
+    }
+
+    /**
+     * Who acts, for the log. {@see self::registerSession()} says whether the host
+     * owns the session; where it is never called, the answer is the careful one,
+     * which opens no session.
+     *
+     * @internal shared by the logging defaults
+     */
+    public static function registerActingUser(ContainerBuilder $container): void
+    {
+        if (!$container->hasParameter(ActingUser::HOST_SESSION_PARAMETER)) {
+            $container->setParameter(ActingUser::HOST_SESSION_PARAMETER, false);
+        }
+
+        $optional = static fn (string $id): Reference => new Reference($id, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+
+        self::listener($container, ActingUser::class, ActingUser::class, [
+            new ServiceClosureArgument(new Reference(UserContextResolverInterface::class)),
+            '%' . ActingUser::HOST_SESSION_PARAMETER . '%',
+            $optional(self::REQUEST_STACK_ID),
+            $optional(UserContextMiddlewarePass::FRAME_ID),
+            new ServiceClosureArgument($optional(AuthenticatorInterface::class)),
+            $optional(self::ACCESS_READER_ID),
+        ]);
     }
 
     /**

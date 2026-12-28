@@ -242,6 +242,33 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
     }
 
     /**
+     * Whether the open session holds a login that a reading would accept. It
+     * opens no session, ends none and reads no store: a number that this request
+     * has not read yet counts as not known, and the answer is no.
+     *
+     * @internal for the log, which must change nothing
+     */
+    public function holdsAValidLogin(): bool
+    {
+        $record = $this->session->isStarted() ? $this->session->get(self::SESSION_KEY) : null;
+
+        if (!is_array($record) || $this->isOver($record)) {
+            return false;
+        }
+
+        $id = $this->idIn($record);
+
+        if (null === $id || !$this->generations instanceof SessionGenerationStoreInterface) {
+            return null !== $id;
+        }
+
+        $request = $this->requestStack?->getMainRequest();
+        $read = $request instanceof Request ? ($this->generationsRead[$request] ?? []) : [];
+
+        return isset($read[$id]) && $read[$id] === $this->generationIn($record);
+    }
+
+    /**
      * The record of the session, or null when there is none or when the
      * session was ended. The one place that reads an identity.
      *

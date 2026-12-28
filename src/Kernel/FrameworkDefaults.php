@@ -25,6 +25,7 @@ use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Http\Auth\ActingUser;
 use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
@@ -421,8 +422,16 @@ final class FrameworkDefaults
 
         if (!$container->has(LogTrace::class)) {
             $container->register(LogTrace::class, LogTrace::class)
-                ->setArguments([new Reference(RequestId::class), '%' . LogTrace::VERSION_PARAMETER . '%', '%' . LogTrace::ENVIRONMENT_PARAMETER . '%']);
+                ->setArguments([
+                    new Reference(RequestId::class),
+                    '%' . LogTrace::VERSION_PARAMETER . '%',
+                    '%' . LogTrace::ENVIRONMENT_PARAMETER . '%',
+                    // A closure: the resolver can itself need the logger.
+                    new ServiceClosureArgument(new Reference(ActingUser::class)),
+                ]);
         }
+
+        HttpKernelFactory::registerActingUser($container);
 
         if (!$container->has(ActorResolverInterface::class)) {
             $container->register(NullActorResolver::class, NullActorResolver::class);

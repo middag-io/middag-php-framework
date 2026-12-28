@@ -955,6 +955,20 @@ $client = HttpClientFactory::create(allowPrivateNetwork: true);
 $client = HttpClientFactory::create(internalHost: 'erp.internal');
 ```
 
+**The line of the log says who acted.** Its end, the part that already has the id of
+the request, gains `actorId`. When a person acts as another one, `actorId` is who
+acts and `onBehalfOfId` is the other person. They are ids, never a name: an id
+that is an e-mail or has a space is left out. The two are absent where nobody acts
+or nobody is known yet. The beginning of the line does not change, and still says
+`system` in an application with no host. Writing a line never opens a session.
+
+What to do, in an adapter: nothing, when it binds `UserContextResolverInterface`
+and `getImpersonation()` answers. One that throws while a person acts as another
+one loses the two ids in those lines.
+
+What to check: how long the log is kept. A line with the id of a person is data of
+that person.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

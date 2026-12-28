@@ -1271,7 +1271,7 @@ StandaloneApp::create(
 | `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
 | `trustedProxies`, `trustedHeaders` | none, Symfony's header set | IPs, CIDR ranges or `PRIVATE_SUBNETS`; `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` and `::/0` fail. |
 | `trustedHosts` | none | Host regexes; required when `debug` is false. |
-| `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`, and each record gets the field `_trace` (`TraceLogger`); the default is Monolog on the PHP error log. |
+| `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`, and each record gets the field `_trace` (`TraceLogger`), with who acted when a person did; the default is Monolog on the PHP error log. |
 | `modules` | `[]` | Closed list of `AbstractModule` classes (`ModuleLoader`). |
 | `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; so does `sync://` as the failure transport of a queue; `doctrine://` needs `databaseUrl`. |
 | `delivery` | `[]` | Message class to `Delivery`: what happens with a lost delivery and the total time, for a type that the application cannot annotate. |
