@@ -54,11 +54,15 @@ final readonly class LocalFilesystem implements FilesystemInterface
      *                                   the file that is there, and one that stops halfway leaves half of it
      * @param bool   $acceptNotInOneStep accept that, on a disk with no hard links, two writes of one new path at the
      *                                   same instant may lose one
+     * @param bool   $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the
+     *                                   contents that were given; one that differs fails the write. It costs one
+     *                                   more read of the file
      */
     public function __construct(
         string $root,
         private bool $acceptNotWhole = false,
         private bool $acceptNotInOneStep = false,
+        private bool $compareAfterWrite = false,
     ) {
         // Collapse redundant separators before storing: resolve() normalises
         // every path lexically, so a root carrying "//" (e.g. a base dir that
@@ -168,7 +172,7 @@ final readonly class LocalFilesystem implements FilesystemInterface
 
         try {
             // A short write returns fewer bytes and no error.
-            if (@file_put_contents($temporary, $contents) !== \strlen($contents)) {
+            if (@file_put_contents($temporary, $contents) !== \strlen($contents) || !$this->arrived($temporary, $contents)) {
                 return false;
             }
 
@@ -204,7 +208,17 @@ final readonly class LocalFilesystem implements FilesystemInterface
             fclose($created);
         }
 
-        return @file_put_contents($target, $contents) === \strlen($contents);
+        return @file_put_contents($target, $contents) === \strlen($contents) && $this->arrived($target, $contents);
+    }
+
+    /**
+     * Whether the file holds what was given to write, when the application asked
+     * to compare. It proves what the system gives back to a read, which may
+     * still come from its memory and not from the disk.
+     */
+    private function arrived(string $path, string $contents): bool
+    {
+        return !$this->compareAfterWrite || @hash_file('sha256', $path) === hash('sha256', $contents);
     }
 
     /**

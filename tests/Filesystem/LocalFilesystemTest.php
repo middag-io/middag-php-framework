@@ -395,6 +395,30 @@ final class LocalFilesystemTest extends TestCase
         yield 'the disk refuses every link' => [[], 'namespace Middag\Framework\Filesystem { function link(): bool { return false; } }'];
     }
 
+    public function testAWriteIsComparedWithWhatWasGivenOnlyWhenAsked(): void
+    {
+        $process = $this->start(
+            sprintf('$comparing = new %s(%s, compareAfterWrite: true);', LocalFilesystem::class, var_export($this->root, true))
+            . 'echo implode(" ", ['
+            . '$code(fn () => $comparing->write("a.txt", "given")),'
+            . '$comparing->exists("a.txt") ? "there" : "absent",'
+            . '$code(fn () => $fs->write("b.txt", "given")),'
+            . ']);',
+            prelude: 'namespace Middag\Framework\Filesystem { function hash_file(): string { return "other"; } }',
+        );
+
+        self::assertSame('failed absent written', $this->answerOf($process));
+        self::assertSame(['b.txt'], $this->namesIn(''), 'No temporary file stays.');
+    }
+
+    public function testAComparedWriteOfAGoodDiskGoesThrough(): void
+    {
+        $comparing = new LocalFilesystem($this->root, compareAfterWrite: true);
+        $comparing->write('a.txt', 'given');
+
+        self::assertSame('given', $comparing->read('a.txt'));
+    }
+
     public function testReadFailsWhenFileIsUnreadable(): void
     {
         if (function_exists('posix_getuid') && posix_getuid() === 0) {

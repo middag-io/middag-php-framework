@@ -1128,6 +1128,11 @@ anything else that came in clear. It is off by default. What to do: nothing.
 Behind a proxy that ends TLS, declare it in `trustedProxies` first, or the
 redirect repeats.
 
+**The local file store can compare what it wrote.**
+`new LocalFilesystem($root, compareAfterWrite: true)` reads each file back and
+fails the write when it differs from what was given. It is off by default. What
+to do: nothing.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
