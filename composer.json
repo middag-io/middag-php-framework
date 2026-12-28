@@ -100,6 +100,7 @@
     "symfony/doctrine-messenger": "^7.4 || ^8.1",
     "symfony/error-handler": "^7.4 || ^8.1",
     "symfony/expression-language": "^7.4 || ^8.1",
+    "symfony/lock": "^7.4 || ^8.1",
     "symfony/stopwatch": "^7.4 || ^8.1"
   },
   "conflict": {
@@ -124,7 +125,7 @@
     "symfony/amqp-messenger": "AMQP/RabbitMQ async transport for the Messenger worker (^7.4 || ^8.1)",
     "symfony/doctrine-messenger": "Persistent DB-backed async transport for the Messenger worker (^7.4 || ^8.1)",
     "symfony/expression-language": "Required for route conditions (#[Route(condition: ...)]) and for #[Cache] expressions (etag, lastModified, if given as a string); a route with either fails to load without it (^7.4 || ^8.1)",
-    "symfony/lock": "Recommended single-run locking around messenger:consume and the scheduler (concurrency is a host concern by design) (^7.4 || ^8.1)",
+    "symfony/lock": "The turn of a schedule in an application with no host: StandaloneApp needs it to run #[RecurringCommand] (^7.4 || ^8.1)",
     "symfony/redis-messenger": "Redis async transport for the Messenger worker (^7.4 || ^8.1)"
   },
   "autoload": {

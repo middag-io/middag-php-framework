@@ -33,6 +33,22 @@ bin/console debug:scheduler
 
 Recurring commands use `#[RecurringCommand]`; `scheduler_<name>` is the receiver to consume.
 
+A schedule needs a place for its turn and for its state, so that it has one run at a time and one run after the time lost while no worker was running. Say it with the `schedule` option of `StandaloneApp`. It needs `symfony/lock`:
+
+```php
+use Middag\Framework\Runtime\ScheduleOptions;
+use Symfony\Component\Cache\Adapter\PdoAdapter;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\PdoStore;
+
+schedule: new ScheduleOptions(new LockFactory(new PdoStore($dsn)), new PdoAdapter($dsn)),
+```
+
+- **A lock on files serves one server only.** `FlockStore` is enough for an application with one server. With two, each one would run every schedule: use a store that they share, such as the database or Redis. The same is true for the state.
+- The state is a cache that a deploy does not empty. Without it, what was due while the worker was off is forgotten.
+- A time that comes while the run before did not end is skipped, with a warning in the log. A run has the turn for 1 hour at most; work that needs more asks for it with `DeliveryTimeInterface::extend()`.
+- A command that is sent to a queue leaves the turn when it is sent.
+
 ## Delivery is at least once
 
 A message is delivered at least once, so a handler can run more than once for the same message. It runs again from the start when:
@@ -130,6 +146,8 @@ public function __invoke(ImportOrders $command): void
 }
 ```
 
+Ask before a transaction, and not inside it: the other workers see the new time only after the commit, and a transaction that is undone takes it back.
+
 In a queue without that limit, or in a request, the call does nothing. It does not promise that only one process has the work.
 
 ## Extending the transport layer
@@ -224,7 +242,7 @@ Prove it in the host's own suite by extending `Middag\Framework\Bus\Conformance\
 A host queue needs a failure transport that keeps a failed message until it is retried or removed. A host adapter checks this at compile time, before any transport exists, so the contract is on the factory:
 
 - The factory implements `Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface` and declares its scheme through the static `durableScheme()` (such as `moodle-failed://`). It is registered with the tag `messenger.transport_factory`.
-- The transport it creates is a `TransportInterface`, a `ListableReceiverInterface` and a `MessageCountAwareInterface`, which `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove` need. A failure outlives the process that kept it, and a retry that fails with retries left keeps it (Symfony sends it again with its delay, then acks the copy it retried).
+- The transport it creates is a `TransportInterface`, a `ListableReceiverInterface` and a `MessageCountAwareInterface`, which `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove` need. A failure outlives the process that kept it, and a retry that fails keeps it: the message is sent again with its delay, and then the copy that was retried is acked or rejected.
 - An adapter's compiler pass asks `Middag\Framework\Bus\DependencyInjection\DurableFailureTransports::isDurable($container, $dsn)` about the failure transport of each host queue. A DSN whose scheme no durable factory declares, `sync://` and `in-memory://` included, is not durable.
 
 Prove the transport side by extending `Middag\Framework\Bus\Conformance\DurableFailureTransportConformanceTestCase`. The failure transports of the Moodle and WordPress adapters implement the contract, and a plugin may bring its own.

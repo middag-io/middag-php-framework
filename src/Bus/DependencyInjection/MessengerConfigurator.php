@@ -235,7 +235,7 @@ final class MessengerConfigurator
                 'failure_transport' => $failureTransportsByName[$name] ?? null,
                 'synchronous' => $synchronous,
             ];
-            $retryReferences[$name] = self::registerRetryStrategy($container, $name, $transport);
+            $retryReferences[$name] = self::registerRetryStrategy($container, $name, $transport, $tags['is_failure_transport']);
         }
 
         $senderReferences = [];
@@ -273,8 +273,19 @@ final class MessengerConfigurator
             $container->getDefinition(MessengerDefinitions::FAILURE_LISTENER)
                 ->replaceArgument(0, ServiceLocatorTagPass::register($container, $failureReferences))
                 ->replaceArgument(2, $failureTransportsByName);
+
+            $failsTo = [];
+
+            foreach ($failureTransports as $failureName) {
+                $failsTo[$failureName] = $failureTransportsByName[$failureName] ?? $failureName;
+            }
+
+            $container->getDefinition(MessengerDefinitions::FAILURE_KEEPER)
+                ->replaceArgument(0, $sendersLocator)
+                ->replaceArgument(2, $failsTo);
         } else {
             $container->removeDefinition(MessengerDefinitions::FAILURE_LISTENER);
+            $container->removeDefinition(MessengerDefinitions::FAILURE_KEEPER);
         }
 
         $container->setParameter(self::TRANSPORTS_PARAMETER, $metadata);
@@ -302,7 +313,7 @@ final class MessengerConfigurator
         $container->getDefinition(DeliveryPolicies::class)->replaceArgument(0, $declared);
     }
 
-    private static function registerRetryStrategy(ContainerBuilder $container, string $name, TransportOptions $transport): Reference
+    private static function registerRetryStrategy(ContainerBuilder $container, string $name, TransportOptions $transport, bool $keepsFailures): Reference
     {
         if (is_string($transport->retryStrategy)) {
             return new Reference($transport->retryStrategy);
@@ -313,9 +324,11 @@ final class MessengerConfigurator
 
         if (!isset($options['delay']) && !isset($options['multiplier']) && !isset($options['max_delay'])) {
             // No wait of its own: the list of the framework, under the same id.
+            // A failure transport keeps the first one: a delayed message is in
+            // no list, and a person who repeats it looks for it again.
             $container->register($serviceId, ListedWaitsRetryStrategy::class)
                 ->setArguments([
-                    TransportOptions::RETRY_WAITS,
+                    $keepsFailures ? [TransportOptions::RETRY_WAITS[0]] : TransportOptions::RETRY_WAITS,
                     $options['max_retries'] ?? TransportOptions::RETRY_DEFAULTS['max_retries'],
                     (float) ($options['jitter'] ?? TransportOptions::RETRY_WAITS_JITTER),
                 ]);

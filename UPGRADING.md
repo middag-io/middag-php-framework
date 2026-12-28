@@ -11,6 +11,29 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**Without a host, a schedule needs the `schedule` option to start.** It has one
+run at a time, also with two workers, and one run after the time in which no
+worker was running. This is for `StandaloneApp` with a `#[RecurringCommand]` or a
+task of Symfony's scheduler; the adapters do not change.
+
+What to do: install `symfony/lock` and pass
+`schedule: new ScheduleOptions($lock, $state)` to `StandaloneApp::create()`. See
+[docs/worker.md](docs/worker.md). Without it, `messenger:consume
+scheduler_default` stops with a message that says this. A lock on files serves one
+server only.
+
+**A failed message that is repeated and fails again is no longer removed.** It
+goes back to the failure transport, and is in the list again within 36 seconds.
+Before, it was removed after the third time, and at once for a failure that is
+not tried again, such as a refused value.
+
+What to do: remove with `messenger:failed:remove` what will never work. Do not
+leave a worker on the failure transport (`messenger:consume failed`): it would
+repeat each message without end. An adapter or a plugin with a failure transport
+of its own runs `DurableFailureTransportConformanceTestCase`, which has one more
+clause: after `send()`, a `reject()` of the copy that was retried must not remove
+the message.
+
 **Without a host, a schedule that names no time zone runs in UTC.** It used the
 zone of the server. This is for `StandaloneApp`; the adapters do not change.
 

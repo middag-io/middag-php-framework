@@ -18,6 +18,7 @@ use DateTimeZone;
 use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
+use Middag\Framework\Bus\Schedule\DeclarationStamp;
 use Middag\Framework\Bus\Schedule\PlaceHourTrigger;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
@@ -31,6 +32,7 @@ use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Message\RedispatchMessage;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Scheduler\RecurringMessage;
@@ -330,10 +332,10 @@ final class RecurringCommandPass implements CompilerPassInterface
             $command->setArgument('$' . $name, $value);
         }
 
-        $message = $command;
+        $message = new Definition(Envelope::class, [$command, [new Definition(DeclarationStamp::class, [$declaration->id()])]]);
 
         if ($declaration->transports !== null && $declaration->transports !== []) {
-            $message = new Definition(RedispatchMessage::class, [$command, $declaration->transports]);
+            $message = new Definition(RedispatchMessage::class, [$message, $declaration->transports]);
         }
 
         if ($declaration->kind === RecurrenceKind::Cron) {

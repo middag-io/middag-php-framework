@@ -122,6 +122,7 @@ final class StandaloneApp
      * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport, and not `sync://` for one in prod
      * @param array<class-string, Delivery>                                               $delivery         what happens with a lost delivery and the total time, by message class, for a type that the application cannot annotate with `#[Delivery]`
      * @param string                                                                      $scheduleTimezone the time zone of a schedule that names none
+     * @param null|ScheduleOptions                                                        $schedule         where the schedules keep their turn and their state; without it, `messenger:consume scheduler_<name>` is refused
      * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
      * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
      * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
@@ -158,6 +159,7 @@ final class StandaloneApp
         ?string $storageDirectory = null,
         array $delivery = [],
         string $scheduleTimezone = 'UTC',
+        ?ScheduleOptions $schedule = null,
         int $sessionLifetime = SessionAuthenticator::DEFAULT_LIFETIME,
     ): self {
         $projectDir = self::projectDir($projectDir);
@@ -216,6 +218,7 @@ final class StandaloneApp
             $inertia instanceof InertiaConfiguration,
             \is_string($authenticator) ? $authenticatorClass : null,
             $delivery,
+            $schedule instanceof ScheduleOptions,
         );
 
         // The key of the dump: every option except the object options set as
@@ -224,7 +227,7 @@ final class StandaloneApp
         // enters only through the hash.
         $key = substr(hash('sha256', serialize([
             $parameters, $modules, $transports, $failureTransport, $delivery, $databaseUrl, $mailerDsn,
-            $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration,
+            $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration, $schedule instanceof ScheduleOptions,
             $authenticated, $authenticatorClass, \is_string($authenticator), $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
             $trustedProxies, $trustedHeaders, $trustedHosts,
         ])), 0, 16);
@@ -253,6 +256,10 @@ final class StandaloneApp
 
         if ($inertia instanceof InertiaConfiguration) {
             $synthetics[InertiaConfiguration::class] = $inertia;
+        }
+
+        if ($schedule instanceof ScheduleOptions) {
+            $synthetics[ScheduleOptions::class] = $schedule;
         }
 
         $definitions = [];

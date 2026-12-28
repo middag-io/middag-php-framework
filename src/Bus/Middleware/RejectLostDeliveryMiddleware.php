@@ -46,9 +46,9 @@ use Throwable;
  * transport and waits for a person. Work whose total time is over, counted from
  * its {@see FirstDispatchStamp}, goes there too, and does not start.
  *
- * A message read from a failure transport is left alone, because a failure
- * there removes it, and that transport keeps a message until somebody retries or
- * removes it.
+ * A message read from a failure transport is left alone: a person repeated it,
+ * knowing that the work may have run, and that transport keeps a message until
+ * it works or somebody removes it.
  *
  * Only the container uses it: there every queue has a failure transport.
  * {@see MessageBusFactory} knows no retry and no failure transport, so without

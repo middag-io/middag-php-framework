@@ -523,6 +523,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 - `Middag\Framework\Runtime\NoAuthenticator`
 - `Middag\Framework\Runtime\RateLimitPolicy`
+- `Middag\Framework\Runtime\ScheduleOptions`
 - `Middag\Framework\Runtime\SecurityHeaders`
 - `Middag\Framework\Runtime\SessionCookieOptions`
 - `Middag\Framework\Runtime\StandaloneApp`
@@ -1232,6 +1233,7 @@ StandaloneApp::create(
 | `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; so does `sync://` as the failure transport of a queue; `doctrine://` needs `databaseUrl`. |
 | `delivery` | `[]` | Message class to `Delivery`: what happens with a lost delivery and the total time, for a type that the application cannot annotate. |
 | `scheduleTimezone` | `UTC` | The time zone of a schedule that names none; a name that does not exist fails. |
+| `schedule` | none | `ScheduleOptions(LockFactory, CacheInterface)`: where the schedules keep their turn and their state. Without it, `messenger:consume scheduler_<name>` is refused with a message that says what to pass; nothing else changes. |
 | `databaseUrl` | none | DBAL URL of the one connection; the framework's `ConnectionAdapterInterface` wraps its native PDO. |
 | `mailerDsn` | `null://null` | Symfony Mailer DSN. |
 | `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |

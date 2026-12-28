@@ -26,25 +26,29 @@ use Symfony\Component\Messenger\Stamp\NonSendableStampInterface;
  */
 final class DeliveryClaim implements NonSendableStampInterface
 {
+    /** @var array<string, true> every time that was of this delivery */
+    private array $times;
+
     /**
      * @param string $deliveredAt as the database writes it, so it is compared as it was read
      * @param bool   $redelivered another worker took the row before and did not finish it
      */
     public function __construct(
         public readonly string $table,
-        private readonly string $id,
-        private string $deliveredAt,
+        public readonly string $id,
+        string $deliveredAt,
         public readonly bool $redelivered,
-    ) {}
+    ) {
+        $this->times = [$deliveredAt => true];
+    }
 
     /**
-     * What the row of this delivery, and no other, matches.
-     *
-     * @return array{id: string, delivered_at: string}
+     * Whether the time in the row is one of this delivery. A keepalive inside a
+     * transaction that is undone leaves the row with an earlier one.
      */
-    public function criteria(): array
+    public function has(?string $deliveredAt): bool
     {
-        return ['id' => $this->id, 'delivered_at' => $this->deliveredAt];
+        return $deliveredAt !== null && isset($this->times[$deliveredAt]);
     }
 
     /**
@@ -52,6 +56,6 @@ final class DeliveryClaim implements NonSendableStampInterface
      */
     public function renew(string $deliveredAt): void
     {
-        $this->deliveredAt = $deliveredAt;
+        $this->times[$deliveredAt] = true;
     }
 }

@@ -30,6 +30,11 @@ use InvalidArgumentException;
  * handler runs with no queue, inside a request), the call does nothing, so the
  * same handler runs everywhere.
  *
+ * Ask before a transaction, and not inside it. When the queue is in the same
+ * database, the other workers see the new time only after the commit, and a
+ * transaction that is undone takes it back; the message stays with this worker,
+ * and the next call asks again.
+ *
  * It does not promise that only one process has the work. A host may start the
  * same work again for a reason of its own, and the call may come too late, so
  * work that must not happen twice still checks its effect.
