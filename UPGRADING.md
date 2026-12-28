@@ -9,6 +9,20 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.41
+
+**A setting says where its value came from, and a blank one goes back to the default.**
+`ConfigResolverInterface` has a new method, `origin()`, and `get()` has a new
+last argument, `bool $allowEmpty = false`. In every source, a blank value is no
+value: the next source answers, and with none the default does. Before,
+`EnvConfigResolver` gave back a blank value that the application had passed to
+its constructor.
+
+What to do: a class of yours that implements the contract adds the argument and
+the method, or PHP stops when it loads the class. Code that only calls `get()`
+changes nothing, except where a blank value is a valid answer: pass
+`allowEmpty: true` there, to `get()` and to `origin()`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

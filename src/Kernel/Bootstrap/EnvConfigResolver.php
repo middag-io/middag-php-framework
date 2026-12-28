@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Bootstrap;
 
+use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
+use Middag\Framework\Kernel\Enum\ConfigSource;
 
 /**
  * Default ConfigResolver for standalone deployments.
@@ -21,38 +23,61 @@ use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
  *
  * Keys are uppercased and entity slugs appended as `_SLUG` suffix.
  * Suitable for 12-factor apps using dotenv or container env vars.
+ * `origin()` answers `Environment` for a variable and `File` for an override.
  *
  * @api
  */
-final class EnvConfigResolver implements ConfigResolverInterface
+final readonly class EnvConfigResolver implements ConfigResolverInterface
 {
     /**
      * @param array<string, string> $overrides In-memory key=value fallbacks
      */
     public function __construct(private array $overrides = []) {}
 
-    public function get(string $key, ?string $entitySlug = null, string $default = ''): string
+    public function get(string $key, ?string $entitySlug = null, string $default = '', bool $allowEmpty = false): string
     {
-        $upper = strtoupper($key);
-        $scoped = $entitySlug !== null ? $upper . '_' . strtoupper($entitySlug) : null;
+        return $this->found($key, $entitySlug, $allowEmpty)[0]['value'] ?? $default;
+    }
 
-        if ($scoped !== null && isset($_ENV[$scoped]) && $_ENV[$scoped] !== '') {
-            return (string) $_ENV[$scoped];
+    public function origin(string $key, ?string $entitySlug = null, bool $allowEmpty = false): ConfigOrigin
+    {
+        $found = $this->found($key, $entitySlug, $allowEmpty);
+
+        if ($found === []) {
+            return new ConfigOrigin(ConfigSource::Default);
         }
 
-        if (isset($_ENV[$upper]) && $_ENV[$upper] !== '') {
-            return (string) $_ENV[$upper];
-        }
+        $sources = array_unique(array_column($found, 'source'), SORT_REGULAR);
 
-        if ($scoped !== null && isset($this->overrides[$scoped])) {
-            return $this->overrides[$scoped];
-        }
-
-        return $this->overrides[$upper] ?? $default;
+        return new ConfigOrigin($found[0]['source'], $found[0]['name'], array_slice($sources, 1));
     }
 
     public function has(string $key, ?string $entitySlug = null): bool
     {
         return $this->get($key, $entitySlug) !== '';
+    }
+
+    /**
+     * Every value held for the key, the one that wins first.
+     *
+     * @return list<array{source: ConfigSource, name: string, value: string}>
+     */
+    private function found(string $key, ?string $entitySlug, bool $allowEmpty): array
+    {
+        $global = strtoupper($key);
+        $names = $entitySlug !== null ? [$global . '_' . strtoupper($entitySlug), $global] : [$global];
+        $found = [];
+
+        foreach ([[ConfigSource::Environment, $_ENV], [ConfigSource::File, $this->overrides]] as [$source, $values]) {
+            foreach ($names as $name) {
+                $value = $values[$name] ?? null;
+
+                if ($value !== null && ($allowEmpty || (string) $value !== '')) {
+                    $found[] = ['source' => $source, 'name' => $name, 'value' => (string) $value];
+                }
+            }
+        }
+
+        return $found;
     }
 }

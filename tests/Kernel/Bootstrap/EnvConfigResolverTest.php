@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Kernel\Bootstrap;
 
 use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
+use Middag\Framework\Kernel\ConfigOrigin;
+use Middag\Framework\Kernel\Enum\ConfigSource;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -78,5 +80,42 @@ final class EnvConfigResolverTest extends TestCase
 
         $_ENV['STRIPE_SECRETKEY'] = 'value';
         self::assertTrue($resolver->has('stripe_secretkey'));
+    }
+
+    #[Test]
+    public function theFirstSourceWinsAndTheOthersAreRemembered(): void
+    {
+        $_ENV['MFW_RETRIES_BR'] = '5';
+        $_ENV['MFW_RETRIES'] = '6';
+        $resolver = new EnvConfigResolver(['MFW_RETRIES' => '9']);
+
+        try {
+            self::assertSame('5', $resolver->get('mfw_retries', 'br'));
+            self::assertEquals(new ConfigOrigin(ConfigSource::Environment, 'MFW_RETRIES_BR', [ConfigSource::File]), $resolver->origin('mfw_retries', 'br'));
+            self::assertEquals(new ConfigOrigin(ConfigSource::Environment, 'MFW_RETRIES', [ConfigSource::File]), $resolver->origin('mfw_retries', 'pt'));
+        } finally {
+            unset($_ENV['MFW_RETRIES_BR'], $_ENV['MFW_RETRIES']);
+        }
+
+        self::assertEquals(new ConfigOrigin(ConfigSource::File, 'MFW_RETRIES'), $resolver->origin('mfw_retries'));
+    }
+
+    #[Test]
+    public function aBlankValueLosesToTheNextSourceUnlessTheSettingAcceptsIt(): void
+    {
+        $_ENV['MFW_NOTE'] = '';
+        $resolver = new EnvConfigResolver(['MFW_NOTE' => 'hello', 'MFW_BLANK' => '']);
+
+        try {
+            self::assertSame('hello', $resolver->get('mfw_note'));
+            self::assertEquals(new ConfigOrigin(ConfigSource::File, 'MFW_NOTE'), $resolver->origin('mfw_note'));
+            self::assertSame('', $resolver->get('mfw_note', null, 'x', true));
+            self::assertEquals(new ConfigOrigin(ConfigSource::Environment, 'MFW_NOTE', [ConfigSource::File]), $resolver->origin('mfw_note', null, true));
+        } finally {
+            unset($_ENV['MFW_NOTE']);
+        }
+
+        self::assertSame('x', $resolver->get('mfw_blank', null, 'x'));
+        self::assertSame('', $resolver->get('mfw_blank', null, 'x', true));
     }
 }

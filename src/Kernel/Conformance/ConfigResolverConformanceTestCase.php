@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel\Conformance;
 
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
+use Middag\Framework\Kernel\Enum\ConfigSource;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -95,6 +96,51 @@ abstract class ConfigResolverConformanceTestCase extends TestCase
         $this->assertTrue($resolver->has($key, 'br'));
         $this->assertSame('fallback', $resolver->get($key, null, 'fallback'));
         $this->assertFalse($resolver->has($key));
+    }
+
+    #[Test]
+    final public function aBlankValueGoesBackToTheDefault(): void
+    {
+        $resolver = $this->createResolver();
+        $key = $this->uniqueKey();
+
+        $this->seed($key, null, '');
+
+        $this->assertSame('fallback', $resolver->get($key, null, 'fallback'));
+        $this->assertSame(ConfigSource::Default, $resolver->origin($key)->source);
+        $this->assertNull($resolver->origin($key)->name);
+    }
+
+    #[Test]
+    final public function aBlankValueIsTheAnswerWhereTheSettingAcceptsOne(): void
+    {
+        $resolver = $this->createResolver();
+        $blank = $this->uniqueKey();
+        $missing = $this->uniqueKey();
+
+        $this->seed($blank, null, '');
+
+        $this->assertSame('', $resolver->get($blank, null, 'fallback', true));
+        $this->assertNotSame(ConfigSource::Default, $resolver->origin($blank, null, true)->source);
+        $this->assertSame('fallback', $resolver->get($missing, null, 'fallback', true));
+        $this->assertSame(ConfigSource::Default, $resolver->origin($missing, null, true)->source);
+    }
+
+    #[Test]
+    final public function theOriginNamesTheSourceAndNeverTheValue(): void
+    {
+        $resolver = $this->createResolver();
+        $key = $this->uniqueKey();
+        $value = 'secret-' . bin2hex(random_bytes(6));
+
+        $this->seed($key, null, $value);
+        $origin = $resolver->origin($key);
+
+        $this->assertNotSame(ConfigSource::Default, $origin->source);
+        $this->assertNotNull($origin->name);
+        $this->assertStringContainsStringIgnoringCase($key, $origin->name);
+        $this->assertStringNotContainsString($value, var_export($origin, true));
+        $this->assertSame(ConfigSource::Default, $resolver->origin($this->uniqueKey())->source);
     }
 
     /**

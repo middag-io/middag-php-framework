@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
+use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 
 /**
@@ -24,9 +25,14 @@ final readonly class IgnoresEntityScopeResolver implements ConfigResolverInterfa
 {
     public function __construct(private EnvConfigResolver $inner = new EnvConfigResolver()) {}
 
-    public function get(string $key, ?string $entitySlug = null, string $default = ''): string
+    public function get(string $key, ?string $entitySlug = null, string $default = '', bool $allowEmpty = false): string
     {
-        return $this->inner->get($key, null, $default);
+        return $this->inner->get($key, null, $default, $allowEmpty);
+    }
+
+    public function origin(string $key, ?string $entitySlug = null, bool $allowEmpty = false): ConfigOrigin
+    {
+        return $this->inner->origin($key, null, $allowEmpty);
     }
 
     public function has(string $key, ?string $entitySlug = null): bool
