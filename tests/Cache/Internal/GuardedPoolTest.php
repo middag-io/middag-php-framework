@@ -17,6 +17,7 @@ use Doctrine\DBAL\DriverManager;
 use InvalidArgumentException;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Cache\Internal\FailureListener;
+use Middag\Framework\Cache\Internal\FailureMark;
 use Middag\Framework\Cache\Internal\FailurePause;
 use Middag\Framework\Cache\Internal\GuardedPool;
 use Middag\Framework\Cache\Internal\OpenTransaction;
@@ -26,6 +27,7 @@ use Middag\Framework\Tests\Cache\Support\RemotePool;
 use Middag\Framework\Tests\Cache\Support\RemoteStore;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\InvalidArgumentException as InvalidKey;
@@ -40,6 +42,7 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\TagAwareAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 use Symfony\Contracts\Cache\ItemInterface;
 
@@ -52,6 +55,7 @@ use Symfony\Contracts\Cache\ItemInterface;
 #[CoversClass(GuardedPool::class)]
 #[CoversClass(TagAwareGuardedPool::class)]
 #[CoversClass(FailurePause::class)]
+#[CoversClass(FailureMark::class)]
 #[CoversClass(FailureListener::class)]
 #[CoversClass(OpenTransaction::class)]
 #[CoversClass(CacheBindings::class)]
@@ -71,6 +75,9 @@ final class GuardedPoolTest extends TestCase
     /** What the source says now. */
     private string $source = 'History';
 
+    /** @var list<string> */
+    private array $directories = [];
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-01-01 00:00:00');
@@ -78,6 +85,11 @@ final class GuardedPoolTest extends TestCase
         $this->bound = new RemotePool($this->store);
         $this->transaction = new AfterCommitQueue(new NullLogger());
         $this->pool = GuardedPool::over($this->bound, new FailurePause(30, $this->clock), new OpenTransaction(fn (): AfterCommitQueue => $this->transaction));
+    }
+
+    protected function tearDown(): void
+    {
+        (new Filesystem())->remove($this->directories);
     }
 
     #[Test]
@@ -471,10 +483,121 @@ final class GuardedPoolTest extends TestCase
     }
 
     #[Test]
+    public function anotherPageDoesNotAskAPoolThatFailed(): void
+    {
+        $directory = $this->directory();
+        $this->store->up = false;
+        $this->page($directory)->hasItem('course');
+        $asked = $this->store->asked;
+
+        // Each page has a container, a pool and a pause of its own.
+        for ($page = 0; $page < 10; ++$page) {
+            $pool = $this->page($directory);
+            self::assertSame('v', $pool->get('course', static fn (): string => 'v'));
+            self::assertFalse($pool->save($pool->getItem('course')->set('v')));
+        }
+
+        self::assertSame($asked, $this->store->asked);
+
+        $this->store->up = true;
+        $this->clock->sleep(31);
+        $this->page($directory)->get('course', static fn (): string => 'v');
+        self::assertTrue($this->page($directory)->hasItem('course'));
+    }
+
+    #[Test]
+    public function anotherPageStillClearsInThePoolThatMayBeBack(): void
+    {
+        $directory = $this->directory();
+        $this->read();
+        $this->store->up = false;
+        $this->page($directory)->hasItem('course');
+        $this->store->up = true;
+
+        // Nobody else knows that this page had to clear it.
+        self::assertTrue($this->page($directory)->deleteItem('course'));
+        $this->clock->sleep(31);
+        self::assertFalse($this->page($directory)->hasItem('course'));
+    }
+
+    #[Test]
+    public function aProcessThatLivesLongSeesTheFailureOfAnother(): void
+    {
+        $directory = $this->directory();
+        $worker = $this->page($directory);
+        $worker->hasItem('course');
+        $this->clock->sleep(31);
+
+        $this->store->up = false;
+        $this->page($directory)->hasItem('course');
+        $asked = $this->store->asked;
+        $worker->hasItem('course');
+
+        self::assertSame($asked, $this->store->asked);
+    }
+
+    #[Test]
+    #[DataProvider('marksThatDoNotServe')]
+    public function aMarkThatDoesNotServeStopsNothing(string $content): void
+    {
+        $directory = $this->directory();
+        $this->store->up = false;
+        $this->page($directory)->hasItem('course');
+        $files = glob($directory . '/*') ?: [];
+        self::assertCount(1, $files, 'One file, and nothing left behind.');
+        file_put_contents($files[0], $content);
+
+        $this->store->up = true;
+        self::assertSame('v', $this->page($directory)->get('course', static fn (): string => 'v'));
+        self::assertTrue($this->page($directory)->hasItem('course'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function marksThatDoNotServe(): iterable
+    {
+        yield 'empty' => [''];
+
+        yield 'no number' => ['until later'];
+
+        yield 'a time that ended' => ['1'];
+
+        yield 'a time that no pause gives' => ['99999999999'];
+    }
+
+    #[Test]
+    public function aMarkThatCannotBeWrittenStopsNothing(): void
+    {
+        $file = $this->directory();
+        file_put_contents($file, 'not a directory');
+        $this->store->up = false;
+
+        for ($page = 0; $page < 2; ++$page) {
+            $asked = $this->store->asked;
+            $pool = $this->page($file . '/below');
+            self::assertSame('v', $pool->get('course', static fn (): string => 'v'));
+            self::assertSame($asked + 1, $this->store->asked, 'Each page finds the failure on its own.');
+        }
+
+        self::assertSame('not a directory', file_get_contents($file));
+    }
+
+    #[Test]
     public function aNegativePauseIsRefused(): void
     {
         $this->expectException(InvalidArgumentException::class);
         new FailurePause(-1);
+    }
+
+    private function page(string $directory): GuardedPool
+    {
+        return GuardedPool::over(new RemotePool($this->store), new FailurePause(30, $this->clock, new FailureMark($directory)));
+    }
+
+    private function directory(): string
+    {
+        return $this->directories[] = sys_get_temp_dir() . '/cache-pause-test-' . uniqid('', true);
     }
 
     private function container(?int $seconds, bool $transactions = false): ContainerBuilder
@@ -492,7 +615,7 @@ final class GuardedPoolTest extends TestCase
             $container->register(AfterCommitQueue::class, AfterCommitQueue::class)->setSynthetic(true);
         }
 
-        CacheBindings::register($container);
+        CacheBindings::register($container, $this->directory());
         PublishForTestPass::publish($container, AdapterInterface::class, CacheContract::class, Psr16::class);
         $container->compile();
         $container->set(CacheBindings::SERVICE_ID, new RemotePool($this->store));

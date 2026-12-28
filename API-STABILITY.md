@@ -2949,7 +2949,8 @@ Each port is a Symfony contract; the decisions and their tests are in
   pool, a filesystem one by default (in memory only in the `test`
   environment). After a failure the pool is not asked for 30 seconds
   (`CacheBindings::DEFAULT_FAILURE_PAUSE`, or the container parameter
-  `CacheBindings::FAILURE_PAUSE_PARAMETER`) and counts as empty. Inside a
+  `CacheBindings::FAILURE_PAUSE_PARAMETER`), by any process of the server, and
+  counts as empty. Inside a
   transaction the pool is neither read nor written, and an entry is cleared
   after the commit; a host turns that on by binding `AfterCommitQueue` as a
   service under its class name. The service `cache.app` is the pool as it was

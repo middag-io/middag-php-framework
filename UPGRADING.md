@@ -549,7 +549,9 @@ method with this name.
 
 **A cache that failed is not asked again for 30 seconds.** Meanwhile it counts as
 empty: the application reads its source, and nothing is kept. What was cleared
-in that time is cleared when the cache comes back. It holds for who receives the
+in that time is cleared when the cache comes back. The other pages of the same
+server do the same: a small file, in the cache directory of the application or in
+the temporary one of the system, tells them. It holds for who receives the
 cache by a contract: `Psr\SimpleCache\CacheInterface`,
 `Symfony\Contracts\Cache\CacheInterface` or `AdapterInterface`. The three are
 now a guard of the library around the pool. The service `cache.app` is still the

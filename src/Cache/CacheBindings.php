@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Cache;
 
 use InvalidArgumentException;
+use Middag\Framework\Cache\Internal\FailureMark;
 use Middag\Framework\Cache\Internal\FailurePause;
 use Middag\Framework\Cache\Internal\GuardedPool;
 use Middag\Framework\Cache\Internal\OpenTransaction;
@@ -53,7 +54,9 @@ use function sys_get_temp_dir;
  *
  * What reads the cache by one of its contracts does not wait for a pool that is
  * down: after a failure the pool is not asked for
- * {@see self::DEFAULT_FAILURE_PAUSE} seconds, and counts as empty meanwhile.
+ * {@see self::DEFAULT_FAILURE_PAUSE} seconds, and counts as empty meanwhile. The
+ * other processes of the server read it in a small file of the cache directory,
+ * or of the temporary one, and do not ask the pool for a value either.
  * The application changes the number with the container parameter
  * {@see self::FAILURE_PAUSE_PARAMETER}.
  *
@@ -100,7 +103,7 @@ final class CacheBindings
             $container->setDefinition(self::SERVICE_ID, self::componentPool($container, $cacheDirectory, $environment));
         }
 
-        self::registerGuardedPool($container);
+        self::registerGuardedPool($container, $cacheDirectory, $environment);
 
         if (!$container->has(AdapterInterface::class)) {
             $container->setAlias(AdapterInterface::class, self::PROXY_SERVICE_ID);
@@ -205,7 +208,7 @@ final class CacheBindings
             ]);
     }
 
-    private static function registerGuardedPool(ContainerBuilder $container): void
+    private static function registerGuardedPool(ContainerBuilder $container, ?string $cacheDirectory, string $environment): void
     {
         if (!$container->hasParameter(self::FAILURE_PAUSE_PARAMETER)) {
             $container->setParameter(self::FAILURE_PAUSE_PARAMETER, self::DEFAULT_FAILURE_PAUSE);
@@ -215,10 +218,15 @@ final class CacheBindings
             return;
         }
 
-        $pause = new Definition(FailurePause::class, ['%' . self::FAILURE_PAUSE_PARAMETER . '%']);
+        $pause = new Definition(FailurePause::class, ['$seconds' => '%' . self::FAILURE_PAUSE_PARAMETER . '%']);
 
         if ($container->has(ClockInterface::class)) {
-            $pause->addArgument(new Reference(ClockInterface::class));
+            $pause->setArgument('$clock', new Reference(ClockInterface::class));
+        }
+
+        // The tests never write to disk.
+        if (self::TEST_ENVIRONMENT !== $environment) {
+            $pause->setArgument('$mark', new Definition(FailureMark::class, [$cacheDirectory]));
         }
 
         $container->register(self::PROXY_SERVICE_ID, GuardedPool::class)

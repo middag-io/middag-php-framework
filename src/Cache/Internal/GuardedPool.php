@@ -36,7 +36,8 @@ use function serialize;
  *
  * After a failure of the pool it is not asked for a while, and counts as empty
  * ({@see FailurePause}): nothing is found, nothing is kept, and what was
- * cleared meanwhile is cleared when the pool comes back.
+ * cleared meanwhile is cleared when the pool comes back. The other pages of the
+ * server do not ask it for a value either.
  *
  * A failure is what the pool tells to its logger ({@see FailureListener}). An
  * exception that the pool throws, such as the one of a wrong configuration,
@@ -206,10 +207,10 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
      */
     private function clearNow(string $what, Closure $work): bool
     {
-        if ($this->pause->isOver()) {
+        if ($this->pause->mayClear()) {
             $cleared = $work();
 
-            if (!$this->pause->isPaused()) {
+            if (!$this->pause->hasFailedHere()) {
                 return $cleared;
             }
         }
