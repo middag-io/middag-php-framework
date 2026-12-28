@@ -49,14 +49,16 @@ final readonly class CatalogueComparison
 
     /**
      * @param array<string, string> $reference the texts of the reference language, by key
-     * @param array<string, string> $texts     the ones of the other language
+     * @param array<string, string> $texts     the ones of the other language; an empty one is missing, when the reference has a text
+     * @param bool                  $printf    whether the values are the ones of `sprintf()` too, such as `%s` and `%1$d`, as in the texts of WordPress
      */
-    public static function between(array $reference, array $texts): self
+    public static function between(array $reference, array $texts, bool $printf = false): self
     {
+        $texts = array_filter($texts, static fn (string $text, int|string $key): bool => trim($text) !== '' || trim($reference[$key] ?? '') === '', ARRAY_FILTER_USE_BOTH);
         $values = [];
 
         foreach (array_intersect_key($reference, $texts) as $key => $text) {
-            if (self::valuesOf($text) !== self::valuesOf($texts[$key])) {
+            if (self::valuesOf($text) !== self::valuesOf($texts[$key]) || ($printf && self::printfOf($text) !== self::printfOf($texts[$key]))) {
                 $values[] = (string) $key;
             }
         }
@@ -81,6 +83,32 @@ final readonly class CatalogueComparison
         preg_match_all(self::VALUE, $text, $found);
         $values = array_map(static fn (string $value): string => (string) preg_replace('/\s+/', '', $value), $found[0]);
         self::icu((string) preg_replace(self::VALUE, '', $text), 0, false, $values);
+
+        $values = array_values(array_unique($values));
+        sort($values);
+
+        return $values;
+    }
+
+    /**
+     * The values of `sprintf()`, each with its place: `%s` in the second place is
+     * `%2$s`. The forms of a plural, which a bar divides, count from the start
+     * again, and a form such as "one item" may leave the number out.
+     *
+     * @return list<string>
+     */
+    private static function printfOf(string $text): array
+    {
+        $values = [];
+
+        foreach (explode('|', $text) as $form) {
+            preg_match_all('/%%(*SKIP)(*F)|%(?:(\d+)\$)?[-+0]*\d*(?:\.\d+)?([bcdeEfFgGosuxX])/', $form, $found, PREG_SET_ORDER);
+            $place = 0;
+
+            foreach ($found as $value) {
+                $values[] = sprintf('%d%s', $value[1] !== '' ? (int) $value[1] : ++$place, $value[2]);
+            }
+        }
 
         $values = array_values(array_unique($values));
         sort($values);

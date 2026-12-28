@@ -24,6 +24,10 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
+use Symfony\Component\Translation\Dumper\MoFileDumper;
+use Symfony\Component\Translation\MessageCatalogue;
 
 /**
  * @internal
@@ -43,8 +47,7 @@ final class CompareTranslationsCommandTest extends TestCase
 
     protected function tearDown(): void
     {
-        array_map(unlink(...), glob($this->folder . '/*') ?: []);
-        rmdir($this->folder);
+        (new Filesystem())->remove($this->folder);
         Environment::reset();
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
@@ -98,6 +101,103 @@ final class CompareTranslationsCommandTest extends TestCase
         self::assertStringContainsString('en: shop "undo" is not in "pt_BR"', $this->compare(['--reference' => 'pt-BR'])->getDisplay());
     }
 
+    /**
+     * The folder `languages/` of a plugin of WordPress: the ids of the `.pot` are
+     * the texts of the reference language.
+     */
+    #[Test]
+    public function theTextsOfWordPressAreCompared(): void
+    {
+        $this->write('shop.pot', self::po(['Save' => '', 'Undo' => '', 'Hello %s, you have %d points' => '', '100%% of %1$s' => ''], ['%d person' => ['%d people', '', '']]));
+        $this->write('shop-pt_BR.po', self::po(
+            ['Save' => 'Salvar', 'Undo' => '', 'Hello %s, you have %d points' => 'Você tem %2$d pontos, %1$s', '100%% of %1$s' => '100%% de %1$d'],
+            ['%d person' => ['%d people', 'uma pessoa', '%d pessoas']],
+        ));
+        $this->write('shop-pt_BR.mo', 'made from the other one, and not read');
+        $this->write('shop-pt_BR.l10n.php', '<?php return ["messages" => []];');
+        $this->write('shop-es_ES.po', self::po(['Save' => 'Guardar', 'Undo' => 'Deshacer', 'Hello %s, you have %d points' => 'Hola %s, tienes %d puntos', '100%% of %1$s' => '100%% de %1$s'], ['%d person' => ['%d people', '%d persona', '']]));
+
+        $tester = $this->compare([]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(<<<'TXT'
+            es_ES: shop "%d person|%d people" is missing
+            pt_BR: shop "Undo" is missing
+            pt_BR: shop "100%% of %1$s" has other values
+            The texts are not the same as the ones of "en".
+
+            TXT, $tester->getDisplay(true));
+    }
+
+    #[Test]
+    public function aBinaryFileOfGettextIsReadWhenItIsAlone(): void
+    {
+        $this->write('shop.pot', self::po(['Save' => '', 'Undo' => '']));
+        $catalogue = new MessageCatalogue('pt_BR', ['shop' => ['Save' => 'Salvar']]);
+        $this->write('shop-pt_BR.mo', (new MoFileDumper())->formatCatalogue($catalogue, 'shop'));
+
+        self::assertStringContainsString('pt_BR: shop "Undo" is missing', $this->compare([])->getDisplay());
+
+        $catalogue->set('Undo', 'Desfazer', 'shop');
+        $this->write('shop-pt_BR.mo', (new MoFileDumper())->formatCatalogue($catalogue, 'shop'));
+
+        self::assertSame(Command::SUCCESS, $this->compare([])->getStatusCode());
+    }
+
+    /**
+     * The folder `lang/` of a plugin of Moodle. The file ends the process when it
+     * is run outside Moodle, so it is read and not run.
+     */
+    #[Test]
+    public function theTextsOfMoodleAreCompared(): void
+    {
+        $head = "<?php\ndefined('MOODLE_INTERNAL') || die();\n// \$string['old'] = 'Not a text';\n";
+        $this->write('en/local_shop.php', $head . <<<'PHP'
+            $string['pluginname'] = 'Shop';
+            $string['undo'] = "Undo";
+            $string['week'] = 'Week {$a}';
+            $string['quote'] = 'It\'s ' . 'yours, {$a->name}';
+            $string['help'] = <<<'EOF'
+            Two lines
+            for {$a}
+            EOF;
+            PHP);
+        $this->write('pt_br/local_shop.php', $head . <<<'PHP'
+            $string['pluginname'] = 'Loja';
+            $string['undo'] = '';
+            $string['week'] = 'Semana';
+            $string['quote'] = 'É seu, {$a->name}';
+            $string['help'] = 'Para {$a}';
+            PHP);
+        $this->write('en/deprecated.txt', 'old,local_shop');
+
+        $tester = $this->compare([]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(<<<'TXT'
+            pt_br: local_shop "undo" is missing
+            pt_br: local_shop "week" has other values
+            The texts are not the same as the ones of "en".
+
+            TXT, $tester->getDisplay(true));
+    }
+
+    /**
+     * A plugin has no console, and its job calls the file that Composer installs.
+     */
+    #[Test]
+    public function itRunsAloneWithNoApplication(): void
+    {
+        $this->write('en/local_shop.php', "<?php \$string['undo'] = 'Undo';");
+        $this->write('pt_br/local_shop.php', "<?php \$string['other'] = 'Outro';");
+
+        $process = new Process([PHP_BINARY, __DIR__ . '/../../../bin/middag-compare-translations', $this->folder]);
+        $process->run();
+
+        self::assertSame(1, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('pt_br: local_shop "undo" is missing', $process->getOutput());
+    }
+
     #[Test]
     public function aFolderWithNoReferenceAndAFormatThatDoesNotExistAreWrongCalls(): void
     {
@@ -133,8 +233,31 @@ final class CompareTranslationsCommandTest extends TestCase
         return $tester;
     }
 
+    /**
+     * @param array<string, string>                        $texts
+     * @param array<string, array{string, string, string}> $plurals singular => the plural and the two forms
+     */
+    private static function po(array $texts, array $plurals = []): string
+    {
+        $file = "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n";
+
+        foreach ($texts as $id => $text) {
+            $file .= sprintf("#: shop.php:1\nmsgid \"%s\"\nmsgstr \"%s\"\n\n", $id, $text);
+        }
+
+        foreach ($plurals as $id => [$plural, $one, $many]) {
+            $file .= sprintf("msgid \"%s\"\nmsgid_plural \"%s\"\nmsgstr[0] \"%s\"\nmsgstr[1] \"%s\"\n\n", $id, $plural, $one, $many);
+        }
+
+        return $file;
+    }
+
     private function write(string $file, string $content): void
     {
+        if (!is_dir(dirname($this->folder . '/' . $file))) {
+            mkdir(dirname($this->folder . '/' . $file));
+        }
+
         file_put_contents($this->folder . '/' . $file, $content);
     }
 }

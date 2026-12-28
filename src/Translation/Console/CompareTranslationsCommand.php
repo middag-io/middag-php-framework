@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Translation\Console;
 
 use Middag\Framework\Translation\CatalogueComparison;
+use Middag\Framework\Translation\TextFolder;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
@@ -20,18 +21,14 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\Translation\Loader\JsonFileLoader;
-use Symfony\Component\Translation\Loader\LoaderInterface;
-use Symfony\Component\Translation\Loader\PhpFileLoader;
-use Symfony\Component\Translation\Loader\XliffFileLoader;
-use Symfony\Component\Translation\Loader\YamlFileLoader;
 
 /**
  * `middag:translations:compare <folder>`: compares each language of a folder of
  * texts with the reference one, for a job that stops a publication.
  *
- * The files have the names of Symfony, `<domain>.<locale>.<format>`, in `php`,
- * `json`, `xlf` or `yaml`. Every language that has a file in the folder has to
+ * The folder has the shape of Symfony, of WordPress (`languages/`) or of Moodle
+ * (`lang/`): see {@see TextFolder}. `vendor/bin/middag-compare-translations` runs it
+ * alone, for a plugin that has no console. Every language that has a file in the folder has to
  * have every text of the reference, and none that the reference does not have.
  *
  * It ends with 0 when all of them are the same, with 1 when one is not, and
@@ -44,12 +41,10 @@ final class CompareTranslationsCommand extends Command
 {
     public const string NAME = 'middag:translations:compare';
 
-    private const string FILE = '/^(?<domain>.+)\.(?<locale>[A-Za-z0-9@_-]+)\.(?<format>php|json|xlf|xliff|yaml|yml)$/D';
-
     protected function configure(): void
     {
         $this
-            ->addArgument('folder', InputArgument::REQUIRED, 'The folder with the files <domain>.<locale>.<format>')
+            ->addArgument('folder', InputArgument::REQUIRED, 'The folder with the texts: translations/, languages/ or lang/')
             ->addOption('reference', null, InputOption::VALUE_REQUIRED, 'The reference language', 'en')
             ->addOption('format', null, InputOption::VALUE_REQUIRED, 'Output format: text or json', 'text');
     }
@@ -57,7 +52,7 @@ final class CompareTranslationsCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $folder = (string) $input->getArgument('folder');
-        $reference = self::locale((string) $input->getOption('reference'));
+        $reference = TextFolder::locale((string) $input->getOption('reference'));
         $format = $input->getOption('format');
 
         if (!in_array($format, ['text', 'json'], true)) {
@@ -66,10 +61,11 @@ final class CompareTranslationsCommand extends Command
             return Command::INVALID;
         }
 
-        $texts = self::texts($folder);
+        $read = TextFolder::read($folder, $reference);
+        $texts = $read->texts;
 
         if (!isset($texts[$reference])) {
-            $output->writeln(sprintf('<error>The folder "%s" has no file of the reference language, "%s", such as messages.%2$s.php.</error>', OutputFormatter::escape($folder), OutputFormatter::escape($reference)));
+            $output->writeln(sprintf('<error>The folder "%s" has no file of the reference language, "%s", such as messages.%2$s.php, my-plugin.pot or %2$s/local_plugin.php.</error>', OutputFormatter::escape($folder), OutputFormatter::escape($reference)));
 
             return Command::INVALID;
         }
@@ -78,7 +74,7 @@ final class CompareTranslationsCommand extends Command
 
         foreach (array_diff_key($texts, [$reference => true]) as $locale => $domains) {
             foreach (array_keys($texts[$reference] + $domains) as $domain) {
-                $comparison = CatalogueComparison::between($texts[$reference][$domain] ?? [], $domains[$domain] ?? []);
+                $comparison = CatalogueComparison::between($texts[$reference][$domain] ?? [], $domains[$domain] ?? [], $read->printf);
 
                 if (!$comparison->isSame()) {
                     $different[] = ['language' => $locale, 'domain' => $domain, 'missing' => $comparison->missing, 'extra' => $comparison->extra, 'values' => $comparison->values];
@@ -113,45 +109,5 @@ final class CompareTranslationsCommand extends Command
                 ? sprintf('%d language(s) compared with "%s": all the same.', $compared, $reference)
                 : sprintf('The texts are not the same as the ones of "%s".', $reference),
         ));
-    }
-
-    /**
-     * @return array<string, array<string, array<string, string>>> by language, domain and key
-     */
-    private static function texts(string $folder): array
-    {
-        $texts = [];
-        $files = is_dir($folder) ? scandir($folder) : [];
-
-        foreach (false === $files ? [] : $files as $file) {
-            if (1 !== preg_match(self::FILE, $file, $name)) {
-                continue;
-            }
-
-            $locale = self::locale($name['locale']);
-            $domain = str_ends_with($name['domain'], '+intl-icu') ? substr($name['domain'], 0, -strlen('+intl-icu')) : $name['domain'];
-            $catalogue = self::loader($name['format'])->load($folder . '/' . $file, $locale, $domain);
-            $texts[$locale][$domain] = $catalogue->all($domain) + ($texts[$locale][$domain] ?? []);
-        }
-
-        ksort($texts);
-
-        return $texts;
-    }
-
-    private static function loader(string $format): LoaderInterface
-    {
-        return match ($format) {
-            'php' => new PhpFileLoader(),
-            'json' => new JsonFileLoader(),
-            'yaml', 'yml' => new YamlFileLoader(),
-            default => new XliffFileLoader(),
-        };
-    }
-
-    /** `pt-BR` and `pt_BR` are one language. */
-    private static function locale(string $locale): string
-    {
-        return str_replace('-', '_', $locale);
     }
 }

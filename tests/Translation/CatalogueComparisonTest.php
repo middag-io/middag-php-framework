@@ -25,6 +25,16 @@ use PHPUnit\Framework\TestCase;
 final class CatalogueComparisonTest extends TestCase
 {
     #[Test]
+    public function anEmptyTextIsMissing(): void
+    {
+        $comparison = CatalogueComparison::between(['undo' => 'Undo', 'blank' => ''], ['undo' => ' ', 'blank' => '']);
+
+        self::assertSame(['undo'], $comparison->missing);
+        self::assertSame([], $comparison->extra);
+        self::assertSame([], $comparison->values);
+    }
+
+    #[Test]
     public function itSaysWhatIsMissingWhatIsLeftOverAndWhatHasOtherValues(): void
     {
         $comparison = CatalogueComparison::between(

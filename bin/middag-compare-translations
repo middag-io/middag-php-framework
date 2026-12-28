@@ -1,0 +1,19 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Compares the texts of each language with the ones of the reference language,
+ * with no application: `vendor/bin/middag-compare-translations <folder>`.
+ */
+
+use Middag\Framework\Translation\Console\CompareTranslationsCommand;
+use Symfony\Component\Console\Application;
+
+require $_composer_autoload_path ?? __DIR__ . '/../vendor/autoload.php';
+
+$application = new Application('middag-compare-translations');
+$application->addCommand(new CompareTranslationsCommand());
+$application->setDefaultCommand(CompareTranslationsCommand::NAME, true);
+$application->run();

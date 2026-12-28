@@ -128,6 +128,9 @@
     "symfony/lock": "The turn of a schedule in an application with no host: StandaloneApp needs it to run #[RecurringCommand] (^7.4 || ^8.1)",
     "symfony/redis-messenger": "Redis async transport for the Messenger worker (^7.4 || ^8.1)"
   },
+  "bin": [
+    "bin/middag-compare-translations"
+  ],
   "autoload": {
     "psr-4": {
       "Middag\\Framework\\": "src/"

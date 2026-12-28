@@ -42,7 +42,8 @@ option of `StandaloneApp`.
 
 What to do: look for `#[Cors` and `new Cors(` without `origins`. Name the sites
 (`origins: ['https://app.example.com']`), or write `origins: ['*']` when any site
-may read it.
+may read it. The policy of a class also holds for the controllers that extend it,
+unless they have their own.
 
 **A work that takes long keeps its message by itself.** Where PHP has `pcntl`,
 `messenger:consume` renews the message in hand at each minute, until the total
@@ -1211,11 +1212,16 @@ because `run()` of the other command alone does not follow this rule.
 `middag:translations:compare <folder>` compares each language with the reference one,
 `en` or the one of `--reference`. It names the texts that are missing, the ones that are
 left over and the ones that receive other values, such as `%day%` and `%dia%`, and ends
-with 1. The files have the names of Symfony: `<domain>.<locale>.php`, `json`, `xlf` or
-`yaml`.
+with 1. An empty text is one that is missing. The folder has one of three shapes:
 
-What to do: run it in the job that has to pass before a publication. A product whose
-texts are in another place, such as the language files of Moodle, gives them to
+- the one of Symfony, `<domain>.<locale>.php`, `json`, `xlf`, `yaml`, `po` or `mo`;
+- `languages/` of a plugin of WordPress: `<domain>.pot` and `<domain>-<locale>.po`
+  or `.mo`. The values are also the ones of `sprintf()`, such as `%s`;
+- `lang/` of a plugin of Moodle: `<locale>/<component>.php`.
+
+What to do: run it in the job that has to pass before a publication. A plugin has no
+console, and runs it alone: `vendor/bin/middag-compare-translations lang`. A product
+whose texts are in another place gives them to
 `Middag\Framework\Translation\CatalogueComparison::between()` in a test.
 
 **A file that somebody sent leaves as a download.** The new
