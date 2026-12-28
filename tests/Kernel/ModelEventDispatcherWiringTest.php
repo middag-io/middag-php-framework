@@ -66,7 +66,7 @@ final class ModelEventDispatcherWiringTest extends TestCase
             $fired[] = $event->model::class;
         });
 
-        self::assertSame($dispatcher, Model::getEventDispatcher());
+        self::assertSame(EventDispatcherRegistrar::resolve($container), Model::getEventDispatcher());
         Gadget::create(['name' => 'wired']);
 
         self::assertSame([Gadget::class], $fired);
@@ -101,8 +101,8 @@ final class ModelEventDispatcherWiringTest extends TestCase
         $containerA = $a->build($this->bootstrap());
         $containerB = $b->build($this->bootstrap());
 
-        self::assertSame($containerA->get(EventDispatcherRegistrar::SERVICE_ID), ComponentAModel::getEventDispatcher());
-        self::assertSame($containerB->get(EventDispatcherRegistrar::SERVICE_ID), ComponentBModel::getEventDispatcher());
+        self::assertSame(EventDispatcherRegistrar::resolve($containerA), ComponentAModel::getEventDispatcher());
+        self::assertSame(EventDispatcherRegistrar::resolve($containerB), ComponentBModel::getEventDispatcher());
         self::assertNotSame(ComponentAModel::getEventDispatcher(), ComponentBModel::getEventDispatcher());
         self::assertNotInstanceOf(EventDispatcherInterface::class, Model::getEventDispatcher());
     }

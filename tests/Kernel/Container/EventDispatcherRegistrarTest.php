@@ -51,7 +51,8 @@ final class EventDispatcherRegistrarTest extends TestCase
         $container = $this->container();
         $dispatcher = EventDispatcherRegistrar::resolve($container);
 
-        self::assertInstanceOf(EventDispatcher::class, $dispatcher);
+        self::assertInstanceOf(ComponentEventDispatcherInterface::class, $dispatcher);
+        self::assertInstanceOf(EventDispatcher::class, $container->get(EventDispatcherRegistrar::SERVICE_ID));
 
         foreach ([ComponentEventDispatcherInterface::class, EventDispatcherInterface::class, PsrEventDispatcherInterface::class] as $alias) {
             self::assertSame($dispatcher, $this->publicAlias($alias));
@@ -105,7 +106,7 @@ final class EventDispatcherRegistrarTest extends TestCase
         KernelPasses::register($container);
         $container->compile();
 
-        self::assertInstanceOf(EventDispatcher::class, EventDispatcherRegistrar::resolve($container));
+        self::assertInstanceOf(EventDispatcher::class, $container->get(EventDispatcherRegistrar::SERVICE_ID));
     }
 
     #[Test]

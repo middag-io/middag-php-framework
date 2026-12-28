@@ -137,7 +137,7 @@ final class CachedContainerParityTest extends TestCase
         $dispatcher = EventDispatcherRegistrar::resolve($container);
         self::assertSame($event, $dispatcher->dispatch($event));
         self::assertTrue($event->seen);
-        self::assertSame($dispatcher, $container->get(EventDispatcherRegistrar::SERVICE_ID));
+        self::assertSame($dispatcher, EventDispatcherRegistrar::resolve($container));
     }
 
     #[Test]

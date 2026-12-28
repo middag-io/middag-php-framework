@@ -33,7 +33,6 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
-use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Config\ConfigCache;
 use Symfony\Component\Config\ConfigCacheInterface;
@@ -177,15 +176,9 @@ final class ContainerFactory
 
         // Model events are delivered by the container's own dispatcher, set
         // on the plugin's slot after the compile and before any module boots.
-        // The alias by type is private (EventDispatcherRegistrar keeps the
-        // dispatcher the one public entry), so the public service id is read
-        // through the registrar's constant and checked by type.
+        // The alias by type is private, so the registrar reads the public id.
         if ($container->has(EventDispatcherRegistrar::SERVICE_ID)) {
-            $dispatcher = $container->get(EventDispatcherRegistrar::SERVICE_ID);
-
-            if ($dispatcher instanceof EventDispatcherInterface) {
-                $this->modelSlot::setEventDispatcher($dispatcher);
-            }
+            $this->modelSlot::setEventDispatcher(EventDispatcherRegistrar::resolve($container));
         }
 
         $this->container = $container;
@@ -272,7 +265,7 @@ final class ContainerFactory
 
         // Unset the slot only when it still holds this container's dispatcher.
         if ($this->container?->has(EventDispatcherRegistrar::SERVICE_ID) === true
-            && $this->modelSlot::getEventDispatcher() === $this->container->get(EventDispatcherRegistrar::SERVICE_ID)) {
+            && $this->modelSlot::getEventDispatcher() === EventDispatcherRegistrar::resolve($this->container)) {
             $this->modelSlot::unsetEventDispatcher();
         }
 

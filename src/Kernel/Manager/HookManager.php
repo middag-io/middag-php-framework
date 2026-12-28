@@ -14,6 +14,8 @@ namespace Middag\Framework\Kernel\Manager;
 
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -34,7 +36,11 @@ use Psr\Log\NullLogger;
  * {@see self::didAction()}). Loops are broken the WP way — a listener detaches
  * itself with {@see self::removeAction()} before re-dispatching and re-attaches
  * after, or guards with {@see self::doingAction()} to refuse re-entry. The manager
- * does NOT auto-block re-entrancy (same as WP); it gives the primitives to do so.
+ * does not block re-entrancy (same as WP); it gives the primitives to do so, and
+ * stops a chain only at 16 hooks, one inside another, where a circle would run
+ * until the process dies. Past the limit no callback runs: {@see self::doAction()}
+ * returns, {@see self::applyFilters()} returns the value as it came, and one
+ * warning for the whole chain goes to the log.
  *
  * Grammar: a lower priority runs first, the default is 10, callbacks of one
  * priority run in registration order, every callback runs (nothing stops the
@@ -53,6 +59,9 @@ use Psr\Log\NullLogger;
  */
 final class HookManager implements HookManagerInterface
 {
+    /** The most hooks that run one inside another. */
+    private const int MAX_DEPTH = 16;
+
     /** @var array<string, array<int, list<array{function: callable, accepted_args: int}>>> */
     private array $filters = [];
 
@@ -74,6 +83,9 @@ final class HookManager implements HookManagerInterface
      * @var array<string, int>
      */
     private array $didActions = [];
+
+    /** Whether the chain that is running has already told that it reached the limit. */
+    private bool $warned = false;
 
     /** Optional profiler sink for fired-hook introspection. Null = no recording. */
     private ?ProfileCollectorInterface $profile = null;
@@ -176,7 +188,7 @@ final class HookManager implements HookManagerInterface
      */
     public function applyFilters(string $tag, mixed $value, mixed ...$args): mixed
     {
-        if (!isset($this->filters[$tag])) {
+        if (!isset($this->filters[$tag]) || $this->isTooDeep($tag)) {
             return $value;
         }
 
@@ -197,7 +209,7 @@ final class HookManager implements HookManagerInterface
                 }
             }
         } finally {
-            array_pop($this->currentStack);
+            $this->leave();
         }
 
         $this->profile?->record('hook', $tag, ['kind' => 'filter'], (hrtime(true) - $tagStart) / 1_000_000);
@@ -262,6 +274,10 @@ final class HookManager implements HookManagerInterface
      */
     public function doAction(string $tag, mixed ...$args): void
     {
+        if (isset($this->actions[$tag]) && $this->isTooDeep($tag)) {
+            return;
+        }
+
         $this->didActions[$tag] = ($this->didActions[$tag] ?? 0) + 1;
 
         if (!isset($this->actions[$tag])) {
@@ -284,7 +300,7 @@ final class HookManager implements HookManagerInterface
                 }
             }
         } finally {
-            array_pop($this->currentStack);
+            $this->leave();
         }
 
         $this->profile?->record('hook', $tag, ['kind' => 'action'], (hrtime(true) - $tagStart) / 1_000_000);
@@ -355,6 +371,35 @@ final class HookManager implements HookManagerInterface
         $this->actions = [];
         $this->currentStack = [];
         $this->didActions = [];
+        $this->warned = false;
+    }
+
+    /**
+     * Whether 16 hooks already run, one inside another; the first time in the
+     * chain it warns.
+     */
+    private function isTooDeep(string $tag): bool
+    {
+        if (count($this->currentStack) < self::MAX_DEPTH) {
+            return false;
+        }
+
+        if (!$this->warned) {
+            // Before the logger: one that runs a hook would come back here.
+            $this->warned = true;
+            (new FailSafeLogger($this->logger ?? new ErrorLogFallbackLogger()))->warning(
+                '[hook_manager] "{tag}" did not run: it was called inside {limit} other hooks. Look for two that call each other: {chain}',
+                ['tag' => $tag, 'limit' => self::MAX_DEPTH, 'chain' => implode(' > ', $this->currentStack)],
+            );
+        }
+
+        return true;
+    }
+
+    private function leave(): void
+    {
+        array_pop($this->currentStack);
+        $this->warned = $this->warned && $this->currentStack !== [];
     }
 
     /**

@@ -2761,6 +2761,12 @@ $event, ?string $eventName = null): object` has Symfony's signature; a host
 implements it with `EventDispatcherRegistrar::resolve($container)`, which
 fails loudly, naming the registrar, when the dispatcher is missing.
 
+A chain of events stops at 16, one inside another, for whoever dispatches
+through the three interfaces, `EventDispatcherRegistrar::resolve()` or a model:
+the next event is not delivered, `dispatch()` returns it, and a warning goes to
+the log. `HookManager` does the same for hooks. The `event_dispatcher` service
+is Symfony's class, with no limit.
+
 ### Hooks
 
 `Kernel\Contract\HookManagerInterface` keeps WordPress's grammar: a lower

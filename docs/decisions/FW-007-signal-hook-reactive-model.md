@@ -2,7 +2,7 @@
 title: 'Events on symfony/event-dispatcher, hooks with WordPress grammar, and a host event bridge'
 status: accepted
 date: 2026-03-29
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, events, kernel]
 deciders: [leadership]
@@ -38,7 +38,7 @@ The Symfony line supported is 7.4 to 8.x. The wiring lives in `FrameworkBundle` 
 
 ### Typed events: the Symfony event dispatcher
 
-`symfony/event-dispatcher` (`^7.4 || ^8.1`) becomes a requirement of the framework. The framework has no event dispatcher class of its own.
+`symfony/event-dispatcher` (`^7.4 || ^8.1`) becomes a requirement of the framework. The framework has no event dispatcher of its own, only a view of Symfony's with a limit (amendment of 2026-12-28, below).
 
 **Registrar.** `Middag\Framework\Kernel\Container\EventDispatcherRegistrar` is `@api` and `final`:
 
@@ -73,6 +73,12 @@ The registrar adds three things that the `ServicesBundle` does not do, and the `
 - an event that implements `StoppableEventInterface` stops the propagation (PSR-14);
 - `dispatch()` returns the same object that was passed;
 - a listener exception propagates to the publisher.
+
+**A chain has a limit (amendment of 2026-12-28).** Two events that call each other ran until the process died. An event dispatched inside 16 others, one inside another, is no longer delivered:
+
+- nothing is thrown. `dispatch()` returns the event as if nobody listened, the events around it finish, and one warning for the whole chain goes to the log. An error would undo the work of the 16 that ran, and a chain that is only deep would lose everything;
+- the limit is in `Kernel\Container\LimitedEventDispatcher` (`@internal`), a view of `event_dispatcher` with the same listeners. The three aliases point to it, `resolve()` returns it, and the Model slot receives it. `event_dispatcher` stays Symfony's class, because the kernel and the bus dispatch through it and a host checks its class;
+- `HookManager` has the same limit for hooks: `doAction()` returns without running, and `applyFilters()` returns the value as it came. `HookManagerInterface` promises no limit, so an implementation over the hooks of a host may have none.
 
 **No bridge in the OSS.** The framework does not forward an object event to a hook or to the host bridge, and the other way round. Governed delivery (outbox, reentrance protection, bridging between the three tools) is a downstream concern and consumes the `event_dispatcher` service. A downstream package never registers its own dispatcher.
 
@@ -194,6 +200,7 @@ Where 7.4 and 8.1 differ, and what the registrar does:
 | Clause | Test | State |
 |---|---|---|
 | Registrar: service, tags, three aliases, `RegisterListenersPass` type, autoconfiguration, on a bare `ContainerBuilder` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`theThreeAliasesResolveTheSameDispatcher`) | coded |
+| A chain of events, or of hooks, stops at 16 with one warning, and what already ran finishes (amendment of 2026-12-28) | `tests/Kernel/Container/LimitedEventDispatcherTest`, `tests/Kernel/Manager/HookManagerRemovalTest` (`testTwoHooksThatCallEachOtherStopAtSixteenWithOneWarning`, `testAFilterPastTheLimitReturnsTheValueAsItCame`) | coded |
 | `#[AsEventListener]` and a subscriber receive an event dispatched through the compiled container | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`anAsEventListenerAndASubscriberReceiveTheEventInPriorityOrder`) | coded |
 | A listener typed on `ControllerEvent` is registered on `kernel.controller` | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aListenerTypedOnAKernelEventClassIsRegisteredOnItsAlias`) | coded |
 | The registrar is idempotent and refuses a second dispatcher | `tests/Kernel/Container/EventDispatcherRegistrarTest` (`aSecondRegistrationOnTheSameBuilderDoesNothing`, `anotherDispatcherIsRefused`) | coded |

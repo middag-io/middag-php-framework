@@ -830,6 +830,22 @@ the start.
 What to check: a variable that exists and is empty, such as `MAILER_DSN=`. Remove it, or
 write `null://null` to send nothing.
 
+**Events that call each other stop at 16, with a warning in the log.** An event
+dispatched inside 16 others, one inside another, is not delivered. Whoever
+dispatched it receives it back as if nobody listened, the others finish, and
+nothing is thrown. Hooks of `HookManager` do the same: `doAction()` returns, and
+`applyFilters()` returns the value as it came. Before, a circle ran until the
+process died.
+
+What to check:
+
+- the warning `was not delivered` or `did not run` in the log: it names the chain;
+- a chain that is not a circle and is deeper than 16, such as a listener that saves
+  the children of a record, which save theirs: go through them in one loop;
+- code that compares `$container->get('event_dispatcher')` with an injected
+  dispatcher, or that asks for `instanceof EventDispatcher`: the interfaces now give
+  a view with the limit. The service `event_dispatcher` is still Symfony's class.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
