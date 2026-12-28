@@ -26,7 +26,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 /**
- * F-14: a write by id under customer 2 never reaches a row that is not of customer 2.
+ * A write by id never reaches a row that is of another customer.
  *
  * @internal
  */
