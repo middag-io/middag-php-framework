@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Runtime;
 
+use Composer\InstalledVersions;
 use LogicException;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
@@ -103,6 +104,31 @@ final class StandaloneModuleOwnershipTest extends TestCase
 
             $this->release();
         }
+    }
+
+    /**
+     * The container on disk has the names of the classes of the packages.
+     */
+    #[Test]
+    public function aPackageThatChangedStartsAnotherContainer(): void
+    {
+        $installed = require \dirname(__DIR__, 2) . '/vendor/composer/installed.php';
+        $classes = [];
+
+        try {
+            foreach (['a1', 'a1', 'b2'] as $reference) {
+                $changed = $installed;
+                $changed['versions']['example/changed'] = ['reference' => $reference, 'dev_requirement' => false];
+                InstalledVersions::reload($changed);
+                $classes[] = $this->create([], debug: false)->container()::class;
+                $this->release();
+            }
+        } finally {
+            InstalledVersions::reload($installed);
+        }
+
+        self::assertSame($classes[0], $classes[1]);
+        self::assertNotSame($classes[0], $classes[2]);
     }
 
     #[Test]

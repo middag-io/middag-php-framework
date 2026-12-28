@@ -830,7 +830,8 @@ more after each publication, when the code has such a class.
 **The container on disk is one for each version of the application.** It holds for who
 passes the version: the `version` option of `StandaloneApp`, and the new `$version`
 of `ContainerFactory`. An update then never starts from the container of the version
-before. What to do: pass the version. Without it, clear the cache directory at each
+before. With no host, a package that Composer changed starts another one too.
+What to do: pass the version. Without it, clear the cache directory at each
 publication, as before. The files of the versions before stay on the disk until
 somebody clears it.
 
