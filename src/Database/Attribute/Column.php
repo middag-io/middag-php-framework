@@ -24,6 +24,12 @@ use Attribute;
  * `$notnull` and `$sequence` are always emitted; `$default`, `$comment` and
  * `$decimals` are emitted only when set.
  *
+ * Money and any other exact number is a `decimal`, with `$length` digits and
+ * `$decimals` of them after the point. MySQL and PostgreSQL keep it exact.
+ * **SQLite has no exact type: a value keeps about 15 digits there, and one with
+ * more is changed.** The type `float` is approximate everywhere. Read the column
+ * with the cast `decimal:N` of `Model`, which gives a text and not a float.
+ *
  * ```php
  * #[Column('status', 'char', length: 50, notnull: true, default: 'draft')]
  * ```

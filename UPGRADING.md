@@ -508,6 +508,15 @@ under the name of its class. Without it the cache works as before. The cache kit
 has two clauses about this, and an adapter that passed the kit has nothing to
 write for them.
 
+**New: `decimal:N`, the cast of a `Model` for an exact number.** It gives a text with
+N decimal places, such as `"10.40"`, also where the driver gives a number or drops
+the zeros, and rounds a place too many as the database does. No column changes, and
+the approximate types stay as they are.
+
+What to check: money that is kept in a `float` column, or read with the cast `float`.
+Declare the column as `decimal`, and read it with `decimal:2`. A column that exists
+does not change by itself. In SQLite a `decimal` keeps about 15 digits.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

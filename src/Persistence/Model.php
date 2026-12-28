@@ -36,6 +36,7 @@ use Middag\Framework\Persistence\Event\Saved;
 use Middag\Framework\Persistence\Event\Saving;
 use Middag\Framework\Persistence\Event\Updated;
 use Middag\Framework\Persistence\Event\Updating;
+use Middag\Framework\Persistence\Internal\ExactNumber;
 use Middag\Framework\Persistence\Internal\ReadFilter;
 use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
@@ -900,7 +901,8 @@ abstract class Model implements JsonSerializable
      *
      * Missing keys return null, except under a custom cast, which is called
      * with null (it may build its value from other columns). Recognised cast
-     * tokens: int|integer, float|double|real, bool|boolean, string, array|json,
+     * tokens: int|integer, float|double|real, decimal:N (an exact number, as text with
+     * N decimal places), bool|boolean, string, array|json,
      * datetime|immutable_datetime (DateTimeImmutable; kept in UTC, and a text
      * that names no zone is in UTC), date (DateTimeImmutable at 00:00:00 in UTC),
      * timestamp (int Unix seconds) and a backed enum class; unknown tokens pass
@@ -1512,6 +1514,14 @@ abstract class Model implements JsonSerializable
     }
 
     /**
+     * The decimal places of a `decimal:N` cast, or null for any other one.
+     */
+    private function decimalPlaces(string $cast): ?int
+    {
+        return preg_match('/^decimal:(\d+)$/', $cast, $parts) ? (int) $parts[1] : null;
+    }
+
+    /**
      * Whether $key carries a date cast that yields a date object (`timestamp`
      * stays an int, as in `HasAttributes::isDateCastable()`).
      */
@@ -1604,6 +1614,12 @@ abstract class Model implements JsonSerializable
 
         if (enum_exists($cast)) {
             return $value instanceof $cast ? $value : $cast::from($value); // @phpstan-ignore-line — $cast is a backed enum; $value is its scalar DB value
+        }
+
+        $places = $this->decimalPlaces($cast);
+
+        if (null !== $places) {
+            return ExactNumber::of($value, $places);
         }
 
         return match ($cast) {
@@ -1817,6 +1833,12 @@ abstract class Model implements JsonSerializable
 
         if ($value instanceof BackedEnum) {
             return $value->value;
+        }
+
+        $places = $this->decimalPlaces($cast);
+
+        if (null !== $places) {
+            return ExactNumber::of($value, $places);
         }
 
         $stored = match ($cast) {
