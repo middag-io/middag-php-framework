@@ -1679,12 +1679,7 @@ final class QueryBuilder implements QueryBuilderInterface
 
     private function compileLock(SqlDialectInterface $dialect): string
     {
-        // Without a connection the text is the one of the dialect, for reading.
-        if ($this->lockMode === null || $this->connection?->supports(Capability::RowLock) === false) {
-            return '';
-        }
-
-        return $dialect->lockClause($this->lockMode);
+        return $this->lockMode === null ? '' : $dialect->lockClause($this->lockMode);
     }
 
     private function compileGroups(SqlDialectInterface $dialect): string

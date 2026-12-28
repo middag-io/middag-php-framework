@@ -29,8 +29,8 @@ use Throwable;
  *
  * Suitable for any ANSI-compatible RDBMS (MySQL, PostgreSQL, SQLite). Platform
  * adapters (Moodle, WordPress) wrap their native DB APIs instead. Reports the
- * conservative ANSI baseline through supports(): transactions and streaming
- * only; RETURNING/UPSERT/JSON/schema-diff are left to engine-specific adapters.
+ * conservative baseline through supports(): transactions, streaming and, on
+ * MySQL, MariaDB and PostgreSQL, row locks; RETURNING/UPSERT/JSON/schema-diff are left to engine-specific adapters.
  *
  * The record helpers (insert, update, delete, find, findAll) bind every value
  * and check every identifier before building SQL: the table must be `table` or
@@ -72,6 +72,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
     {
         return match ($feature) {
             Capability::Transactions, Capability::Streaming => true,
+            Capability::RowLock => in_array($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME), ['mysql', 'pgsql'], true),
             Capability::UpdateLimit => $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql',
             default => false,
         };
@@ -321,6 +322,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         return match ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) {
             'mysql' => new MysqlSqlDialect(),
             'pgsql' => new PostgresSqlDialect(),
+            'sqlite' => new StandardSqlDialect(rowLocks: false),
             default => new StandardSqlDialect(),
         };
     }

@@ -26,6 +26,12 @@ use Middag\Framework\Database\Contract\SqlDialectInterface;
  */
 final readonly class StandardSqlDialect implements SqlDialectInterface
 {
+    /**
+     * @param bool $rowLocks whether the engine has row locks; SQLite has none, and
+     *                       refuses the clause as an error of syntax
+     */
+    public function __construct(private bool $rowLocks = true) {}
+
     public function table(string $logicalName): string
     {
         return $logicalName;
@@ -82,6 +88,10 @@ final readonly class StandardSqlDialect implements SqlDialectInterface
 
     public function lockClause(string $mode): string
     {
+        if (!$this->rowLocks) {
+            return '';
+        }
+
         return match ($mode) {
             'update' => ' FOR UPDATE',
             'share' => ' FOR SHARE',

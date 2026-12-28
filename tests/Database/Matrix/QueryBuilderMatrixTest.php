@@ -315,6 +315,36 @@ final class QueryBuilderMatrixTest extends TestCase
         self::assertSame(['p1', 'p1'], $names);
     }
 
+    /**
+     * The clause reaches the server: another connection that asks for the same row
+     * is refused while the first one holds it.
+     */
+    #[Test]
+    public function aLockedRowIsKeptFromAnotherConnection(): void
+    {
+        if (!$this->connection->supports(Capability::RowLock)) {
+            self::markTestSkipped('The engine has no row locks.');
+        }
+
+        $this->seed(1);
+        $another = MatrixConnection::dbal();
+        $table = $this->connection->dialect()->table('middag_matrix_people');
+
+        try {
+            $seen = $this->connection->transaction(function () use ($another, $table): array {
+                $skip = " WHERE email = 'e1@x.test' FOR UPDATE SKIP LOCKED";
+                $free = count($another->fetchAllAssociative('SELECT name FROM ' . $table . $skip));
+                $this->people()->where('email', 'e1@x.test')->lockForUpdate()->first();
+
+                return [$free, count($another->fetchAllAssociative('SELECT name FROM ' . $table . $skip))];
+            });
+        } finally {
+            $another->close();
+        }
+
+        self::assertSame([1, 0], $seen);
+    }
+
     #[Test]
     public function aFailedStatementIsWrappedInAPersistenceException(): void
     {

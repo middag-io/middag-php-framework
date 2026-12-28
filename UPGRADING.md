@@ -84,7 +84,9 @@ nothing.
 
 **`lockForUpdate()` and `sharedLock()` run on SQLite.** They gave an error of syntax.
 They now run without the lock, which SQLite does not have. What to check: code that
-counts on the lock in a test with SQLite only.
+counts on the lock in a test with SQLite only. `PdoConnectionAdapter` now
+answers true to `supports(Capability::RowLock)` on MySQL, MariaDB and PostgreSQL,
+where the lock always worked.
 
 **Outside production, the console warns about failed messages that are not
 kept.** A queue whose failure transport is `sync://` or `in-memory://` gives one

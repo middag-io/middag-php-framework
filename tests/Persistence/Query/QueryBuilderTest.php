@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Persistence\Query;
 
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\Page;
@@ -342,6 +343,18 @@ final class QueryBuilderTest extends TestCase
 
         self::assertStringNotContainsString('FOR UPDATE', $sql);
         self::assertStringNotContainsString('FOR SHARE', $sql);
+    }
+
+    public function testALockRunsOnSqliteWithoutTheClause(): void
+    {
+        $connection = new PdoConnectionAdapter(new PDO('sqlite::memory:'));
+        $connection->execute('CREATE TABLE stock (id INTEGER PRIMARY KEY, left_over INTEGER)');
+        $connection->execute('INSERT INTO stock (left_over) VALUES (3)');
+        $stock = QueryBuilder::on($connection, 'stock');
+
+        self::assertFalse($connection->supports(Capability::RowLock));
+        self::assertSame(3, (int) ($stock->clone()->lockForUpdate()->first()['left_over'] ?? 0));
+        self::assertSame(3, (int) ($stock->clone()->sharedLock()->first()['left_over'] ?? 0));
     }
 
     public function testLockOnACloneLeavesTheBaseAlone(): void
