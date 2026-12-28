@@ -114,6 +114,24 @@ new MessengerOptions(/* ... */, delivery: [VendorMessage::class => new Delivery(
 
 A type that is tried again and says nothing about a lost delivery is named once in the log. Declare `OnLost::Repeat` when it is safe to repeat.
 
+### A handler that runs for long
+
+A queue offers a message again when its delivery takes longer than the queue allows (`redeliver_timeout` on `doctrine://`, 1 hour by default). A handler that works in steps asks for more time between them:
+
+```php
+public function __construct(private DeliveryTimeInterface $time) {}
+
+public function __invoke(ImportOrders $command): void
+{
+    foreach ($this->pages($command) as $page) {
+        $this->time->extend(300); // at least 5 more minutes, from now
+        $this->import($page);
+    }
+}
+```
+
+In a queue without that limit, or in a request, the call does nothing. It does not promise that only one process has the work.
+
 ## Extending the transport layer
 
 The framework promises two seams, the same ones Symfony offers; the layout of the built `messenger.transport.<name>` definitions is not one of them, so never rewrite their arguments.

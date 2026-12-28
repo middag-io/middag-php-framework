@@ -14,6 +14,7 @@ namespace Middag\Framework\Bus\DependencyInjection;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Contract\DeliveryTimeInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
@@ -25,6 +26,7 @@ use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Worker\DeliveryListener;
 use Middag\Framework\Bus\Worker\FailureDetailsListener;
 use Middag\Framework\Bus\Worker\FailureLogger;
+use Middag\Framework\Bus\Worker\WorkerDeliveryTime;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Psr\Log\LoggerInterface;
@@ -320,6 +322,11 @@ final class MessengerDefinitions
             ->setArguments([[]]);
         $container->register('middag.bus.delivery_listener', DeliveryListener::class)
             ->setArguments([new Reference(DeliveryPolicies::class), $logger, new Reference(SymfonyClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: more time for the message in hand.
+        $container->register(DeliveryTimeInterface::class, WorkerDeliveryTime::class)
+            ->setArguments([$logger])
             ->addTag(self::SUBSCRIBER_TAG);
 
         $container->register(self::FAILURE_LISTENER, SendFailedMessageToFailureTransportListener::class)

@@ -11,6 +11,15 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**A handler that runs for long can ask for more time.** `DeliveryTimeInterface`
+is a service of the bus: `extend(300)` keeps the message in hand for at least 5
+more minutes, and does nothing where the queue has no limit. On `doctrine://`,
+`Worker::keepalive()` now also accepts more than the `redeliver_timeout`.
+
+What to do: nothing. A handler that raised `redeliver_timeout` only for itself
+can call the service instead. A host receiver takes part when it implements
+Symfony's `KeepaliveReceiverInterface`.
+
 **Each type of message says what happens when its delivery is lost, and how long
 it may take.** `#[Delivery(onLost, deadlineSeconds)]` declares it on the class,
 and `MessengerOptions::$delivery` (or the `delivery` option of `StandaloneApp`)

@@ -101,18 +101,36 @@ final class ClaimingConnection extends Connection
             return;
         }
 
-        if ($seconds !== null && $this->configuration['redeliver_timeout'] < $seconds) {
-            throw new TransportException(sprintf('Doctrine redeliver_timeout (%ds) cannot be smaller than the keepalive interval (%ds).', $this->configuration['redeliver_timeout'], $seconds));
-        }
+        $timeout = (int) $this->configuration['redeliver_timeout'];
+        // The queue offers the row again one redeliver_timeout after this time,
+        // so more than that is asked for with a time that has not come yet.
+        $beyond = max(0, ($seconds ?? 0) - $timeout);
+        $deliveredAt = (new DateTimeImmutable('UTC'))->modify(sprintf('+%d seconds', $beyond));
 
-        $this->guarded(function () use ($claim): void {
-            $now = $this->driverConnection->convertToDatabaseValue(new DateTimeImmutable('UTC'), Types::DATETIME_IMMUTABLE);
+        $renewed = $this->guarded(function () use ($claim, $deliveredAt): bool {
+            $current = $this->driverConnection->convertToPHPValue($claim->criteria()['delivered_at'], Types::DATETIME_IMMUTABLE);
+
+            if ($current instanceof DateTimeImmutable && $current->format('Y-m-d H:i:s') >= $deliveredAt->format('Y-m-d H:i:s')) {
+                // Already held for longer than this asks for.
+                return true;
+            }
+
+            $value = $this->driverConnection->convertToDatabaseValue($deliveredAt, Types::DATETIME_IMMUTABLE);
 
             // No transaction, as in the bridge: this runs from a signal.
-            if ($this->driverConnection->update($claim->table, ['delivered_at' => $now], $claim->criteria()) > 0) {
-                $claim->renew((string) $now);
+            if ($this->driverConnection->update($claim->table, ['delivered_at' => $value], $claim->criteria()) < 1) {
+                return false;
             }
+
+            $claim->renew((string) $value);
+
+            return true;
         });
+
+        if (!$renewed && $beyond > 0) {
+            // As the bridge says it: an alarm that comes after the redeliver_timeout comes too late.
+            throw new TransportException(sprintf('Doctrine redeliver_timeout (%ds) cannot be smaller than the keepalive interval (%ds).', $timeout, (int) $seconds));
+        }
     }
 
     public function claimOf(string $id): ?DeliveryClaim

@@ -134,6 +134,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Context\Impersonation`
 - `Middag\Framework\Bus\Context\FirstDispatchStamp`
 - `Middag\Framework\Bus\Contract\CommandInterface`
+- `Middag\Framework\Bus\Contract\DeliveryTimeInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\DependencyInjection\BusOptions`
 - `Middag\Framework\Bus\DeliveryPolicies`
@@ -664,6 +665,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@api`, full promise; the five row keys are the required minimum and the row shape is open | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
 | `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@api`, full promise | none: the host ships its discovery loader (`Kernel\Conformance\ServiceLoaderConformanceTestCase`) |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Bus\Contract\DeliveryTimeInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\ConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Form\Contract\EntitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port |
