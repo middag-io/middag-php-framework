@@ -1066,6 +1066,10 @@ abstract class Model implements JsonSerializable
     /**
      * Delete by primary key: `deleting`, the write, `deleted`. There is no
      * quiet form, as in Laravel. Global scopes never apply.
+     *
+     * True only when this call removed the row. When somebody removed it first,
+     * the answer is false and `deleted` does not fire, unlike Laravel: a
+     * listener writes history, and this call deleted nothing.
      */
     public function delete(): bool
     {
@@ -1078,8 +1082,12 @@ abstract class Model implements JsonSerializable
         }
 
         $key = $this->requireKey();
-        $this->newModelQuery()->where($this->primaryKey, $key)->delete();
+        $removed = $this->newModelQuery()->where($this->primaryKey, $key)->delete();
         $this->exists = false;
+
+        if ($removed === 0) {
+            return false;
+        }
 
         $this->fireModelEvent(new Deleted($this));
 

@@ -147,6 +147,25 @@ object it returns, or PHP stops when it loads the class. Run
 `FilesystemConformanceTestCase` over it. A download that used `read()` on a large
 file can send the pieces instead.
 
+**`save()` and `delete()` of a repository return a `WriteResult`.** It says how
+many rows the call changed (`changed`) and the id of a new record (`newId`).
+Before, both returned nothing.
+
+What to do: a class that implements `RepositoryInterface`, or that overrides
+`save()` or `delete()` of `AbstractRepository`, declares `: WriteResult` and
+returns one. With `: void`, PHP stops with a fatal error when it loads the class.
+An interface of yours that declares the two again changes too. Code that only
+calls them changes nothing. `changed` is 0 when nothing changed, and does not say
+why: on MySQL and MariaDB a save with the same values also gives 0.
+
+**`Model::delete()` returns `false` when the row was already gone, and then the
+`Deleted` event does not fire.** Before, it returned `true` and fired the event,
+as Laravel does.
+
+What to check: code that reads `true` as "the record is not there any more", and
+a listener of `Deleted` that has to run also when somebody else removed the
+record first.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

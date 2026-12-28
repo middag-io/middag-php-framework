@@ -85,6 +85,50 @@ final class AbstractRepositoryTest extends TestCase
         self::assertCount(1, $this->repo->findAll());
     }
 
+    public function testSaveAnswersOneRowAndTheIdOfANewRecord(): void
+    {
+        $result = $this->repo->save(new Note(null, 'third'));
+
+        self::assertSame(1, $result->changed);
+        self::assertSame(3, $result->newId);
+        self::assertSame('third', $this->repo->find($result->newId)?->title);
+    }
+
+    public function testSaveOfAKnownRecordCountsItsRowAndHasNoNewId(): void
+    {
+        $result = $this->repo->save(new Note(1, 'updated'));
+
+        self::assertSame(1, $result->changed);
+        self::assertNull($result->newId);
+    }
+
+    public function testSaveOfARecordThatIsGoneChangesNothing(): void
+    {
+        $result = $this->repo->save(new Note(999, 'nobody'));
+
+        self::assertFalse($result->changedAny());
+        self::assertNull($result->newId);
+        self::assertCount(2, $this->repo->findAll());
+    }
+
+    public function testTheSecondDeleteOfARecordChangesNothing(): void
+    {
+        self::assertSame(1, $this->repo->delete(new Note(2, 'second'))->changed);
+        self::assertSame(0, $this->repo->delete(new Note(2, 'second'))->changed);
+        self::assertSame(0, $this->repo->delete(new Note(null, 'never saved'))->changed);
+    }
+
+    public function testANewRecordOfATableThatGeneratesNoIdHasNoNewId(): void
+    {
+        $connection = $this->createMock(ConnectionAdapterInterface::class);
+        $connection->method('insert')->willReturn(0);
+
+        $result = (new NoteRepository($connection))->save(new Note(null, 'third'));
+
+        self::assertSame(1, $result->changed);
+        self::assertNull($result->newId);
+    }
+
     public function testSaveRejectsARecordKeyThatIsNotAColumnNameBeforeTheConnectionSeesIt(): void
     {
         $connection = $this->createMock(ConnectionAdapterInterface::class);

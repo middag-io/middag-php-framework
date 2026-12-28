@@ -15,6 +15,7 @@ namespace Middag\Framework\Persistence\Contract;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Repository\AbstractRepository;
+use Middag\Framework\Persistence\WriteResult;
 
 /**
  * Generic Data-Mapper repository contract.
@@ -48,14 +49,21 @@ interface RepositoryInterface
     /**
      * Persist an entity — insert when it has no id, update otherwise.
      *
-     * @param T $entity
-     */
-    public function save(EntityInterface $entity): void;
-
-    /**
-     * Delete an entity by its primary key. No-op when the entity has no id.
+     * The result counts the rows that this call changed: 1 for a new record,
+     * which also has its id in `newId`. 0 means that this call changed nothing,
+     * and does not say why: the record may be gone, or the connection counts
+     * changed rows (MySQL and MariaDB) and the values were already the same.
      *
      * @param T $entity
      */
-    public function delete(EntityInterface $entity): void;
+    public function save(EntityInterface $entity): WriteResult;
+
+    /**
+     * Delete an entity by its primary key. The result counts the rows that this
+     * call removed: 0 when the row was not there any more, and also when the
+     * entity has no id, because then nothing runs.
+     *
+     * @param T $entity
+     */
+    public function delete(EntityInterface $entity): WriteResult;
 }

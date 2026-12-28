@@ -17,6 +17,7 @@ use Middag\Framework\Persistence\Contract\EntityInterface;
 use Middag\Framework\Persistence\Contract\MapperInterface;
 use Middag\Framework\Persistence\Contract\RepositoryInterface;
 use Middag\Framework\Persistence\Query\QueryBuilder;
+use Middag\Framework\Persistence\WriteResult;
 
 /**
  * Concrete Data-Mapper repository base, powered by the Eloquent-like QueryBuilder.
@@ -26,7 +27,7 @@ use Middag\Framework\Persistence\Query\QueryBuilder;
  * ignorant — hydration/dehydration goes through the {@see MapperInterface}.
  *
  * Note: on insert, the database-generated id is NOT written back onto a persistence-ignorant
- * entity (no setter is assumed). Re-fetch via find() when the new id is needed.
+ * entity (no setter is assumed). save() answers it, in {@see WriteResult::$newId}.
  *
  * @api
  *
@@ -65,31 +66,34 @@ abstract class AbstractRepository implements RepositoryInterface
     /**
      * @param EntityInterface $entity
      */
-    public function save(EntityInterface $entity): void
+    public function save(EntityInterface $entity): WriteResult
     {
         $record = $this->mapper()->domainToDb($entity);
 
         if ($entity->getId() === null) {
             // Through the builder, so the table and every record key are checked
             // before the record reaches the connection.
-            $this->query()->insert($record);
+            $id = $this->query()->insert($record);
 
-            return;
+            // The connection answers 0 when the table generated no id.
+            return new WriteResult(1, $id === 0 ? null : $id);
         }
 
-        $this->query()->where($this->primaryKey(), $entity->getId())->update($record);
+        return new WriteResult($this->query()->where($this->primaryKey(), $entity->getId())->update($record));
     }
 
     /**
      * @param EntityInterface $entity
      */
-    public function delete(EntityInterface $entity): void
+    public function delete(EntityInterface $entity): WriteResult
     {
         $id = $entity->getId();
 
-        if ($id !== null) {
-            $this->query()->where($this->primaryKey(), $id)->delete();
+        if ($id === null) {
+            return new WriteResult(0);
         }
+
+        return new WriteResult($this->query()->where($this->primaryKey(), $id)->delete());
     }
 
     /**

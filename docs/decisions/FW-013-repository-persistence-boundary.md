@@ -2,7 +2,7 @@
 title: 'Model: own persistence layer with Laravel Model semantics'
 status: accepted
 date: 2026-03-29
-last-updated: 2026-12-22
+last-updated: 2026-12-28
 lang: en
 domains: [framework, persistence]
 deciders: [leadership]
@@ -55,6 +55,7 @@ Four parts of the current layer do not follow Laravel and need one design:
 
 - The layer is `Model`, `ModelQuery`, `QueryBuilder`, the relations, `AbstractRepository`, `AbstractMapper` and the entity registry. All SQL goes through `ConnectionAdapterInterface` (FW-017). No class under `src/Persistence/` touches PDO, DBAL or `illuminate/*`.
 - The `Model` is an infrastructure Active Record for fast writes. Domain code reaches storage only through repositories, which hydrate plain entities through a mapper. No entity or domain class extends `Model`.
+- **A repository says how many rows changed (amendment of 2026-12-28).** `RepositoryInterface::save()` and `delete()` return a `WriteResult`: `changed` is the number of rows this call changed, and `newId` the id of a record it created. Until then both returned `void`, so a second delete of the same record read as done, and the id of a new record was lost. `changed` is the count of the connection (FW-017): MySQL and MariaDB count changed rows, so a save with the same values answers 0 there and 1 on PostgreSQL and SQLite. 0 therefore never says why nothing changed.
 - By default one transaction writes one aggregate. A transaction that spans aggregates is an exception justified at the call site.
 - **Merit rule.** A Laravel Model feature is in the framework when it protects a guarantee (tenant isolation, cancellable validation, safe serialization), keeps the hosts at parity, runs on the connection seam and has a test. A feature that misses one of these is listed under Deliberate exceptions with that reason. Who uses a feature is not part of the test, and there is no standing list of features to close.
 - `composer.json` carries no suggestion for `illuminate/database`, because the framework ships no integration with it.
@@ -112,12 +113,12 @@ abstract class CancellableModelEvent extends ModelEvent implements \Psr\EventDis
 
 - insert: `saving`, `creating`, write, `created`, `saved`;
 - update: `saving`, `updating`, write, `updated`, `saved`;
-- delete: `deleting`, write, `deleted`;
+- delete: `deleting`, write, `deleted`, and `deleted` only when the write removed a row (amendment of 2026-12-28);
 - load: `retrieved`, once for each model a query hydrates, after its attributes are set and before the result is returned.
 
 `Retrieved` is not cancellable and is silent under `withoutEvents()`. The hydration path asks the dispatcher whether any listener exists for `Retrieved` once per query (`EventDispatcherInterface::hasListeners()`), so a model with no `retrieved` listener costs one lookup per query and nothing per row.
 
-A cancelled `-ing` event stops the operation before any SQL, and `save()` or `delete()` returns `false`. `create()`, `firstOrCreate()` and `updateOrCreate()` go through `save()`, so they fire the same events.
+A cancelled `-ing` event stops the operation before any SQL, and `save()` or `delete()` returns `false`. `delete()` also returns `false` when no row was left to remove (amendment of 2026-12-28). `create()`, `firstOrCreate()` and `updateOrCreate()` go through `save()`, so they fire the same events.
 
 **Cancellation.** PSR-14 gives a listener no useful return value, and `StoppableEventInterface` only stops propagation. The `-ing` events therefore carry state: `cancel()` marks the event, and `isPropagationStopped()` returns the mark, so later listeners do not run. A closure in the Laravel style that returns `false` is wrapped by the registration helpers below, and the wrapper calls `cancel()`. A listener registered directly on the dispatcher calls `cancel()` itself. A return value other than `false` is ignored, and the return value of an `-ed` event is always ignored.
 
@@ -260,6 +261,7 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 - **`Page::items()` stays a list.** `Page` is shared with raw rows and is not a model collection.
 - **The group closure receives a `QueryBuilder`**, also on a `ModelQuery`. Laravel passes the Eloquent builder, so a group can call local scopes. Here a group is plain conditions.
 - **Events fire in `save()` and `delete()`**, not inside `performInsert()` and `performUpdate()` as in Laravel, so a subclass that overrides the seams keeps its events.
+- **`deleted` fires, and `delete()` answers `true`, only when a row left (amendment of 2026-12-28).** Laravel does both also when the row was already gone. A listener of `Deleted` writes history and tells others, and whoever calls has to know that nothing was deleted.
 - **`updating` and `updated` fire on every update.** The Model has no dirty tracking, and `performUpdate()` always writes. Laravel skips both when nothing changed.
 - **Events not carried over.** `replicating` fires inside `replicate()` on a copy that is not persisted, so it guards no write and no invariant, and `replicate()` is a plain copy. The soft-delete events (`restoring`, `restored`, `forceDeleting`, `forceDeleted`) need soft delete, which the framework does not ship. `booting` and `booted` need Laravel's boot machinery.
 - **No `$dispatchesEvents` map and no `#[ObservedBy]`.** The event classes are already typed. An observer is an object passed to `observe()`, resolved by the component from its container.
@@ -288,6 +290,8 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 |---|---|---|
 | Persistence code uses only the connection seam: no PDO, DBAL or `illuminate/*` under `src/Persistence/` | `tests/Architecture/PersistenceUsesConnectionSeamTest` | coded |
 | Repository and mapper path | `tests/Persistence/Repository/AbstractRepositoryTest` | coded |
+| `save()` and `delete()` of a repository count the rows of this call and answer the new id | `tests/Persistence/Repository/AbstractRepositoryTest`, `tests/Database/Matrix/RepositoryWriteMatrixTest` | coded |
+| A `Model::delete()` that removed no row answers `false` and fires no `Deleted` | `tests/Persistence/ModelEventsTest` (`aDeleteThatRemovedNoRowAnswersFalseAndFiresNoDeleted`) | coded |
 | No entity or domain class extends `Model` | `tests/Architecture/NoEntityExtendsModelTest` | coded |
 | `composer.json` has no `illuminate/database` suggestion | `tests/Tooling/ComposerSuggestTest` | coded |
 | Builder is mutable; `clone()` branches; nested builders and `union()` arguments are independent | `tests/Persistence/Query/QueryBuilderMutabilityTest` | coded |
