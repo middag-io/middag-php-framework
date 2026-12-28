@@ -70,6 +70,12 @@ final class PlaceHourTriggerTest extends TestCase
 
         yield 'also when the process starts between the two' => ['30 1 * * *', 'America/New_York', '2026-11-01T06:10Z', ['2026-11-02T06:30Z']];
 
+        yield 'an hour before and one after the clock went back' => ['30 1,2 * * *', 'America/New_York', '2026-11-01T05:40Z', ['2026-11-01T07:30Z', '2026-11-02T06:30Z']];
+
+        yield 'the skipped hour and the next one are the same moment' => ['0 2,3 * * *', 'America/New_York', '2026-03-07T12:00Z', ['2026-03-08T07:00Z', '2026-03-09T06:00Z']];
+
+        yield 'a change at midnight' => ['30 0 * * *', 'Africa/Cairo', '2026-04-23T12:00Z', ['2026-04-23T22:00Z', '2026-04-24T21:30Z']];
+
         yield 'an hour after the clock went back is not touched' => ['0 2 * * *', 'America/New_York', '2026-10-31T12:00Z', ['2026-11-01T07:00Z']];
 
         yield 'an interval runs in each hour that passes' => ['*/30 * * * *', 'America/New_York', '2026-11-01T05:10Z', ['2026-11-01T05:30Z', '2026-11-01T06:00Z', '2026-11-01T06:30Z', '2026-11-01T07:00Z']];

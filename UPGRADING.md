@@ -11,6 +11,25 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**Outside production, the console warns about failed messages that are not
+kept.** A queue whose failure transport is `sync://` or `in-memory://` gives one
+warning when the console starts. In production it is refused, as before.
+
+What to do: nothing, or point the failure transport to one that keeps messages,
+as production needs.
+
+**A recurring command that a person runs by hand takes the turn of its
+schedule.** `middag:recurring:run` over a run that did not end does nothing and
+answers 3. The log has one line that says who asked: the new `--by` option, or
+the system account.
+
+What to do: a script that reads the exit code learns the 3. When a class has more
+than one `#[RecurringCommand]`, the name of the class is no longer enough: the
+command lists the declarations, and `PruneCommand#1f2e3d4c` names one. Before,
+the last one ran in silence. An adapter binds
+`Bus\Contract\RecurringTurnInterface` over the lock that its scheduler uses, and
+proves it with `RecurringTurnConformanceTestCase`.
+
 **Without a host, a schedule needs the `schedule` option to start.** It has one
 run at a time, also with two workers, and one run after the time in which no
 worker was running. This is for `StandaloneApp` with a `#[RecurringCommand]` or a
@@ -41,6 +60,9 @@ What to do: if your server is not in UTC and the hour matters, pass
 `scheduleTimezone: 'America/Sao_Paulo'` to `StandaloneApp::create()`, or name the
 zone in the schedule. A daily hour in a zone now runs once on the day when the
 clock goes back, and at the change on the day when that hour does not exist.
+`symfony/scheduler` starts at 7.4.26 and 8.1.14: in an older one, a worker that
+comes back after some days off is given the oldest time it missed, not the last,
+and one command declared for the same hour of two zones is taken as repeated.
 
 **A failed message waits longer before each new attempt.** The waits are now 30
 seconds, 2 minutes and 10 minutes, each with a random part of at most one fifth.

@@ -37,8 +37,8 @@ use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
-use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Kernel\StartErrors;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\Internal\StandaloneSecrets;
@@ -106,9 +106,13 @@ final class StandaloneApp
 
     private ?Application $console = null;
 
+    /**
+     * @param array<string, string> $queuesThatLoseFailures outside prod only: there it is refused
+     */
     private function __construct(
         private readonly ContainerInterface $container,
         private readonly HttpKernelInterface $kernel,
+        private readonly array $queuesThatLoseFailures,
     ) {}
 
     /**
@@ -225,7 +229,7 @@ final class StandaloneApp
             RecurringCommandPass::TIMEZONE_PARAMETER => $scheduleTimezone,
             LogTrace::VERSION_PARAMETER => str_replace('%', '%%', $version ?? LogTrace::UNKNOWN),
             // As the application says it: `staging` is not written as `prod`.
-            LogTrace::ENVIRONMENT_PARAMETER => str_replace('%', '%%', $environment ?? $resolved),
+            LogTrace::ENVIRONMENT_PARAMETER => str_replace('%', '%%', $environment),
         ];
 
         $bootstrap = new StandaloneBootstrap(
@@ -311,7 +315,7 @@ final class StandaloneApp
             throw new LogicException('The standalone container has no HTTP kernel.');
         }
 
-        return new self($container, $kernel);
+        return new self($container, $kernel, self::queuesThatLoseFailures($transports, $failureTransport));
     }
 
     /**
@@ -380,6 +384,15 @@ final class StandaloneApp
 
         if ($dispatcher instanceof EventDispatcherInterface) {
             $console->setDispatcher($dispatcher);
+        }
+
+        $logger = $this->container->get(LoggerInterface::class);
+
+        // The console runs the workers, so the notice is here, once, and not in each request.
+        if ($logger instanceof LoggerInterface) {
+            foreach ($this->queuesThatLoseFailures as $queue => $failure) {
+                $logger->warning('The failed messages of the queue {queue} go to {failure}, which keeps none: one that fails again is lost. In prod this is refused.', ['queue' => $queue, 'failure' => $failure]);
+            }
         }
 
         return $this->console = $console;
@@ -717,27 +730,36 @@ final class StandaloneApp
         }
 
         if (Environment::ENV_PROD === $environment) {
-            self::refuseSyncFailureTransports($errors, $transports, $failureTransport);
+            foreach (self::queuesThatLoseFailures($transports, $failureTransport) as $name => $failure) {
+                $errors->add(new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" uses sync://, which keeps no message: in prod a failed one is lost.', $failure, $name)));
+            }
         }
     }
 
     /**
-     * `sync://` keeps nothing: it runs the message again on the spot, and a
-     * second failure loses it. A queue in prod needs a place that keeps it.
+     * The queues that keep their work, and whose failed messages go to a place
+     * that keeps nothing: `sync://` runs the message again on the spot, and
+     * `in-memory://` ends with the process. A second failure loses the message.
      *
      * @param array<string, string|TransportOptions> $transports
+     *
+     * @return array<string, string> the queue, and its failure transport
      */
-    private static function refuseSyncFailureTransports(StartErrors $errors, array $transports, ?string $failureTransport): void
+    private static function queuesThatLoseFailures(array $transports, ?string $failureTransport): array
     {
         $dsns = array_map(static fn (string|TransportOptions $transport): string => $transport instanceof TransportOptions ? $transport->dsn : $transport, $transports);
+        $keepsNothing = static fn (string $dsn): bool => str_starts_with($dsn, 'sync://') || str_starts_with($dsn, 'in-memory://');
+        $queues = [];
 
         foreach ($transports as $name => $transport) {
             $failure = ($transport instanceof TransportOptions ? $transport->failureTransport : null) ?? $failureTransport;
 
-            if (null !== $failure && !str_starts_with($dsns[$name], 'sync://') && str_starts_with($dsns[$failure] ?? '', 'sync://')) {
-                $errors->add(new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" uses sync://, which keeps no message: in prod a failed one is lost.', $failure, $name)));
+            if (null !== $failure && !$keepsNothing($dsns[$name]) && $keepsNothing($dsns[$failure] ?? '')) {
+                $queues[$name] = $failure;
             }
         }
+
+        return $queues;
     }
 
     /**
