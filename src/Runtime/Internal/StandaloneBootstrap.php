@@ -66,6 +66,7 @@ use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\DebugSwitch;
+use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\Handler\DebugSwitchHandler;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
@@ -329,8 +330,8 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     /**
      * The logger chain, from the inside out: the injected or default Monolog
      * logger, then {@see TraceLogger}, which adds the id of the request, then
-     * {@see RedactingLogger}; the kernel's error layer adds the
-     * fail-safe around it.
+     * {@see RedactingLogger}, then {@see FailSafeLogger}: no service stops
+     * because a line could not be written.
      *
      * A `LoggerInterface` the project's `config/services.php` defines is the
      * inner logger: the project's definition wins, and it is still redacted.
@@ -362,11 +363,11 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->setAlias(SecretRedactorInterface::class, DefaultSecretRedactor::class);
         }
 
-        $builder->register(LoggerInterface::class, RedactingLogger::class)
-            ->setArguments([
+        $builder->register(LoggerInterface::class, FailSafeLogger::class)
+            ->setArguments([new Definition(RedactingLogger::class, [
                 new Definition(TraceLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(LogTrace::class)]),
                 new Reference(SecretRedactorInterface::class),
-            ]);
+            ])]);
 
         if ($builder->hasParameter(LogTrace::VERSION_PARAMETER) && LogTrace::UNKNOWN !== $builder->getParameter(LogTrace::VERSION_PARAMETER)) {
             $builder->register(self::PREFIX . 'listener.version_mark', VersionMarkListener::class)

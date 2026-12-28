@@ -47,7 +47,7 @@ use Throwable;
  * A value that throws while the inner logger writes it becomes a neutral marker,
  * and the record is given to the inner logger again: the line is written, and
  * the caller gets no exception. Any other failure of the inner logger reaches the
- * caller, as before; {@see FailSafeLogger} is the decorator that hides it.
+ * caller; {@see FailSafeLogger} is the decorator that keeps it from them.
  *
  * With no inner logger the record is dropped, which is what an
  * `ErrorListener` with no logger does.

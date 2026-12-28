@@ -24,8 +24,10 @@ use Middag\Framework\Logging\Processor\TraceProcessor;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Monolog\Handler\NullHandler;
 use Monolog\Logger;
+use Monolog\LogRecord;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Throwable;
 
 /**
  * PSR-3 logger factory. Produces one cached `LoggerInterface` per
@@ -95,6 +97,8 @@ final class LoggerFactory
         $handler->setFormatter(new MiddagLineFormatter());
 
         $logger = new Logger($module . '/' . $channel);
+        // The logger stays Monolog's, for who reads its name or adds a handler.
+        $logger->setExceptionHandler(static fn (Throwable $failure, LogRecord $record) => FailSafeLogger::tellOfLostLine($record->level->toPsrLogLevel(), $failure));
         $logger->pushProcessor(new RedactionProcessor($this->redactor));
         $logger->pushProcessor(new ActorOriginProcessor($this->actor, $this->origin));
 

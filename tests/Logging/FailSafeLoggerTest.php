@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Logging;
 use Error;
 use Middag\Framework\Logging\FailSafeLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -47,19 +48,32 @@ final class FailSafeLoggerTest extends TestCase
     }
 
     #[Test]
-    public function anExceptionOfTheWrappedLoggerIsSwallowed(): void
+    #[DataProvider('failures')]
+    public function aFailureOfTheWrappedLoggerLeavesAShortLineAndNoText(Throwable $failure): void
     {
-        (new FailSafeLogger($this->throwing(new RuntimeException('disk full'))))->error('line');
+        $file = (string) tempnam(sys_get_temp_dir(), 'mfw-failsafe');
+        $previous = (string) ini_set('error_log', $file);
 
-        $this->expectNotToPerformAssertions();
+        try {
+            (new FailSafeLogger($this->throwing($failure)))->error('login of ana@example.org', ['password' => 'hunter2']);
+            $written = (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', $previous);
+            unlink($file);
+        }
+
+        self::assertStringEndsWith('[log] A line of level "error" was not written: ' . $failure::class . '.' . PHP_EOL, $written);
+        self::assertSame(1, substr_count($written, PHP_EOL));
     }
 
-    #[Test]
-    public function anErrorOfTheWrappedLoggerIsSwallowed(): void
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function failures(): iterable
     {
-        (new FailSafeLogger($this->throwing(new Error('handler bug'))))->critical('line');
+        yield 'an exception' => [new RuntimeException('disk full at token=abc123')];
 
-        $this->expectNotToPerformAssertions();
+        yield 'an error' => [new Error('handler bug')];
     }
 
     private function throwing(Throwable $throwable): AbstractLogger

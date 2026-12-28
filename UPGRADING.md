@@ -103,6 +103,14 @@ not change: the next filter still receives null.
 What to do: nothing, or return the value in the filter that the line names. An
 adapter that builds `HookManager` by hand passes `debug: true` where it wants it.
 
+**A log that cannot be written no longer stops who writes it.** Without a host,
+`LoggerInterface` protects every service, as it already protected the answer of
+an error. So does a channel of `LoggerFactory`. The line that was lost leaves a
+short one in the PHP error log, with its level and the class of the failure.
+
+What to do: nothing, unless your code catches an exception of the logger to know
+that the disk is full. Read the PHP error log for `[log] A line of level`.
+
 **A recurring command that a person runs by hand takes the turn of its
 schedule.** `middag:recurring:run` over a run that did not end does nothing and
 answers 3. The log has one line that says who asked: the new `--by` option, or
