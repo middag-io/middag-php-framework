@@ -87,7 +87,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.controller_arguments` | -10000 (8.x) | `ControllerAttributesListener::beforeController` | dispatches the attribute events; `#[Cache]` computes its 304 here |
 | `kernel.controller_arguments` | 0 in 7.4, -10100 in 8.1 | `RequestPayloadValueResolver` | deserializes and validates `#[Map*]` (FW-019) |
 | `kernel.view` | 8 | `Middag\Framework\Http\Inertia\InertiaRequestListener::onView` (FW-016) | builds the Inertia page from an `InertiaResponse`, only for the request this kernel's listener recorded at 384; any other request throws `LogicException` |
-| `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON |
+| `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON; a PSR-7 response becomes the response, with its status |
 | `kernel.response` | 10000 (8.x) | `ControllerAttributesListener::afterController` | dispatches the attribute events in reverse order; `#[Cache]` applies its headers here |
 | `kernel.response` | 1024, -256 | `Middag\Framework\Http\EventListener\RequestIdListener::answer`, `::answerAgain` (amendment of 2026-12-28) | `X-Request-Id` in the answer of the main request, errors included; the second one only when a step in between replaced the answer |
 | `kernel.response` | 64 | `RouteMiddlewareListener::after` | route middleware, second phase |

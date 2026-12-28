@@ -23,7 +23,7 @@ kernel.controller   access gate (login, capability, then CSRF) -> CSRF token sha
 arguments           Symfony's ArgumentResolver, with the framework's value resolvers
 kernel.controller_arguments   #[Cache] 304 -> #[Map*] payload resolver
 action              the controller runs
-kernel.view         array, JsonSerializable, object -> JSON (only if not a Response)
+kernel.view         array, JsonSerializable, object -> JSON; PSR-7 -> Response (only if not a Response)
 kernel.response     route middleware after() -> Inertia 303 -> prepare() ->
                     #[Cache] headers -> CORS headers -> Vary: X-Inertia ->
                     XSRF-TOKEN cookie -> session Cache-Control -> session save
@@ -117,7 +117,8 @@ On 8.x `ControllerAttributesListener` dispatches the attribute events here and
 ### kernel.view
 
 `ControllerResultListener` (0) turns an array, a `JsonSerializable` or a plain
-object returned by the action into a `JsonResponse`. `null` and a scalar are not
+object returned by the action into a `JsonResponse`, and a PSR-7 response into
+the response, with its status, its headers and its cookies. `null` and a scalar are not
 handled: Symfony raises `ControllerDoesNotReturnResponseException` (a
 `LogicException`), a 500.
 

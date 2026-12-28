@@ -80,6 +80,17 @@ final class KernelControllerReturnTest extends TestCase
     }
 
     #[Test]
+    public function aPsrResponseIsTheResponse(): void
+    {
+        $response = $this->call('psrResponse');
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertSame('no such person', (string) $response->getBody());
+        self::assertStringStartsWith('text/plain', $response->getHeaderLine('Content-Type'));
+        self::assertStringStartsWith('seen=1', $response->getHeaderLine('Set-Cookie'));
+    }
+
+    #[Test]
     public function aForgottenReturnIsALogicExceptionNotAnEmptyObject(): void
     {
         $body = $this->debugBody($this->call('nothing', true));
@@ -259,6 +270,11 @@ final class KernelControllerReturnProbe
     public function plainObject(): KernelControllerReturnRecord
     {
         return new KernelControllerReturnRecord('Ada');
+    }
+
+    public function psrResponse(): ResponseInterface
+    {
+        return new \Nyholm\Psr7\Response(404, ['Content-Type' => 'text/plain', 'Set-Cookie' => 'seen=1; Path=/'], 'no such person');
     }
 
     public function response(): Response
