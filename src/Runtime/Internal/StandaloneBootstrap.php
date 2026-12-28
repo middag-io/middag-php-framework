@@ -35,6 +35,7 @@ use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\CapabilitySourceInterface;
@@ -57,8 +58,11 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\TraceLogger;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
 use Middag\Framework\Runtime\ScheduleOptions;
 use Middag\Framework\Runtime\StandaloneApp;
@@ -308,7 +312,8 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     /**
      * The logger chain, from the inside out: the injected or default Monolog
-     * logger, then {@see RedactingLogger}; the kernel's error layer adds the
+     * logger, then {@see TraceLogger}, which adds the id of the request, then
+     * {@see RedactingLogger}; the kernel's error layer adds the
      * fail-safe around it.
      *
      * A `LoggerInterface` the project's `config/services.php` defines is the
@@ -337,7 +342,16 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         }
 
         $builder->register(LoggerInterface::class, RedactingLogger::class)
-            ->setArguments([new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)]);
+            ->setArguments([
+                new Definition(TraceLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(LogTrace::class)]),
+                new Reference(SecretRedactorInterface::class),
+            ]);
+
+        if ($builder->hasParameter(LogTrace::VERSION_PARAMETER) && LogTrace::UNKNOWN !== $builder->getParameter(LogTrace::VERSION_PARAMETER)) {
+            $builder->register(self::PREFIX . 'listener.version_mark', VersionMarkListener::class)
+                ->setArguments([new Reference(CacheBindings::SERVICE_ID), new Reference(LoggerInterface::class), '%' . LogTrace::VERSION_PARAMETER . '%'])
+                ->addTag('kernel.event_subscriber');
+        }
     }
 
     private function refuseTwoLoggers(): void
@@ -452,8 +466,11 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     {
         // The guarded client of FW-023: GuardedHttpClient over HttpClient::create().
         if (!$builder->has(HttpClientInterface::class)) {
-            $builder->register(HttpClientInterface::class, HttpClientInterface::class)
-                ->setFactory([HttpClientFactory::class, 'create']);
+            $builder->register(HttpClientInterface::class, RequestIdHttpClient::class)
+                ->setArguments([
+                    (new Definition(HttpClientInterface::class))->setFactory([HttpClientFactory::class, 'create']),
+                    new Reference(RequestId::class),
+                ]);
         }
 
         if (!$builder->has(MailerTransportInterface::class)) {

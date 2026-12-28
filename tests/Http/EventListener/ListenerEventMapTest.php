@@ -18,6 +18,7 @@ use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\EventListener\InertiaResponseListener;
+use Middag\Framework\Http\EventListener\RequestIdListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
@@ -93,6 +94,10 @@ final class ListenerEventMapTest extends TestCase
         yield 'inertia vary' => [InertiaResponseListener::class, KernelEvents::RESPONSE, 'addVary', -20];
 
         yield 'access' => [RouteAccessListener::class, KernelEvents::CONTROLLER, '__invoke', 128];
+
+        yield 'request id' => [RequestIdListener::class, KernelEvents::REQUEST, 'begin', 1024];
+
+        yield 'request id end' => [RequestIdListener::class, KernelEvents::TERMINATE, 'end', -2048];
 
         yield 'debug mark' => [DebugMarkListener::class, KernelEvents::REQUEST, '__invoke', 512];
 

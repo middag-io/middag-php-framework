@@ -27,9 +27,11 @@ use Middag\Framework\Bus\Worker\DeliveryListener;
 use Middag\Framework\Bus\Worker\FailedMessageKeeper;
 use Middag\Framework\Bus\Worker\FailureDetailsListener;
 use Middag\Framework\Bus\Worker\FailureLogger;
+use Middag\Framework\Bus\Worker\RequestIdListener;
 use Middag\Framework\Bus\Worker\WorkerDeliveryTime;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\RequestId;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
@@ -326,6 +328,15 @@ final class MessengerDefinitions
             ->setArguments([[]]);
         $container->register('middag.bus.delivery_listener', DeliveryListener::class)
             ->setArguments([new Reference(DeliveryPolicies::class), $logger, new Reference(SymfonyClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: the id of the request goes with the message.
+        if (!$container->has(RequestId::class)) {
+            $container->register(RequestId::class, RequestId::class);
+        }
+
+        $container->register('middag.bus.request_id_listener', RequestIdListener::class)
+            ->setArguments([new Reference(RequestId::class)])
             ->addTag(self::SUBSCRIBER_TAG);
 
         // The framework's own: more time for the message in hand.

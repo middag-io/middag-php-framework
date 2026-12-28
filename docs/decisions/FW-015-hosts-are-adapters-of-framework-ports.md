@@ -56,9 +56,11 @@ Logging and observability are ports like any other. Each has an OSS default and 
 | `SecretRedactorInterface` | `DefaultSecretRedactor` |
 | `ErrorReporterInterface` | `NullErrorReporter` (`SentryErrorReporter` when the consumer installs `sentry/sentry`) |
 | `ProfileCollectorInterface` | `ProfileCollector` |
-| PSR-3 `LoggerInterface` | in `StandaloneApp`, the logger chain of FW-025 (Monolog error-log logger, then `RedactingLogger`, then `FailSafeLogger` for the kernel `ErrorListener`, FW-010); outside `StandaloneApp`, `LoggerFactory` (a rotating file per module and channel) and `ErrorLogFallbackLogger` when nothing is bound |
+| PSR-3 `LoggerInterface` | in `StandaloneApp`, the logger chain of FW-025 (Monolog error-log logger, then `TraceLogger`, then `RedactingLogger`, then `FailSafeLogger` for the kernel `ErrorListener`, FW-010); outside `StandaloneApp`, `LoggerFactory` (a rotating file per module and channel) and `ErrorLogFallbackLogger` when nothing is bound |
 
 `DefaultSecretRedactor` also hides the e-mail and the phone of a person, by the name of the field (amendment of 2026-12-28). It names no national document, because the framework knows no country: the application or the adapter gives the names, and the patterns of the numbers inside a text, to its constructor.
+
+Each line also says the id of the request, the version and the environment of the application, and the name of the event (`Logging\LogTrace`, amendment of 2026-12-28). A host adapter says the version and the environment in the parameters `middag.version` and `middag.environment`; one that does not know leaves `unknown`, so a copy of a site is never taken for production. A host that binds its own logger adds them with `TraceLogger`, inside its `RedactingLogger`. The new data comes at the end of the line, and what is before it does not change, because tools read the line with a fixed pattern.
 
 An adapter may override any of them (Moodle supplies its actor and origin resolvers). The framework never reads a log path, a channel name or a DSN from a host global.
 

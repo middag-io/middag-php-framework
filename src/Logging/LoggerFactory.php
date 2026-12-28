@@ -19,6 +19,7 @@ use Middag\Framework\Logging\Formatter\MiddagLineFormatter;
 use Middag\Framework\Logging\Handler\RotatingStreamHandler;
 use Middag\Framework\Logging\Processor\ActorOriginProcessor;
 use Middag\Framework\Logging\Processor\RedactionProcessor;
+use Middag\Framework\Logging\Processor\TraceProcessor;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Monolog\Handler\NullHandler;
 use Monolog\Logger;
@@ -39,6 +40,9 @@ use Psr\Log\NullLogger;
  * {@see RedactionProcessor}; bind a custom {@see SecretRedactorInterface} (4th
  * constructor argument) to extend or replace the default key list.
  *
+ * With a {@see LogTrace}, each line ends with the id of the request, the version,
+ * the environment and the name of the event; its beginning does not change.
+ *
  * @api
  */
 final class LoggerFactory
@@ -54,6 +58,7 @@ final class LoggerFactory
         private readonly OriginResolverInterface $origin,
         private readonly bool $enabled = true,
         ?SecretRedactorInterface $redactor = null,
+        private readonly ?LogTrace $trace = null,
     ) {
         $this->redactor = $redactor ?? new DefaultSecretRedactor();
     }
@@ -87,6 +92,11 @@ final class LoggerFactory
         $logger = new Logger($module . '/' . $channel);
         $logger->pushProcessor(new RedactionProcessor($this->redactor));
         $logger->pushProcessor(new ActorOriginProcessor($this->actor, $this->origin));
+
+        if ($this->trace instanceof LogTrace) {
+            $logger->pushProcessor(new TraceProcessor($this->trace));
+        }
+
         $logger->pushHandler($handler);
 
         return $this->cache[$key] = $logger;

@@ -65,6 +65,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 
 | Event | Priority | Listener | Job |
 |---|---|---|---|
+| `kernel.request` | 1024 | `Middag\Framework\Http\EventListener\RequestIdListener::begin` (amendment of 2026-12-28) | main request only: gives the request an id of ours (`Middag\Framework\Observability\RequestId`). The id that arrives in `X-Request-Id` is ignored, unless the caller is on the list `middag.request_id.trusted_callers`; then it is kept beside ours |
 | `kernel.request` | 384 | `Middag\Framework\Http\Inertia\InertiaRequestListener` (FW-016) | every composition that renders Inertia pages (the standalone one with its `inertia` option, FW-025), main request only (on a host, the serving plugin's), from the `InertiaConfiguration` service: resets the Inertia configuration, flushes the shared props, binds the request stack and writes the plugin's configuration and the props of its `SharedPropsProviderInterface` services, before any listener that can answer |
 | `kernel.request` | 256 | `ValidateRequestListener` (FW-025) | trusted hosts and trusted proxies |
 | `kernel.request` | 252 | `Middag\Framework\Http\EventListener\RateLimitListener` (FW-025) | throttling before CORS, session, router and access |
@@ -87,6 +88,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.view` | 8 | `Middag\Framework\Http\Inertia\InertiaRequestListener::onView` (FW-016) | builds the Inertia page from an `InertiaResponse`, only for the request this kernel's listener recorded at 384; any other request throws `LogicException` |
 | `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON |
 | `kernel.response` | 10000 (8.x) | `ControllerAttributesListener::afterController` | dispatches the attribute events in reverse order; `#[Cache]` applies its headers here |
+| `kernel.response` | 1024, -256 | `Middag\Framework\Http\EventListener\RequestIdListener::answer`, `::answerAgain` (amendment of 2026-12-28) | `X-Request-Id` in the answer of the main request, errors included; the second one only when a step in between replaced the answer |
 | `kernel.response` | 64 | `RouteMiddlewareListener::after` | route middleware, second phase |
 | `kernel.response` | 20 | `Middag\Framework\Http\EventListener\InertiaResponseListener::upgradeRedirect` | 303 for redirects after PUT, PATCH or DELETE on Inertia requests; a POST redirect keeps its status |
 | `kernel.response` | 0 | `ResponseListener` | `Response::prepare()` |
@@ -106,6 +108,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.finish_request` | 0 | `LocaleListener::onKernelFinishRequest` | Symfony's, restores the parent request's locale in the router context |
 | `kernel.finish_request` | 0 | `ControllerLifecycleListener::restore` | after a sub-request, gives a shared controller it reached the parent request back (`setRequest()`) |
 | `kernel.terminate` | -1024 | `Middag\Framework\Kernel\EventListener\HttpResetServicesListener` (FW-016) | calls `services_resetter->reset()` after every other terminate listener; never registered in a worker (FW-008) |
+| `kernel.terminate` | -2048 | `Middag\Framework\Http\EventListener\RequestIdListener::end` (amendment of 2026-12-28) | the id of before is back: a kernel can run inside a message |
 
 `InertiaResponseListener` is split in two methods, `upgradeRedirect` at 20 and `addVary` at -20, and `CorsListener::onResponse` runs at -15, for one reason: Symfony 7.4's `CacheAttributeListener` (-10) skips the `vary` of a `#[Cache]` when the response already has a `Vary` header. A `Vary` added by Inertia or CORS above -10 would therefore silently drop `#[Cache(vary: [...])]`. Both headers are added below the cache listener, and the cache `Vary` is kept on 7.4 and on 8.x. The test is `KernelVaryTest` (`aCacheVaryAndTheInertiaVaryAreBothOnTheResponse`, `aCorsPolicyVaryDoesNotHideTheCacheVary`), with the same expected value on both lines.
 

@@ -25,6 +25,7 @@ use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
@@ -36,12 +37,14 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
 use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
@@ -206,8 +209,11 @@ final class FrameworkDefaults
         }
 
         if (!$container->has(HttpClientInterface::class)) {
-            $container->register(HttpClientInterface::class, HttpClientInterface::class)
-                ->setFactory([HttpClientFactory::class, 'create']);
+            $container->register(HttpClientInterface::class, RequestIdHttpClient::class)
+                ->setArguments([
+                    (new Definition(HttpClientInterface::class))->setFactory([HttpClientFactory::class, 'create']),
+                    new Reference(RequestId::class),
+                ]);
         }
 
         if (!$container->has(Psr18ClientInterface::class)) {
@@ -393,9 +399,27 @@ final class FrameworkDefaults
      * `NullLogger`, with the null actor/origin resolvers — so logs go nowhere
      * until the app rebinds `LoggerFactory` with a real base path and
      * `enabled: true`. Guarded, so an adapter/app that wires real logging wins.
+     *
+     * {@see LogTrace} reads the version and the environment from the parameters
+     * that the host or the application sets.
      */
     private static function registerLoggingDefaults(ContainerBuilder $container): void
     {
+        if (!$container->has(RequestId::class)) {
+            $container->register(RequestId::class, RequestId::class);
+        }
+
+        foreach ([LogTrace::VERSION_PARAMETER, LogTrace::ENVIRONMENT_PARAMETER] as $parameter) {
+            if (!$container->hasParameter($parameter)) {
+                $container->setParameter($parameter, LogTrace::UNKNOWN);
+            }
+        }
+
+        if (!$container->has(LogTrace::class)) {
+            $container->register(LogTrace::class, LogTrace::class)
+                ->setArguments([new Reference(RequestId::class), '%' . LogTrace::VERSION_PARAMETER . '%', '%' . LogTrace::ENVIRONMENT_PARAMETER . '%']);
+        }
+
         if (!$container->has(ActorResolverInterface::class)) {
             $container->register(NullActorResolver::class, NullActorResolver::class);
             $container->setAlias(ActorResolverInterface::class, NullActorResolver::class);
@@ -424,6 +448,7 @@ final class FrameworkDefaults
                     new Reference(OriginResolverInterface::class),
                     false,
                 ])
+                ->setArgument('$trace', new Reference(LogTrace::class))
                 // A host adapter reads the factory by id to open its channels.
                 ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }

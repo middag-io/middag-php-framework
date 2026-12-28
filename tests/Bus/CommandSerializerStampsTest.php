@@ -16,6 +16,7 @@ use DateTimeImmutable;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Context\FirstDispatchStamp;
 use Middag\Framework\Bus\Context\Impersonation;
+use Middag\Framework\Bus\Context\RequestIdStamp;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -63,6 +64,7 @@ final class CommandSerializerStampsTest extends TestCase
             new BusNameStamp('messenger.bus.default'),
             new UserContextStamp(7),
             new FirstDispatchStamp(1_000),
+            new RequestIdStamp('r-1'),
             new HandledStamp('result', 'Handler::__invoke'),
         ]));
 
@@ -76,8 +78,29 @@ final class CommandSerializerStampsTest extends TestCase
             'X-Message-Stamp-bus-name',
             'X-Message-Stamp-user-context',
             'X-Message-Stamp-first-dispatch',
+            'X-Message-Stamp-request-id',
             'X-Message-Stamp-handled',
         ], array_keys($encoded['headers']));
+    }
+
+    #[Test]
+    public function theIdOfTheRequestRoundTrips(): void
+    {
+        self::assertSame('r-1', $this->roundTrip(new RequestIdStamp('r-1'))->last(RequestIdStamp::class)?->id());
+    }
+
+    #[Test]
+    public function anIdOfARequestThatIsNotOneIsDroppedAndTheWorkIsKept(): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x')));
+
+        foreach (['[{"id":"x\n{}"}]', '[{"id":7}]', '[{}]', '[{"id":"' . str_repeat('a', 65) . '"}]'] as $header) {
+            $encoded['headers']['X-Message-Stamp-request-id'] = $header;
+            $decoded = $this->serializer->decode($encoded);
+
+            self::assertInstanceOf(RecordCommand::class, $decoded->getMessage());
+            self::assertNull($decoded->last(RequestIdStamp::class));
+        }
     }
 
     #[Test]

@@ -42,6 +42,7 @@ A failure at any step before the response is built goes to `kernel.exception`
 
 | Priority | Piece | What it does |
 |---|---|---|
+| 1024 | `RequestIdListener::begin` | main request: gives the request an id, which goes in the answer (`X-Request-Id`), in the log, in the messages sent and in the calls of the HTTP client. The id that a stranger sends is ignored |
 | 512 | `DebugMarkListener` | marks the request with the kernel's debug flag, for the renderer |
 | 250 | `CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication and before the router: it matches the path with the requested method itself. A route without `#[Cors]` gets no preflight answer. A refused origin or method is still a 204 with no `Access-Control-Allow-*` header. The policy is read from the controller class, and the preflight never builds the controller |
 | 128 | `RequestSessionListener` | main request: `$request->setSession()` with the one Symfony `Session` of the composition, unless the request already has a session (a host's wins). It does not start the session: the storage opens on first use |

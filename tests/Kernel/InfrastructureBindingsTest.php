@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
 use Psr\SimpleCache\CacheInterface as Psr16CacheInterface;
+use ReflectionProperty;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
@@ -93,7 +95,8 @@ final class InfrastructureBindingsTest extends TestCase
 
         $client = $container->get(HttpClientInterface::class);
 
-        self::assertInstanceOf(GuardedHttpClient::class, $client);
+        self::assertInstanceOf(RequestIdHttpClient::class, $client);
+        self::assertInstanceOf(GuardedHttpClient::class, (new ReflectionProperty(RequestIdHttpClient::class, 'client'))->getValue($client));
 
         $this->expectException(TransportExceptionInterface::class);
         $client->request('GET', 'http://127.0.0.1:1/')->getStatusCode();

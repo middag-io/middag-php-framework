@@ -68,6 +68,7 @@ final class StandaloneApp
         string $scheduleTimezone = 'UTC',            // the zone of a schedule that names none (FW-008)
         ?ScheduleOptions $schedule = null,           // the turn and the state of the schedules (FW-008)
         int $sessionLifetime = 43200,                // seconds from the login to the end of a session (amendment of 2026-12-28)
+        ?string $version = null,                     // the version of the application, in each line of the log (amendment of 2026-12-28)
     ): self;
 
     public function handle(Request $request): Response;       // kernel handle, catch on
@@ -114,6 +115,7 @@ Option table:
 | `inertia` | `?InertiaConfiguration` | See above. Null renders no Inertia page. |
 | `storageDirectory` | `?string` | Absolute path, the root of the default `FilesystemInterface` (`LocalFilesystem`). It need not exist; the filesystem creates it on the first write. A relative or empty path fails `create()` naming the option. Null means `<projectDir>/var/storage`, beside the cache under `var/` as in Symfony. A project that binds its own `FilesystemInterface` ignores it. The default accepts none of the two risks of a write (amendment of 2026-12-28); a project on a disk that needs one binds `LocalFilesystem` with the declaration in `config/services.php`. |
 | `sessionLifetime` | `int` | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use (FW-020). Default 43200, 12 hours. Below 1 fails `create()`. See "The end of a session". Amendment of 2026-12-28. |
+| `version` | `?string` | The version of the application, which each line of the log says. Null writes `unknown`. Amendment of 2026-12-28. |
 
 `StandaloneApp::create()` fails early, with a message that names the option, in these cases:
 
@@ -155,6 +157,8 @@ The composition registers its listeners through the official tags (`kernel.event
 | Event | Priority | Listener | Defined in |
 |---|---|---|---|
 | `kernel.request` | 384 | `Http\Inertia\InertiaRequestListener::onSettings` (only with the `inertia` option): resets and writes the Inertia configuration; no provider runs (amendment of 2026-12-28) | FW-016, FW-001 |
+| `kernel.request` | 1024 | `Http\EventListener\RequestIdListener::begin` (the id of the request, main request only) | FW-001 |
+| `kernel.request` | 384 | `Http\Inertia\InertiaRequestListener` (only with the `inertia` option): resets and writes the Inertia configuration and the props of the shared props providers | FW-016, FW-001 |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (trusted hosts, trusted proxies) | Symfony |
 | `kernel.request` | 252 | `Http\EventListener\RateLimitListener` | this ADR |
 | `kernel.request` | 251 | `Http\Inertia\InertiaRequestListener::onSharedProps` (only with the `inertia` option): the props of the shared props providers | this ADR (amendment of 2026-12-28) |
@@ -166,12 +170,14 @@ The composition registers its listeners through the official tags (`kernel.event
 | `kernel.controller` | 118 | `CsrfTokenShareListener` (the gate priority minus 10): shares the token after the gate accepted | FW-021 |
 | `kernel.controller` | 64 | route middleware, refusal phase | FW-001, FW-020 |
 | `kernel.view` | 8 | `Http\Inertia\InertiaRequestListener::onView` (only with the `inertia` option): builds the page for the recorded request | FW-016, FW-001 |
+| `kernel.response` | 1024, -256 | `Http\EventListener\RequestIdListener` (`X-Request-Id` in the answer) | FW-001 |
 | `kernel.response` | -15 | `Http\EventListener\CorsListener::onResponse` (CORS headers of the route policy or the `cors` option, every response, errors and 429 included) | this ADR |
 | `kernel.response` | -100 | `XsrfCookieListener` (authenticator only) | FW-021 |
 | `kernel.response` | -200 | `Http\EventListener\SecurityHeadersListener` | this ADR |
 | `kernel.response` | -1000 | `SessionCacheControlListener` | FW-021, the priority of `AbstractSessionListener` |
 | `kernel.response` | -1001 | `SaveSessionListener` (standalone only) | FW-021 |
 | `kernel.terminate` | -1024 | `Kernel\EventListener\HttpResetServicesListener` | FW-016, FW-001 |
+| `kernel.terminate` | -2048 | `Http\EventListener\RequestIdListener::end` | FW-001 |
 
 The order session, then flash, then CSRF holds by construction:
 
@@ -327,7 +333,9 @@ The listener sets, when the response does not already carry them:
 - `renderer` and `logger` are injected as synthetic services.
 - The composition wraps the logger in `Middag\Framework\Logging\RedactingLogger`, a PSR-3 decorator that runs `SecretRedactorInterface::redact()` on the context of every record, and masks secrets in the message. The wrapper covers the injected logger and the default one. No log call that comes from the composition (kernel, error layer, worker, listeners) reaches a handler unredacted.
 - The default logger is a Monolog logger with an error-log handler, at `Debug` level when `debug` is true and `Warning` otherwise.
-- The logger chain is fixed, from the inside out: the injected or default Monolog logger, then `RedactingLogger`, then `Logging\FailSafeLogger`, which the kernel `ErrorListener` uses (FW-010). FW-010 and FW-015 point here.
+- The logger chain is fixed, from the inside out: the injected or default Monolog logger, then `Logging\TraceLogger` (amendment of 2026-12-28), then `RedactingLogger`, then `Logging\FailSafeLogger`, which the kernel `ErrorListener` uses (FW-010). FW-010 and FW-015 point here.
+- `TraceLogger` adds one field, `_trace`, as the last one of the context: `requestId`, `version`, `environment` and `event`. The version is the option `version`; the environment is the one of the option as it was written, so `staging` is not logged as `prod`. A field of the application is never replaced.
+- With `version`, the first request or worker of another version than the last one writes the line `version_started`, at the level `info`. The copies that share `cache.app` write it once.
 - The guarantees pass checks the chain from `LoggerInterface` to `RedactingLogger`, so a module or `config/services.php` cannot replace the logger with an unredacted one.
 - A 500 shows no detail unless `debug` is true. A custom `renderer` must follow the same rule. The error envelope is the one of FW-010.
 
@@ -460,6 +468,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest`, `tests/Runtime/ComposedLoggerRedactionTest` (`theKernelErrorPathReachesTheInjectedLoggerRedacted`), `tests/Logging/RedactingLoggerTest` (`theTraceOfTheExceptionAndOfEachPreviousLosesItsArguments`) | coded |
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | coded |
+| The answer and the lines of a request have one id; the version and the environment are the ones the application said; a new version leaves one mark | `tests/Runtime/StandaloneRequestIdTest`, `tests/Logging/LogTraceTest` | coded |
 | A value that throws while it is written becomes `[unreadable]`, the line is written once and the caller gets no exception, in the redacting logger, the fallback logger and the formatter of a channel; a failure of the logger itself still reaches the caller | `tests/Logging/UnreadableValueInALogTest` | coded |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
 | `ModuleLoader`: closed list validation, dependency order, cycle, missing dependency, duplicate name, disabled module, module whose dependency is disabled, enabled list in `middag.modules` | `tests/Runtime/ModuleLoaderTest` | coded |

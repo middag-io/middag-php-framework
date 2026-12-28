@@ -26,7 +26,7 @@ use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Http\Attribute\Cors;
-use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
@@ -134,6 +134,7 @@ final class StandaloneCompositionTest extends TestCase
         'scheduleTimezone' => false,
         'schedule' => false,
         'sessionLifetime' => false,
+        'version' => false,
     ];
 
     public static function setUpBeforeClass(): void
@@ -393,7 +394,7 @@ final class StandaloneCompositionTest extends TestCase
             MaintenanceGateInterface::class => NullMaintenanceGate::class,
             CacheAdapterInterface::class => GuardedPool::class,
             TransportInterface::class => NullTransport::class,
-            HttpClientInterface::class => GuardedHttpClient::class,
+            HttpClientInterface::class => RequestIdHttpClient::class,
             TranslatorInterface::class => Translator::class,
             RecurringCommandCatalog::class => RecurringCommandCatalog::class,
             ActorResolverInterface::class => NullActorResolver::class,

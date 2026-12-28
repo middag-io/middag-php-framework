@@ -661,6 +661,40 @@ What to check:
   `IsoDateParser::parseFormInput()`, which uses the same zone, and not with
   `new DateTimeImmutable()`.
 
+**One id follows the request.** Each request gets an id. It is in the answer, as
+`X-Request-Id`, in the log, in the messages that the request sends, also while a
+worker handles them, and in the calls of the default HTTP client. Each line of the
+log also says the version and the environment of the application, and the name of
+the event.
+
+The beginning of a line does not change. In the file of a channel, the new data is
+one more JSON object at the end: `... INFO: order_created{"orderId":"o-9"} {"requestId":"...",...}`.
+In the logger of a standalone application, it is the last field of the context,
+`_trace`.
+
+What to do:
+
+- Pass `version: '1.4.0'` to `StandaloneApp::create()`. Without it the line says
+  `unknown`.
+- An application that builds `LoggerFactory` by hand passes the service
+  `Middag\Framework\Logging\LogTrace` as `trace`; autowiring does it by itself.
+  Without it, its lines do not change.
+- An adapter, or an application with its own logger or HTTP client, wraps them in
+  `Middag\Framework\Logging\TraceLogger` and
+  `Middag\Framework\Http\Client\RequestIdHttpClient`, and sets the parameters
+  `middag.version` and `middag.environment`.
+
+What to check:
+
+- A tool that compares a whole line, or a test that compares the whole context of
+  a record: there is one more field.
+- Code that asks if the default `HttpClientInterface` is a `GuardedHttpClient`: it
+  is now inside a `RequestIdHttpClient`.
+- An application that already wrote `X-Request-Id` in the answer: a listener of
+  `kernel.response` still wins, and the header that a controller set is replaced.
+- The id that arrives with a request is ignored. To keep the one of a system of
+  yours beside ours, see [the standalone guide](docs/standalone.md#9-production).
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

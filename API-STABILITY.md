@@ -133,6 +133,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Context\UserContextStamp`
 - `Middag\Framework\Bus\Context\Impersonation`
 - `Middag\Framework\Bus\Context\FirstDispatchStamp`
+- `Middag\Framework\Bus\Context\RequestIdStamp`
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\DeliveryTimeInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
@@ -277,6 +278,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Client\DestinationGuardInterface`
 - `Middag\Framework\Http\Client\GuardedHttpClient`
 - `Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface`
+- `Middag\Framework\Http\Client\RequestIdHttpClient`
 - `Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
@@ -306,6 +308,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\EventListener\ExceptionRenderListener`
 - `Middag\Framework\Http\EventListener\InertiaResponseListener`
 - `Middag\Framework\Http\EventListener\RefuseController`
+- `Middag\Framework\Http\EventListener\RequestIdListener`
 - `Middag\Framework\Http\EventListener\RouteAccessListener`
 - `Middag\Framework\Http\EventListener\RouteMiddlewareListener`
 - `Middag\Framework\Http\EventListener\ValidationFailedListener`
@@ -449,12 +452,15 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Logging\Formatter\MiddagLineFormatter`
 - `Middag\Framework\Logging\Handler\RotatingStreamHandler`
 - `Middag\Framework\Logging\LoggerFactory`
+- `Middag\Framework\Logging\LogTrace`
 - `Middag\Framework\Logging\NullActorResolver`
 - `Middag\Framework\Logging\NullOriginResolver`
 - `Middag\Framework\Logging\Processor\ActorOriginProcessor`
 - `Middag\Framework\Logging\Processor\RedactionProcessor`
+- `Middag\Framework\Logging\Processor\TraceProcessor`
 - `Middag\Framework\Logging\RedactingLogger`
 - `Middag\Framework\Logging\Redactor\DefaultSecretRedactor`
+- `Middag\Framework\Logging\TraceLogger`
 
 ### Mail
 
@@ -468,6 +474,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Observability\Contract\ProfileCollectorInterface`
 - `Middag\Framework\Observability\NullErrorReporter`
 - `Middag\Framework\Observability\ProfileCollector`
+- `Middag\Framework\Observability\RequestId`
 - `Middag\Framework\Observability\SentryErrorReporter`
 
 ### Persistence
@@ -650,7 +657,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Translation\TranslationProbeInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator::probe()` |
 | `Symfony\Component\Cache\Adapter\AdapterInterface` | A | `@api`, full promise | filesystem adapter built by `Cache\CacheBindings` |
 | `Symfony\Component\Mailer\Transport\TransportInterface` | A | `@api`, full promise | `null://null` through `Mail\MailerFactory` |
-| `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator) |
+| `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator), inside `Http\Client\RequestIdHttpClient` |
 | `Symfony\Contracts\Translation\TranslatorInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator` |
 | `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Database\Contract\TransactionManagerInterface` | A | `@api`, full promise | `Database\Internal\DbalTransactionManager`, bound when the application has a database and brings no connection of its own |
@@ -1245,7 +1252,7 @@ StandaloneApp::create(
 | `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
 | `trustedProxies`, `trustedHeaders` | none, Symfony's header set | IPs, CIDR ranges or `PRIVATE_SUBNETS`; `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` and `::/0` fail. |
 | `trustedHosts` | none | Host regexes; required when `debug` is false. |
-| `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`; the default is Monolog on the PHP error log. |
+| `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`, and each record gets the field `_trace` (`TraceLogger`); the default is Monolog on the PHP error log. |
 | `modules` | `[]` | Closed list of `AbstractModule` classes (`ModuleLoader`). |
 | `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; so does `sync://` as the failure transport of a queue; `doctrine://` needs `databaseUrl`. |
 | `delivery` | `[]` | Message class to `Delivery`: what happens with a lost delivery and the total time, for a type that the application cannot annotate. |
@@ -1259,11 +1266,13 @@ StandaloneApp::create(
 | `inertia` | none | The Inertia settings; without them the Inertia request listener is not registered. |
 | `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
 | `sessionLifetime` | `43200` (12 hours) | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use, checked on the server; below 1 fails. |
+| `version` | none | The version of the application, written in each line of the log; without it the line says `unknown`. |
 
 **Fixed order.** No step is replaceable. Higher priority runs first.
 
 | Event | Priority | Listener |
 |---|---|---|
+| `kernel.request` | 1024 | `RequestIdListener::begin` (the id of the request) |
 | `kernel.request` | 384 | `InertiaRequestListener`, the settings (only with `inertia`) |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (an untrusted `Host` is a 400) |
 | `kernel.request` | 252 | `RateLimitListener` (429 with `Retry-After`) |
@@ -1275,11 +1284,13 @@ StandaloneApp::create(
 | `kernel.controller` | 128 | `RouteAccessListener`: login, capability, then CSRF |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` |
 | `kernel.controller` | 64 | route middleware |
+| `kernel.response` | 1024, -256 | `RequestIdListener`: `X-Request-Id` in the answer |
 | `kernel.response` | -15 | `CorsListener::onResponse` |
 | `kernel.response` | -100 | `XsrfCookieListener` |
 | `kernel.response` | -200 | `SecurityHeadersListener`: `nosniff`, `frame-ancestors`, `X-Frame-Options`, `Referrer-Policy`, HSTS on a secure request outside debug; never overwrites a header |
 | `kernel.response` | -1000, -1001 | session cache control, session save |
 | `kernel.terminate` | -1024 | `HttpResetServicesListener` |
+| `kernel.terminate` | -2048 | `RequestIdListener::end` |
 
 Session, then flash, then CSRF holds by construction, with or without an authenticator: the composition always owns a session, so an unsafe method without a valid token is a 403 `csrf_token_mismatch` (`StandaloneApp::csrfEnabled()`).
 
