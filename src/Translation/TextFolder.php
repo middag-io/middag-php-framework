@@ -152,7 +152,12 @@ final readonly class TextFolder
         try {
             file_put_contents($copy, preg_replace_callback(
                 '/^msgctxt\h+((?:"(?:[^"\\\]|\\\.)*"\s*)+)^msgid\h+"/m',
-                static fn (array $found): string => 'msgid "' . preg_replace('/"\s*"/', '', substr(trim($found[1]), 1, -1)) . self::CONTEXT,
+                static function (array $found): string {
+                    // Each quoted part by itself: the end of one can be an escaped quote.
+                    preg_match_all('/"((?:[^"\\\]|\\\.)*)"/', $found[1], $parts);
+
+                    return 'msgid "' . implode('', $parts[1]) . self::CONTEXT;
+                },
                 (string) file_get_contents($path),
             ));
 

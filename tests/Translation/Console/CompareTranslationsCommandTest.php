@@ -173,6 +173,22 @@ final class CompareTranslationsCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $this->compare([])->getStatusCode());
     }
 
+    /**
+     * The tools of gettext break a long line where they want.
+     */
+    #[Test]
+    public function aContextThatBreaksAfterAQuoteIsTheSameOne(): void
+    {
+        $text = static fn (string $context, string $translation): string => self::po(['Save' => $translation === '' ? '' : 'Salvar'])
+            . "msgctxt {$context}\nmsgid \"Order\"\nmsgstr \"{$translation}\"\n";
+        $this->write('shop.pot', $text('"the \"list\" of \\\ orders"', ''));
+        $this->write('shop-pt_BR.po', $text("\"\"\n\"the \\\"list\\\"\"\n\" of \\\\\"\n\" orders\"", 'Pedido'));
+
+        $tester = $this->compare([]);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+    }
+
     #[Test]
     public function aBinaryFileOfGettextIsReadWhenItIsAlone(): void
     {
