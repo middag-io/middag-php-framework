@@ -15,6 +15,7 @@ namespace Middag\Framework\Logging\Processor;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Logging\RedactingLogger;
+use Middag\Framework\Logging\Redactor\EndlessList;
 use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Monolog\LogRecord;
@@ -51,7 +52,7 @@ final readonly class RedactionProcessor implements ProcessorInterface
     {
         return $record->with(
             message: $this->text->redact($record->message),
-            context: $this->throwables->redactContext($this->redactor->redact($record->context)),
+            context: $this->throwables->redactContext($this->redactor->redact(EndlessList::end($record->context))),
         );
     }
 }

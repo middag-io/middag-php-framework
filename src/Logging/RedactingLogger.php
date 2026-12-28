@@ -15,6 +15,7 @@ namespace Middag\Framework\Logging;
 use Error;
 use Exception;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\Redactor\EndlessList;
 use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Psr\Log\AbstractLogger;
@@ -43,6 +44,8 @@ use Throwable;
  * - the message of each throwable in the context: when it holds a secret, the
  *   inner logger gets a copy of the throwable with the secret replaced, and the
  *   one of the application is not changed. Otherwise it gets the same object.
+ *
+ * A list that contains itself is written once, with a marker where it begins again.
  *
  * A value that throws while the inner logger writes it becomes a neutral marker,
  * and the record is given to the inner logger again: the line is written, and
@@ -84,7 +87,7 @@ final class RedactingLogger extends AbstractLogger
         }
 
         $text = $this->text->redact(UnreadableValue::text($message));
-        $context = $this->throwables->redactContext($this->redactor->redact($context));
+        $context = $this->throwables->redactContext($this->redactor->redact(EndlessList::end($context)));
 
         try {
             $this->inner->log($level, $text, $context);

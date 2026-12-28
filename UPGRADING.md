@@ -1145,6 +1145,14 @@ the request, gains `actorId`. When a person acts as another one, `actorId` is wh
 acts and `onBehalfOfId` is the other person. They are ids, never a name: an id
 that is an e-mail or has a space is left out. The two are absent where nobody acts
 or nobody is known yet. The beginning of the line does not change, and still says
+**A list that contains itself no longer stops the process that logs it.** The line
+shows `[the same list]` where it begins again. What to do: nothing.
+
+**Behind a trusted proxy, the file of the log has the address of who asked.** It had
+the one of the proxy (`NullOriginResolver`). It needs `trustedProxies`, and without
+it nothing changes. What to do: the address of a person is data of that person, so
+check for how long the log is kept.
+
 `system` in an application with no host. Writing a line never opens a session.
 The hiding of secrets does not read the two: they are written as they are.
 

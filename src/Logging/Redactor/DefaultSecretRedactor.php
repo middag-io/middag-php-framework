@@ -142,9 +142,19 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
                 $result[$key] = self::REDACTED;
 
                 continue;
+    {
+        return $this->redactFields(EndlessList::end($context));
+    }
+
+    /**
+     * @param mixed[] $context
+     *
+     * @return mixed[]
+     */
+    private function redactFields(array $context): array
             }
 
-            $result[$key] = is_array($value) ? $this->redact($value) : $value;
+            $result[$key] = is_array($value) ? $this->redactFields($value) : $value;
         }
 
         return $result;
