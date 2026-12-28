@@ -12,10 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Runtime;
 
+use DateTimeZone;
+use Exception;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Http\Attribute\Cors;
@@ -117,6 +120,7 @@ final class StandaloneApp
      * @param array<string, string|TransportOptions>                                      $transports       transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
      * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport, and not `sync://` for one in prod
      * @param array<class-string, Delivery>                                               $delivery         what happens with a lost delivery and the total time, by message class, for a type that the application cannot annotate with `#[Delivery]`
+     * @param string                                                                      $scheduleTimezone the time zone of a schedule that names none
      * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
      * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
      * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
@@ -151,6 +155,7 @@ final class StandaloneApp
         ?InertiaConfiguration $inertia = null,
         ?string $storageDirectory = null,
         array $delivery = [],
+        string $scheduleTimezone = 'UTC',
     ): self {
         $projectDir = self::projectDir($projectDir);
         $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
@@ -163,6 +168,7 @@ final class StandaloneApp
         self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
         self::checkCookie($debug, $cookie);
         self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
+        self::checkScheduleTimezone($scheduleTimezone);
         $applicationId = self::applicationId($projectDir);
         $cookie = self::cookie($cookie, $applicationId);
 
@@ -187,6 +193,7 @@ final class StandaloneApp
             // A literal % in the path is escaped, so the container reads it as written.
             StandaloneBootstrap::STORAGE_DIRECTORY_PARAMETER => str_replace('%', '%%', $storageDirectory),
             ComponentIdentity::PARAMETER => $applicationId,
+            RecurringCommandPass::TIMEZONE_PARAMETER => $scheduleTimezone,
         ];
 
         $bootstrap = new StandaloneBootstrap(
@@ -534,6 +541,15 @@ final class StandaloneApp
     {
         if (false === $cookie->secure && !$debug) {
             throw new InvalidArgumentException('The "cookie" option with secure: false is refused unless "debug" is true; use null to follow the request.');
+        }
+    }
+
+    private static function checkScheduleTimezone(string $timezone): void
+    {
+        try {
+            new DateTimeZone($timezone);
+        } catch (Exception $exception) {
+            throw new InvalidArgumentException(sprintf('The "scheduleTimezone" option is not a time zone: "%s".', $timezone), 0, $exception);
         }
     }
 

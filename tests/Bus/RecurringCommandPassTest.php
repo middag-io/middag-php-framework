@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus;
 
 use ArrayObject;
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
@@ -34,6 +36,7 @@ use Middag\Framework\Tests\Bus\Fixture\Recurring\NonScalarArgumentCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\RecurringHandler;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\TwoSchedulesCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\UnknownArgumentCommand;
+use Middag\Framework\Tests\Bus\Fixture\Recurring\ZonedCommand;
 use Middag\Framework\Tests\Bus\Support\RecurringContainer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -41,6 +44,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
 
 /**
@@ -242,6 +246,91 @@ final class RecurringCommandPassTest extends TestCase
         self::assertInstanceOf(Schedule::class, $schedule);
         self::assertCount(2, $schedule->getRecurringMessages(), 'the command and the service call, decorating not replacing');
         self::assertTrue($container->has('messenger.transport.scheduler_mixed'));
+    }
+
+    /**
+     * @param list<null|string> $zones
+     */
+    #[Test]
+    #[DataProvider('zones')]
+    public function aTimeWithNoZoneIsInTheOneOfTheApplication(?string $timezone, array $zones, ?string $from): void
+    {
+        $container = RecurringContainer::bare([ZonedCommand::class], [RecurringCommandCatalog::class]);
+
+        if ($timezone !== null) {
+            $container->setParameter(RecurringCommandPass::TIMEZONE_PARAMETER, $timezone);
+        }
+
+        $container->compile();
+        $declarations = $container->get(RecurringCommandCatalog::class)->forSchedule('zones');
+
+        self::assertSame($zones, array_column($declarations, 'timezone'));
+        self::assertSame($from, $declarations[2]->from);
+    }
+
+    /**
+     * @return iterable<string, array{null|string, list<null|string>, string}>
+     */
+    public static function zones(): iterable
+    {
+        yield 'a host that says nothing decides for itself' => [null, ['Europe/Paris', null, null], '2026-07-01 05:00'];
+
+        yield 'UTC' => ['UTC', ['Europe/Paris', 'UTC', null], '2026-07-01 05:00 UTC'];
+
+        yield 'a place' => ['America/New_York', ['Europe/Paris', 'America/New_York', null], '2026-07-01 05:00 America/New_York'];
+    }
+
+    #[Test]
+    public function theScheduleRunsInTheZoneOfTheApplicationWhateverTheServerHas(): void
+    {
+        $server = date_default_timezone_get();
+        date_default_timezone_set('Asia/Tokyo');
+
+        try {
+            $container = RecurringContainer::bare([ZonedCommand::class]);
+            $container->setParameter(RecurringCommandPass::TIMEZONE_PARAMETER, 'America/New_York');
+            $container->compile();
+
+            $runs = array_map(
+                static fn (RecurringMessage $message): ?int => $message->getTrigger()->getNextRunDate(new DateTimeImmutable('2026-06-30T12:00Z'))?->getTimestamp(),
+                $container->get(RecurringCommandPass::PROVIDER_PREFIX . 'zones')->getRecurringMessages(),
+            );
+        } finally {
+            date_default_timezone_set($server);
+        }
+
+        self::assertSame(array_map(strtotime(...), ['2026-07-01T01:00Z', '2026-07-01T07:00Z', '2026-07-01T09:00Z']), array_values($runs));
+    }
+
+    #[Test]
+    public function aCronTaskOfSymfonyRunsInTheSameZone(): void
+    {
+        $container = RecurringContainer::build(
+            [MixedScheduleCommand::class, MixedScheduleTask::class, RecurringHandler::class],
+            publicIds: ['scheduler.provider.mixed'],
+            customize: static function (ContainerBuilder $container): void {
+                $container->setParameter(RecurringCommandPass::TIMEZONE_PARAMETER, 'America/New_York');
+            },
+        );
+
+        $runs = array_map(
+            static fn (RecurringMessage $message): ?string => $message->getTrigger()->getNextRunDate(new DateTimeImmutable('2026-07-01T00:00Z'))?->setTimezone(new DateTimeZone('UTC'))->format('H:i'),
+            $container->get('scheduler.provider.mixed')->getRecurringMessages(),
+        );
+
+        self::assertContains('09:00', $runs, 'five in the morning of New York, for the task of Symfony');
+    }
+
+    #[Test]
+    public function aZoneThatDoesNotExistFailsTheCompile(): void
+    {
+        $container = RecurringContainer::bare([ZonedCommand::class]);
+        $container->setParameter(RecurringCommandPass::TIMEZONE_PARAMETER, 'Mars/Olympus');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(RecurringCommandPass::TIMEZONE_PARAMETER);
+
+        $container->compile();
     }
 
     #[Test]

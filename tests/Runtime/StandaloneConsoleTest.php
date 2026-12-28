@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Runtime;
 
+use InvalidArgumentException;
 use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
+use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
@@ -23,6 +25,7 @@ use Middag\Framework\Tests\Fixtures\App\ConsoleEvents\ConsoleErrorRecorder;
 use Middag\Framework\Tests\Fixtures\App\ConsoleEvents\ConsoleEventsModule;
 use Middag\Framework\Tests\Fixtures\App\ConsoleEvents\FailingConsoleCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\LazyCommand;
@@ -112,6 +115,49 @@ final class StandaloneConsoleTest extends TestCase
         self::assertContains('command:' . FailingConsoleCommand::NAME, ConsoleErrorRecorder::$seen, 'console.command never fired');
         self::assertContains('error:' . FailingConsoleCommand::MESSAGE, ConsoleErrorRecorder::$seen, 'console.error never fired');
         self::assertContains('terminate:' . $status, ConsoleErrorRecorder::$seen, 'console.terminate never fired');
+    }
+
+    /**
+     * @param array<string, string> $options
+     */
+    #[Test]
+    #[DataProvider('timezones')]
+    public function aScheduleWithNoZoneRunsInTheOneOfTheApplication(array $options, string $expected): void
+    {
+        $app = StandaloneApp::create(...$options + [
+            'projectDir' => __DIR__ . '/../Fixtures/App',
+            'debug' => true,
+            'authenticator' => NoAuthenticator::None,
+            'accessDefault' => AccessDefault::Public,
+            'environment' => 'test',
+        ]);
+
+        self::assertSame($expected, $app->container()->getParameter(RecurringCommandPass::TIMEZONE_PARAMETER));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function timezones(): iterable
+    {
+        yield 'nothing said' => [[], 'UTC'];
+
+        yield 'the zone of the application' => [['scheduleTimezone' => 'America/Sao_Paulo'], 'America/Sao_Paulo'];
+    }
+
+    #[Test]
+    public function aScheduleTimezoneThatDoesNotExistIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('"scheduleTimezone"');
+
+        StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            scheduleTimezone: 'Mars/Olympus',
+        );
     }
 
     #[Test]

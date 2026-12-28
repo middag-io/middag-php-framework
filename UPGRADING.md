@@ -11,6 +11,24 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**Without a host, a schedule that names no time zone runs in UTC.** It used the
+zone of the server. This is for `StandaloneApp`; the adapters do not change.
+
+What to do: if your server is not in UTC and the hour matters, pass
+`scheduleTimezone: 'America/Sao_Paulo'` to `StandaloneApp::create()`, or name the
+zone in the schedule. A daily hour in a zone now runs once on the day when the
+clock goes back, and at the change on the day when that hour does not exist.
+
+**A failed message waits longer before each new attempt.** The waits are now 30
+seconds, 2 minutes and 10 minutes, each with a random part of at most one fifth.
+They were 1, 2 and 4 seconds. The number of attempts does not change.
+
+What to do: nothing, if your transport names `delay`, `multiplier` or
+`max_delay`: it keeps what it has. To keep the waits of before, pass
+`retryStrategy: ['delay' => 1000]`. A test that lets a worker run its retries
+passes a short wait of its own. `TransportOptions::defaultRetryStrategy()` now
+returns the interface, `RetryStrategyInterface`.
+
 **The libraries of the family go up together.** This version changes contracts
 that the adapters implement, so Composer refuses it beside `middag-io/moodle`
 before 2.0.0-rc.33 or `middag-io/wordpress` before 2.0.0-rc.20.

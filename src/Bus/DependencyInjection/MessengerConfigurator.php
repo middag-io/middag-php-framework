@@ -15,6 +15,7 @@ namespace Middag\Framework\Bus\DependencyInjection;
 use LogicException;
 use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\DeliveryPolicies;
+use Middag\Framework\Bus\Worker\ListedWaitsRetryStrategy;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Symfony\Component\DependencyInjection\ChildDefinition;
@@ -307,9 +308,22 @@ final class MessengerConfigurator
             return new Reference($transport->retryStrategy);
         }
 
-        $retry = ($transport->retryStrategy ?? []) + TransportOptions::RETRY_DEFAULTS;
-
+        $options = $transport->retryStrategy ?? [];
         $serviceId = sprintf('messenger.retry.multiplier_retry_strategy.%s', $name);
+
+        if (!isset($options['delay']) && !isset($options['multiplier']) && !isset($options['max_delay'])) {
+            // No wait of its own: the list of the framework, under the same id.
+            $container->register($serviceId, ListedWaitsRetryStrategy::class)
+                ->setArguments([
+                    TransportOptions::RETRY_WAITS,
+                    $options['max_retries'] ?? TransportOptions::RETRY_DEFAULTS['max_retries'],
+                    (float) ($options['jitter'] ?? TransportOptions::RETRY_WAITS_JITTER),
+                ]);
+
+            return new Reference($serviceId);
+        }
+
+        $retry = $options + TransportOptions::RETRY_DEFAULTS;
         $definition = new ChildDefinition(MessengerDefinitions::ABSTRACT_RETRY_STRATEGY);
         $definition
             ->replaceArgument(0, $retry['max_retries'])
