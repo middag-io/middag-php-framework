@@ -74,7 +74,7 @@
     "symfony/psr-http-message-bridge": "^7.4 || ^8.1",
     "symfony/rate-limiter": "^7.4 || ^8.1",
     "symfony/routing": "^7.4 || ^8.1",
-    "symfony/scheduler": "^7.4 || ^8.1",
+    "symfony/scheduler": "^7.4.26 || ^8.1.14",
     "symfony/security-core": "^7.4 || ^8.1",
     "symfony/security-csrf": "^7.4 || ^8.1",
     "symfony/serializer": "^7.4 || ^8.1",

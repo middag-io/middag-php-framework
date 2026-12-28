@@ -60,6 +60,9 @@ What to do: if your server is not in UTC and the hour matters, pass
 `scheduleTimezone: 'America/Sao_Paulo'` to `StandaloneApp::create()`, or name the
 zone in the schedule. A daily hour in a zone now runs once on the day when the
 clock goes back, and at the change on the day when that hour does not exist.
+`symfony/scheduler` starts at 7.4.26 and 8.1.14: in an older one, a worker that
+comes back after some days off is given the oldest time it missed, not the last,
+and one command declared for the same hour of two zones is taken as repeated.
 
 **A failed message waits longer before each new attempt.** The waits are now 30
 seconds, 2 minutes and 10 minutes, each with a random part of at most one fifth.

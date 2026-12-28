@@ -59,63 +59,47 @@ final class PlaceHourTrigger extends AbstractDecoratedTrigger
         return str_starts_with($hour, '*') ? $recurring : RecurringMessage::trigger(new self($trigger, $timezone), $message);
     }
 
-    public function getNextRunDate(DateTimeImmutable $run): ?DateTimeImmutable
+    /**
+     * The clock of the place is read as if it were in UTC, where each day has
+     * 24 hours, and the time it shows then becomes the instant it came first.
+     */
+    public function getNextRunDate(DateTimeImmutable $run): DateTimeImmutable
     {
-        $next = $this->trigger->getNextRunDate($run);
+        $cron = new CronExpression((string) $this->trigger);
+        $shown = new DateTimeImmutable('@' . ($run->getTimestamp() + $this->zone->getOffset($run)));
 
-        while ($next instanceof DateTimeImmutable && ($this->cameBefore($next) || !$this->isOfTheExpression($next))) {
-            $next = $this->trigger->getNextRunDate($next);
-        }
+        do {
+            $shown = DateTimeImmutable::createFromMutable($cron->getNextRunDate($shown, 0, false, 'UTC'));
+            $next = $this->firstInstant($shown->getTimestamp());
+            // The clock went back, and this hour ran before it did.
+        } while ($next <= $run->getTimestamp());
 
-        return $next instanceof DateTimeImmutable ? $this->atTheChange($run, $next) ?? $next : null;
+        return (new DateTimeImmutable('@' . $next))->setTimezone($this->zone);
     }
 
     /**
-     * Whether the clock of the place already showed this time, before it went back.
+     * When the clock of the place first shows this time, or the change that
+     * jumps over it.
+     *
+     * @param int $shown the time on the clock, as seconds in UTC
      */
-    private function cameBefore(DateTimeImmutable $time): bool
+    private function firstInstant(int $shown): int
     {
-        foreach ($this->changes($time->getTimestamp() - 86_400, $time->getTimestamp()) as [$at, $before, $after]) {
-            if ($after < $before && $time->getTimestamp() < $at + $before - $after) {
-                return true;
+        $offset = $this->zone->getOffset(new DateTimeImmutable('@' . ($shown - 2 * 86_400)));
+
+        foreach ($this->changes($shown - 2 * 86_400, $shown + 2 * 86_400) as [$at, $before, $after]) {
+            if ($shown < $at + $before) {
+                break;
             }
+
+            if ($shown < $at + $after) {
+                return $at;
+            }
+
+            $offset = $after;
         }
 
-        return false;
-    }
-
-    /**
-     * Whether the clock of the place shows a time of the expression. For an
-     * hour that does not exist, the cron library answers one that is not.
-     */
-    private function isOfTheExpression(DateTimeImmutable $time): bool
-    {
-        $shown = new DateTimeImmutable('@' . ($time->getTimestamp() + $this->zone->getOffset($time)));
-
-        return (new CronExpression((string) $this->trigger))->isDue($shown, 'UTC');
-    }
-
-    /**
-     * The first change of the clock, after `$run` and until `$next`, that jumps
-     * over a time of the expression.
-     */
-    private function atTheChange(DateTimeImmutable $run, DateTimeImmutable $next): ?DateTimeImmutable
-    {
-        foreach ($this->changes($run->getTimestamp(), $next->getTimestamp()) as [$at, $before, $after]) {
-            if ($after <= $before) {
-                continue;
-            }
-
-            // The hours that the clock skips, written as if they were in UTC.
-            $skipped = new DateTimeImmutable('@' . ($at + $before));
-            $due = (new CronExpression((string) $this->trigger))->getNextRunDate($skipped, 0, true, 'UTC');
-
-            if ($due->getTimestamp() < $at + $after) {
-                return (new DateTimeImmutable('@' . $at))->setTimezone($next->getTimezone());
-            }
-        }
-
-        return null;
+        return $shown - $offset;
     }
 
     /**
