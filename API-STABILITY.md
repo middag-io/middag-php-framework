@@ -887,13 +887,25 @@ The decisions and their tests are in
   true or false". A checkbox or switch absent from the input is `false`, so
   leaving it out of the post is the same as refusing it. A field that may be
   either way must not be `required`.
-- **A field the schema does not declare is dropped, not refused.** The form
-  engine validates the schema's fields and returns only those, so an extra
-  key in the post is ignored in silence. This is Symfony Form with
-  `allow_extra_fields` left at its permissive reading, not at the default
-  `false` that raises `ExtraFieldsException`: there is no option to turn it
-  into an error. A DTO mapped with `#[MapRequestPayload]` behaves the same
-  way, dropping what its class does not declare.
+- **Every text and every list has a limit**: 10,000 characters and 1,000 items,
+  when the field says no other. The limit of the field wins, also a larger one:
+  `max()` and `maxItems()`, or an `Assert\Length` or `Assert\Count` with a `max`.
+  Characters are counted, not bytes. For tags and other lists `max()` is the limit
+  of each text. A value over the limit is reported alone, and no source of options
+  is asked about it. A password keeps the limit of its type, 4096 bytes. The
+  default limits are not sent to the client.
+  This is of the form engine: a DTO mapped with `#[MapRequestPayload]` has the
+  limits that its constraints say.
+- **A field the schema does not declare is dropped, not refused**, unless the
+  form asks. The form engine validates the schema's fields and returns only
+  those, so an extra key in the post is ignored in silence. This is Symfony Form
+  with `allow_extra_fields` left at its permissive reading, not at the default
+  `false` that raises `ExtraFieldsException`. A form that overrides
+  `AbstractForm::refusesUnknownFields()` to return `true` has an error
+  (`validation.unknown_field`) under the name of each extra key. What the page
+  sends for itself is not counted: `id`, `submit`, `cancel`, `save` and every
+  name that begins with an underscore. A DTO mapped with
+  `#[MapRequestPayload]` drops what its class does not declare.
 - **Invalid JSON is a 400 on any route**, never a 422 and never an empty
   payload. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with

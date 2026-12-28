@@ -22,7 +22,30 @@ use Middag\Ui\Form\Contract\FieldInterface;
  */
 final class SchemaFields
 {
+    /** Names that a page sends for itself, so no field may have them. */
+    public const array RESERVED_NAMES = ['id', 'submit', 'cancel', 'save', '_token'];
+
     private function __construct() {}
+
+    /**
+     * The names in a submission that the schema does not have. What the page
+     * sends for itself is not one of them: a reserved name, or one that begins
+     * with an underscore, which no field can have.
+     *
+     * @param array<int, FieldInterface|LayoutElementInterface> $schema
+     * @param array<string, mixed>                              $values
+     *
+     * @return list<string>
+     */
+    public static function unknownNames(array $schema, array $values): array
+    {
+        $known = [...self::RESERVED_NAMES, ...array_map(static fn (FieldInterface $field): string => $field->name(), self::flatten($schema))];
+
+        return array_values(array_filter(
+            array_map(strval(...), array_keys($values)),
+            static fn (string $name): bool => !str_starts_with($name, '_') && !in_array($name, $known, true),
+        ));
+    }
 
     /**
      * @param array<int, FieldInterface|LayoutElementInterface> $items

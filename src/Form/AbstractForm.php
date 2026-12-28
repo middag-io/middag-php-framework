@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Form;
 
 use Middag\Framework\Form\Contract\FormValidatorInterface;
+use Middag\Framework\Form\Field\GenericField;
 use Middag\Framework\Form\Input\InputNormalizer;
 use Middag\Framework\Form\Schema\SchemaFields;
+use Middag\Framework\Form\Validation\ViolationMessages;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -22,6 +24,8 @@ use Middag\Ui\Form\Contract\FormInterface;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FormState;
 use Middag\Ui\Shared\Enum\FieldType;
+use Symfony\Component\Validator\Constraints\Callback;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 /**
  * Base form class — implements the full lifecycle defined by FormInterface.
@@ -67,10 +71,23 @@ abstract class AbstractForm implements FormInterface
         $this->state = $this->state->withValues((new InputNormalizer())->normalize($this->schema(), $input));
     }
 
-    /** {@inheritdoc} */
+    /**
+     * {@inheritdoc}
+     *
+     * A form that overrides {@see self::refusesUnknownFields()} also gets an error
+     * under the name of each field that it does not have.
+     */
     public function validate(): void
     {
-        $errors = $this->validator->validate($this->schema(), $this->state->values());
+        $schema = $this->schema();
+        $values = $this->state->values();
+        $errors = $this->validator->validate($schema, $values);
+
+        if ($this->refusesUnknownFields()) {
+            $unknown = SchemaFields::unknownNames($schema, $values);
+            $errors += $unknown === [] ? [] : array_fill_keys($unknown, $this->unknownFieldError());
+        }
+
         $this->state = $this->state->withErrors($errors);
     }
 
@@ -157,6 +174,19 @@ abstract class AbstractForm implements FormInterface
     }
 
     /**
+     * Whether a submission with a field that schema() does not have is refused.
+     * No, unless a form overrides it: the field is left out in silence.
+     *
+     * What the page sends for itself is not counted: the names `id`, `submit`,
+     * `cancel` and `save`, and every name that begins with an underscore, such as
+     * `_token`.
+     */
+    protected function refusesUnknownFields(): bool
+    {
+        return false;
+    }
+
+    /**
      * Whether saving this form also erases what the record holds in the fields
      * that are hidden. No, unless a form overrides it: somebody who changes an
      * option by mistake, saves and goes back would lose what was there.
@@ -169,6 +199,25 @@ abstract class AbstractForm implements FormInterface
     protected function clearsHiddenFields(): bool
     {
         return false;
+    }
+
+    /**
+     * The error of a field that the form does not have. The validator writes it,
+     * so that it has the language and the keys of the others.
+     *
+     * @return array{message: string, key: string, domain: string, params?: array<string, mixed>}|FieldMessage|list<array{message: string, key: string, domain: string, params?: array<string, mixed>}|FieldMessage|string>|string
+     */
+    private function unknownFieldError(): array|FieldMessage|string
+    {
+        $refusal = new Callback(static function (mixed $value, ExecutionContextInterface $context): void {
+            $context->buildViolation('This field was not expected.')
+                ->setCode(ViolationMessages::UNKNOWN_FIELD_ERROR)
+                ->addViolation();
+        });
+
+        $errors = $this->validator->validate([(new GenericField('unknown', FieldType::Hidden))->rule($refusal)], ['unknown' => '1']);
+
+        return $errors['unknown'] ?? new FieldMessage('This field was not expected.', 'validation.unknown_field', 'validators');
     }
 
     /**

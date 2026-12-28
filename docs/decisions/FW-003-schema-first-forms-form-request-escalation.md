@@ -56,6 +56,8 @@ Three ways to declare input exist in the framework, and a developer needs to kno
 - `FormValueResolver` (FW-019) gives the action a new form for each resolution. On a method that is not safe it hydrates the form from the request payload and validates it. On a safe method it returns the empty form.
 - A form never throws for invalid input. It keeps `errors()` (structured `FieldMessage` values) and `isSubmittedAndValid()` in its state. The controller chooses between rendering it again and failing.
 - `validated()` returns only the declared fields. A display field, a static field or an undeclared key posted by a client is not part of it. Neither is a field that its conditions hide (above).
+- **A form may refuse an undeclared key (amendment of 2026-12-28).** Until then there was no way to ask. It is off by default, because a page may send more than the form needs. A form that overrides `refusesUnknownFields()` gets an error under the name of each key, except the ones that the page sends for itself.
+- **Every text and list of a form has a limit (amendment of 2026-12-28).** Until then a field with no declared limit accepted any size. The default is 10,000 characters and 1,000 items, the same for a short and for a long text, and a field that says its own limit keeps it. A larger default for long texts was considered and rejected: one number is easier to know, and a field that needs more says so.
 
 ### FormRequest is an escalation
 
@@ -100,6 +102,7 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | `FormValidator` enforces required, length, pattern and custom constraints; a field is optional by default; `NotBlank` makes it required | `tests/Form/FormValidatorTest` | coded |
 | `FormValidator` checks a chosen value against the source or the list of its field, in the scope the form declares; no source and no list accepts nothing; a saved value no longer allowed is refused, and the source was told it is saved | `tests/Form/FormChoiceTest`, `tests/Form/FormValidatorTest` | coded |
 | A select of a DTO accepts and refuses the same values in the form and on the hydrated object: an enum, a `Choice` inside another constraint, a `Choice` with a method that is not static | `tests/Form/DtoChoiceTest` | coded |
+| An undeclared key is left out, or refused under its name when the form asks; a text and a list with no declared limit stop at 10,000 characters and 1,000 items, and a declared limit wins | `tests/Form/FormLimitTest` | coded |
 | The search of a field reads its scope from the form | `tests/Form/EntitySourceRegistryTest` (`theSearchOfAFieldReadsTheScopeFromTheForm`) | coded |
 | `FieldSchemaReader` builds the schema from `#[Field]` properties and the validator enforces their constraints | `tests/Form/FieldSchemaReaderTest` | coded |
 | `FieldSchemaReader` names a field by `#[SerializedName]`, then snake_case, and `#[MapRequestPayload]` reads the same name | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | coded |

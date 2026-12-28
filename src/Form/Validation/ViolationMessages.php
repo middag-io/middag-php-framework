@@ -34,6 +34,9 @@ final readonly class ViolationMessages
     /** Violation code of a value that is not a multiple of the field step. */
     public const string STEP_ERROR = 'b5a5e0c9-6f6c-4f1a-9a52-2a3c8b4d7a10';
 
+    /** Violation code of a field that the form does not have. */
+    public const string UNKNOWN_FIELD_ERROR = '0f1f6c1e-3b0a-4c52-8f0c-6a4f0c9f7d21';
+
     /**
      * Keys for the codes the form validator raises itself.
      *
@@ -44,6 +47,7 @@ final readonly class ViolationMessages
         File::INVALID_MIME_TYPE_ERROR => 'validation.file.invalid_type',
         File::NOT_READABLE_ERROR => 'validation.file.not_readable',
         self::STEP_ERROR => 'validation.step',
+        self::UNKNOWN_FIELD_ERROR => 'validation.unknown_field',
     ];
 
     /**

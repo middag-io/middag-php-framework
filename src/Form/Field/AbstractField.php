@@ -15,6 +15,7 @@ namespace Middag\Framework\Form\Field;
 use InvalidArgumentException;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
+use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\FieldConstraints;
@@ -305,8 +306,7 @@ abstract class AbstractField implements FieldInterface
         if (!preg_match('/^[a-z][a-z0-9_]*$/', $name)) {
             throw new InvalidArgumentException('Field name must be snake_case: ' . $name);
         }
-        $reserved = ['id', 'submit', 'cancel', 'save', '_token'];
-        if (in_array($name, $reserved, true)) {
+        if (in_array($name, SchemaFields::RESERVED_NAMES, true)) {
             throw new InvalidArgumentException(sprintf("Field name '%s' is reserved by the framework", $name));
         }
     }

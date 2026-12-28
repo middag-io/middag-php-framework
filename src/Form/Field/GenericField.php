@@ -32,6 +32,28 @@ final class GenericField extends AbstractField
     }
 
     /**
+     * The most characters the text may have, or each text of a list such as tags.
+     * Without it the limit is 10,000, so a rich text that needs more says its own.
+     * On a field of a number, it is the largest number.
+     */
+    public function max(int $value): static
+    {
+        $this->attributes['max'] = $value;
+
+        return $this;
+    }
+
+    /**
+     * The most items the list may have. Without it the limit is 1,000.
+     */
+    public function maxItems(int $value): static
+    {
+        $this->attributes['max_items'] = $value;
+
+        return $this;
+    }
+
+    /**
      * Take the cases of a backed enum as the list of the field: the value of each
      * case is what is sent, and its name is what is shown. The rules of the field
      * then see the case, as they do on the object.

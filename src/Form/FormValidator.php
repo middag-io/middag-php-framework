@@ -44,6 +44,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   custom `NotBlank` rule makes the field required and replaces it;
  * - the typed constraint of the field type ({@see ServerConstraints::typeConstraints()}),
  *   checked first: a value of the wrong type is reported alone;
+ * - the limit of every text and list ({@see ServerConstraints::limits()}): 10,000
+ *   characters and 1,000 items when the field says no other. A value over it is
+ *   reported alone;
  * - the bounds and shape the field declares ({@see ServerConstraints::forField()}):
  *   number `min`/`max`/`step`, text length, `pattern` (no delimiters, tested
  *   against the whole value), file `maxSize` and `accept`; and the date
@@ -150,6 +153,15 @@ final readonly class FormValidator implements FormValidatorInterface
      */
     private function violationsFor(FieldDefinition $def, mixed $value, bool $isRequired): array
     {
+        $custom = $this->customConstraints($def->attributes);
+        $overLimit = [...$this->validator->validate($value, ServerConstraints::limits($def, $value, $custom))];
+
+        // Nothing else reads a value that is too large, neither a source of
+        // options nor a rule.
+        if ($overLimit !== []) {
+            return $overLimit;
+        }
+
         $blank = $isRequired && !$this->hasCustomNotBlank($def) ? [new Assert\NotBlank()] : [];
 
         $typed = [...$this->validator->validate($value, ServerConstraints::typeConstraints($def->type))];
@@ -164,8 +176,6 @@ final readonly class FormValidator implements FormValidatorInterface
         if ($constraints !== []) {
             array_push($violations, ...$this->validator->validate($value, $constraints));
         }
-
-        $custom = $this->customConstraints($def->attributes);
 
         if ($custom !== []) {
             // The rules of an enum property are written for its cases.

@@ -610,6 +610,37 @@ starts that read it from the cache.
 What to check: an alert of yours that counts the warnings of the log receives one
 more after each publication, when the code has such a class.
 
+**Every text and every list of a form has a limit: 10,000 characters and 1,000
+items.** It holds for a field that says no limit of its own, and it is the same for
+a short text, a text area and a rich text. A field that says its own keeps it, also
+a larger one. Letters are counted, not bytes. Before, a field with no `max()`
+accepted any size.
+
+What to do, **before you update: look for the long texts**, such as a description,
+the body of a message, a rich text or data in a hidden field. Where more than
+10,000 characters are right, say how many:
+
+- `FieldFactory::textarea('body')->max(100_000)`. `text()`, `email()`, `url()` and
+  `hidden()` have `max()` too, and so has a rich text,
+  `(new GenericField('body', FieldType::Richtext))->max(100_000)`. The tags of a
+  rich text count.
+- `FieldFactory::multiselect('students')->maxItems(5000)`, also on an entity picker
+  and on tags.
+- On a property of a DTO, `#[Assert\Length(max: 100_000)]` or
+  `#[Assert\Count(max: 5000)]`.
+
+What to check: a record that already holds a longer text. It stays as it is, and
+its form is refused when somebody saves it, until the field says a larger limit.
+
+**A form may refuse a field that it does not have.** Nothing changes until a form
+asks: an unknown field is left out in silence.
+
+What to do, only where you want it: override `refusesUnknownFields()` to return
+`true`. The error is under the name of the field, with the key
+`validation.unknown_field`. The names `id`, `submit`, `cancel` and `save`, and the
+ones that begin with an underscore, are of the page and are not counted. If your
+host sends its token in the body under another name, send it in a header instead.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
