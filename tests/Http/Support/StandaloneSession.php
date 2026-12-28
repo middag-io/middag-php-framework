@@ -20,6 +20,7 @@ use Middag\Framework\Http\Contract\SessionGenerationStoreInterface;
 use Middag\Framework\Http\Security\SessionCsrfTokenStorage;
 use Middag\Framework\Http\Session\DatabaseSessionGenerationStore;
 use PDO;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
@@ -44,11 +45,11 @@ final class StandaloneSession
         return new SessionCsrfTokenStorage($session);
     }
 
-    public static function authenticator(?SessionInterface $session = null, string $loginPath = '/login', ?SessionGenerationStoreInterface $generations = null): SessionAuthenticator
+    public static function authenticator(?SessionInterface $session = null, string $loginPath = '/login', ?SessionGenerationStoreInterface $generations = null, ?ClockInterface $clock = null, int $lifetime = SessionAuthenticator::DEFAULT_LIFETIME): SessionAuthenticator
     {
         $session ??= self::session();
 
-        return new SessionAuthenticator($session, self::storage($session), $loginPath, generations: $generations);
+        return new SessionAuthenticator($session, self::storage($session), $loginPath, generations: $generations, clock: $clock, lifetime: $lifetime);
     }
 
     /**

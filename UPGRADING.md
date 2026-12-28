@@ -313,6 +313,52 @@ by Doctrine, and `rollBack()` ends it. Also, code that catches the failure of a
 statement and then runs another one: the outer call now throws the first failure,
 and not "The transaction has already failed".
 
+**With no host, a session ends 12 hours after the login, also while it is in
+use.** `SessionAuthenticator` writes the time of the login into the session, and
+the server refuses the session after that time and clears it. Before, only the
+cookie ended. Inside Moodle and WordPress nothing changes.
+
+What to do: to keep another time, pass it in seconds, such as
+`StandaloneApp::create(..., sessionLifetime: 8 * 3600)`, or as `lifetime` to a
+`SessionAuthenticator` that you build yourself.
+
+What to check:
+
+- A session that was open before the update does not say when it began, so it is
+  refused: everybody signs in again once.
+- The record of a session that nobody closed is erased one day after its last
+  use. The composition raises `session.gc_maxlifetime` to 86400, or to the
+  lifetime when it is longer. A larger value of your ini stays: lower it to erase
+  sooner. The sweep of PHP works on the whole `session.save_path`, so give each
+  application a directory of its own. On Debian and Ubuntu the system sweeps with
+  the value of `php.ini`: set it there too.
+
+**A program that has not signed in receives 401, and not the login page.** A
+request that sends JSON, or that asks for `application/problem+json`,
+`application/ld+json` or `application/vnd.api+json`, now counts as one of a
+program. Before, only XHR, `Accept: application/json` and a route with the
+format `json` did. An Inertia visit does not change.
+
+What to check: a client that sends JSON and counted on an answer for a browser.
+One rule decides three things, so they change together: the 401 in place of the
+303 to the login page, the body of an error in JSON, and a validation that
+answers 422 with the errors in place of the 303 back.
+
+**A route whose permission nobody declares can stop the tests.** A checker of
+permissions may now also implement `DeclaresCapabilitiesInterface`, with
+`declares(string $capability): bool`. With it, in the `dev` and `test`
+environments, a route that requires a key that is not declared stops the start,
+and the error names every such route and its key. In production only that page is
+refused, as before, with a warning in the log. A checker that does not implement
+it changes nothing.
+
+What to check: after an update of the adapter of your host, run the tests. When
+the start stops, declare the permission, or correct the key in `#[Auth]`.
+
+What to do, in a checker of yours: implement the method when you know which
+permissions exist. It is asked with no request and no user. A permission can
+belong to another plugin: in doubt, answer true.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

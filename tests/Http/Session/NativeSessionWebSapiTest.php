@@ -83,6 +83,24 @@ final class NativeSessionWebSapiTest extends TestCase
         $this->assertSame('strict', strtolower((string) $this->ini('/ini')['cookie_samesite']));
     }
 
+    #[Test]
+    public function theRecordIsKeptForOneDayOrForTheWholeSession(): void
+    {
+        $this->startServer(['session.gc_maxlifetime=1440']);
+
+        $this->assertSame('1440', $this->ini('/ini')['gc_maxlifetime'], 'with no lifetime the ini decides');
+        $this->assertSame('86400', $this->ini('/ini?lifetime=43200')['gc_maxlifetime']);
+        $this->assertSame('172800', $this->ini('/ini?lifetime=172800')['gc_maxlifetime']);
+    }
+
+    #[Test]
+    public function aLongerSweepOfTheIniStays(): void
+    {
+        $this->startServer(['session.gc_maxlifetime=2592000']);
+
+        $this->assertSame('2592000', $this->ini('/ini?lifetime=43200')['gc_maxlifetime'], 'another application may share the directory');
+    }
+
     /**
      * @param list<string> $ini
      */

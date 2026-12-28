@@ -115,6 +115,27 @@ final class RouteAccessListenerTest extends TestCase
     }
 
     #[Test]
+    public function aProgramThatHasNotSignedInReceives401AndNeverTheLoginPage(): void
+    {
+        foreach ([['Accept', 'application/problem+json'], ['Content-Type', 'application/json'], ['Accept', 'application/json']] as [$header, $value]) {
+            $response = $this->send('login', authenticator: new StubAuthenticator(false), headers: [$header => $value]);
+
+            self::assertSame(401, $response->getStatusCode(), $header . ': ' . $value);
+            self::assertSame('', $response->getHeaderLine('Location'));
+        }
+    }
+
+    #[Test]
+    public function whoIsSignedInAndMayNotIsRefusedAndNotAskedToSignIn(): void
+    {
+        $response = $this->send('capability', authenticator: new StubAuthenticator(true), checker: new StubCapabilityChecker([]), headers: ['Content-Type' => 'application/json']);
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame('', $response->getHeaderLine('Location'));
+        self::assertSame('forbidden', json_decode((string) $response->getBody(), true)['error'] ?? null);
+    }
+
+    #[Test]
     public function theLoginRedirectIs303UnderTheBasePath(): void
     {
         $session = new Session(new MockArraySessionStorage());

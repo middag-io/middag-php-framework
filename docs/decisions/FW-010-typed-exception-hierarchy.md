@@ -2,7 +2,7 @@
 title: 'One framework exception family that is an HTTP exception, with Symfony owning status and log'
 status: accepted
 date: 2026-04-05
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, exceptions, http]
 deciders: [leadership]
@@ -135,7 +135,7 @@ A `MiddagValidationException` goes to the validation response of the form decisi
 
 **Message.** For status below 500 the body carries the exception's message only when the origin is a `MiddagException` or an `HttpException` with no previous (thrown on purpose). Otherwise it carries the status text, because the message may echo client input or a driver error. One `HttpException` with no previous is not thrown on purpose: the `NotFoundHttpException` that Symfony's `HttpKernel` throws for a request with no `_controller` ("Unable to find the controller for path"). It carries the status text, and its own text stays in the log. Any other `HttpException` with no previous keeps its message, for example `HttpException::fromStatusCode(409, 'Order already paid')` from an action or the 404 of `#[MapQueryParameter]` (`ControllerNotFoundTest`). For 500 and above the body carries the status text (`Server Error` for 500), whatever the message, unless debug is on.
 
-**Format.** `$isJson` comes from the single JSON-client detection of FW-020 (Refusal), `Middag\Framework\Http\Request\ExpectsJson::check()`: an Inertia visit is never JSON, and any other request is when `isXmlHttpRequest()`, `getPreferredFormat(null) === 'json'` or the route default `_format` is `json`. This record has no rule of its own, and `AbstractApiController` answers JSON whatever the request says (FW-005). `DefaultExceptionRenderer` emits:
+**Format.** `$isJson` comes from the single JSON-client detection of FW-020 (Refusal), `Middag\Framework\Http\Request\ExpectsJson::check()`: an Inertia visit is never JSON, and any other request is when `isXmlHttpRequest()`, the body is JSON (`Content-Type`), the `Accept` lists `application/problem+json`, `getPreferredFormat(null)` is `json` or a format built on it (`jsonld`, `jsonapi`, `problem`), or the route default `_format` is `json` (amendment of 2026-12-28, in FW-020). This record has no rule of its own, and `AbstractApiController` answers JSON whatever the request says (FW-005). `DefaultExceptionRenderer` emits:
 
 - the JSON envelope `{"success": false, "error": <code>, "message": <text>}`; with host debug `true` and status 500 or more it adds a `debug` member; a 4xx never has one;
 - `application/problem+json` when the request's `Accept` lists it: `{"type", "title", "status", "detail", "code"}`, plus `violations` for a 422, a list of `{"propertyPath", "title"}` entries in the shape of Symfony's `ConstraintViolationListNormalizer`. `title` is the status text, `detail` follows the message rule, `code` is the error code (an extension member that RFC 9457 allows), and `type` is `urn:middag:error:<code>`. The JSON envelope keeps `errors` for a 422: it is a different body with its own readers. An Inertia visit never gets JSON;

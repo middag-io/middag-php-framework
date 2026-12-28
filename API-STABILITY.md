@@ -283,6 +283,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`
 - `Middag\Framework\Http\Contract\ContainerAwareInterface`
 - `Middag\Framework\Http\Contract\ControllerInterface`
+- `Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface`
 - `Middag\Framework\Http\Contract\DeferrableInterface`
 - `Middag\Framework\Http\Contract\ExceptionRendererInterface`
 - `Middag\Framework\Http\Contract\FormRequestInterface`
@@ -502,6 +503,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\ModelQuery`
 - `Middag\Framework\Persistence\OwnsModelSlot`
 - `Middag\Framework\Persistence\Query\Expression`
+- `Middag\Framework\Persistence\Query\ListReader`
 - `Middag\Framework\Persistence\Query\Page`
 - `Middag\Framework\Persistence\Query\QueryBuilder`
 - `Middag\Framework\Persistence\Query\RelationRef`
@@ -667,6 +669,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface` | C | `@api`, full promise | `Shared\Date\UtcInputTimeZoneProvider` (bound by the framework defaults) |
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
+| `Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface` | E | `@api`, full promise | none: optional, for a `CapabilityCheckerInterface` that knows which capabilities exist |
 | `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@api`, full promise; the five row keys are the required minimum and the row shape is open | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
 | `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@api`, full promise | none: the host ships its discovery loader (`Kernel\Conformance\ServiceLoaderConformanceTestCase`) |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -1223,6 +1226,7 @@ StandaloneApp::create(
 | `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age. |
 | `inertia` | none | The Inertia settings; without them the Inertia request listener is not registered. |
 | `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
+| `sessionLifetime` | `43200` (12 hours) | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use, checked on the server; below 1 fails. |
 
 **Fixed order.** No step is replaceable. Higher priority runs first.
 
@@ -1717,6 +1721,11 @@ verification port. The framework does not use Symfony's security firewall.
   number is read once per request, and when it cannot be read nobody is let in.
   With no store bound, `endAllSessions()` throws a `LogicException` and nothing
   else changes.
+- **The end of a session.** With `SessionAuthenticator` a session ends a fixed
+  time after the login, even in use: 12 hours, or the `sessionLifetime` option of
+  `StandaloneApp`. The time of the login is in the session and the server checks
+  it, so the cookie does not decide. A session past its time, or that does not
+  say when it began, is invalidated whole. A host ends its own sessions.
 - **Same-origin.** `RequestOriginChecker` is added to the token and never
   replaces it. `Sec-Fetch-Site` decides when present (only `same-origin` is
   accepted); otherwise a present `Origin` decides alone, as Symfony's
@@ -1816,7 +1825,12 @@ missing port, for `#[Auth]` with no `AuthenticatorInterface` and for a
 capability with no `CapabilityCheckerInterface`. What the boot cannot see (a
 closure, a gate assembled by hand) is refused at runtime: a missing
 authenticator is a 401 for every client and never a redirect, a missing or
-throwing checker is a 403, a throwing authenticator refuses. Tests:
+throwing checker is a 403, a throwing authenticator refuses. A checker that also
+implements `DeclaresCapabilitiesInterface` says which capabilities exist: in
+`dev` and in `test`, a route that requires one that is not declared stops the
+start, with an error that names every such route and its key; in production only
+that page is refused, with a warning in the log. Tests:
+`tests/Http/DependencyInjection/UndeclaredCapabilityTest`,
 `tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest::theBootThrowsAndNamesTheRouteAndTheClass`,
 `tests/Http/DependencyInjection/AccessConfigurationPassTest` and
 `tests/Http/EventListener/RouteAccessListenerTest::aMissingAuthenticatorAnswers401AndNeverGrants`.
@@ -1957,6 +1971,7 @@ removed, or when this table stops pointing to it.
 | The XSRF-TOKEN cookie is Secure on a secure request | `tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme` |
 | Login regenerates the session id and the CSRF tokens | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens` |
 | Logout invalidates the session | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens` |
+| A session ends at a fixed time after the login, even in use | `tests/Integration/StandaloneEndSessionsTest::aSessionEndsTwelveHoursAfterTheLoginEvenInUse` |
 | Ending the sessions of a person refuses each one and nobody else's, with a store of generations bound | `tests/Integration/StandaloneEndSessionsTest::everySessionOfOnePersonEndsAndOnlyOfThatPerson` |
 | A response that used the session is Cache-Control private | `tests/Http/Session/SessionCacheControlListenerTest::aUsedSessionIsPrivateMustRevalidateMaxAgeZero` |
 | A server error shows no detail outside debug | `tests/Integration/StandaloneSecurityDefaultsTest::aServerErrorShowsNoDetailOutsideDebug` |
@@ -2335,8 +2350,9 @@ which writes the body. Status, log and body are three separate steps:
   for a 500, the status text for any other 5xx), whatever the exception says,
   and no class and no trace. This holds for the envelope and for problem+json.
 - **JSON client.** `Http\Request\ExpectsJson::check()` is the one detection: an
-  Inertia visit is never JSON; any other request is JSON when it is XHR, when
-  its preferred format is `json` or when the route's `_format` is `json`. The
+  Inertia visit is never JSON; any other request is JSON when it is XHR, when it
+  sends JSON, when it asks for `application/problem+json`, when its preferred
+  format is JSON or built on it, or when the route's `_format` is `json`. The
   access gate, the renderer and `AbstractController::isJson()` call it.
   `AbstractApiController` always answers JSON.
 - **Debug** is the host's decision, the `kernel.debug` parameter set before

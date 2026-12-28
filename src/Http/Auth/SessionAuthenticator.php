@@ -18,6 +18,8 @@ use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\SessionGenerationStoreInterface;
 use Middag\Framework\Http\Session\DatabaseSessionGenerationStore;
 use Middag\Framework\Http\Session\SessionRegenerationFailedException;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
@@ -51,6 +53,11 @@ use WeakMap;
  * propagates and nobody is let in. Without a store, {@see self::endAllSessions()}
  * throws and nothing else changes.
  *
+ * The session ends `$lifetime` seconds after the login, even in use, and is
+ * then refused and invalidated whole in the same way. The time is kept in the
+ * session and checked here, so a cookie kept for longer opens nothing. A
+ * session with no login time, from a version that did not write one, is refused.
+ *
  * This is the standalone path only. A host rotates its own session and token
  * and does not use this class.
  *
@@ -58,25 +65,46 @@ use WeakMap;
  */
 final readonly class SessionAuthenticator implements AuthenticatorInterface
 {
+    /** How long a session lasts after the login, in seconds: 12 hours. */
+    public const int DEFAULT_LIFETIME = 43_200;
+
     /**
      * Reserved session key holding the `['id' => int|string, 'attributes' => array]` record,
-     * and the generation of the session when a store is bound.
+     * the time of the login, and the generation of the session when a store is bound.
      */
     private const string SESSION_KEY = '_middag_auth';
 
     /** The key of the generation inside the record; {@see self::user()} does not show it. */
     private const string GENERATION = 'generation';
 
+    /** The key of the time of the login inside the record, a Unix timestamp; {@see self::user()} does not show it. */
+    private const string LOGGED_IN_AT = 'logged_in_at';
+
+    private ClockInterface $clock;
+
     /** @var WeakMap<Request, array<int|string, int>> the generation of each person, as this request read it */
     private WeakMap $generationsRead;
 
+    /**
+     * @param null|ClockInterface $clock    the time of the server when null
+     * @param int                 $lifetime seconds between the login and the end of the session
+     *
+     * @throws InvalidArgumentException when the lifetime is not positive
+     */
     public function __construct(
         private SessionInterface $session,
         private ClearableTokenStorageInterface $csrfStorage,
         private string $loginPath = '/login',
         private ?RequestStack $requestStack = null,
         private ?SessionGenerationStoreInterface $generations = null,
+        ?ClockInterface $clock = null,
+        private int $lifetime = self::DEFAULT_LIFETIME,
     ) {
+        if ($lifetime < 1) {
+            throw new InvalidArgumentException('The lifetime of a session must be at least one second.');
+        }
+
+        $this->clock = $clock ?? new NativeClock();
         $this->generationsRead = new WeakMap();
     }
 
@@ -107,7 +135,7 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
 
         $this->csrfStorage->clear();
 
-        $record = ['id' => $userId, 'attributes' => $attributes];
+        $record = ['id' => $userId, 'attributes' => $attributes, self::LOGGED_IN_AT => $this->now()];
 
         if (null !== $generation) {
             $record[self::GENERATION] = $generation;
@@ -203,7 +231,7 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
     public function user(): ?array
     {
         $record = $this->record();
-        unset($record[self::GENERATION]);
+        unset($record[self::GENERATION], $record[self::LOGGED_IN_AT]);
 
         return $record;
     }
@@ -224,6 +252,12 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
         $record = $this->hasSession() ? $this->session->get(self::SESSION_KEY) : null;
 
         if (!is_array($record)) {
+            return null;
+        }
+
+        if ($this->isOver($record)) {
+            $this->refuse();
+
             return null;
         }
 
@@ -248,13 +282,30 @@ final readonly class SessionAuthenticator implements AuthenticatorInterface
 
     /**
      * Invalidate the session whole. The result of the migration is not
-     * needed: the data is gone, and the number refuses the old id.
+     * needed: the data is gone, and what refused the old id refuses it again.
      */
     private function refuse(): void
     {
         $this->session->start();
         $this->session->invalidate();
         $this->csrfStorage->clear();
+    }
+
+    /**
+     * Whether the time of the session is over. One with no login time is.
+     *
+     * @param array<array-key, mixed> $record
+     */
+    private function isOver(array $record): bool
+    {
+        $loggedInAt = $record[self::LOGGED_IN_AT] ?? null;
+
+        return !is_int($loggedInAt) || $this->now() - $loggedInAt >= $this->lifetime;
+    }
+
+    private function now(): int
+    {
+        return $this->clock->now()->getTimestamp();
     }
 
     /**

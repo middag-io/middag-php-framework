@@ -327,8 +327,8 @@ abstract class CsrfTokenVerifierConformanceTestCase extends TestCase
 
     /**
      * A same-origin request the verifier's stateless hook accepts without a
-     * token and without a cookie session (a bearer token, a `wstoken`), or
-     * null when the verifier has no such hook. Each call returns a new request.
+     * token and without a cookie session (a bearer token), or null when the
+     * verifier has no such hook. Each call returns a new request.
      */
     protected function statelessRequest(): ?Request
     {

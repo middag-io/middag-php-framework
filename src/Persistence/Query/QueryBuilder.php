@@ -401,6 +401,26 @@ final class QueryBuilder implements QueryBuilderInterface
         return $this->orders !== [];
     }
 
+    /**
+     * Whether the order of the query has this column. A name with no table is
+     * a column of the table of the query, so `id` and `orders.id` are the same
+     * one here. An Expression is not read.
+     *
+     * @internal
+     */
+    public function hasOrderOn(string $column): bool
+    {
+        $qualified = fn (string $name): string => str_contains($name, '.') ? $name : $this->table . '.' . $name;
+
+        foreach ($this->orders as $order) {
+            if (is_string($order['column']) && $qualified($order['column']) === $qualified($column)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function orderBy(Expression|string $column, string $direction = 'asc'): static
     {
         $column = $this->columnOrExpression($column);

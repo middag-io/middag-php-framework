@@ -216,7 +216,7 @@ final readonly class HttpKernelFactory
     /** The options `registerSession()` accepts. */
     private const array SESSION_OPTIONS = [
         'attributes_key', 'flash_key', 'errors_key', 'csrf_namespace', 'flash_bag', 'environment',
-        'mock_storage', 'allow_same_site_none', 'host_storage',
+        'mock_storage', 'allow_same_site_none', 'lifetime', 'host_storage',
     ];
 
     /**
@@ -317,6 +317,8 @@ final readonly class HttpKernelFactory
      *   storage (default: the `kernel.environment` parameter, when set);
      * - `mock_storage`: `true` selects the mock storage on any environment;
      * - `allow_same_site_none`: `true` lets a `SameSite=None` ini stand, with `Secure`;
+     * - `lifetime`: the seconds a session lasts, so its record is kept until then
+     *   (standalone only; default: the ini of PHP decides);
      * - `host_storage`: the service id of the {@see HostSessionStorage}
      *   (default: its class name), for {@see SessionTarget::Host}.
      *
@@ -359,6 +361,12 @@ final readonly class HttpKernelFactory
             $container->setParameter($name, $value);
         }
 
+        $lifetime = $options['lifetime'] ?? null;
+
+        if (null !== $lifetime && (!\is_int($lifetime) || $lifetime < 1)) {
+            throw new InvalidArgumentException('The "lifetime" option is a positive number of seconds.');
+        }
+
         $environment = $options['environment'] ?? ($container->hasParameter('kernel.environment') ? $container->getParameter('kernel.environment') : null);
         $hostStorageId = $options['host_storage'] ?? HostSessionStorage::class;
 
@@ -369,6 +377,7 @@ final readonly class HttpKernelFactory
                 '$mockStorage' => true === ($options['mock_storage'] ?? false),
                 '$allowSameSiteNone' => true === ($options['allow_same_site_none'] ?? false),
                 '$hostStorage' => new Reference(\is_string($hostStorageId) ? $hostStorageId : HostSessionStorage::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                '$sessionLifetime' => $lifetime,
             ]);
 
         $container->register(self::SESSION_FLASH_BAG_ID, $flashBagClass)
