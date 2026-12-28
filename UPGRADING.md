@@ -1197,6 +1197,12 @@ messages. Its log grows by one line for each.
 address. Over one SMTP server, all the ones refused for good are there, and not only the first;
 nothing was sent to the others, as before. One that the server only takes later is not
 in the list. When the server leaves before it says all, who it was not asked about is in
+**An e-mail that the server refuses for now leaves no address in the log.** When the
+server does not take the message and names nobody as refused for good, the exception
+is the same `UnexpectedResponseException`, with the numbers of the answer and without
+its text, which repeats the address of the person. What to do: nothing. The whole
+conversation is in `getDebug()`, which holds addresses: do not log it.
+
 `unknown`. A transport of a host refuses in the same
 way who is not in `acceptedRecipients()`.
 

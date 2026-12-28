@@ -129,10 +129,15 @@ final class RefusedRecipientsTest extends TestCase
             self::assertSame(['no-rui@example.org'], self::addresses($refusedRecipientsException->refused));
         }
 
-        $this->expectException(UnexpectedResponseException::class);
-        $this->expectExceptionCode(452);
-
-        MailerFactory::transport($this->dsn())->send($this->email('eva@example.org', 'later-ana@example.org'));
+        try {
+            MailerFactory::transport($this->dsn())->send($this->email('eva@example.org', 'later-ana@example.org'));
+            self::fail('Nothing was sent.');
+        } catch (UnexpectedResponseException $refusal) {
+            self::assertSame(452, $refusal->getCode());
+            self::assertStringContainsString('It answered 452', $refusal->getMessage());
+            self::assertStringNotContainsString('@', (string) $refusal, 'neither the text nor a previous one has an address');
+            self::assertStringContainsString('later-ana@example.org', $refusal->getDebug());
+        }
     }
 
     #[Test]
