@@ -78,6 +78,18 @@ final class StandaloneDebugLogTest extends TestCase
     }
 
     /**
+     * The channels of the default factory go nowhere, and the default logger does not.
+     */
+    #[Test]
+    public function theCommandSaysWhenNobodyWritesThePart(): void
+    {
+        self::assertStringContainsString('No line will be written', $this->command(['part' => 'orders', '--minutes' => '30'])->getDisplay());
+        self::assertStringNotContainsString('No line will be written', $this->command(['part' => 'app', '--minutes' => '30'])->getDisplay());
+        $this->command(['part' => 'orders', '--off' => true]);
+        $this->command(['part' => 'app', '--off' => true]);
+    }
+
+    /**
      * @param array<string, string> $input
      */
     #[Test]

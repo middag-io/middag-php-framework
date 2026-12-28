@@ -112,6 +112,14 @@ final class LoggerFactory
     }
 
     /**
+     * @internal for the command that turns on the detailed log, which says when nobody writes it
+     */
+    public function isEnabled(): bool
+    {
+        return $this->enabled;
+    }
+
+    /**
      * @internal convenience for disabled-logging wiring; not part of the public factory contract
      */
     public function nullLogger(): LoggerInterface

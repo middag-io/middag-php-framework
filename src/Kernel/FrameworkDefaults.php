@@ -504,7 +504,7 @@ final class FrameworkDefaults
 
         if (class_exists(Command::class)) {
             $container->register('middag.command.log_debug', DebugLogCommand::class)
-                ->setArguments([new Reference(DebugSwitch::class)])
+                ->setArguments([new Reference(DebugSwitch::class), new Reference(LoggerFactory::class)])
                 ->addTag('console.command', ['command' => DebugLogCommand::NAME])
                 ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
             $container->register('middag.command.translations_compare', CompareTranslationsCommand::class)

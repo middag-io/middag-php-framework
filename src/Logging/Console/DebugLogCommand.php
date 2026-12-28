@@ -14,6 +14,7 @@ namespace Middag\Framework\Logging\Console;
 
 use InvalidArgumentException;
 use Middag\Framework\Logging\DebugSwitch;
+use Middag\Framework\Logging\LoggerFactory;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -34,7 +35,7 @@ final class DebugLogCommand extends Command
 {
     public const string NAME = 'middag:log:debug';
 
-    public function __construct(private readonly DebugSwitch $switch)
+    public function __construct(private readonly DebugSwitch $switch, private readonly ?LoggerFactory $channels = null)
     {
         parent::__construct();
     }
@@ -76,6 +77,10 @@ final class DebugLogCommand extends Command
         }
 
         $output->writeln(sprintf('The detailed log of "%s" is on until %s.', $part, $until->format(DATE_ATOM)));
+
+        if (DebugSwitch::APP !== $part && $this->channels instanceof LoggerFactory && !$this->channels->isEnabled()) {
+            $output->writeln('<comment>No line will be written: the LoggerFactory of the container is the default one, which is disabled. Register yours, enabled.</comment>');
+        }
 
         return Command::SUCCESS;
     }

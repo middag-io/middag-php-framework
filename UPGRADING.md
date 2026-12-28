@@ -983,7 +983,9 @@ What changes: a channel of `LoggerFactory` that receives a `DebugSwitch` writes 
 
 What to check: an application that leaves the detailed log of a channel on for
 days. Raise to `info` the lines that you always want. A `LoggerFactory` that you
-build by hand, with no `debug` argument, writes everything, as before.
+build by hand, with no `debug` argument, writes everything, as before. The
+`LoggerFactory` that the container has by default is disabled, so a channel writes
+nothing until you register yours. The command says so when it is the case.
 
 **New: one step exports or erases the data of a person in every module.** A module
 writes one class for each place where it keeps data of a person
