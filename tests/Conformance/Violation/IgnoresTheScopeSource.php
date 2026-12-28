@@ -16,7 +16,8 @@ use Middag\Framework\Form\ChoiceContext;
 use Middag\Framework\Form\Contract\EntitySourceInterface;
 
 /**
- * Answers with every record it has, whoever asks and whatever the scope.
+ * Answers with every record it has, whoever asks and whatever the scope, and
+ * checks only the first 20 values.
  *
  * @internal
  */
@@ -39,7 +40,7 @@ final class IgnoresTheScopeSource implements EntitySourceInterface
     {
         $options = [];
 
-        foreach ($values as $value) {
+        foreach (array_slice($values, 0, 20) as $value) {
             if (isset(self::RECORDS[(int) $value])) {
                 $options[] = ['value' => $value, 'label' => self::RECORDS[(int) $value], 'allowed' => true];
             }

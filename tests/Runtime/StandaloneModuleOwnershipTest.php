@@ -14,17 +14,22 @@ namespace Middag\Framework\Tests\Runtime;
 
 use LogicException;
 use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Alpha\AlphaHooks;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Alpha\AlphaModule;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Alpha\Inner\InnerHooks;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Alpha\Inner\InnerModule;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Counted\CountedModule;
+use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Fragile\FragileModule;
+use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Leaning\LeaningModule;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Off\OffController;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Off\OffModule;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Twin\TwinAModule;
@@ -32,6 +37,8 @@ use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Twin\TwinBModule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -56,6 +63,8 @@ final class StandaloneModuleOwnershipTest extends TestCase
         InnerHooks::$calls = 0;
 
         CountedModule::$builds = 0;
+        FragileModule::$failsIn = '';
+        LeaningModule::$boots = 0;
     }
 
     protected function tearDown(): void
@@ -123,10 +132,64 @@ final class StandaloneModuleOwnershipTest extends TestCase
         self::assertSame(200, $this->statusOf($app, '/ping'));
     }
 
+    #[Test]
+    public function aModuleOfTheApplicationThatFailsStopsTheStartInBothSteps(): void
+    {
+        $logger = new RecordingLogger();
+
+        foreach (['register', 'boot'] as $step) {
+            FragileModule::$failsIn = $step;
+
+            foreach ([null, new BootIsolateFailurePolicy($logger)] as $policy) {
+                try {
+                    $this->create([FragileModule::class], failurePolicy: $policy);
+                    self::fail('the start stops in ' . $step);
+                } catch (RuntimeException $e) {
+                    self::assertSame('It broke in ' . $step . '.', $e->getMessage());
+                } finally {
+                    $this->release();
+                }
+            }
+        }
+
+        self::assertSame(['application', 'application'], array_column(array_column($logger->records, 'context'), 'owner'));
+    }
+
+    #[Test]
+    public function aThirdPartyModuleThatFailsIsIsolatedWithTheOnesThatNeedItAndTheRestAnswers(): void
+    {
+        foreach (['register', 'boot'] as $step) {
+            FragileModule::$failsIn = $step;
+            $logger = new RecordingLogger();
+            $app = $this->create(
+                [FragileModule::class, LeaningModule::class, AlphaModule::class],
+                failurePolicy: new BootIsolateFailurePolicy($logger, thirdParty: [FragileModule::class]),
+                logger: $logger,
+            );
+
+            self::assertSame(200, $this->statusOf($app, '/alpha'), $step);
+            self::assertSame(0, LeaningModule::$boots, 'a module that needs the isolated one is not booted');
+            self::assertSame(['fragile'], array_column(array_column(array_filter($logger->records, static fn (array $record): bool => 'critical' === $record['level']), 'context'), 'module'));
+            $errors = array_column(array_filter($logger->records, static fn (array $record): bool => 'error' === $record['level']), 'context');
+            self::assertSame(['leaning'], array_column($errors, 'module'));
+            self::assertSame(['fragile'], array_column($errors, 'missing'));
+            $this->release();
+        }
+    }
+
+    #[Test]
+    public function aThirdPartyListOpensNoWayForAModuleOfTheApplication(): void
+    {
+        FragileModule::$failsIn = 'boot';
+
+        $this->expectExceptionMessage('It broke in boot.');
+        $this->create([FragileModule::class, AlphaModule::class], failurePolicy: new BootIsolateFailurePolicy(thirdParty: [AlphaModule::class]));
+    }
+
     /**
      * @param list<class-string<AbstractModule>> $modules
      */
-    private function create(array $modules, bool $debug = true): StandaloneApp
+    private function create(array $modules, bool $debug = true, ?BootFailurePolicyInterface $failurePolicy = null, ?LoggerInterface $logger = null): StandaloneApp
     {
         return StandaloneApp::create(
             projectDir: self::APP,
@@ -135,7 +198,9 @@ final class StandaloneModuleOwnershipTest extends TestCase
             accessDefault: AccessDefault::Public,
             environment: 'test',
             trustedHosts: ['^localhost$'],
+            logger: $logger,
             modules: $modules,
+            failurePolicy: $failurePolicy,
         );
     }
 

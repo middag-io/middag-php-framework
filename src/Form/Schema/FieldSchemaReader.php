@@ -12,8 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Form\Schema;
 
+use BackedEnum;
 use Middag\Framework\Form\Attribute\Field;
-use Middag\Framework\Form\Field\AbstractField;
 use Middag\Framework\Form\Field\GenericField;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Shared\Enum\FieldType;
@@ -47,6 +47,9 @@ use Symfony\Component\Validator\Constraints\When;
  * comparison with a `propertyPath`) are left out of the field: the form
  * validator sees the submitted value alone, and `#[MapRequestPayload]` still
  * applies them to the hydrated object.
+ * The list of a field of choice is a `Choice` of the property, alone or inside
+ * another constraint, or the cases of a property typed as a backed enum. A
+ * `Choice` that only the object can read is checked there, and not by the form.
  * Results are cached per class, so reflection runs once.
  *
  * @api
@@ -113,7 +116,24 @@ final class FieldSchemaReader
             $instance->readonly();
         }
 
+        $enum = $this->enumOf($property);
+
+        if ($enum !== null && ChoiceDeclaration::isChoice($instance->toDefinition()->type)) {
+            $instance->casesOf($enum);
+        }
+
         return $instance;
+    }
+
+    /**
+     * @return null|class-string<BackedEnum>
+     */
+    private function enumOf(ReflectionProperty $property): ?string
+    {
+        $type = $property->getType();
+        $name = $type instanceof ReflectionNamedType ? $type->getName() : '';
+
+        return is_subclass_of($name, BackedEnum::class) ? $name : null;
     }
 
     /**
@@ -121,12 +141,17 @@ final class FieldSchemaReader
      * the bare value as the field's custom rules, so the form validator
      * enforces them; a `NotBlank` also marks the field required.
      */
-    private function applyConstraints(ReflectionProperty $property, AbstractField $field): AbstractField
+    private function applyConstraints(ReflectionProperty $property, GenericField $field): GenericField
     {
         foreach ($property->getAttributes(Constraint::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
-            $constraint = $this->standalone($attribute->newInstance(), $property->getDeclaringClass()->getName());
+            $declared = $attribute->newInstance();
+            $constraint = $this->standalone($declared, $property->getDeclaringClass()->getName());
 
             if (!$constraint instanceof Constraint) {
+                if (ChoiceDeclaration::hasRule([$declared])) {
+                    $field->choiceOfTheObject();
+                }
+
                 continue;
             }
 
@@ -147,7 +172,8 @@ final class FieldSchemaReader
      * validates the hydrated object. That is a `Callback` naming a method, an
      * `Expression` or `When`, a comparison or `Range` reading another
      * property (`propertyPath`), and a composite holding one of these. A
-     * `Choice` callback naming a static method of the class is bound to it.
+     * `Choice` callback naming a static method of the class is bound to it,
+     * except inside a composite, which stays with the object.
      *
      * @param class-string $class
      */
@@ -183,7 +209,8 @@ final class FieldSchemaReader
 
         if ($constraint instanceof Composite) {
             foreach ($constraint->getNestedConstraints() as $nested) {
-                if (!$this->standalone($nested, $class) instanceof Constraint) {
+                // Null, or a copy bound to the class, which the composite does not hold.
+                if ($this->standalone($nested, $class) !== $nested) {
                     return null;
                 }
             }

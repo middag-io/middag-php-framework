@@ -18,6 +18,8 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\TaggedLocatorPass;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Date\InputZoneClock;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\Contract\FormInterface;
 use Reflector;
@@ -25,6 +27,7 @@ use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\HttpKernel\Attribute\AsTargetedValueResolver;
@@ -121,7 +124,13 @@ final class ArgumentResolverDefinitions
 
         self::registerResolver($container, 'argument_resolver.backed_enum_resolver', BackedEnumValueResolver::class, 100);
         self::registerResolver($container, 'argument_resolver.uid', UidValueResolver::class, 100);
-        self::registerResolver($container, 'argument_resolver.datetime', DateTimeValueResolver::class, 100, [new Reference('clock', ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+        // The resolver reads a date without an offset in the zone of its clock.
+        self::registerResolver($container, 'argument_resolver.datetime', DateTimeValueResolver::class, 100, [
+            new Definition(InputZoneClock::class, [
+                new Reference('clock', ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(InputTimeZoneProviderInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ]),
+        ]);
         // Registered after the three above: the same priority keeps registration order.
         self::registerResolver($container, 'argument_resolver.route_scalar', RouteScalarValueResolver::class, 100);
 

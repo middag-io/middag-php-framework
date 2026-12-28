@@ -39,18 +39,25 @@ Three ways to declare input exist in the framework, and a developer needs to kno
   - constraints that need the object (`Callback` naming a method, `Expression`, a `propertyPath` comparison) run when the validator validates the mapped DTO. They do not run for a form built from the same class.
 - A field is optional unless it says otherwise. `#[Field(required: true)]` or a `NotBlank` constraint makes it required, and a custom `NotBlank` replaces the default one with its own message.
 - **The option that was chosen is checked on the server (amendment of 2026-12-28).** Until then only a static list was checked, and a value of an entity picker or of a loaded list passed whatever it was.
-  - A field of choice is a select, a native select, a multiselect, a radio, an autocomplete or an entity picker. `FormValidator` asks the registered source of the field (`EntitySourceInterface::choosable()`), or reads its list, static or loaded. A field with neither accepts no value. An `Assert\Choice` rule counts as a list, because it is the only one a DTO property can declare.
+  - A field of choice is a select, a native select, a multiselect, a radio, an autocomplete or an entity picker. `FormValidator` asks the registered source of the field (`EntitySourceInterface::choosable()`), or reads its list, static or loaded. A field with neither accepts no value. An `Assert\Choice` rule counts as a list, alone or inside another constraint, because a DTO property has no other way to declare one. The list of a property typed as a backed enum is its cases. A `Choice` that only the object can read stays with the object, like the other constraints that need it.
   - The field carries the scope of its list, such as the school of the page (`EntityPickerField::scope()`). The form sets it on the server, it is never sent to the browser, and the search endpoint reads it from the form again (`EntitySourceRegistry::searchField()`). A source refuses a scope key it does not know.
   - A value of another scope or of another customer gets the message of one that does not exist.
   - A value that may not be chosen any more is refused also when the record already holds it. The picker tells the source what the record holds (`saved()`), and the source answers that value with `allowed: false`, so a screen can show its name, marked.
   - Tags are typed by the person, so they are not a choice.
 - Conditional field behaviour (visible, hidden, required, disabled and loading conditions) is schema data read by every renderer and by `ConditionEvaluator`. It is never a callback that a renderer evaluates.
+- **The server applies the conditions again (amendment of 2026-12-28).** Until then it evaluated only the condition that makes a field required, so a hidden field that was required stopped the form, and a value sent for it was accepted.
+  - A field that its conditions hide, for the values received, is not required and not validated, and `validated()` has no key for it. The absent key means "leave the record as it is": it is never null and never empty.
+  - Erasing what the record held is a choice of the form, off by default, because it cannot be undone: a person who changes an option by mistake and saves would lose the value. A form that overrides `clearsHiddenFields()` gives the names in `clearedFields()`, and the code that saves empties them. The alternative of always erasing was rejected for that reason.
+  - A field that depends on a hidden one reads it as not sent.
+  - The server compares as the screen does: as text, or as numbers for the four comparisons of order, where a side that is not a number never holds.
 
 ### The form lifecycle
 
 - `FormValueResolver` (FW-019) gives the action a new form for each resolution. On a method that is not safe it hydrates the form from the request payload and validates it. On a safe method it returns the empty form.
 - A form never throws for invalid input. It keeps `errors()` (structured `FieldMessage` values) and `isSubmittedAndValid()` in its state. The controller chooses between rendering it again and failing.
-- `validated()` returns only the declared fields. A display field, a static field or an undeclared key posted by a client is not part of it.
+- `validated()` returns only the declared fields. A display field, a static field or an undeclared key posted by a client is not part of it. Neither is a field that its conditions hide (above).
+- **A form may refuse an undeclared key (amendment of 2026-12-28).** Until then there was no way to ask. It is off by default, because a page may send more than the form needs. A form that overrides `refusesUnknownFields()` gets an error under the name of each key, except the ones that the page sends for itself.
+- **Every text and list of a form has a limit (amendment of 2026-12-28).** Until then a field with no declared limit accepted any size. The default is 10,000 characters and 1,000 items, the same for a short and for a long text, and a field that says its own limit keeps it. A larger default for long texts was considered and rejected: one number is easier to know, and a field that needs more says so.
 
 ### FormRequest is an escalation
 
@@ -94,6 +101,8 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | A form hydrates, validates and exposes only its declared fields | `tests/Form/AbstractFormTest` | coded |
 | `FormValidator` enforces required, length, pattern and custom constraints; a field is optional by default; `NotBlank` makes it required | `tests/Form/FormValidatorTest` | coded |
 | `FormValidator` checks a chosen value against the source or the list of its field, in the scope the form declares; no source and no list accepts nothing; a saved value no longer allowed is refused, and the source was told it is saved | `tests/Form/FormChoiceTest`, `tests/Form/FormValidatorTest` | coded |
+| A select of a DTO accepts and refuses the same values in the form and on the hydrated object: an enum, a `Choice` inside another constraint, a `Choice` with a method that is not static | `tests/Form/DtoChoiceTest` | coded |
+| An undeclared key is left out, or refused under its name when the form asks; a text and a list with no declared limit stop at 10,000 characters and 1,000 items, and a declared limit wins | `tests/Form/FormLimitTest` | coded |
 | The search of a field reads its scope from the form | `tests/Form/EntitySourceRegistryTest` (`theSearchOfAFieldReadsTheScopeFromTheForm`) | coded |
 | `FieldSchemaReader` builds the schema from `#[Field]` properties and the validator enforces their constraints | `tests/Form/FieldSchemaReaderTest` | coded |
 | `FieldSchemaReader` names a field by `#[SerializedName]`, then snake_case, and `#[MapRequestPayload]` reads the same name | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | coded |
@@ -105,6 +114,8 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | A form request validates through `rules()` and throws the validation exception | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | coded |
 | Conditional behaviour is schema data | `tests/Form/ConditionEvaluatorTest` | coded |
+| A hidden field is not required, and a value sent for it does not arrive, also through a chain of hidden fields | `tests/Form/FormHiddenFieldTest` | coded |
+| The record keeps what it had in a hidden field, unless the form asks for the list of the fields to empty | `tests/Form/FormHiddenFieldTest` | coded |
 | The lifecycle, field catalog and escalation rules are documented | `docs-middag-dev:docs/framework/reference/form-lifecycle-and-validation.md` | coded |
 
 ## Consumer impact

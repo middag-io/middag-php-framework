@@ -142,6 +142,16 @@ final class EntityPickerField extends AbstractField
         return $this;
     }
 
+    /**
+     * The most items the list may have. Without it the limit is 1,000.
+     */
+    public function maxItems(int $value): static
+    {
+        $this->attributes['max_items'] = $value;
+
+        return $this;
+    }
+
     protected function defaultType(): FieldType
     {
         return FieldType::EntityPicker;

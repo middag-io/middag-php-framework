@@ -18,7 +18,8 @@ use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use PDO;
 
 /**
- * A host whose work after the commit does not wait for it.
+ * A host whose work after the commit does not wait for it, and whose failure
+ * reaches the caller and no log.
  *
  * @internal
  */
@@ -38,6 +39,8 @@ final class TransactionManagerViolation extends TransactionManagerConformanceTes
             'anInnerPartThatEndedWellIsUndoneWithTheOuterOne',
             'workAskedByAWorkGoesToTheEnd',
             'aWorkThatFailsStopsNoOtherAndUndoesNothing',
+            'aWorkThatFailsIsToldToTheLog',
+            'aWorkThatFailsOutsideATransactionIsToldToTheLogAndNotThrown',
             'theTransactionOfTheConnectionKeepsTheSameList',
             'inATransactionOpenedOutsideTheWorkDoesNotRun',
         ];
@@ -61,6 +64,11 @@ final class TransactionManagerViolation extends TransactionManagerConformanceTes
         $rows = $this->pdo->query('SELECT name FROM names ORDER BY id');
 
         return $rows === false ? [] : array_map(strval(...), array_values($rows->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
+    protected function loggedFailures(): int
+    {
+        return 0;
     }
 
     protected function inATransactionOfTheConnection(callable $operation): void

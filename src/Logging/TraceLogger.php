@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Logging;
+
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+use Stringable;
+
+/**
+ * PSR-3 decorator that gives each record what {@see LogTrace} says, as the last
+ * field of the context, under `_trace`. Nothing else of the record changes: a
+ * field of the code with the name `version` stays, and is not the version of the
+ * application. It goes inside {@see RedactingLogger}, which reads what the code
+ * wrote.
+ *
+ * @api
+ */
+final class TraceLogger extends AbstractLogger
+{
+    /** The one field that belongs to the library. */
+    public const string FIELD = '_trace';
+
+    public function __construct(
+        private readonly LoggerInterface $inner,
+        private readonly LogTrace $trace,
+    ) {}
+
+    /**
+     * @param mixed[] $context
+     */
+    public function log(mixed $level, string|Stringable $message, array $context = []): void
+    {
+        unset($context[self::FIELD]);
+        $text = UnreadableValue::text($message);
+
+        $this->inner->log($level, $text, $context + [self::FIELD => $this->trace->of($text, $context)]);
+    }
+}

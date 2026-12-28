@@ -262,6 +262,23 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         $this->assertSame(1, $this->rowCount());
     }
 
+    /**
+     * MySQL and SQLite give one SQLSTATE to every broken constraint, so a
+     * connection that reads only that code says that this record already exists.
+     */
+    #[Test]
+    final public function aMissingRequiredValueIsNotARepeatedKey(): void
+    {
+        try {
+            $this->connection()->execute('INSERT INTO ' . $this->table() . ' (id, name) VALUES (4244, NULL)');
+            $this->fail('A NULL was accepted in a column that is NOT NULL.');
+        } catch (MiddagPersistenceException $failure) {
+            $this->assertNotInstanceOf(MiddagDuplicateRecordException::class, $failure, 'Only a repeated key is a duplicate.');
+        }
+
+        $this->assertSame(0, $this->rowCount());
+    }
+
     #[Test]
     final public function supportsAnswersForEveryCapabilityAndNeverOverClaims(): void
     {

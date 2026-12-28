@@ -21,6 +21,10 @@ use Middag\Ui\Shared\Enum\FieldType;
  */
 final class TextareaField extends AbstractField
 {
+    /**
+     * The most characters the text may have. Without it the limit is 10,000, so a
+     * field that needs more says its own.
+     */
     public function max(int $value): static
     {
         $this->attributes['max'] = $value;

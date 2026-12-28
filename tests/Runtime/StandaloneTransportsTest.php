@@ -206,7 +206,7 @@ final class StandaloneTransportsTest extends TestCase
             public function log($level, string|Stringable $message, array $context = []): void
             {
                 if (isset($context['failure'])) {
-                    $this->told[] = $context;
+                    $this->told[] = ['queue' => $context['queue'] ?? '', 'failure' => $context['failure']];
                 }
             }
         };

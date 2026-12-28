@@ -14,12 +14,11 @@ namespace Middag\Framework\Tests\Kernel\Bootstrap;
 
 use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
+use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
-use Psr\Log\AbstractLogger;
 use RuntimeException;
-use Stringable;
 
 /**
  * @internal
@@ -27,27 +26,47 @@ use Stringable;
 #[CoversClass(BootIsolateFailurePolicy::class)]
 final class BootIsolateFailurePolicyTest extends TestCase
 {
-    public function testLogsCriticalAndDoesNotRethrow(): void
+    public function testAThirdPartyModuleIsIsolatedAndTheLineSaysWhoseItIs(): void
     {
-        $logger = new class extends AbstractLogger {
-            /** @var list<array{level: mixed, context: array<string, mixed>}> */
-            public array $records = [];
+        $logger = new RecordingLogger();
+        $module = $this->fakeModule('billing');
 
-            public function log($level, string|Stringable $message, array $context = []): void
-            {
-                $this->records[] = ['level' => $level, 'context' => $context];
-            }
-        };
-
-        $policy = new BootIsolateFailurePolicy($logger);
-
-        // Must NOT throw — the platform keeps booting the remaining modules.
-        $policy->handle($this->fakeModule('billing'), new RuntimeException('boom'));
+        // Must NOT throw: the start goes on with the remaining modules.
+        (new BootIsolateFailurePolicy($logger, thirdParty: [$module::class]))->handle($module, new RuntimeException('boom'));
 
         self::assertCount(1, $logger->records);
         self::assertSame('critical', $logger->records[0]['level']);
+        self::assertStringContainsString('was isolated', $logger->records[0]['message']);
         self::assertSame('billing', $logger->records[0]['context']['module']);
+        self::assertSame('third party', $logger->records[0]['context']['owner']);
         self::assertSame('boom', $logger->records[0]['context']['message']);
+    }
+
+    public function testAModuleOfTheApplicationStopsTheStartAndTheLineSaysWhoseItIs(): void
+    {
+        $logger = new RecordingLogger();
+        $failure = new RuntimeException('boom');
+
+        try {
+            (new BootIsolateFailurePolicy($logger))->handle($this->fakeModule('billing'), $failure);
+            self::fail('with no list, every module is of the application');
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame($failure, $runtimeException);
+        }
+
+        self::assertCount(1, $logger->records);
+        self::assertStringContainsString('stopped the start', $logger->records[0]['message']);
+        self::assertSame('application', $logger->records[0]['context']['owner']);
+    }
+
+    public function testAProductMayIsolateItsOwnModulesToo(): void
+    {
+        $logger = new RecordingLogger();
+
+        (new BootIsolateFailurePolicy($logger, isolateOurs: true))->handle($this->fakeModule('billing'), new RuntimeException('boom'));
+
+        self::assertSame('application', $logger->records[0]['context']['owner']);
+        self::assertStringContainsString('was isolated', $logger->records[0]['message']);
     }
 
     private function fakeModule(string $name): ModuleInterface

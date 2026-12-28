@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel\Module;
 
 use LogicException;
+use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Contract\ModuleLoaderInterface;
 use ReflectionClass;
 use ReflectionProperty;
@@ -104,7 +105,7 @@ final class ModuleLoader implements ModuleLoaderInterface
 
             /** @var AbstractModule $module */
             $module = new $class();
-            $name = $this->slugOf($module);
+            $name = self::nameOf($module);
 
             if (isset($byName[$name])) {
                 throw new LogicException(sprintf('The modules "%s" and "%s" share the name "%s".', $byName[$name]::class, $class, $name));
@@ -135,7 +136,7 @@ final class ModuleLoader implements ModuleLoaderInterface
         foreach ($this->ordered ?? [] as $position => $module) {
             $rows[] = [
                 'class' => $module::class,
-                'slug' => $this->slugOf($module),
+                'slug' => self::nameOf($module),
                 'group' => 'standalone',
                 'priority' => $position,
                 'hidden' => false,
@@ -163,7 +164,7 @@ final class ModuleLoader implements ModuleLoaderInterface
                 continue;
             }
 
-            $names[$this->slugOf($module)] = true;
+            $names[self::nameOf($module)] = true;
             $enabled[] = $module;
         }
 
@@ -245,6 +246,25 @@ final class ModuleLoader implements ModuleLoaderInterface
     }
 
     /**
+     * The module name, or the kebab-case short class name when it is empty:
+     * the name the dependencies of another module write.
+     *
+     * @internal
+     */
+    public static function nameOf(ModuleInterface $module): string
+    {
+        $name = $module->getName();
+
+        if ('' !== $name) {
+            return $name;
+        }
+
+        $short = (new ReflectionClass($module))->getShortName();
+
+        return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $short));
+    }
+
+    /**
      * Refuse a hook register that two enabled modules list, or one module
      * lists twice: each module runs its own list at boot, so the register
      * would run more than once.
@@ -308,22 +328,6 @@ final class ModuleLoader implements ModuleLoaderInterface
                 throw new LogicException(sprintf('The module %s adds a compiler pass in "%s" at priority %d; a module pass runs in "%s" at a priority from %d to %d (FW-022).', $module::class, $type, $priority, PassConfig::TYPE_BEFORE_OPTIMIZATION, self::MODULE_PASS_MIN_PRIORITY, self::MODULE_PASS_MAX_PRIORITY));
             }
         }
-    }
-
-    /**
-     * The module name, or the kebab-case short class name when it is empty.
-     */
-    private function slugOf(AbstractModule $module): string
-    {
-        $name = $module->getName();
-
-        if ('' !== $name) {
-            return $name;
-        }
-
-        $short = (new ReflectionClass($module))->getShortName();
-
-        return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $short));
     }
 
     /**

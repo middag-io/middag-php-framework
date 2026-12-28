@@ -25,6 +25,7 @@ use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
@@ -33,15 +34,19 @@ use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
+use Middag\Framework\Logging\DebugSwitch;
 use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
 use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
@@ -57,6 +62,8 @@ use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -206,8 +213,11 @@ final class FrameworkDefaults
         }
 
         if (!$container->has(HttpClientInterface::class)) {
-            $container->register(HttpClientInterface::class, HttpClientInterface::class)
-                ->setFactory([HttpClientFactory::class, 'create']);
+            $container->register(HttpClientInterface::class, RequestIdHttpClient::class)
+                ->setArguments([
+                    (new Definition(HttpClientInterface::class))->setFactory([HttpClientFactory::class, 'create']),
+                    new Reference(RequestId::class),
+                ]);
         }
 
         if (!$container->has(Psr18ClientInterface::class)) {
@@ -393,9 +403,27 @@ final class FrameworkDefaults
      * `NullLogger`, with the null actor/origin resolvers — so logs go nowhere
      * until the app rebinds `LoggerFactory` with a real base path and
      * `enabled: true`. Guarded, so an adapter/app that wires real logging wins.
+     *
+     * {@see LogTrace} reads the version and the environment from the parameters
+     * that the host or the application sets.
      */
     private static function registerLoggingDefaults(ContainerBuilder $container): void
     {
+        if (!$container->has(RequestId::class)) {
+            $container->register(RequestId::class, RequestId::class);
+        }
+
+        foreach ([LogTrace::VERSION_PARAMETER, LogTrace::ENVIRONMENT_PARAMETER] as $parameter) {
+            if (!$container->hasParameter($parameter)) {
+                $container->setParameter($parameter, LogTrace::UNKNOWN);
+            }
+        }
+
+        if (!$container->has(LogTrace::class)) {
+            $container->register(LogTrace::class, LogTrace::class)
+                ->setArguments([new Reference(RequestId::class), '%' . LogTrace::VERSION_PARAMETER . '%', '%' . LogTrace::ENVIRONMENT_PARAMETER . '%']);
+        }
+
         if (!$container->has(ActorResolverInterface::class)) {
             $container->register(NullActorResolver::class, NullActorResolver::class);
             $container->setAlias(ActorResolverInterface::class, NullActorResolver::class);
@@ -416,6 +444,8 @@ final class FrameworkDefaults
             $container->setAlias(UserContextResolverInterface::class, NullUserContextResolver::class);
         }
 
+        self::registerDebugSwitch($container);
+
         if (!$container->has(LoggerFactory::class)) {
             $container->register(LoggerFactory::class, LoggerFactory::class)
                 ->setArguments([
@@ -424,7 +454,37 @@ final class FrameworkDefaults
                     new Reference(OriginResolverInterface::class),
                     false,
                 ])
+                ->setArgument('$trace', new Reference(LogTrace::class))
+                ->setArgument('$debug', new Reference(DebugSwitch::class))
                 // A host adapter reads the factory by id to open its channels.
+                ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        }
+    }
+
+    /**
+     * The detailed log of one part, off until somebody turns it on, and always on
+     * with `kernel.debug`. The command that turns it on needs `symfony/console`.
+     */
+    private static function registerDebugSwitch(ContainerBuilder $container): void
+    {
+        if (!$container->hasParameter('kernel.debug')) {
+            $container->setParameter('kernel.debug', false);
+        }
+
+        if (!$container->has(DebugSwitch::class)) {
+            // A closure: the pool can itself need the logger.
+            $container->register(DebugSwitch::class, DebugSwitch::class)
+                ->setArguments([
+                    new ServiceClosureArgument(new Reference(CacheBindings::SERVICE_ID)),
+                    new Reference(ClockInterface::class),
+                    '%kernel.debug%',
+                ]);
+        }
+
+        if (class_exists(Command::class)) {
+            $container->register('middag.command.log_debug', DebugLogCommand::class)
+                ->setArguments([new Reference(DebugSwitch::class)])
+                ->addTag('console.command', ['command' => DebugLogCommand::NAME])
                 ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
     }

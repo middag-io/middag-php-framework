@@ -67,6 +67,11 @@ final class UserContextResolverDefaultsTest extends UserContextResolverConforman
         }
     }
 
+    protected function supportsImpersonation(): bool
+    {
+        return false;
+    }
+
     private function inRequest(): void
     {
         if (!$this->requests->getMainRequest() instanceof Request) {

@@ -2,7 +2,7 @@
 title: 'Argument resolution and request input on the Symfony ArgumentResolver'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-15
+last-updated: 2026-12-28
 lang: en
 domains: [framework, http, forms]
 deciders: [leadership]
@@ -298,12 +298,21 @@ The "Dates from a form" section above stays for a property that declares its for
 - **Grammar.** `YYYY-MM-DD`, and `YYYY-MM-DDTHH:MM` with optional `:SS`, an optional fraction after the seconds and an optional `Z` or `±HH:MM`. Refused with a 422 field error: relative text, slash formats, a year that is not four digits, an impossible date or time, an offset on a calendar date, and a number in the body. A date-time without an offset whose time a daylight saving change skips in the input time zone is an impossible time and is refused, not moved forward; a repeated time is the first of the two; a calendar date whose 00:00 is skipped is the first instant of that day. The `@N` timestamp of a route argument (`DateTimeValueResolver`) is not input of this kind and is unchanged.
 - **Machine-to-machine (request DTOs).** A date-time without an offset is refused; with one, the instant is kept. `IsoDateTimeNormalizer` applies `IsoDateParser::parseApiInput()` to a date property without `#[Field]`. A `datetime_timezone` in the context does not choose the read zone; the instant read is expressed in it, as Symfony's normalizer does.
 - **Forms filled in by a person** (the form engine, what the React client posts to it, and a DTO date property declared with `#[Field]`). A date-time without an offset is read in the input time zone; with one, it is that instant. `IsoDateParser::parseFormInput()` gives the instant, and the form's `min_date`/`max_date`/`step` compare in that zone. A `#[Field]` property is a form field a person fills in even when `#[MapRequestPayload]` or `#[MapQueryString]` maps the DTO: `FieldDateInputLoader` marks it in the serializer metadata (`IsoDateTimeNormalizer::FORM_INPUT_KEY`), so `2026-12-11T10:00` with `America/Sao_Paulo` bound is 13:00Z through the form engine and through the DTO alike, whether the request is JSON or a form post. The content type of the request does not choose the rule.
-- **Exceptions.** (1) A DTO date property with an explicit `#[Context]` that declares a `datetime_format` keeps Symfony's parsing of that format, with or without `#[Field]`. (2) The `min_date`/`max_date` bounds a developer writes on a form field keep PHP's date parser for a value outside the ISO grammar (`today`), in the input time zone: they are configuration, not input.
+- **Exceptions.** (1) A DTO date property with an explicit `#[Context]` that declares a `datetime_format` keeps Symfony's parsing of that format, with or without `#[Field]` (its time zone: amendment of 2026-12-28). (2) The `min_date`/`max_date` bounds a developer writes on a form field keep PHP's date parser for a value outside the ISO grammar (`today`), in the input time zone: they are configuration, not input.
 - **Calendar dates** have no time zone; where an instant is needed it is 00:00 in the input time zone.
 - **One configuration point.** The input time zone is `Shared\Contract\InputTimeZoneProviderInterface` (port class C), bound to `UtcInputTimeZoneProvider` by `FrameworkDefaults` unless the plugin, the application or the adapter binds it. The request never chooses it, and there is no other setting. The Moodle adapter can offer the user's time zone (`core_date`) and the WordPress adapter the site time zone (`wp_timezone()`); neither imposes it.
 - **Output** stays RFC 3339 with an offset.
 
 Alternatives rejected: the machine rule for a `#[Field]` DTO property (the first version of this amendment), because a form a person fills in stays human input and the client's content type must not choose the semantics; a time zone sent by the client (a header or a field), because the server would trust the client with how its own records are read; a configurable read time zone for DTOs too, because a machine caller can always send an offset and a silent guess hides a bug; keeping PHP's parser, because `11/12/2026` is read differently by a person in Brazil and by PHP.
+
+## Amendment of 2026-12-28: one input time zone for every typed date
+
+Two readings did not ask the bound input time zone and used the one of the server: a DTO date property that declares its format, and the date of an address that a controller receives as an argument. Somebody who typed 10:00 got another instant, according to the machine.
+
+- Both now read a value without an offset in the zone of `InputTimeZoneProviderInterface`, UTC when nothing else is bound. A value that carries its own offset keeps it, and so does a property whose context has a `datetime_timezone`. The `@N` timestamp of a route argument has no zone and does not change.
+- `DateTimeValueResolver` reads in the zone of its clock, so the framework gives it a clock in the input time zone (`InputZoneClock`). The resolver stays Symfony's.
+- The adapter of a host binds the zone of the host, and the application may bind another one before it. This replaces "neither imposes it" above.
+- Output, and what is already saved, do not change.
 
 ## Tests that prove it
 
@@ -326,6 +335,7 @@ Alternatives rejected: the machine rule for a `#[Field]` DTO property (the first
 | The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | coded |
 | A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | coded |
 | The date input rule: each accepted format and each refused case (relative text, slash, short year, impossible date or time, number, offset on a calendar date, a form time skipped by a daylight saving change); a DTO date-time without an offset is a 422 and one with an offset is that instant; a form value without an offset is read in the bound input time zone (`2026-12-11T10:00` in `America/Sao_Paulo` is 13:00Z); a header, query parameter or field never changes the zone; the form and the DTO give the same instant for the same input with an offset; a `#[Field]` DTO date-time without an offset is read in the input time zone (the same instant as the form engine, JSON and form post), a plain property of the same DTO is a 422, and a `#[Field]` property with a declared format keeps Symfony's parsing | `tests/Shared/Date/IsoDateParserTest`, `tests/Http/ArgumentResolver/DateInputRuleTest`, `tests/Form/FormDateInputTimeZoneTest` | coded |
+| A DTO date with a declared format and the date of an address are read in the input time zone, UTC when none is bound; an offset in the value and a `datetime_timezone` win | `tests/Http/ArgumentResolver/DateInputRuleTest` | coded |
 | `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | coded |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | coded |

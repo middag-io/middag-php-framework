@@ -21,7 +21,7 @@ use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
 use Middag\Framework\Database\Internal\DbalTransactionManager;
 use Middag\Framework\Tests\Database\Matrix\MatrixConnection;
-use Psr\Log\NullLogger;
+use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 
 /**
  * The transaction manager kit run against the one of the standalone
@@ -34,6 +34,8 @@ final class TransactionManagerDefaultsTest extends TransactionManagerConformance
     private ?Connection $connection = null;
 
     private DbalTransactionConnectionAdapter $adapter;
+
+    private ArrayLogger $logger;
 
     protected function tearDown(): void
     {
@@ -48,7 +50,8 @@ final class TransactionManagerDefaultsTest extends TransactionManagerConformance
         $this->connection->executeStatement('DROP TABLE IF EXISTS middag_after');
         $this->connection->executeStatement('CREATE TABLE middag_after (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(50) NOT NULL)');
 
-        $queue = new AfterCommitQueue(new NullLogger());
+        $this->logger = new ArrayLogger();
+        $queue = new AfterCommitQueue($this->logger);
         $this->adapter = new DbalTransactionConnectionAdapter($this->connection, $queue);
 
         return new DbalTransactionManager($this->connection, $this->adapter, $queue);
@@ -62,6 +65,11 @@ final class TransactionManagerDefaultsTest extends TransactionManagerConformance
     protected function saved(): array
     {
         return array_map(static fn (array $row): string => (string) $row['name'], $this->adapter->fetchAll('SELECT name FROM middag_after ORDER BY id'));
+    }
+
+    protected function loggedFailures(): int
+    {
+        return count($this->logger->messages());
     }
 
     protected function inATransactionOfTheConnection(callable $operation): void

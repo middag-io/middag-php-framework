@@ -15,6 +15,7 @@ namespace Middag\Framework\Http;
 use Middag\Framework\Exception\ErrorCode;
 use Middag\Framework\Http\Response\ErrorEnvelope;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\RequestId;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -34,6 +35,7 @@ use Psr\Log\NullLogger;
  * Every fatal gets a short **reference** (correlation id) that is logged at
  * `critical`, recorded on the {@see ProfileCollectorInterface} (when wired), and
  * shown to the user — so support can trace a screenshot back to the log line.
+ * With a {@see RequestId} that has an id, the reference is that one.
  * In production (`$debug = false`) the technical detail is never sent to the
  * client, only the code; with `$debug = true` the message/file/line are included.
  *
@@ -52,6 +54,7 @@ final readonly class FatalErrorHandler
         private LoggerInterface $logger = new NullLogger(),
         private ?ProfileCollectorInterface $profile = null,
         private bool $debug = false,
+        private ?RequestId $requestId = null,
     ) {}
 
     /**
@@ -74,7 +77,7 @@ final readonly class FatalErrorHandler
             return;
         }
 
-        $code = $this->generateErrorCode();
+        $code = $this->requestId?->current() ?? $this->generateErrorCode();
         $this->report($error, $code);
 
         // Output already started — can't send headers/body cleanly. The fatal is

@@ -29,6 +29,7 @@ use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Constraints\Callback;
+use Symfony\Component\Validator\Constraints\Composite;
 use Symfony\Component\Validator\Constraints\File;
 use Symfony\Component\Validator\Constraints\Sequentially;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
@@ -45,6 +46,7 @@ use Throwable;
  * - {@see self::forField()}: number `min`/`max`/`step`, text length and
  *   pattern, and the file `maxSize` and `accept`, from the field attributes
  *   and its `FieldConstraints`.
+ * - {@see self::limits()}: the limit that every text and every list has.
  * - {@see self::dateConstraints()}: the date `min`/`max`/`step`. The ui wire
  *   does carry date hints (`min`, `max` and `step` on a `date` or `datetime`
  *   component), but this renderer never emits these bounds as hints, so they
@@ -54,7 +56,52 @@ use Throwable;
  */
 final class ServerConstraints
 {
+    /** The longest text, in characters, of a field that says no limit. */
+    public const int DEFAULT_MAX_LENGTH = 10_000;
+
+    /** The longest list of a field that says no limit. */
+    public const int DEFAULT_MAX_ITEMS = 1_000;
+
     private function __construct() {}
+
+    /**
+     * The limits of a text and of a list, for the value received: the ones that
+     * the field says, or the default ones. A text that says its own is left to
+     * {@see self::forField()} or to its rule. A password has the limit of its type.
+     *
+     * @param list<Constraint> $rules the custom rules of the field
+     *
+     * @return list<Constraint>
+     */
+    public static function limits(FieldDefinition $def, mixed $value, array $rules): array
+    {
+        $isList = self::isList($def->type);
+        $ownLength = isset($def->attributes['max']) || $def->constraints->maxLength !== null || self::ruleHasMax($rules, Assert\Length::class);
+
+        if (is_array($value) && $isList) {
+            $limits = [];
+            $maxItems = $def->attributes['max_items'] ?? (self::ruleHasMax($rules, Assert\Count::class) ? null : self::DEFAULT_MAX_ITEMS);
+
+            if ($maxItems !== null) {
+                $limits[] = new Assert\Count(max: max(1, (int) $maxItems));
+            }
+
+            $maxLength = $def->attributes['max'] ?? ($ownLength ? null : self::DEFAULT_MAX_LENGTH);
+
+            if ($maxLength !== null) {
+                $limits[] = new Assert\All([new Sequentially([new Assert\Type('scalar'), self::longest((int) $maxLength, $value)])]);
+            }
+
+            return $limits === [] ? [] : [new Sequentially($limits)];
+        }
+
+        $isText = $isList || in_array($def->type, [
+            FieldType::Text, FieldType::Textarea, FieldType::Richtext, FieldType::Otp, FieldType::Hidden,
+            FieldType::Email, FieldType::Url, FieldType::Select, FieldType::NativeSelect, FieldType::Radio,
+        ], true);
+
+        return $isText && is_scalar($value) && !$ownLength ? [self::longest(self::DEFAULT_MAX_LENGTH, [$value])] : [];
+    }
 
     /**
      * The constraint that checks the posted value has the field's type.
@@ -130,7 +177,7 @@ final class ServerConstraints
                 self::number($attributes['max'] ?? null),
                 self::number($attributes['step'] ?? null),
             ));
-        } elseif (!in_array($def->type, [FieldType::Date, FieldType::DateTime, FieldType::File], true)) {
+        } elseif (!in_array($def->type, [FieldType::Date, FieldType::DateTime, FieldType::File], true) && !self::isList($def->type)) {
             array_push($constraints, ...FieldConstraintsMap::length(
                 isset($attributes['min']) ? (int) $attributes['min'] : null,
                 isset($attributes['max']) ? (int) $attributes['max'] : null,
@@ -208,6 +255,46 @@ final class ServerConstraints
         }
 
         return $read['instant'];
+    }
+
+    /**
+     * The limit in characters. A text that is not UTF-8 has no characters to
+     * count, so its bytes are counted: it is not refused here for that.
+     *
+     * @param array<mixed> $texts
+     */
+    private static function longest(int $max, array $texts): Assert\Length
+    {
+        foreach ($texts as $text) {
+            if (is_string($text) && !mb_check_encoding($text, 'UTF-8')) {
+                return new Assert\Length(max: max(1, $max), charset: '8bit');
+            }
+        }
+
+        return new Assert\Length(max: max(1, $max));
+    }
+
+    private static function isList(FieldType $type): bool
+    {
+        return in_array($type, [FieldType::Multiselect, FieldType::Tags, FieldType::EntityPicker, FieldType::Autocomplete], true);
+    }
+
+    /**
+     * Whether a rule, alone or inside another one, says the largest length or
+     * the largest count.
+     *
+     * @param array<Constraint>                        $rules
+     * @param class-string<Assert\Count|Assert\Length> $class
+     */
+    private static function ruleHasMax(array $rules, string $class): bool
+    {
+        foreach ($rules as $rule) {
+            if (($rule instanceof $class && $rule->max !== null) || ($rule instanceof Composite && self::ruleHasMax($rule->getNestedConstraints(), $class))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function scalarThen(Constraint $constraint): Sequentially

@@ -76,6 +76,11 @@ final class UserContextResolverViolation extends UserContextResolverConformanceT
         // Nothing changes: the resolver keeps reading the session's user.
     }
 
+    protected function supportsImpersonation(): bool
+    {
+        return false;
+    }
+
     private function authenticator(): SessionAuthenticator
     {
         return $this->authenticator ??= StandaloneSession::authenticator(StandaloneSession::session());

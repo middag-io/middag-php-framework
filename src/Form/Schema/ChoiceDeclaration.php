@@ -12,10 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Form\Schema;
 
+use BackedEnum;
 use Closure;
 use Middag\Framework\Form\ChoiceContext;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Shared\Enum\FieldType;
+use Symfony\Component\Validator\Constraint;
+use Symfony\Component\Validator\Constraints\Choice;
+use Symfony\Component\Validator\Constraints\Composite;
 
 /**
  * What a field of choice declares: its source, its list and the context of the
@@ -41,6 +45,45 @@ final class ChoiceDeclaration
             FieldType::Autocomplete,
             FieldType::EntityPicker,
         ], true);
+    }
+
+    /**
+     * Whether the rules hold a `Choice`, alone or inside another one such as
+     * `All`, `Sequentially` or a `Compound` of the application: a DTO field has
+     * no other way to declare its options.
+     *
+     * @param array<Constraint> $rules
+     */
+    public static function hasRule(array $rules): bool
+    {
+        foreach ($rules as $rule) {
+            if ($rule instanceof Choice || ($rule instanceof Composite && self::hasRule($rule->getNestedConstraints()))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The case that a sent value stands for, when the list of the field is an
+     * enum; null when it is not, or when no case has the value.
+     */
+    public static function enumCase(FieldDefinition $definition, mixed $value): ?BackedEnum
+    {
+        $enum = $definition->attributes['enum'] ?? null;
+
+        if (!is_string($enum) || !is_a($enum, BackedEnum::class, true) || !is_scalar($value)) {
+            return null;
+        }
+
+        foreach ($enum::cases() as $case) {
+            if ((string) $case->value === (string) $value) {
+                return $case;
+            }
+        }
+
+        return null;
     }
 
     /**

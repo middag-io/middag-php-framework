@@ -16,8 +16,11 @@ use InvalidArgumentException;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Logging\Attribute\LogChannel;
 use Middag\Framework\Shared\Util\Environment;
+use ReflectionAttribute;
 use ReflectionClass;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\Attribute\When;
+use Symfony\Component\DependencyInjection\Attribute\WhenNot;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
@@ -32,7 +35,8 @@ use Symfony\Contracts\Service\ServiceSubscriberInterface;
  * - Every class under the resource becomes a service, except the paths the
  *   `exclude` globs match and the classes marked with Symfony's `#[Exclude]`,
  *   or with a `#[When]`/`#[WhenNot]` that does not match the framework
- *   {@see Environment} (`dev`, `test` or `prod`).
+ *   {@see Environment} (`dev`, `test` or `prod`). {@see self::leftOut()} names
+ *   what production left out by that mark, for one line in the log.
  * - A project interface that exactly one discovered class implements is
  *   aliased to it; `#[AsAlias]` works as in Symfony.
  * - Symfony's `#[Lazy]`, `#[Autowire]`, `#[Target]`, `#[AsDecorator]` and the
@@ -128,6 +132,48 @@ final class ServiceDiscovery
         }
 
         return $facades;
+    }
+
+    /**
+     * The classes that `#[When]` or `#[WhenNot]` kept out of a production
+     * container, sorted by name: what serves only to develop or to test. Empty
+     * in any other environment.
+     *
+     * Read it before the compile, which drops the marks. `ContainerFactory`
+     * does it and writes one line in the log, once per compile; a host that
+     * builds its own `ContainerBuilder` does the same.
+     *
+     * @return list<class-string>
+     */
+    public static function leftOut(ContainerBuilder $container): array
+    {
+        if (!Environment::isProduction()) {
+            return [];
+        }
+
+        $leftOut = [];
+
+        foreach ($container->getDefinitions() as $id => $definition) {
+            $class = $definition->getClass() ?? $id;
+
+            if (!$definition->hasTag('container.excluded') || !class_exists($class)) {
+                continue;
+            }
+
+            $reflection = new ReflectionClass($class);
+
+            foreach ([When::class, WhenNot::class] as $mark) {
+                if ($reflection->getAttributes($mark, ReflectionAttribute::IS_INSTANCEOF) !== []) {
+                    $leftOut[] = $class;
+
+                    break;
+                }
+            }
+        }
+
+        sort($leftOut);
+
+        return $leftOut;
     }
 
     /**

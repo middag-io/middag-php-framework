@@ -25,6 +25,11 @@ use DateTimeZone;
  * zone from a header, a query parameter or the body. The library has no
  * global setting besides this binding.
  *
+ * Everything here that reads a typed date asks it: the fields of a form, the
+ * dates of a DTO, also with a declared format, the date of an address that a
+ * controller receives, and `IsoDateParser`. A value that carries its own offset
+ * keeps it.
+ *
  * It is asked on every read, so an implementation may answer per request
  * (per user).
  *

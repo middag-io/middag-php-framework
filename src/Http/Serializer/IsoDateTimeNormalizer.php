@@ -18,6 +18,7 @@ use DateTimeInterface;
 use DateTimeZone;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
+use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
 use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
@@ -49,9 +50,11 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * Symfony's normalizer does with that key.
  *
  * A `#[Context]` or a mapped argument that sets its own `datetime_format` keeps
- * Symfony's behaviour for that format, except that a string the format parses
+ * Symfony's behaviour for that format, with two exceptions. A value without an
+ * offset is read in the input time zone, unless the context has a
+ * `datetime_timezone`, and not in the zone of the server. And a string the format parses
  * only by rolling an impossible calendar date over (`2026-13-45`,
- * `2026-02-30`) is refused too. Normalizing (a date to a string) is untouched
+ * `2026-02-30`) is refused. Normalizing (a date to a string) is untouched
  * and keeps the RFC 3339 default.
  *
  * The class wraps the Symfony normalizer because that one is final.
@@ -67,13 +70,16 @@ final readonly class IsoDateTimeNormalizer implements DenormalizerInterface, Nor
      */
     public const string FORM_INPUT_KEY = self::class . '::form_input';
 
+    private InputTimeZoneProviderInterface $timeZones;
+
     private IsoDateParser $parser;
 
     public function __construct(
         private DateTimeNormalizer $inner = new DateTimeNormalizer(),
         ?InputTimeZoneProviderInterface $timeZones = null,
     ) {
-        $this->parser = new IsoDateParser($timeZones);
+        $this->timeZones = $timeZones ?? new UtcInputTimeZoneProvider();
+        $this->parser = new IsoDateParser($this->timeZones);
     }
 
     /**
@@ -84,6 +90,10 @@ final readonly class IsoDateTimeNormalizer implements DenormalizerInterface, Nor
         if (is_string($data) && '' !== trim($data) && !array_key_exists(DateTimeNormalizer::FORMAT_KEY, $context)) {
             return $this->iso($data, $type, $context);
         }
+
+        // Symfony reads a value without an offset in this zone, and in the one of
+        // the server when it is not set.
+        $context[DateTimeNormalizer::TIMEZONE_KEY] ??= $this->timeZones->inputTimeZone();
 
         $date = $this->inner->denormalize($data, $type, $format, $context);
 

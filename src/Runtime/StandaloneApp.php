@@ -33,9 +33,11 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\ContainerFactory;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\Internal\StandaloneSecrets;
@@ -67,13 +69,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  *
  * Listener order, fixed by the composition (higher runs first):
  *
- * - `kernel.request`: Inertia settings (384), trusted hosts and proxies (256),
- *   rate limit (252), Inertia shared props (251), CORS preflight (250), session (128), flash (120), router (32);
+ * - `kernel.request`: id of the request (1024), Inertia settings (384), trusted
+ *   hosts and proxies (256), rate limit (252), Inertia shared props (251), CORS
+ *   preflight (250), session (128), flash (120), router (32);
  * - `kernel.controller`: access gate with login, capability and CSRF (128),
  *   token share (118), route middleware (64);
  * - `kernel.response`: CORS headers, `XSRF-TOKEN` cookie (-100), security
  *   headers (-200), session cache control (-1000) and save (-1001);
- * - `kernel.terminate`: request-scoped services reset (-1024).
+ * - `kernel.terminate`: request-scoped services reset (-1024), end of the id of
+ *   the request (-2048).
  *
  * Extension goes through `modules` and the project's `config/services.php`.
  *
@@ -133,6 +137,8 @@ final class StandaloneApp
      * @param null|InertiaConfiguration                                                   $inertia          the Inertia settings; null renders no Inertia page
      * @param null|string                                                                 $storageDirectory absolute root of the default filesystem; null is `<projectDir>/var/storage`
      * @param int                                                                         $sessionLifetime  seconds from the login to the end of a session of `SessionAuthenticator`, even in use; 12 hours by default
+     * @param null|string                                                                 $version          the version of the application, which each line of the log says; null writes `unknown`
+     * @param null|BootFailurePolicyInterface                                             $failurePolicy    what happens when a module fails in `register()` or `boot()`; null stops the start
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
@@ -165,6 +171,8 @@ final class StandaloneApp
         string $scheduleTimezone = 'UTC',
         ?ScheduleOptions $schedule = null,
         int $sessionLifetime = SessionAuthenticator::DEFAULT_LIFETIME,
+        ?string $version = null,
+        ?BootFailurePolicyInterface $failurePolicy = null,
     ): self {
         $projectDir = self::projectDir($projectDir);
         $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
@@ -205,6 +213,9 @@ final class StandaloneApp
             StandaloneBootstrap::SESSION_LIFETIME_PARAMETER => $sessionLifetime,
             ComponentIdentity::PARAMETER => $applicationId,
             RecurringCommandPass::TIMEZONE_PARAMETER => $scheduleTimezone,
+            LogTrace::VERSION_PARAMETER => str_replace('%', '%%', $version ?? LogTrace::UNKNOWN),
+            // As the application says it: `staging` is not written as `prod`.
+            LogTrace::ENVIRONMENT_PARAMETER => str_replace('%', '%%', $environment ?? $resolved),
         ];
 
         $bootstrap = new StandaloneBootstrap(
@@ -236,7 +247,7 @@ final class StandaloneApp
             $trustedProxies, $trustedHeaders, $trustedHosts,
         ])), 0, 16);
 
-        $factory = new ContainerFactory(cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
+        $factory = new ContainerFactory($failurePolicy, cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
 
         $synthetics = [
             StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn, array_map(
@@ -276,16 +287,13 @@ final class StandaloneApp
         $container = $factory->build($bootstrap, $definitions, $projectDir);
 
         // Modules register and boot after the compile, in dependency order;
-        // a module that fails to boot stops the application. The enabled list
+        // under one policy for a module that fails: by default it stops the
+        // application. The enabled list
         // comes from the container, so a boot from the dump builds nothing.
         $enabledClasses = $container->getParameter(ModuleLoader::ENABLED_PARAMETER);
         $enabled = $moduleLoader->modulesOf(\is_array($enabledClasses) ? $enabledClasses : []);
 
-        foreach ($enabled as $module) {
-            $module->register($container);
-        }
-
-        $factory->bootModules($enabled);
+        $factory->bootModules($factory->registerModules($enabled, $container));
 
         $kernel = $container->get(HttpKernelFactory::KERNEL_ID);
 

@@ -2,7 +2,7 @@
 title: 'Compiled container as the only resolver, frozen before modules boot'
 status: accepted
 date: 2026-03-29
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, kernel]
 deciders: [leadership]
@@ -39,6 +39,14 @@ The boot sequence has two phases, split by the compile.
 3. Each module's `register()` and `boot()` run. A module can resolve services while it boots but cannot add bindings.
 4. What happens when a module fails to boot is decided by a policy the consumer supplies.
 
+Amendment of 2026-12-28: whose module failed.
+
+- The policy also receives the failures of `register()`. `ContainerFactory::registerModules()` runs that step and answers the modules to boot. Before, `register()` ran outside the policy, and a failure there always stopped the start.
+- A module that the policy isolated is not booted, and neither is a module that depends on it. The log names the two.
+- `BootIsolateFailurePolicy` says whose the module is, in its one `critical` line. By default a module of the application stops the start, so its defect is seen at the publication, and one that a third party wrote is isolated. Before, it isolated every module.
+- The code that loads the modules knows whose each one is, by where it found it, and gives the list of the third parties when it builds the policy (`thirdParty`). Neither `ModuleInterface` nor `BootFailurePolicyInterface` changes: a module does not say whose it is.
+- The product still chooses. `isolateOurs: true` isolates every module, and a policy of its own decides as it likes. With no policy, every failure stops the start.
+
 A facade swap (FW-022) is runtime state held by a registry service, not a binding. It does not change any definition, and it holds the same way on the compiled and on the dumped container. It lives until the swap is cleared or the container is discarded. `Container::reset()` also drops it, so whoever calls `Container::reset()` calls `clearResolvedInstances()` on each slot bound to that container, and `ContainerFactory::reset()` clears and unbinds every slot it bound. A shared service first built while the swap is active keeps the swapped instance for the life of the container. The facade slot map that points at the container is static state from the closed list of FW-016.
 
 The module contract is minimal: governed module vocabulary, such as dependency cascades and distribution classes, lives in the components.
@@ -63,6 +71,7 @@ The module contract is minimal: governed module vocabulary, such as dependency c
 |---|---|---|
 | No binding after compile | `tests/Kernel/ContainerFactoryLifecycleTest` (`addSyntheticAfterBuildThrowsLifecycleViolation`) | coded |
 | Module boot failures routed to the policy | `tests/Kernel/ContainerFactoryLifecycleTest` (`bootModulesBootsEachAndRoutesFailuresToThePolicy`), `tests/Kernel/Bootstrap/BootRethrowFailurePolicyTest`, `tests/Kernel/Bootstrap/BootIsolateFailurePolicyTest` | coded |
+| A module of the application stops the start and one of a third party is isolated, in `register()` and in `boot()`; a module that depends on the isolated one is not booted; a product may isolate its own too (amendment of 2026-12-28) | `tests/Kernel/Bootstrap/BootIsolateFailurePolicyTest`, `tests/Kernel/ContainerFactoryLifecycleTest` (`registerModulesAnswersTheModulesThatRegisteredAndRoutesFailuresToThePolicy`), `tests/Runtime/StandaloneModuleOwnershipTest` (`aModuleOfTheApplicationThatFailsStopsTheStartInBothSteps`, `aThirdPartyModuleThatFailsIsIsolatedWithTheOnesThatNeedItAndTheRestAnswers`) | coded |
 | Cycles rejected at compile | Symfony container compilation | coded |
 | Discovery, defaults and module extensions before the compile, in that order | `tests/Kernel/ServiceDiscoveryTest` (`aHostDefinitionReplacesTheDiscoveredOne`, `asAliasPicksAnImplementationAndReplacesAFrameworkDefault`), `tests/Kernel/Module/ModuleCompositionTest` (`theModuleExtensionLoadsWithoutConfigAndItsPassRuns`) | coded |
 | Dumped container used on later boots, same services as in memory | `tests/Kernel/CachedContainerParityTest` | coded |

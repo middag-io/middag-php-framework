@@ -134,6 +134,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Context\UserContextStamp`
 - `Middag\Framework\Bus\Context\Impersonation`
 - `Middag\Framework\Bus\Context\FirstDispatchStamp`
+- `Middag\Framework\Bus\Context\RequestIdStamp`
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\DeliveryTimeInterface`
 - `Middag\Framework\Bus\Contract\RecurringTurnInterface`
@@ -279,6 +280,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Client\DestinationGuardInterface`
 - `Middag\Framework\Http\Client\GuardedHttpClient`
 - `Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface`
+- `Middag\Framework\Http\Client\RequestIdHttpClient`
 - `Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
@@ -308,6 +310,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\EventListener\ExceptionRenderListener`
 - `Middag\Framework\Http\EventListener\InertiaResponseListener`
 - `Middag\Framework\Http\EventListener\RefuseController`
+- `Middag\Framework\Http\EventListener\RequestIdListener`
 - `Middag\Framework\Http\EventListener\RouteAccessListener`
 - `Middag\Framework\Http\EventListener\RouteMiddlewareListener`
 - `Middag\Framework\Http\EventListener\ValidationFailedListener`
@@ -445,18 +448,22 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Logging\Contract\ActorResolverInterface`
 - `Middag\Framework\Logging\Contract\OriginResolverInterface`
 - `Middag\Framework\Logging\Contract\SecretRedactorInterface`
+- `Middag\Framework\Logging\DebugSwitch`
 - `Middag\Framework\Logging\Enum\LogLevel`
 - `Middag\Framework\Logging\ErrorLogFallbackLogger`
 - `Middag\Framework\Logging\FailSafeLogger`
 - `Middag\Framework\Logging\Formatter\MiddagLineFormatter`
 - `Middag\Framework\Logging\Handler\RotatingStreamHandler`
 - `Middag\Framework\Logging\LoggerFactory`
+- `Middag\Framework\Logging\LogTrace`
 - `Middag\Framework\Logging\NullActorResolver`
 - `Middag\Framework\Logging\NullOriginResolver`
 - `Middag\Framework\Logging\Processor\ActorOriginProcessor`
 - `Middag\Framework\Logging\Processor\RedactionProcessor`
+- `Middag\Framework\Logging\Processor\TraceProcessor`
 - `Middag\Framework\Logging\RedactingLogger`
 - `Middag\Framework\Logging\Redactor\DefaultSecretRedactor`
+- `Middag\Framework\Logging\TraceLogger`
 
 ### Mail
 
@@ -470,6 +477,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Observability\Contract\ProfileCollectorInterface`
 - `Middag\Framework\Observability\NullErrorReporter`
 - `Middag\Framework\Observability\ProfileCollector`
+- `Middag\Framework\Observability\RequestId`
 - `Middag\Framework\Observability\SentryErrorReporter`
 
 ### Persistence
@@ -653,7 +661,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Translation\TranslationProbeInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator::probe()` |
 | `Symfony\Component\Cache\Adapter\AdapterInterface` | A | `@api`, full promise | filesystem adapter built by `Cache\CacheBindings` |
 | `Symfony\Component\Mailer\Transport\TransportInterface` | A | `@api`, full promise | `null://null` through `Mail\MailerFactory` |
-| `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator) |
+| `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator), inside `Http\Client\RequestIdHttpClient` |
 | `Symfony\Contracts\Translation\TranslatorInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator` |
 | `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface` | B | `@api`, host port | none (host port) |
 | `Middag\Framework\Database\Contract\TransactionManagerInterface` | A | `@api`, full promise | `Database\Internal\DbalTransactionManager`, bound when the application has a database and brings no connection of its own |
@@ -799,14 +807,19 @@ The decisions and their tests are in
   - Two exceptions keep another parser, on purpose:
     1. A DTO date property with an explicit `#[Context]` that declares a
        `datetime_format` keeps Symfony's parsing of that format (with or
-       without `#[Field]`), in the server time zone unless the context sets
-       `datetime_timezone`; an impossible calendar date is still refused.
+       without `#[Field]`). A value without an offset is read in the input time
+       zone, unless the context sets `datetime_timezone`; an impossible
+       calendar date is still refused.
     2. The `min_date` and `max_date` bounds a developer writes on a form field
        keep PHP's date parser for a value outside the ISO grammar (`'today'`,
        `'+1 week'`), read in the input time zone: they are configuration, not
        input. An ISO bound is read as a posted value is.
   - A **calendar date** (`YYYY-MM-DD`) has no time zone; where an instant is
     needed it is 00:00 in the input time zone.
+  - The **date of an address** that a controller receives as an argument
+    (`DateTimeInterface $at`) is read by Symfony's resolver, with or without
+    `#[MapDateTime]`. A value without an offset is read in the input time zone,
+    and not in the one of the server.
   - The **input time zone** comes only from the bound
     `Shared\Contract\InputTimeZoneProviderInterface`, UTC by default
     (`UtcInputTimeZoneProvider`). The plugin or the adapter binds it at that
@@ -873,7 +886,12 @@ The decisions and their tests are in
   - any other accepts what is in its list, static (`options()`) or loaded
     (`optionsFrom()`, which runs again to validate the submission);
   - a field with no registered source and no list accepts no value, unless it
-    carries an `Assert\Choice` rule of its own, which is then its list.
+    carries an `Assert\Choice` rule of its own, alone or inside another
+    constraint, which is then its list;
+  - a field of a DTO whose property is a backed enum accepts the values of its
+    cases, and its rules receive the case. A `Choice` that only the object can
+    read (a `callback` naming a method that is not static) is checked on the
+    hydrated object, and not by the form.
   A value that may not be chosen any more is refused also when the record
   already holds it. A picker tells its source what the record holds with
   `saved()`, so that the source can still give its name. A value of another
@@ -885,13 +903,25 @@ The decisions and their tests are in
   true or false". A checkbox or switch absent from the input is `false`, so
   leaving it out of the post is the same as refusing it. A field that may be
   either way must not be `required`.
-- **A field the schema does not declare is dropped, not refused.** The form
-  engine validates the schema's fields and returns only those, so an extra
-  key in the post is ignored in silence. This is Symfony Form with
-  `allow_extra_fields` left at its permissive reading, not at the default
-  `false` that raises `ExtraFieldsException`: there is no option to turn it
-  into an error. A DTO mapped with `#[MapRequestPayload]` behaves the same
-  way, dropping what its class does not declare.
+- **Every text and every list has a limit**: 10,000 characters and 1,000 items,
+  when the field says no other. The limit of the field wins, also a larger one:
+  `max()` and `maxItems()`, or an `Assert\Length` or `Assert\Count` with a `max`.
+  Characters are counted, not bytes. For tags and other lists `max()` is the limit
+  of each text. A value over the limit is reported alone, and no source of options
+  is asked about it. A password keeps the limit of its type, 4096 bytes. The
+  default limits are not sent to the client.
+  This is of the form engine: a DTO mapped with `#[MapRequestPayload]` has the
+  limits that its constraints say.
+- **A field the schema does not declare is dropped, not refused**, unless the
+  form asks. The form engine validates the schema's fields and returns only
+  those, so an extra key in the post is ignored in silence. This is Symfony Form
+  with `allow_extra_fields` left at its permissive reading, not at the default
+  `false` that raises `ExtraFieldsException`. A form that overrides
+  `AbstractForm::refusesUnknownFields()` to return `true` has an error
+  (`validation.unknown_field`) under the name of each extra key. What the page
+  sends for itself is not counted: `id`, `submit`, `cancel`, `save` and every
+  name that begins with an underscore. A DTO mapped with
+  `#[MapRequestPayload]` drops what its class does not declare.
 - **Invalid JSON is a 400 on any route**, never a 422 and never an empty
   payload. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with
@@ -1226,7 +1256,7 @@ StandaloneApp::create(
 | `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
 | `trustedProxies`, `trustedHeaders` | none, Symfony's header set | IPs, CIDR ranges or `PRIVATE_SUBNETS`; `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` and `::/0` fail. |
 | `trustedHosts` | none | Host regexes; required when `debug` is false. |
-| `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`; the default is Monolog on the PHP error log. |
+| `renderer`, `logger` | framework defaults | The logger is always wrapped in `RedactingLogger`, and each record gets the field `_trace` (`TraceLogger`); the default is Monolog on the PHP error log. |
 | `modules` | `[]` | Closed list of `AbstractModule` classes (`ModuleLoader`). |
 | `transports`, `failureTransport` | sync | Name to Messenger DSN; a durable transport needs a failure transport; `in-memory://` fails in `prod`; so does `sync://` as the failure transport of a queue; `doctrine://` needs `databaseUrl`. |
 | `delivery` | `[]` | Message class to `Delivery`: what happens with a lost delivery and the total time, for a type that the application cannot annotate. |
@@ -1240,11 +1270,14 @@ StandaloneApp::create(
 | `inertia` | none | The Inertia settings; without them the Inertia request listener is not registered. |
 | `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
 | `sessionLifetime` | `43200` (12 hours) | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use, checked on the server; below 1 fails. |
+| `version` | none | The version of the application, written in each line of the log; without it the line says `unknown`. |
+| `failurePolicy` | stop the start | A `BootFailurePolicyInterface`: what happens when a module fails in `register()` or `boot()`. |
 
 **Fixed order.** No step is replaceable. Higher priority runs first.
 
 | Event | Priority | Listener |
 |---|---|---|
+| `kernel.request` | 1024 | `RequestIdListener::begin` (the id of the request) |
 | `kernel.request` | 384 | `InertiaRequestListener`, the settings (only with `inertia`) |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (an untrusted `Host` is a 400) |
 | `kernel.request` | 252 | `RateLimitListener` (429 with `Retry-After`) |
@@ -1256,11 +1289,13 @@ StandaloneApp::create(
 | `kernel.controller` | 128 | `RouteAccessListener`: login, capability, then CSRF |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` |
 | `kernel.controller` | 64 | route middleware |
+| `kernel.response` | 1024, -256 | `RequestIdListener`: `X-Request-Id` in the answer |
 | `kernel.response` | -15 | `CorsListener::onResponse` |
 | `kernel.response` | -100 | `XsrfCookieListener` |
 | `kernel.response` | -200 | `SecurityHeadersListener`: `nosniff`, `frame-ancestors`, `X-Frame-Options`, `Referrer-Policy`, HSTS on a secure request outside debug; never overwrites a header |
 | `kernel.response` | -1000, -1001 | session cache control, session save |
 | `kernel.terminate` | -1024 | `HttpResetServicesListener` |
+| `kernel.terminate` | -2048 | `RequestIdListener::end` |
 
 Session, then flash, then CSRF holds by construction, with or without an authenticator: the composition always owns a session, so an unsafe method without a valid token is a 403 `csrf_token_mismatch` (`StandaloneApp::csrfEnabled()`).
 
@@ -1282,6 +1317,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
 - The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; an application schedules it, because a filesystem pool deletes an expired entry only when it reads it.
+- `middag:log:debug <part> --minutes=30` turns on the detailed log of one part, for up to 60 minutes; `--off` turns it off. The state is in `cache.app`, so a running worker sees it within five seconds.
 
 ### Consumer breaks in `2.0.0`
 
@@ -2007,6 +2043,7 @@ removed, or when this table stops pointing to it.
 | Logged errors are redacted and carry no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest::aServerErrorReachesTheHostLoggerRedactedAndWithoutArgumentValues` |
 | The redacting logger redacts the context | `tests/Logging/RedactingLoggerTest::theContextIsRedacted` |
 | The logger of a channel and the redacting logger hide the known secrets in the text of the message and of the fields | `tests/Logging/LoggedSecretsTest` |
+| The e-mail and the phone of a person are hidden by the name of the field, and a document by what the application says | `tests/Logging/LoggedPersonalDataTest` |
 | A path outside the filesystem root is refused | `tests/Filesystem/LocalFilesystemTest::testTraversalOutsideRootIsBlockedOnRead` |
 | The HTTP client refuses private destinations | `tests/Http/Client/HttpClientSsrfTest::aRefusedDestinationNeverReachesTheServer` |
 | A replayed HMAC signature under a fresh timestamp fails | `tests/Security/HmacVerifyFreshTest::replayingAnOldSignatureUnderAFreshHeaderTimestampFails` |
@@ -2514,8 +2551,26 @@ section of the specification in its docblock:
 
 `AbstractField::visibleWhen()`, `hiddenWhen()`, `requiredWhen()` and
 `disabledWhen()` take a `ConditionOperator` and a value. Every kind reaches
-the client as a `middag-io/ui` `FormCondition`; the server evaluates only
-`requiredWhen()`, with these semantics:
+the client as a `middag-io/ui` `FormCondition`. The server applies
+`visibleWhen()`, `hiddenWhen()` and `requiredWhen()` again, to the values
+received; `disabledWhen()` is of the client only.
+
+- **A hidden field is not required, and a value sent for it is left out.** It is
+  not validated, and `AbstractForm::validated()` has no key for it, which says
+  "leave it as it is". `AbstractForm::state()` keeps what was sent, to show the
+  form again after an error.
+- **Erasing the old value is asked for by the form.** `AbstractForm::clearedFields()`
+  names the hidden fields that whoever saves should empty. It is an empty list
+  unless the form overrides `clearsHiddenFields()` to return `true`, and while the
+  form is not sent or has an error. A read-only or display field is never in it.
+- A field that depends on a hidden one reads it as not sent. When fields depend
+  on each other in a circle and no answer holds, what was received decides.
+- A condition on a read-only or display field reads its default, which is what
+  the form shows, and never a value sent.
+- A field that declares several conditions of the same kind to show or to hide
+  uses the last one, the only one that reaches the client.
+
+The operators have these semantics:
 
 - `matches`: the value is a regular expression pattern in the subset that
   ECMAScript without flags and PCRE share, without delimiters or flags
@@ -2531,6 +2586,11 @@ the client as a `middag-io/ui` `FormCondition`; the server evaluates only
   without a warning; the reason goes to `Debug::trace()`. The server matches
   by code point, so a character outside the Basic Multilingual Plane counts
   as one character, where ECMAScript without the `u` flag sees two.
+- `equals`, `not_equals`, `in` and `not_in` compare as text, as the client
+  does: `18` and `'18'` are the same. A missing field, null and `''` are the
+  same.
+- `gt`, `gte`, `lt` and `lte` compare as numbers. When one side is missing or
+  is not a number, such as a date, the answer is no.
 - `truthy` and `falsy`: falsy is null, false, 0, `'0'`, `''` and `[]`;
   everything else is truthy.
 - `empty`: a missing field, null, `''` or `[]`. 0, `'0'` and false are not
@@ -2578,6 +2638,13 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   on 8.4 and later native lazy objects are used and no ghost class exists.
 - Do not call builder-only methods (definitions, tags, compiler passes) on the
   returned container: with a cache directory it is the dumped class.
+- `registerModules($modules, $container)` runs `register()` of each module and
+  returns the ones to hand to `bootModules()`. Both run under the
+  `BootFailurePolicyInterface` of the constructor: with none, a failure stops
+  the start. A module that depends on an isolated one is not booted.
+- `new BootIsolateFailurePolicy($logger, thirdParty: [...], isolateOurs: false)`
+  isolates the modules listed, by class, as of a third party, and stops the
+  start for any other one. `isolateOurs: true` isolates every module.
 - The graph is configured in `BootstrapInterface::configure()`, which receives
   the `ContainerBuilder` before compilation.
 - `build()` runs, in this order: the synthetic placeholders;
@@ -2639,6 +2706,11 @@ private services:
   `#[Autowire]`, `#[Target]` and the other Symfony DI attributes work as in
   Symfony. A project interface with exactly one discovered implementation is
   aliased to it.
+- `ServiceDiscovery::leftOut(ContainerBuilder $container)` returns, sorted,
+  the classes that `#[When]` or `#[WhenNot]` kept out of a production
+  container, and an empty list in any other environment. `ContainerFactory`
+  reads it before the compile and writes them in one warning, once for each
+  compile. A host that builds its own `ContainerBuilder` does the same.
 - There is no suffix rule. A class under the source directory that cannot be autowired (a
   scalar constructor argument without a default, a private constructor) fails
   the compile with Symfony's message. Exclude it with `#[Exclude]` or a glob.

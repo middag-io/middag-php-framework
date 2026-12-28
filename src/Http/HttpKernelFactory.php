@@ -31,6 +31,7 @@ use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\EventListener\InertiaResponseListener;
+use Middag\Framework\Http\EventListener\RequestIdListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
@@ -71,6 +72,7 @@ use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Log\LoggerInterface;
@@ -161,6 +163,9 @@ final readonly class HttpKernelFactory
 
     /** The id of the URL matcher the router listener reads. */
     public const string URL_MATCHER_ID = 'middag.url_matcher';
+
+    /** The parameter with the IP addresses and CIDR ranges of the systems whose own request id is kept beside ours. */
+    public const string TRUSTED_CALLERS_PARAMETER = 'middag.request_id.trusted_callers';
 
     /** The id of the logger given to the error listener: redacting and fail-safe. */
     public const string ERROR_LOGGER_ID = 'middag.http.error_logger';
@@ -599,6 +604,18 @@ final readonly class HttpKernelFactory
         $reader = new Reference(self::ATTRIBUTE_READER_ID);
         $debug = '%kernel.debug%';
 
+        if (!$container->has(RequestId::class)) {
+            $container->register(RequestId::class, RequestId::class);
+        }
+
+        if (!$container->hasParameter(self::TRUSTED_CALLERS_PARAMETER)) {
+            $container->setParameter(self::TRUSTED_CALLERS_PARAMETER, []);
+        }
+
+        self::listener($container, 'middag.listener.request_id', RequestIdListener::class, [
+            new Reference(RequestId::class),
+            '%' . self::TRUSTED_CALLERS_PARAMETER . '%',
+        ]);
         self::listener($container, 'middag.listener.debug_mark', DebugMarkListener::class, [$debug]);
         self::listener($container, 'middag.listener.cors', CorsListener::class, [
             new Reference(RouteCollection::class),

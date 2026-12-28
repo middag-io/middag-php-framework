@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel;
 
+use Closure;
 use LogicException;
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Middag\Framework\Http\HttpKernelFactory;
@@ -25,11 +26,15 @@ use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
 use Middag\Framework\Kernel\Facade\HookFacade;
+use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\OwnsModelSlot;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Config\ConfigCache;
 use Symfony\Component\Config\ConfigCacheInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -53,12 +58,13 @@ use Throwable;
  * 7. Wire facades via {@see AbstractFacade::setFacadeContainer()}.
  *
  * Phases 1-7 run inside {@see self::build()}. Booting modules is a separate
- * step: {@see self::bootModules()} runs each {@see ModuleInterface::boot()}
+ * step: {@see self::registerModules()} runs each {@see ModuleInterface::register()},
+ * and {@see self::bootModules()} each {@see ModuleInterface::boot()}, both
  * under the configured {@see BootFailurePolicyInterface}.
  *
  * Adapters configure this factory for platform-specific needs;
- * a standalone host builds its container directly through {@see self::build()}
- * and {@see self::bootModules()}. This is the supported boot entry point.
+ * a standalone host builds its container directly through {@see self::build()},
+ * {@see self::registerModules()} and {@see self::bootModules()}. This is the supported boot entry point.
  *
  * {@see self::build()} and {@see self::getContainer()} promise Symfony's
  * `ContainerInterface`. Services are private by default; only host entries,
@@ -85,10 +91,14 @@ final class ContainerFactory
     /** @var class-string<AbstractFacade> The facade base whose slot {@see self::build()} bound. */
     private string $facadeBase = AbstractFacade::class;
 
+    /** @var list<class-string> What production left out in the compile of this build. */
+    private array $leftOut = [];
+
     private readonly BootFailurePolicyInterface $failurePolicy;
 
     /**
-     * @param null|BootFailurePolicyInterface $failurePolicy  the policy for a module that fails to boot
+     * @param null|BootFailurePolicyInterface $failurePolicy  the policy for a module that fails to register or to boot;
+     *                                                        null stops the start, whoever wrote the module
      * @param class-string<Model>             $modelSlot      the Model slot of the plugin: its `PluginModel` (a class that
      *                                                        uses {@see OwnsModelSlot}), whose event dispatcher
      *                                                        {@see self::build()} sets; the default is the standalone
@@ -180,24 +190,40 @@ final class ContainerFactory
 
         $this->container = $container;
         $this->built = true;
+        $this->logLeftOut($container);
 
         return $container;
     }
 
     /**
+     * Run `register()` of each module, under the policy for a module that
+     * fails. When the policy isolates the module, it and the modules that
+     * depend on it are left out of the answer, and so are never booted.
+     *
+     * @param list<ModuleInterface> $modules   modules in dependency order
+     * @param ContainerInterface    $container what each module receives
+     *
+     * @return list<ModuleInterface> the modules that registered, to hand to {@see self::bootModules()}
+     *
+     * @throws Throwable when the policy stops the start
+     */
+    public function registerModules(array $modules, ContainerInterface $container): array
+    {
+        return $this->runModules($modules, $container, static fn (ModuleInterface $module) => $module->register($container));
+    }
+
+    /**
      * Boot all modules after container is compiled and synthetics injected.
+     * A module that depends on one that failed, and that the policy isolated,
+     * is not booted: an error line of the log names the two.
      *
      * @param ModuleInterface[] $modules Modules in dependency order
+     *
+     * @throws Throwable when the policy stops the start
      */
     public function bootModules(array $modules): void
     {
-        foreach ($modules as $module) {
-            try {
-                $module->boot();
-            } catch (Throwable $e) {
-                $this->failurePolicy->handle($module, $e);
-            }
-        }
+        $this->runModules($modules, $this->container, static fn (ModuleInterface $module) => $module->boot());
     }
 
     /**
@@ -351,6 +377,7 @@ final class ContainerFactory
 
         KernelPasses::register($container, $facades);
 
+        $this->leftOut = ServiceDiscovery::leftOut($container);
         $container->compile();
 
         if (!$cache instanceof ConfigCacheInterface) {
@@ -385,6 +412,69 @@ final class ContainerFactory
         $cache->write(sprintf("<?php\n\nreturn %s;\n", var_export($class, true)), $container->getResources());
 
         return $this->loadDumped($cache->getPath());
+    }
+
+    /**
+     * @param ModuleInterface[]             $modules
+     * @param Closure(ModuleInterface):void $step
+     *
+     * @return list<ModuleInterface> the modules whose step ran
+     */
+    private function runModules(array $modules, ?ContainerInterface $container, Closure $step): array
+    {
+        $ran = [];
+        $off = [];
+
+        foreach ($modules as $module) {
+            $missing = array_values(array_intersect($module->getDependencies(), $off));
+
+            if ($missing !== []) {
+                $off[] = ModuleLoader::nameOf($module);
+                self::loggerOf($container)->error('[boot] Module "{module}" was left off: it needs "{missing}", which failed.', ['module' => ModuleLoader::nameOf($module), 'missing' => implode('", "', $missing)]);
+
+                continue;
+            }
+
+            try {
+                $step($module);
+                $ran[] = $module;
+            } catch (Throwable $e) {
+                $this->failurePolicy->handle($module, $e);
+                $off[] = ModuleLoader::nameOf($module);
+            }
+        }
+
+        return $ran;
+    }
+
+    /**
+     * The logger of the container, or the error log of PHP. A line about the
+     * start never stops it.
+     */
+    private static function loggerOf(?ContainerInterface $container): LoggerInterface
+    {
+        try {
+            $logger = $container?->has(LoggerInterface::class) === true ? $container->get(LoggerInterface::class) : null;
+        } catch (Throwable) {
+            $logger = null;
+        }
+
+        return $logger instanceof LoggerInterface ? new FailSafeLogger($logger) : new ErrorLogFallbackLogger();
+    }
+
+    /**
+     * One line that names what production left out, written by the build that
+     * compiled: a later start from the dump repeats nothing. It is a warning,
+     * the lowest level a production log keeps by default.
+     */
+    private function logLeftOut(SymfonyContainerInterface $container): void
+    {
+        $leftOut = $this->leftOut;
+        $this->leftOut = [];
+
+        if ($leftOut !== []) {
+            self::loggerOf($container)->warning('[boot] Left out in production, by #[When] or #[WhenNot]: {classes}', ['classes' => implode(', ', $leftOut)]);
+        }
     }
 
     /**

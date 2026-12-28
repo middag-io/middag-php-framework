@@ -20,7 +20,8 @@ use UnexpectedValueException;
  * message or a field of a log: the credentials of a URL, of an authorization or
  * a cookie header, a JSON Web Token, the prefixed keys of common providers, and
  * the value of each `key=value`, `key: value` or `"key":"value"` pair whose key
- * the {@see SecretRedactorInterface} takes for a secret.
+ * the {@see SecretRedactorInterface} takes for a secret. What a pattern added to
+ * {@see DefaultSecretRedactor} matches is removed too.
  *
  * A secret with no known shape and no key beside it cannot be told from any
  * other word, so this text belongs in a log and never in a row or on a screen.
@@ -59,6 +60,9 @@ final readonly class SecretTextRedactor
     /** A quote that never closes takes the rest: the text can be cut inside it. */
     private const string VALUE = '/\G(?:"(?:[^"\\\]++|\\\.)*+(?:"|\\\?\z)|\'(?:[^\'\\\]++|\\\.)*+(?:\'|\\\?\z)|[^\s,;&"\'<>(){}\[\]]+)/s';
 
+    /** A number written in groups, such as a phone or a card: the value of a pair ends at the first space, and the rest is part of it. */
+    private const string NUMBER = '/\G\+?\(?\d(?:[\h().-]*\d)*/';
+
     public function __construct(private SecretRedactorInterface $redactor) {}
 
     public function redact(string $text): string
@@ -70,7 +74,7 @@ final readonly class SecretTextRedactor
 
             // Every secret is looked for in the text as it came: one replaced
             // first would hide the key or the shape of the next.
-            $ranges = [...$this->shapes($text), ...$this->escapedPairs($text), ...$this->pairs($text)];
+            $ranges = [...$this->shapes($text), ...$this->additions($text), ...$this->escapedPairs($text), ...$this->pairs($text)];
         } catch (UnexpectedValueException) {
             // A text the engine cannot read is not shown unread.
             return DefaultSecretRedactor::REDACTED;
@@ -123,6 +127,32 @@ final readonly class SecretTextRedactor
     }
 
     /**
+     * What the patterns of the project match.
+     *
+     * @return list<array{int, int, string}> offset, end, replacement
+     *
+     * @throws UnexpectedValueException when the engine gives up on the text
+     */
+    private function additions(string $text): array
+    {
+        $ranges = [];
+
+        foreach ($this->redactor instanceof DefaultSecretRedactor ? $this->redactor->additionalPatterns() : [] as $pattern) {
+            if (preg_match_all($pattern, $text, $matches, PREG_OFFSET_CAPTURE) === false) {
+                throw new UnexpectedValueException(preg_last_error_msg());
+            }
+
+            foreach ($matches[0] as [$found, $start]) {
+                if ($found !== '') {
+                    $ranges[] = [$start, $start + strlen($found), DefaultSecretRedactor::REDACTED];
+                }
+            }
+        }
+
+        return $ranges;
+    }
+
+    /**
      * @return list<array{int, int, string}> offset, end, replacement
      */
     private function escapedPairs(string $text): array
@@ -156,7 +186,8 @@ final readonly class SecretTextRedactor
         for ($offset = 0; ($match = $this->match(self::KEY, $text, $offset)) !== null;) {
             $offset = $match[0][1] + strlen($match[0][0]);
 
-            $value = $this->match(self::VALUE, $text, $offset)[0][0] ?? null;
+            $number = $this->match(self::NUMBER, $text, $offset)[0][0] ?? '';
+            $value = $this->match(self::VALUE, $text, $offset)[0][0] ?? ($number === '' ? null : $number);
 
             if ($value === null || $this->isProse($match[0][0], $match[1][0], $value)) {
                 continue;
@@ -173,7 +204,7 @@ final readonly class SecretTextRedactor
             $replacement = $this->redactValue(trim($match[1][0], '"\''), $value);
 
             if ($replacement !== $value) {
-                $ranges[] = [$start, $start + strlen($value), $replacement];
+                $ranges[] = [$start, $start + max(strlen($value), strlen($number)), $replacement];
             }
         }
 

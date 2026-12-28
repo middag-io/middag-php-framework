@@ -280,7 +280,19 @@ final class ReportsHooks implements HookRegisterInterface
 StandaloneApp::create(/* ... */, modules: [AccountsModule::class, ReportsModule::class]);
 ```
 
-The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails to boot stops the application. Hooks are the hook registers a module lists in `protected const HOOKS`; each runs once per boot and receives the hook manager, and a module never runs a register it does not list. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
+The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails there stops the application. Hooks are the hook registers a module lists in `protected const HOOKS`; each runs once per boot and receives the hook manager, and a module never runs a register it does not list. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
+
+A module that somebody else wrote does not have to stop your application. Say which ones they are, and one that fails is left off, with the modules that need it, and a `critical` line in the log says whose it was. A module of yours still stops the start. Add `isolateOurs: true` to leave off yours too.
+
+```php
+use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
+
+StandaloneApp::create(
+    /* ... */,
+    modules: [AccountsModule::class, ReportsModule::class],
+    failurePolicy: new BootIsolateFailurePolicy($logger, thirdParty: [ReportsModule::class]),
+);
+```
 
 ## 7. The console
 
@@ -341,12 +353,23 @@ StandaloneApp::create(
     trustedProxies: ['10.0.0.0/8'],
     mailerDsn: getenv('MAILER_DSN') ?: 'null://null',
     logger: $monolog,
+    version: '1.4.0',
 )->run(Request::createFromGlobals());
 ```
 
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
 - `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
 - The injected logger is wrapped in the redacting logger: a `password`, a `token` or another secret in a record's context or message never reaches it.
+- Each request has an id. It is in the answer (`X-Request-Id`), in the lines of the log, in the messages that the request sends, also while a worker handles them, and in the calls of the HTTP client. To show it on a page of error, inject `Middag\Framework\Observability\RequestId` and read `current()`.
+- Each line of the log ends with a field `_trace`: the id, the `version` and the `environment` you passed, and the name of the event. The event is the message when it is a name in `snake_case`, as in `$logger->info('order_created', ['orderId' => $id])`, or the field `event` beside a sentence; any other line has `library_message`. With `version`, the line `version_started` (level `info`) marks each change of version.
+- To investigate in production, turn on the detailed log of one part, for up to 60 minutes: `bin/console middag:log:debug app --minutes=30`. It turns itself off, and `--off` does it before. `app` is the default logger, which otherwise writes from `warning` up; a channel of `LoggerFactory` is turned on by the name of its module. The state is in `cache.app`, so run the command with the user of the web server, on each server that has a cache of its own. An injected logger keeps its own level.
+- The `X-Request-Id` that arrives with a request is ignored. To keep the one of a system of yours beside the id, as `externalRequestId`, list its address in `config/services.php`: `$container->parameters()->set('middag.request_id.trusted_callers', ['10.0.3.0/24'])`.
+- The e-mail and the phone of a person are hidden by the name of the field (`email`, `e-mail`, `phone_number`). A national document is hidden only when you say which: bind the redactor in `config/services.php` with the names of the fields and, for the number inside a text, with how it is written:
+
+  ```php
+  $container->services()->set(SecretRedactorInterface::class, DefaultSecretRedactor::class)
+      ->args([['member_card'], ['/\b\d{3}-\d{4}\b/']]);
+  ```
 - A field that throws while it is written (`JsonSerializable`, `__toString()`) is `[unreadable]` in the line. The rest of the line is written, and the code that logged goes on.
 - The compiled container is dumped under `var/cache/prod/container/`. Clear `var/cache/prod` on every deploy; any change of an option already selects a new dump.
 - `rateLimit: new RateLimitPolicy(limit: 600)` changes the limit, `rateLimit: null` turns it off.

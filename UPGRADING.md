@@ -304,7 +304,13 @@ What to do:
   chosen. `saved($record->ownerId)` on the picker tells the source what the record
   holds, so that it can still give the name.
 - Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
-  field where any text is right.
+  field where any text is right. The `Choice` may be inside another constraint.
+  When only the object can read it, such as a `callback` that names a method that
+  is not static, the form accepts the value and the object checks it.
+- A `select` typed as a backed enum needs nothing: its list is the cases, sent by
+  their values. To accept only some, write the cases and not their texts:
+  `#[Assert\Choice([Status::Open])]`. The rules of such a property receive the
+  case, in the form as on the object.
 
 **With no host, a public page opens no session.** A visitor who has no session
 gets no session cookie, no `XSRF-TOKEN` cookie and `csrfToken: null` on a route
@@ -552,6 +558,223 @@ connection: bind the `AfterCommitQueue` of your transaction manager as a service
 under the name of its class. Without it the cache works as before. The cache kit
 has two clauses about this, and an adapter that passed the kit has nothing to
 write for them.
+
+**New: `decimal:N`, the cast of a `Model` for an exact number.** It gives a text with
+N decimal places, such as `"10.40"`, also where the driver gives a number or drops
+the zeros, and rounds a place too many as the database does. No column changes, and
+the approximate types stay as they are.
+
+What to check: money that is kept in a `float` column, or read with the cast `float`.
+Declare the column as `decimal`, and read it with `decimal:2`. A column that exists
+does not change by itself. In SQLite a `decimal` keeps about 15 digits.
+
+**A condition of a form gives the same answer on the server as on the screen.**
+On the server, `requiredWhen()` told the number `18` from the text `"18"`, and
+read a missing number as less than any other. Now `Eq`, `Neq`, `In` and `NotIn`
+compare as text, with an empty field equal to `''`, and `Gt`, `Gte`, `Lt` and
+`Lte` compare as numbers. When one side is not a number, the answer is no.
+
+What to check: a `requiredWhen()` that compares a number written as text, or the
+other way around. The field is now required, as the screen already said. A
+comparison of dates with `Gt` or `Lt` never holds: use a rule for it, such as an
+`Assert\Callback`.
+
+**A field that its condition hides is not required, and a value sent for it is
+left out.** The server applies `visibleWhen()` and `hiddenWhen()` again, to the
+values received. `validated()` has no key for a hidden field. Before, a required
+field that was hidden stopped the form, and a value sent for it was accepted.
+
+What to do: where the code that saves reads `$form->validated()['company_name']`,
+test the key with `array_key_exists()` and write only what is there. Do not fill
+the gap with `?? null`: it would erase what the record holds.
+
+What to check:
+
+- A program that posts to a form without a page. It sends the field that decides,
+  such as `kind`, or the ones that depend on it are left out.
+- A field that depends on another hidden field. It is read as if that one had not
+  been sent.
+- A field with two `visibleWhen()`, or two `hiddenWhen()`. Only the last one of
+  each counts, as on the screen.
+
+**A form may ask to erase what the record held in a field that is now hidden.**
+Nothing changes until a form asks: a hidden field has no key in `validated()`, so
+the record keeps what it had.
+
+What to do, only in a form where the old value must go: override
+`clearsHiddenFields()` to return `true`, and empty in the record the fields that
+`$form->clearedFields()` names. The value is lost: tell the person on the page
+before the form is sent.
+
+**The e-mail and the phone of a person are hidden in the log.** A field whose name
+holds `email`, `e-mail` or `phone` is written as `[REDACTED]`, at any depth, and so
+is the value beside such a name in a text, as in `email=ana@example.org`. An
+address in the middle of a sentence, with no such name, is still written. In a
+text, a hidden number that is written in groups, such as a phone or a card, is now
+hidden whole, and not only up to the first space.
+
+What to check: who looks in the log for the e-mail of a person finds nothing any
+more: write the id of the person, and look for it. A harmless field with such a
+name, as `email_sent`, is hidden too: give it another name.
+
+What to do, when your application keeps a national document: the library knows no
+country, so say the name of the field and how the number is written, in
+`new DefaultSecretRedactor(['member_card'], ['/\b\d{3}-\d{4}\b/'])`, bound to
+`SecretRedactorInterface`. [The standalone guide](docs/standalone.md#9-production)
+has the code.
+
+**Production now says in the log what it left out.** A class with `#[When]` or
+`#[WhenNot]` that is not for production stays out, as before, and production
+starts, as before. What is new is one line, at the level `warning`, with the name
+of each such class. It is written when the container is compiled, and not on the
+starts that read it from the cache.
+
+What to check: an alert of yours that counts the warnings of the log receives one
+more after each publication, when the code has such a class.
+
+**Every text and every list of a form has a limit: 10,000 characters and 1,000
+items.** It holds for a field that says no limit of its own, and it is the same for
+a short text, a text area and a rich text. A field that says its own keeps it, also
+a larger one. Letters are counted, not bytes. Before, a field with no `max()`
+accepted any size.
+
+What to do, **before you update: look for the long texts**, such as a description,
+the body of a message, a rich text or data in a hidden field. Where more than
+10,000 characters are right, say how many:
+
+- `FieldFactory::textarea('body')->max(100_000)`. `text()`, `email()`, `url()` and
+  `hidden()` have `max()` too, and so has a rich text,
+  `(new GenericField('body', FieldType::Richtext))->max(100_000)`. The tags of a
+  rich text count.
+- `FieldFactory::multiselect('students')->maxItems(5000)`, also on an entity picker
+  and on tags.
+- On a property of a DTO, `#[Assert\Length(max: 100_000)]` or
+  `#[Assert\Count(max: 5000)]`.
+
+What to check: a record that already holds a longer text. It stays as it is, and
+its form is refused when somebody saves it, until the field says a larger limit.
+
+**A form may refuse a field that it does not have.** Nothing changes until a form
+asks: an unknown field is left out in silence.
+
+What to do, only where you want it: override `refusesUnknownFields()` to return
+`true`. The error is under the name of the field, with the key
+`validation.unknown_field`. The names `id`, `submit`, `cancel` and `save`, and the
+ones that begin with an underscore, are of the page and are not counted. If your
+host sends its token in the body under another name, send it in a header instead.
+
+**A typed hour is read in the bound time zone everywhere.** Two places used the
+zone of the server: a date of a DTO that declares its format, such as
+`#[Context([DateTimeNormalizer::FORMAT_KEY => 'Y-m-d\TH:i'])]`, and the date of an
+address that a controller receives, such as `DateTimeInterface $at`. Both now read
+a value without an offset in the zone of `InputTimeZoneProviderInterface`, as forms
+already did, and in UTC when nothing is bound. A value with its own offset keeps
+it. What is already saved does not change.
+
+What to do: bind the provider when people type hours in your application, and
+inside a host use the version of the adapter that binds the zone of the host. To
+choose another zone, bind your own class to the interface.
+
+What to check:
+
+- An application with nothing bound, on a server that is not in UTC: these two
+  readings change from the zone of the server to UTC.
+- The date that a form gives you is still the text that was typed. Read it with
+  `IsoDateParser::parseFormInput()`, which uses the same zone, and not with
+  `new DateTimeImmutable()`.
+
+**One id follows the request.** Each request gets an id. It is in the answer, as
+`X-Request-Id`, in the log, in the messages that the request sends, also while a
+worker handles them, and in the calls of the default HTTP client. Each line of the
+log also says the version and the environment of the application, and the name of
+the event.
+
+The beginning of a line does not change. In the file of a channel, the new data is
+one more JSON object at the end: `... INFO: order_created{"orderId":"o-9"} {"requestId":"...",...}`.
+In the logger of a standalone application, it is the last field of the context,
+`_trace`.
+
+What to do:
+
+- Pass `version: '1.4.0'` to `StandaloneApp::create()`. Without it the line says
+  `unknown`.
+- An application that builds `LoggerFactory` by hand passes the service
+  `Middag\Framework\Logging\LogTrace` as `trace`; autowiring does it by itself.
+  Without it, its lines do not change.
+- An adapter, or an application with its own logger or HTTP client, wraps them in
+  `Middag\Framework\Logging\TraceLogger` and
+  `Middag\Framework\Http\Client\RequestIdHttpClient`, and sets the parameters
+  `middag.version` and `middag.environment`.
+
+What to check:
+
+- A tool that compares a whole line, or a test that compares the whole context of
+  a record: there is one more field.
+- Code that asks if the default `HttpClientInterface` is a `GuardedHttpClient`: it
+  is now inside a `RequestIdHttpClient`.
+- An application that already wrote `X-Request-Id` in the answer: a listener of
+  `kernel.response` still wins, and the header that a controller set is replaced.
+- The id that arrives with a request is ignored. To keep the one of a system of
+  yours beside ours, see [the standalone guide](docs/standalone.md#9-production).
+
+**`BootIsolateFailurePolicy` no longer isolates a module of your application.** It
+now says in the log whose the module that failed is, and only the module of a
+third party is isolated. With no list of third parties, every module counts as
+yours, and a failure stops the start. Before, it isolated every module.
+
+What to do, when you build `new BootIsolateFailurePolicy($logger)`:
+
+- pass the classes of the modules that somebody else wrote:
+  `new BootIsolateFailurePolicy($logger, thirdParty: [ShopModule::class])`; or
+- keep what you had, and isolate every module:
+  `new BootIsolateFailurePolicy($logger, isolateOurs: true)`.
+
+**The policy for a module that fails also decides for `register()`, with no
+host.** An application of `StandaloneApp` passes its policy in the new option
+`failurePolicy`. With none, a failure stops the start, as before.
+
+What to do, when you build your own `ContainerFactory`: replace your loop that
+calls `register()` by `$factory->bootModules($factory->registerModules($modules, $container))`.
+Your own loop still works, outside the policy.
+
+What to check: a module that depends on an isolated one is no longer booted.
+Before, it was booted without what it needed. A line of the log names the two.
+
+**Five conformance kits ask for more.** Three have a new abstract method, and one
+has an abstract method that had a default. The rest is new clauses.
+
+What to do, in a test of yours that extends one of them:
+
+- `TransactionManagerConformanceTestCase`: add `loggedFailures(): int`, the number
+  of failures that the log of the last manager was told. Work that fails with no
+  transaction open is not thrown either.
+- `UserContextResolverConformanceTestCase`: add `supportsImpersonation(): bool`.
+  Answer true when a person can act as another one in the host.
+- `EntitySourceConformanceTestCase`: add `moreThanTwentyAllowedValues(): ?array`,
+  or null when the source never has so many. A source that answers nothing to an
+  empty search overrides `searchTerm()`.
+- `ConfigResolverConformanceTestCase`: add `createResolverWithTwoSources()`, a
+  resolver where two sources hold the key, or null for a host with one source.
+- `ConnectionDialectConformanceTestCase`: nothing to add. A `NULL` in a column that
+  is `NOT NULL` is not a repeated key.
+
+What to check: `FilesystemConformanceTestCase` runs in one process, so it cannot
+see an implementation that checks the path and then renames. Write a test of your
+own, with many processes that write to one path.
+
+**The detailed log is turned on for one part, for up to one hour.** It turns itself
+off. `bin/console middag:log:debug orders --minutes=30` turns on the module
+`orders`, and the service `Middag\Framework\Logging\DebugSwitch` does the same from
+code. The state is in `cache.app`, so a worker that is running sees it within five
+seconds. Without that cache the log goes on, at its normal level.
+
+What changes: a channel of `LoggerFactory` that receives a `DebugSwitch` writes its
+`debug` lines only while its module is on. Autowiring gives it one. With
+`kernel.debug` on, every part is on. The levels from `info` up do not change.
+
+What to check: an application that leaves the detailed log of a channel on for
+days. Raise to `info` the lines that you always want. A `LoggerFactory` that you
+build by hand, with no `debug` argument, writes everything, as before.
 
 ### To 2.0.0-rc.40
 
