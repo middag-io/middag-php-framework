@@ -122,6 +122,22 @@ final class CorsHeaderApplierTest extends TestCase
     }
 
     /**
+     * A policy that forgets the list opens the answer to nobody.
+     */
+    public function testAPolicyWithoutAListOfOriginsLetsNoSiteRead(): void
+    {
+        $actual = $this->actual(CorsPreflightNoList::class, 'action', 'https://any.example');
+        self::assertSame('ok', $actual->getContent());
+        self::assertFalse($actual->headers->has('Access-Control-Allow-Origin'));
+        self::assertContains('Origin', $actual->getVary());
+
+        $preflight = $this->preflight(CorsPreflightNoList::class, 'https://any.example', 'GET');
+        self::assertSame(204, $preflight->getStatusCode());
+        self::assertFalse($preflight->headers->has('Access-Control-Allow-Origin'));
+        self::assertFalse($preflight->headers->has('Access-Control-Allow-Methods'));
+    }
+
+    /**
      * @param class-string $controller
      */
     private function actual(string $controller, string $action, ?string $origin): Response
@@ -189,7 +205,19 @@ final class CorsPreflightFull
  */
 final class CorsPreflightBare
 {
-    #[Cors]
+    #[Cors(origins: ['*'])]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsPreflightNoList
+{
+    #[Cors(methods: ['GET'])]
     public function action(): Response
     {
         return new Response('ok');
@@ -201,7 +229,7 @@ final class CorsPreflightBare
  */
 final class CorsPreflightGetOnly
 {
-    #[Cors(methods: ['GET'])]
+    #[Cors(origins: ['*'], methods: ['GET'])]
     public function action(): Response
     {
         return new Response('ok');

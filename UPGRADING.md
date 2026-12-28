@@ -11,6 +11,15 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**Breaks: `#[Cors]` without `origins` no longer opens the answer to every site.**
+The default of `Cors::$origins` was `['*']` and is now an empty list, so no other
+site reads the answer until the route names them. It also holds for the `cors`
+option of `StandaloneApp`.
+
+What to do: look for `#[Cors` and `new Cors(` without `origins`. Name the sites
+(`origins: ['https://app.example.com']`), or write `origins: ['*']` when any site
+may read it.
+
 **Outside production, the console warns about failed messages that are not
 kept.** A queue whose failure transport is `sync://` or `in-memory://` gives one
 warning when the console starts. In production it is refused, as before.

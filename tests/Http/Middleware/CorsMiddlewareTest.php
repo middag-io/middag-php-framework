@@ -91,7 +91,7 @@ final class CorsMiddlewareTest extends TestCase
  */
 final class CorsMiddlewareProbe
 {
-    #[Cors(methods: ['GET', 'POST'])]
+    #[Cors(origins: ['*'], methods: ['GET', 'POST'])]
     public function wildcard(): Response
     {
         return new Response('ok');

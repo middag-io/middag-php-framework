@@ -22,7 +22,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class CorsController
 {
-    #[Cors(methods: ['GET', 'POST'])]
+    #[Cors(origins: ['*'], methods: ['GET', 'POST'])]
     public function open(): Response
     {
         return new Response('ok');

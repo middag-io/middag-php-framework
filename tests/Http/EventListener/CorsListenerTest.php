@@ -283,7 +283,7 @@ final class CorsListenerTest extends TestCase
                 return new Response('ok');
             }
 
-            #[Cors]
+            #[Cors(origins: ['*'])]
             public function wild(): Response
             {
                 return new Response('wild');
