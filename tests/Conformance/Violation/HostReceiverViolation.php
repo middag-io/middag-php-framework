@@ -31,7 +31,7 @@ final class HostReceiverViolation extends HostReceiverConformanceTestCase implem
 
     public static function brokenClauses(): array
     {
-        return ['ackAndRejectEmptyTheQueue'];
+        return ['ackAndRejectEmptyTheQueue', 'aMessageKeepsTheInstantOfItsFirstDispatch'];
     }
 
     protected function createReceiver(): TransportInterface

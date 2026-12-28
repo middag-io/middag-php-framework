@@ -17,6 +17,7 @@ use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver;
 use Middag\Framework\Http\ArgumentResolver\FormValueResolver;
 use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
+use Middag\Framework\Http\ArgumentResolver\RouteDateValueResolver;
 use Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver;
 use Middag\Framework\Http\ArgumentResolver\UnresolvableClosureArgumentValueResolver;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
@@ -38,7 +39,6 @@ use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\HttpKernel\Attribute\ValueResolver;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\BackedEnumValueResolver;
-use Symfony\Component\HttpKernel\Controller\ArgumentResolver\DateTimeValueResolver;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\DefaultValueResolver;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\NotTaggedControllerValueResolver;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\RequestValueResolver;
@@ -73,7 +73,7 @@ final class ArgumentResolverWiringTest extends TestCase
         $expected = [
             [RequestValueResolver::class, SessionValueResolver::class],
             [InertiaValueResolver::class, FormRequestValueResolver::class, FormValueResolver::class],
-            [BackedEnumValueResolver::class, UidValueResolver::class, DateTimeValueResolver::class, RouteScalarValueResolver::class],
+            [BackedEnumValueResolver::class, UidValueResolver::class, RouteDateValueResolver::class, RouteScalarValueResolver::class],
             [ServiceValueResolver::class],
             [DefaultValueResolver::class],
             [VariadicValueResolver::class],

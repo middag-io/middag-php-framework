@@ -17,6 +17,7 @@ use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\RedirectsResolveClient;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -56,7 +57,7 @@ final class GuardedHttpClientAssertsConnectedIpTest extends TestCase
     public function theGuardReceivesThePrimaryIpOfARealConnection(): void
     {
         $guard = new ScriptedGuard(['first.pin.invalid' => '127.0.0.1']);
-        $client = new GuardedHttpClient(HttpClient::create(), $guard);
+        $client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard);
 
         $client->request('GET', $this->server->url('/ok', 'first.pin.invalid'))->getContent();
 
@@ -68,7 +69,7 @@ final class GuardedHttpClientAssertsConnectedIpTest extends TestCase
     {
         // The name is pinned to a public address, but the transport connects to the loopback server.
         $guard = new DefaultDestinationGuard(static fn (): array => ['93.184.216.34']);
-        $client = new GuardedHttpClient(new RedirectsResolveClient(HttpClient::create(), '127.0.0.1'), $guard);
+        $client = new GuardedHttpClient(new RedirectsResolveClient(HttpClient::create(TestCertificate::trusted()), '127.0.0.1'), $guard);
 
         $this->expectException(TransportExceptionInterface::class);
 
@@ -82,7 +83,7 @@ final class GuardedHttpClientAssertsConnectedIpTest extends TestCase
         $inner = new MockHttpClient(new MockResponse('body', ['primary_ip' => '93.184.216.34']));
         $client = new GuardedHttpClient($inner, $guard);
 
-        $client->request('GET', 'http://x.example/')->getContent();
+        $client->request('GET', 'https://x.example/')->getContent();
 
         self::assertContains('93.184.216.34', $guard->connected);
     }
@@ -95,6 +96,6 @@ final class GuardedHttpClientAssertsConnectedIpTest extends TestCase
 
         $this->expectException(TransportExceptionInterface::class);
 
-        $client->request('GET', 'http://x.example/')->getContent();
+        $client->request('GET', 'https://x.example/')->getContent();
     }
 }

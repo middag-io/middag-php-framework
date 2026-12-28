@@ -246,6 +246,8 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
             'int', 'integer', 'bigint', 'smallint' => 'INTEGER',
             'char', 'varchar' => 'TEXT', // SQLite has no fixed-length string types
             'text', 'longtext' => 'TEXT',
+            // No type of SQLite is exact and also sorts and compares numbers: a
+            // decimal keeps about 15 digits here (see the Column attribute).
             'float', 'number', 'decimal', 'numeric' => 'REAL',
             'datetime', 'date' => 'TEXT',
             'boolean', 'bool' => 'INTEGER',

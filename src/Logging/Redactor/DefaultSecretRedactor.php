@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Logging\Redactor;
 
+use InvalidArgumentException;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 
 /**
@@ -25,9 +26,19 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
  * matched as a whole word: `sig` and `urlSig`, and not `design`; `session` and
  * `sign` only as the last word, so `session_count` stays readable. A few common
  * names that hold a sensitive fragment and no secret stay readable too: `author`,
- * `authenticated`, `token_type` and the number of `max_tokens`. The built-in
- * key list covers the common credential/token/PII surface; pass
- * `$additionalKeys` to extend it for a specific project, or bind a different
+ * `authenticated`, `token_type` and the number of `max_tokens`.
+ *
+ * The e-mail and the phone of a person are hidden by the name of the field too
+ * (`email`, `e-mail`, `userEmail`, `phone_number`, `telefone`, `celular`,
+ * `whatsapp`; `mobile`, `tel`, `cel`, `fone` and `fax` as the last word), whatever
+ * the value, so `email_sent` is hidden as well: give a harmless field another name.
+ * A name in another language, or one that does not say what it holds (`contact`),
+ * is not known: say it in `$additionalKeys`.
+ *
+ * The built-in key list covers the common credentials and these two; it knows
+ * no country, so it names no national document. A project that logs one says
+ * its name in `$additionalKeys`, and in `$additionalPatterns` how its number is
+ * written, to hide it inside any text. Bind a different
  * {@see SecretRedactorInterface} to replace the strategy entirely.
  *
  * @api
@@ -63,6 +74,13 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
         'cvv',
         'cvc',
         'ssn',
+        'email',
+        'phone',
+        'telefon',
+        'celular',
+        'whatsapp',
+        'msisdn',
+        'mobile_number',
     ];
 
     /**
@@ -77,7 +95,10 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
      *
      * @var list<string>
      */
-    private const array DEFAULT_LAST_WORDS = ['session', 'sign'];
+    private const array DEFAULT_LAST_WORDS = ['session', 'sign', 'mobile', 'movil', 'tel', 'cel', 'fone', 'fax'];
+
+    /** `e-mail` and `e_mail`. The two words joined would also be in `template_mail`. */
+    private const string E_MAIL = '/(?<![a-z])e[^a-z0-9]mail/';
 
     /** Words that hold `auth` or `token` and are no secret. `Author` begins a word: `authOrKey` is not one. */
     private const string HARMLESS = '/(?:(?<![A-Za-z])(?:author|AUTHOR)|Author)(?!(?i)i[sz])|(?i:authenticated|^token[_-]?type$)/';
@@ -89,17 +110,48 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
     private array $additionalKeys;
 
     /**
-     * @param list<string> $additionalKeys extra key fragments to redact (case-insensitive)
+     * @param list<string> $additionalKeys     extra key fragments to redact (case-insensitive)
+     * @param list<string> $additionalPatterns regular expressions, with their delimiters; what each one matches is hidden in the message, in the text of a field and in the message of an exception
+     *
+     * @throws InvalidArgumentException when a pattern is not a regular expression
      */
-    public function __construct(array $additionalKeys = [])
+    public function __construct(array $additionalKeys = [], private array $additionalPatterns = [])
     {
         $this->additionalKeys = array_values(array_unique(array_map('strtolower', $additionalKeys)));
+
+        foreach ($additionalPatterns as $pattern) {
+            if (@preg_match($pattern, '') === false) {
+                throw new InvalidArgumentException(sprintf('The additional pattern "%s" of the redactor is not a regular expression.', $pattern));
+            }
+        }
+    }
+
+    /**
+     * The patterns the project added, read by the redactor of the texts.
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function additionalPatterns(): array
+    {
+        return $this->additionalPatterns;
     }
 
     /**
      * {@inheritDoc}
      */
     public function redact(array $context): array
+    {
+        return $this->redactFields(EndlessList::end($context));
+    }
+
+    /**
+     * @param mixed[] $context
+     *
+     * @return mixed[]
+     */
+    private function redactFields(array $context): array
     {
         $result = [];
 
@@ -110,7 +162,7 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
                 continue;
             }
 
-            $result[$key] = is_array($value) ? $this->redact($value) : $value;
+            $result[$key] = is_array($value) ? $this->redactFields($value) : $value;
         }
 
         return $result;
@@ -127,6 +179,10 @@ final readonly class DefaultSecretRedactor implements SecretRedactorInterface
 
         if (is_numeric($value) && preg_match(self::COUNTER, $name) === 1) {
             return false;
+        }
+
+        if (preg_match(self::E_MAIL, $name) === 1) {
+            return true;
         }
 
         // The mark keeps what is on each side apart.

@@ -89,6 +89,9 @@ final class QueryBuilder implements QueryBuilderInterface
      */
     private array $wheres = [];
 
+    /** True while every WHERE comes from a global scope: the caller wrote none. */
+    private bool $onlyScopeWheres = false;
+
     /**
      * @var array<int, array{type: string, table: string, first: string, operator: string, second: string, alias?: string}>
      */
@@ -369,6 +372,11 @@ final class QueryBuilder implements QueryBuilderInterface
 
     public function joinRef(RelationRef $ref, ?string $alias = null): static
     {
+        // A join without them would answer rows that the relation leaves out.
+        if ($ref->additionalPredicates !== []) {
+            throw new InvalidArgumentException(sprintf('The relation with "%s" has predicates of its own, which joinRef() cannot apply.', $ref->targetTable));
+        }
+
         $targetAlias = $ref->alias($alias);
         $type = strtolower($ref->normalizedJoinType());
 
@@ -396,6 +404,26 @@ final class QueryBuilder implements QueryBuilderInterface
     public function hasOrders(): bool
     {
         return $this->orders !== [];
+    }
+
+    /**
+     * Whether the order of the query has this column. A name with no table is
+     * a column of the table of the query, so `id` and `orders.id` are the same
+     * one here. An Expression is not read.
+     *
+     * @internal
+     */
+    public function hasOrderOn(string $column): bool
+    {
+        $qualified = fn (string $name): string => str_contains($name, '.') ? $name : $this->table . '.' . $name;
+
+        foreach ($this->orders as $order) {
+            if (is_string($order['column']) && $qualified($order['column']) === $qualified($column)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function orderBy(Expression|string $column, string $direction = 'asc'): static
@@ -449,8 +477,9 @@ final class QueryBuilder implements QueryBuilderInterface
      * Acquire an exclusive row lock (SELECT ... FOR UPDATE) on the matched rows.
      *
      * Only meaningful inside a transaction(): the lock is held until the
-     * surrounding transaction commits or rolls back. On engines without
-     * row-lock syntax the dialect emits nothing, so gate on
+     * surrounding transaction commits or rolls back. An engine without row
+     * locks, such as SQLite, runs the query without it: there the first write of
+     * a transaction locks the whole database, and a read locks nothing. Ask
      * supports(Capability::RowLock) before relying on it.
      */
     public function lockForUpdate(): static
@@ -731,14 +760,16 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Update all rows matching the current WHERE and return the affected count.
      *
-     * A {@see self::limit()} applies only when the connection supports
-     * {@see Capability::UpdateLimit} (MySQL and MariaDB), which also takes the
-     * builder's {@see self::orderBy()} before the LIMIT, so
-     * `->orderBy('id')->limit(1)->update()` changes the first row by id.
-     * Without an orderBy() the row the limit picks is not specified. Elsewhere
-     * the engine has no LIMIT on UPDATE: every matching row is updated, and a
-     * limit together with an orderBy() throws, because the order could not
-     * choose the row.
+     * A query with no condition of the caller is refused, because it would
+     * change every row: {@see self::updateAll()} is the call that says so. A
+     * condition that a global scope adds does not count.
+     *
+     * A {@see self::limit()}, with the {@see self::orderBy()} before it, holds
+     * where the connection supports {@see Capability::UpdateLimit} (MySQL and
+     * MariaDB), so `->where('state', 'open')->orderBy('id')->limit(1)->update()`
+     * changes the first open row by id; without an orderBy() the row the limit
+     * picks is not specified. Elsewhere it throws, because the statement would
+     * change every matching row.
      *
      * An {@see self::offset()} or a join throws: an UPDATE writes neither, so
      * the statement would change other rows than the ones the builder names.
@@ -748,10 +779,27 @@ final class QueryBuilder implements QueryBuilderInterface
      * matched rows, as Doctrine does.
      *
      * @param array<string, mixed> $values
+     *
+     * @throws LogicException when the caller wrote no condition
      */
     public function update(array $values): int
     {
         $this->assertSingleTableWrite('update');
+        $this->assertCallerCondition('update');
+
+        return $this->updateAll($values);
+    }
+
+    /**
+     * Update every row the query reaches, also with no condition, and return the
+     * affected count. The conditions the query does have, such as the ones of a
+     * global scope, still apply. The rest is as in {@see self::update()}.
+     *
+     * @param array<string, mixed> $values
+     */
+    public function updateAll(array $values): int
+    {
+        $this->assertSingleTableWrite('updateAll');
 
         if ($values === []) {
             return 0;
@@ -775,10 +823,12 @@ final class QueryBuilder implements QueryBuilderInterface
             array_push($bindings, ...$whereBindings);
         }
 
-        if ($this->limit !== null && $connection->supports(Capability::UpdateLimit)) {
+        if ($this->limit !== null) {
+            if (!$connection->supports(Capability::UpdateLimit)) {
+                throw new LogicException('update() with limit() needs a connection that supports UPDATE ... LIMIT (Capability::UpdateLimit); this one would change every matching row. Select the ids first, then update them with whereIn().');
+            }
+
             $sql .= $this->compileOrders($dialect) . $dialect->limitOffset($this->limit, null);
-        } elseif ($this->limit !== null && $this->orders !== []) {
-            throw new LogicException('update() with limit() and orderBy() needs a connection that supports UPDATE ... ORDER BY ... LIMIT (Capability::UpdateLimit); this one would update every matching row.');
         }
 
         return $connection->execute($sql, $bindings);
@@ -787,16 +837,38 @@ final class QueryBuilder implements QueryBuilderInterface
     /**
      * Delete all rows matching the current WHERE and return the affected count.
      *
+     * A query with no condition of the caller is refused, because it would
+     * remove every row: {@see self::deleteAll()} is the call that says so. A
+     * condition that a global scope adds does not count.
+     *
      * An {@see self::offset()} or a join throws: a DELETE writes neither, so
      * the statement would remove other rows than the ones the builder names.
+     * A {@see self::limit()}, with the {@see self::orderBy()} before it, holds
+     * where the connection supports {@see Capability::UpdateLimit}; elsewhere it
+     * throws, because the statement would remove every matching row.
      *
      * Returns the number of rows affected as reported by the driver; 0 means
      * no row matched or changed; MySQL-family drivers report changed rows, not
      * matched rows, as Doctrine does.
+     *
+     * @throws LogicException when the caller wrote no condition
      */
     public function delete(): int
     {
         $this->assertSingleTableWrite('delete');
+        $this->assertCallerCondition('delete');
+
+        return $this->deleteAll();
+    }
+
+    /**
+     * Delete every row the query reaches, also with no condition, and return the
+     * affected count. The conditions the query does have, such as the ones of a
+     * global scope, still apply. The rest is as in {@see self::delete()}.
+     */
+    public function deleteAll(): int
+    {
+        $this->assertSingleTableWrite('deleteAll');
 
         $connection = $this->requireConnection();
         $dialect = $this->dialect();
@@ -806,6 +878,14 @@ final class QueryBuilder implements QueryBuilderInterface
         [$whereSql, $bindings] = $this->compileWheresBody($dialect);
         if ($whereSql !== '') {
             $sql .= ' WHERE ' . $whereSql;
+        }
+
+        if ($this->limit !== null) {
+            if (!$connection->supports(Capability::UpdateLimit)) {
+                throw new LogicException('delete() with limit() needs a connection that supports DELETE ... LIMIT (Capability::UpdateLimit); this one would remove every matching row. Select the ids first, then delete them with whereIn().');
+            }
+
+            $sql .= $this->compileOrders($dialect) . $dialect->limitOffset($this->limit, null);
         }
 
         return $connection->execute($sql, $bindings);
@@ -849,7 +929,9 @@ final class QueryBuilder implements QueryBuilderInterface
         }
 
         if ($values !== []) {
-            $query->limit(1)->update($values);
+            // One row, as Illuminate, where the engine can say so.
+            $one = $this->requireConnection()->supports(Capability::UpdateLimit) ? $query->limit(1) : $query;
+            $one->updateAll($values);
         }
 
         return true;
@@ -1074,6 +1156,69 @@ final class QueryBuilder implements QueryBuilderInterface
             $group->wheres = $slice;
             $this->wheres[] = ['type' => 'nested', 'boolean' => 'and', 'query' => $group];
         }
+    }
+
+    /**
+     * Say that every condition the builder holds now came from a global scope.
+     * The next condition added to it is one of the caller.
+     *
+     * @internal used by ModelQuery, so a scope never counts as the caller's condition
+     */
+    public function markWheresAsScope(): void
+    {
+        $this->onlyScopeWheres = true;
+    }
+
+    /**
+     * The plain columns that these conditions compare with a value of their own
+     * (`=`, `IN`, `IS NULL`), every one of them joined by `and`. A group with an
+     * `or`, an expression or another operator names none.
+     *
+     * @internal for the write by id of a model (FW-013)
+     *
+     * @return list<string>
+     */
+    public function columnsHeldByValue(): array
+    {
+        $columns = [];
+
+        foreach ($this->wheres as $where) {
+            if ('or' === $where['boolean'] && \count($this->wheres) > 1) {
+                return [];
+            }
+        }
+
+        foreach ($this->wheres as $where) {
+            if ('nested' === $where['type'] && $where['query'] instanceof self) {
+                $columns = [...$columns, ...$where['query']->columnsHeldByValue()];
+
+                continue;
+            }
+
+            $byValue = ('basic' === $where['type'] && Operator::Eq === $where['operator'])
+                || (\in_array($where['type'], ['in', 'null'], true) && !($where['not'] ?? false));
+
+            if ($byValue && \is_string($where['column'])) {
+                $columns[] = $where['column'];
+            }
+        }
+
+        return $columns;
+    }
+
+    /**
+     * A builder of the same table with only the joins and the conditions that
+     * this one has beyond `$before`, which is an earlier copy of it.
+     *
+     * @internal used by ModelQuery to keep what the global scopes added
+     */
+    public function addedSince(self $before): self
+    {
+        $added = new self($this->table, $this->connection);
+        $added->wheres = array_slice($this->wheres, count($before->wheres));
+        $added->joins = array_slice($this->joins, count($before->joins));
+
+        return $added;
     }
 
     /**
@@ -1342,6 +1487,7 @@ final class QueryBuilder implements QueryBuilderInterface
     {
         return $this->copy(function (self $q) use ($where): void {
             $q->wheres[] = $where;
+            $q->onlyScopeWheres = false;
         });
     }
 
@@ -1491,6 +1637,24 @@ final class QueryBuilder implements QueryBuilderInterface
         if ($this->joins !== []) {
             throw new LogicException(sprintf('%s() does not take a join: the statement writes one table, so a condition on a joined column cannot run. Select the ids first, then %s whereIn() them.', $terminal, $terminal));
         }
+    }
+
+    /**
+     * A write with no condition of the caller reaches every row, which is
+     * usually a forgotten where(). A group that added no condition is none.
+     */
+    private function assertCallerCondition(string $terminal): void
+    {
+        if ($this->wheres !== [] && !$this->onlyScopeWheres) {
+            return;
+        }
+
+        throw new LogicException(sprintf(
+            '%s() needs a condition: the caller wrote none on "%s" (one that a global scope adds does not count), so it would reach every row. Write the condition with where(), or call %s to reach every row on purpose.',
+            $terminal,
+            $this->table,
+            $terminal === 'delete' ? 'deleteAll()' : 'updateAll()',
+        ));
     }
 
     private function compileOrders(SqlDialectInterface $dialect): string

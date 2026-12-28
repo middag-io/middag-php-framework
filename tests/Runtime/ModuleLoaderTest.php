@@ -124,6 +124,17 @@ final class ModuleLoaderTest extends TestCase
     }
 
     #[Test]
+    public function eachModuleThatIsOffHasItsReason(): void
+    {
+        $loader = new ModuleLoader([NeedsDisabledModule::class, BaseModule::class, DisabledModule::class]);
+        self::assertSame([], $loader->off(), 'a start from the dump composes nothing, and repeats nothing');
+
+        $loader->applyTo(new ContainerBuilder());
+
+        self::assertSame(['disabled' => 'set reports.enabled to turn it on', 'needs-disabled' => 'it needs "disabled", which is off'], $loader->off());
+    }
+
+    #[Test]
     public function theEnabledClassesAreWrittenToAParameterAndReadBackWithoutABuild(): void
     {
         $container = new ContainerBuilder();

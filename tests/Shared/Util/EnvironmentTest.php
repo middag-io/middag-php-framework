@@ -109,6 +109,24 @@ final class EnvironmentTest extends TestCase
     }
 
     #[Test]
+    public function aSiteThatTheHostMarksAsStagingIsNotTheProduction(): void
+    {
+        Environment::reportHostHint('staging');
+
+        self::assertTrue(Environment::isStaging());
+        self::assertFalse(Environment::isProduction());
+        self::assertSame(Environment::ENV_PROD, Environment::getEnvironment(), 'it is built as production, so no development tool enters');
+        self::assertFalse(Environment::isDevelopment());
+
+        putenv('APP_ENV=production');
+        self::assertFalse(Environment::isStaging(), 'the variable wins over the host');
+        self::assertTrue(Environment::isProduction());
+
+        putenv('APP_ENV= Staging ');
+        self::assertTrue(Environment::isStaging());
+    }
+
+    #[Test]
     public function anEnvVarWinsOverTheReportedHostHint(): void
     {
         Environment::reportHostHint('debug');

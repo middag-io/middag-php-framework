@@ -41,6 +41,13 @@ final class ConfigResolverDefaultsTest extends ConfigResolverConformanceTestCase
         return new EnvConfigResolver();
     }
 
+    protected function createResolverWithTwoSources(string $key, string $winner, string $loser): ConfigResolverInterface
+    {
+        $this->seed($key, null, $winner);
+
+        return new EnvConfigResolver([strtoupper($key) => $loser]);
+    }
+
     protected function seed(string $key, ?string $entitySlug, string $value): void
     {
         $name = strtoupper($key) . (null !== $entitySlug ? '_' . strtoupper($entitySlug) : '');

@@ -2,7 +2,7 @@
 title: 'Database abstraction'
 status: accepted
 date: 2026-11-04
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, database]
 deciders: [leadership]
@@ -45,6 +45,7 @@ Why DBAL is not the required layer:
 - Tables are described with attributes on PHP classes (`#[Table]`, `#[Column]`, `#[Key]`, `#[Index]`). `SchemaAttributeReader` reads them and `SchemaBuilder` holds the descriptors.
 - A `SchemaBuilderAdapterInterface` turns descriptors into DDL. Inside a host, the host's tooling does it, so the host sees the tables. Standalone, `MysqlSchemaBuilderAdapter`, `SqliteSchemaBuilderAdapter` or `DbalSchemaBuilderAdapter` does it, and a standalone PostgreSQL database uses the DBAL one. The last one needs `doctrine/dbal`, which is a `suggest`, not a requirement.
 - Migrations only move forward. `MigrationRunner` has `install()` and `upgrade(int $oldVersion)`, tracked by a `VersionTrackerInterface`. The base upgrade is additive and idempotent: it creates missing tables and adds missing columns and indexes, and never drops or alters an existing column or index. A subclass overrides `onUpgrade()` for anything more. There is no down step. A rollback is a new forward migration.
+- **With no host, the runner records the version (amendment of 2026-12-28).** `upgradeTo(int $version)` runs `install()` and `upgrade()` from the recorded version, and records the new one only when both ended well. A run that died halfway leaves the old version, so the next run does it again. Until then the application had to call `setInstalledVersion()` by itself, and one that forgot ran every upgrade step again each time. `install()` and `upgrade()` alone still record nothing: in Moodle the host records the version, and nothing changes there.
 - Coverage is the set of dialects and schema builders that exist. A new engine adds a dialect and a schema builder adapter, and touches nothing above the seam.
 - The Model and query-builder layer sits on this seam and is FW-013.
 
@@ -81,6 +82,7 @@ Difference between 7.4 and 8.1: none in behaviour. `createTable()` moves five li
 | Attribute-described schema | tests/Database/Schema/SchemaAttributeReaderTest, tests/Database/Schema/SchemaBuilderTest | coded |
 | Schema builders turn descriptors into DDL | tests/Database/Schema/MysqlSchemaBuilderAdapterTest, tests/Database/Schema/SqliteSchemaBuilderAdapterTest, tests/Database/Schema/DbalSchemaBuilderAdapterTest | coded |
 | Install is idempotent; upgrade is additive and tracks the version | tests/Database/Schema/MigrationRunnerTest, tests/Database/Schema/MysqlMigrationRunnerTest | coded |
+| `upgradeTo()` records the version only at the end, a run that died halfway runs again, and `install()` and `upgrade()` alone record nothing | tests/Database/Schema/MigrationRunnerTest, tests/Database/Matrix/SchemaMatrixTest | coded |
 | Forward-only: `MigrationRunner` has no down, rollback or downgrade method, and `upgrade()` never calls `dropTable()`, `dropColumn()` or `dropIndex()` | tests/Database/Schema/MigrationRunnerForwardOnlyTest | coded |
 | `execute()` returns the affected-row count the driver reports (0 for no match and for DDL; changed rows on MySQL-family drivers), also inside `transaction()`; there is no capability to opt out | src/Database/Conformance/ConnectionDialectConformanceTestCase (run by tests/Conformance/ConnectionDialectDefaultsTest on SQLite and tests/Database/Matrix/ConnectionDialectMatrixTest on PostgreSQL, MySQL and MariaDB) | coded |
 | In the standalone composition, `transaction()` opens the transaction on the DBAL connection: a `doctrine://` message sent inside it commits or rolls back with the fact | tests/Runtime/StandaloneTransactionTest; tests/Database/Matrix/QueueInTransactionMatrixTest on PostgreSQL, MySQL and MariaDB | coded |

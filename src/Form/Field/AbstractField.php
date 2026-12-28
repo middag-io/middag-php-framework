@@ -15,6 +15,7 @@ namespace Middag\Framework\Form\Field;
 use InvalidArgumentException;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
+use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\FieldConstraints;
@@ -166,9 +167,11 @@ abstract class AbstractField implements FieldInterface
      * Truthy/falsy follow the PHP boolean cast (falsy: null, false, 0, '0', ''
      * and []); empty is a missing key, null, '' or [].
      *
-     * Appends a {@see Condition::KIND_VISIBLE_WHEN} condition. Client-only: it is
-     * serialized into the field's client props and is NOT enforced server-side by
-     * {@see FormValidator}.
+     * Appends a {@see Condition::KIND_VISIBLE_WHEN} condition. The server applies
+     * it again to the values received: a hidden field is not required, and a value
+     * sent for it is left out of `AbstractForm::validated()`. Declare one condition
+     * of this kind for each field: of several, the screen and the server use the
+     * last one.
      */
     public function visibleWhen(string $field, ConditionOperator $op, mixed $value): static
     {
@@ -180,8 +183,9 @@ abstract class AbstractField implements FieldInterface
     /**
      * Hide this field while `$field`'s value `$op`-compares to `$value`.
      *
-     * Appends a {@see Condition::KIND_HIDDEN_WHEN} condition. Client-only: NOT
-     * enforced server-side by {@see FormValidator}.
+     * Appends a {@see Condition::KIND_HIDDEN_WHEN} condition, which the server
+     * applies as it does for {@see self::visibleWhen()}. When both are declared,
+     * the field shows only when neither hides it.
      */
     public function hiddenWhen(string $field, ConditionOperator $op, mixed $value): static
     {
@@ -193,9 +197,9 @@ abstract class AbstractField implements FieldInterface
     /**
      * Require this field while `$field`'s value `$op`-compares to `$value`.
      *
-     * Appends a {@see Condition::KIND_REQUIRED_WHEN} condition. This is the only
-     * condition kind enforced server-side: {@see FormValidator}
-     * treats the field as required when it evaluates true.
+     * Appends a {@see Condition::KIND_REQUIRED_WHEN} condition. {@see FormValidator}
+     * treats the field as required when it evaluates true, unless the field is
+     * hidden.
      */
     public function requiredWhen(string $field, ConditionOperator $op, mixed $value): static
     {
@@ -302,8 +306,7 @@ abstract class AbstractField implements FieldInterface
         if (!preg_match('/^[a-z][a-z0-9_]*$/', $name)) {
             throw new InvalidArgumentException('Field name must be snake_case: ' . $name);
         }
-        $reserved = ['id', 'submit', 'cancel', 'save', '_token'];
-        if (in_array($name, $reserved, true)) {
+        if (in_array($name, SchemaFields::RESERVED_NAMES, true)) {
             throw new InvalidArgumentException(sprintf("Field name '%s' is reserved by the framework", $name));
         }
     }

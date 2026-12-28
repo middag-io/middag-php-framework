@@ -61,9 +61,9 @@ final class GlobalScopeTest extends TestCase
     #[Test]
     public function massUpdateAndDeleteAreScoped(): void
     {
-        self::assertSame(2, ScopedGadget::query()->update(['active' => 0]));
+        self::assertSame(2, ScopedGadget::query()->updateAll(['active' => 0]));
         self::assertSame(2, ScopedGadget::query()->withoutGlobalScopes()->where('tenant', 2)->count(), 'tenant 2 untouched');
-        self::assertSame(2, ScopedGadget::query()->delete());
+        self::assertSame(2, ScopedGadget::query()->deleteAll());
         self::assertSame(2, ScopedGadget::query()->withoutGlobalScopes()->count(), 'only tenant 2 is left');
     }
 

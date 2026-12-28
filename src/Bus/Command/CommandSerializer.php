@@ -14,9 +14,13 @@ namespace Middag\Framework\Bus\Command;
 
 use DateTimeImmutable;
 use JsonException;
+use Middag\Framework\Bus\Context\FirstDispatchStamp;
+use Middag\Framework\Bus\Context\Impersonation;
+use Middag\Framework\Bus\Context\RequestIdStamp;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\Contract\CommandInterface;
 use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\Framework\Observability\RequestId;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\BusNameStamp;
@@ -90,6 +94,8 @@ final class CommandSerializer implements SerializerInterface
         TransportNamesStamp::class => 'transport-names',
         BusNameStamp::class => 'bus-name',
         UserContextStamp::class => 'user-context',
+        FirstDispatchStamp::class => 'first-dispatch',
+        RequestIdStamp::class => 'request-id',
         HandledStamp::class => 'handled',
     ];
 
@@ -238,6 +244,11 @@ final class CommandSerializer implements SerializerInterface
                 $stamps = array_slice($stamps, -1);
             }
 
+            // The last one is the one that counts.
+            if ($stampClass === FirstDispatchStamp::class) {
+                $stamps = array_slice($stamps, -1);
+            }
+
             $headers[self::STAMP_HEADER_PREFIX . $alias] = json_encode(
                 array_map(fn (StampInterface $stamp): array => $this->stampToArray($stamp), $stamps),
                 JSON_THROW_ON_ERROR,
@@ -279,6 +290,11 @@ final class CommandSerializer implements SerializerInterface
                     continue;
                 }
 
+                // It says where the work came from, and is no reason to lose the work.
+                if ($stampClass === RequestIdStamp::class && !RequestId::isValid($stampData['id'] ?? null)) {
+                    continue;
+                }
+
                 // @var array<string, mixed> $stampData
                 $stamps[] = $this->arrayToStamp($stampClass, $stampData);
             }
@@ -316,9 +332,9 @@ final class CommandSerializer implements SerializerInterface
             $stamp instanceof BusNameStamp => [
                 'busName' => $stamp->getBusName(),
             ],
-            $stamp instanceof UserContextStamp => [
-                'userId' => $stamp->getUserId(),
-            ],
+            $stamp instanceof UserContextStamp => ['userId' => $stamp->getUserId()] + $this->impersonationToArray($stamp->getImpersonation()),
+            $stamp instanceof FirstDispatchStamp => ['at' => $stamp->at()],
+            $stamp instanceof RequestIdStamp => ['id' => $stamp->id()],
             // The handler result is for a synchronous caller; a retry only needs
             // the names of the handlers that already ran.
             $stamp instanceof HandledStamp => [
@@ -357,7 +373,10 @@ final class CommandSerializer implements SerializerInterface
             BusNameStamp::class => new BusNameStamp($this->nonEmptyString($data['busName'] ?? null, 'busName')),
             UserContextStamp::class => new UserContextStamp(
                 $this->decodeUserId($data['userId'] ?? null),
+                $this->decodeImpersonation($data),
             ),
+            FirstDispatchStamp::class => new FirstDispatchStamp($this->nonNegativeInt($data['at'] ?? null, 'at')),
+            RequestIdStamp::class => new RequestIdStamp($this->nonEmptyString($data['id'] ?? null, 'id')),
             HandledStamp::class => new HandledStamp(null, $this->nonEmptyString($data['handlerName'] ?? null, 'handlerName')),
             default => throw new MiddagInfrastructureException(sprintf(
                 'CommandSerializer has no decoding rule for listed stamp %s.',
@@ -380,6 +399,38 @@ final class CommandSerializer implements SerializerInterface
             'The user context id of a command must be null, an integer or a non-empty string, %s given.',
             get_debug_type($userId),
         ));
+    }
+
+    /**
+     * Nothing is written when nobody acts as another person, so the row of
+     * most messages is the one of the versions before.
+     *
+     * @return array<string, mixed>
+     */
+    private function impersonationToArray(?Impersonation $impersonation): array
+    {
+        return $impersonation instanceof Impersonation ? ['actorId' => $impersonation->actorId, 'limit' => $impersonation->limit] : [];
+    }
+
+    /**
+     * A row that names who acts and does not say the limit, or says one that
+     * is not made of identifiers, is refused: the work never runs without it.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function decodeImpersonation(array $data): ?Impersonation
+    {
+        if (!array_key_exists('actorId', $data) && !array_key_exists('limit', $data)) {
+            return null;
+        }
+
+        $limit = $data['limit'] ?? null;
+
+        if (!is_array($limit)) {
+            throw $this->invalidField('limit', 'an array', $limit);
+        }
+
+        return new Impersonation($this->intOrString($data['actorId'] ?? null, 'actorId'), $limit);
     }
 
     private function nonNegativeInt(mixed $value, string $field): int

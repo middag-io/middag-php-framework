@@ -27,7 +27,9 @@ use Middag\Framework\Exception\MiddagPersistenceException;
  *   are order-independent: the order of the map does not matter.
  * - Failures: a failed statement raises `MiddagPersistenceException` with the
  *   original host or driver exception kept as `previous` (as
- *   `PdoConnectionAdapter` does). An adapter that cannot wrap a host failure
+ *   `PdoConnectionAdapter` does). A write that repeats a primary or a unique
+ *   key raises its subclass `MiddagDuplicateRecordException`, whose message
+ *   carries no text of the database. An adapter that cannot wrap a host failure
  *   yet says so in its own documentation.
  *
  * @api
@@ -77,20 +79,21 @@ interface ConnectionInterface
      * is rethrown unchanged. The callable receives the connection and its return
      * value is returned.
      *
-     * It never returns as if it had saved when it did not: a statement that
-     * failed inside, and whose exception the callable caught, either leaves the
-     * rest of the work saved or makes this method throw with nothing saved.
-     * Which of the two is up to the adapter, so portable code does not catch
-     * the failure of a statement to go on in the same transaction. With
-     * `PdoConnectionAdapter` the first failure ends the transaction: no other
-     * statement runs, and that failure is thrown at the end. A statement that
-     * MySQL commits by itself, such as `CREATE TABLE`, is refused inside.
+     * The first failure ends the whole transaction, also when the callable
+     * caught the exception: nothing is saved, and this method throws that
+     * failure at the end. A failure is a statement that the database refused, or
+     * a nested call that threw. A repeated key that the statement accepts by
+     * itself, such as one with {@see SqlDialectInterface::upsertClause()}, is not
+     * one, and the rest goes on. Portable code catches the exception outside
+     * this method. In `PdoConnectionAdapter` no other statement runs after the
+     * failure, and a statement that MySQL commits by itself, such as `CREATE
+     * TABLE`, is refused inside.
      *
      * Nesting is not part of the contract: an adapter may refuse a nested call
-     * or join the outer transaction, and a caller that needs a nested scope must
-     * check the adapter. `PdoConnectionAdapter` does not nest: PDO refuses a
-     * second `beginTransaction()` while one is active and raises its own
-     * `PDOException`, which is not wrapped.
+     * or join the outer transaction. One that joins never undoes the nested part
+     * alone. `PdoConnectionAdapter` does not nest: PDO refuses a second
+     * `beginTransaction()` while one is active and raises its own
+     * `PDOException`, which is not wrapped, and the outer transaction goes on.
      */
     public function transaction(callable $work): mixed;
 }

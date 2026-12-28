@@ -45,7 +45,7 @@ governance runs first; the adapter delivers an opaque envelope.
 
 **Concern-first** at the root of `src/`: each *concern* is a top-level directory (`Bus/ Database/
 Persistence/ Form/ Http/ Kernel/ Logging/ Observability/ Shared/ Translation/ Exception/`, plus the
-infra-port concerns `Mail/ Filesystem/ Security/`). **No** top-level `Infrastructure/`/`Service/`.
+infra-port concerns `Mail/ Filesystem/ Security/` and `Privacy/`). **No** top-level `Infrastructure/`/`Service/`.
 
 Inside each `src/<Concern>/`, **3 tiers** (a boundary-based rule, expected in every MIDDAG lib):
 
@@ -74,6 +74,7 @@ is intentional. Each concern owns its own `Contract/` — there is **no** global
 | `Observability/` | `ErrorReporterInterface` port (`NullErrorReporter`/`SentryErrorReporter`) + `ProfileCollectorInterface` profiling sink (single `bus`/`hook`/`query` timeline) |
 | `Mail/`          | `MailerInterface` port + `Mail`/`Address`/`Attachment` value objects (`cid:` embeds); OSS default `NullMailer`; adapters map onto the host sender          |
 | `Shared/`        | cross-cutting: DTOs, enums (`Operator`/`DebugMode`), utils, `Attribute/TrustedOutput` (an output-trust marker; behaviour in the host adapter) |
+| `Privacy/`       | `PersonalDataPlaceInterface`, one class for each place where a module keeps data of a person, and `PersonalData`, which exports or erases in all of them |
 | `Translation/`   | the i18n contract (`TranslatorInterface`) + OSS default `FallbackTranslator` (standalone); adapters wrap `get_string`/`__`                                 |
 | `Exception/`     | a typed, status-mapped hierarchy read by Symfony's `ErrorListener` and rendered by `DefaultExceptionRenderer`                                                                                    |
 

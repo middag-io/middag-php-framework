@@ -30,6 +30,24 @@ if ('/echo' === $path) {
     return true;
 }
 
+if ('/silent' === $path) {
+    sleep(3);
+
+    return true;
+}
+
+if ('/drip' === $path) {
+    header('Content-Length: 1000');
+
+    for ($i = 0; $i < 60; ++$i) {
+        echo '.';
+        flush();
+        usleep(200_000);
+    }
+
+    return true;
+}
+
 if ('/redirect' === $path) {
     http_response_code((int) ($query['code'] ?? 302));
     header('Location: ' . $query['to']);
@@ -45,7 +63,7 @@ if (1 === preg_match('#^/status/(\d+)$#', $path, $m)) {
 }
 
 if ('/flaky' === $path) {
-    $counter = sys_get_temp_dir() . '/mfw-flaky-' . preg_replace('/\W/', '', (string) $query['id']);
+    $counter = $log . '-flaky-' . preg_replace('/\W/', '', (string) $query['id']);
     $count = is_file($counter) ? (int) file_get_contents($counter) : 0;
     file_put_contents($counter, (string) ($count + 1));
 

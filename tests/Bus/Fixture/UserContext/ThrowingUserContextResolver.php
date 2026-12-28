@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus\Fixture\UserContext;
 
 use LogicException;
+use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 
 /**
@@ -26,6 +27,11 @@ final class ThrowingUserContextResolver implements UserContextResolverInterface
     }
 
     public function getCurrentUserId(): int|string|null
+    {
+        return null;
+    }
+
+    public function getImpersonation(): ?Impersonation
     {
         return null;
     }

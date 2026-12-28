@@ -33,7 +33,8 @@ use TypeError;
  * - no type, a union type or an intersection type gets the raw value;
  * - `string` takes a scalar or a `Stringable`; `bool` uses
  *   `FILTER_VALIDATE_BOOL`; `int` and `float` coerce as PHP does for a typed
- *   argument, so `06` becomes `6`.
+ *   argument, so `06` becomes `6`. Unlike Symfony, a fraction for an `int`
+ *   (`1.9`) is a 404, and never cut to `1`.
  *
  * @api
  */
@@ -86,8 +87,12 @@ final class RouteScalarValueResolver implements ValueResolverInterface
             // call_user_func() because a callback invoked by an internal
             // function uses weak typing even in a strict_types file, which is
             // the mode the kernel calls the action in.
-            // A fractional numeric value for an int is truncated by PHP with a
-            // deprecation, as in Symfony 8.1; it is not a 404.
+            // PHP cuts 1.9 to 1 for an int, with a deprecation. That is another
+            // number, so it is refused; 1.0 is 1.
+            if ($type === 'int' && is_numeric($value) && floor((float) $value) !== (float) $value) {
+                throw $this->invalid($name);
+            }
+
             try {
                 $value = $type === 'int'
                     ? call_user_func(static fn (int $v): int => $v, $value)

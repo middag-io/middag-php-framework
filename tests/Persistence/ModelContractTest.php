@@ -18,8 +18,10 @@ use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Collection;
 use Middag\Framework\Persistence\Event\Retrieved;
 use Middag\Framework\Persistence\Event\Saving;
+use Middag\Framework\Persistence\Internal\ReadFilter;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\ModelQuery;
+use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Scope\Scope;
 use Middag\Framework\Persistence\SingleConnectionResolver;
 use Middag\Framework\Tests\Persistence\Fixture\Gadget;
@@ -364,6 +366,24 @@ final class ModelContractTest extends TestCase
         self::assertSame(2, Gadget::query()->count());
         self::assertSame(4, $gadget->newModelQuery()->count());
         self::assertSame(4, $gadget->newQueryWithoutScopes()->count());
+    }
+
+    #[Test]
+    #[ProvesMethod(Model::class, 'readUnder')]
+    public function aModelKeepsTheFilterItWasReadUnder(): void
+    {
+        $gadget = Gadget::findOrFail(1);
+        $gadget->name = 'changed';
+        $connection = $gadget->resolveConnection();
+        $gadget->readUnder(ReadFilter::read(['tenant' => [
+            static function (ModelQuery $query): void {
+                $query->where('tenant', 2);
+            },
+            QueryBuilder::on($connection, 'gadgets')->where('tenant', 1),
+        ]]));
+
+        $this->expectException(MiddagNotFoundException::class);
+        $gadget->save();
     }
 
     #[Test]

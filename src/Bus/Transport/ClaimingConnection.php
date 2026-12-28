@@ -15,7 +15,10 @@ namespace Middag\Framework\Bus\Transport;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection as DbalConnection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\Types;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Exception\TransportException;
@@ -28,7 +31,12 @@ use Symfony\Component\Messenger\Exception\TransportException;
  * `redeliver_timeout` then removes the row that another worker is handling, and
  * the message is lost when that one stops. Here the removal and the keepalive
  * also ask for the time the row was delivered at, which the second delivery
- * changed. A row read by its id, as `messenger:failed:remove` does, has no
+ * changed. Every time of one delivery counts, so a keepalive that a transaction
+ * undoes does not take the row from its worker. On MySQL and PostgreSQL the
+ * renewal has a connection of its own, because it comes from a signal in the
+ * middle of the work: on the one of the application, a transaction of the handler
+ * would hide it from the other workers, and `lastInsertId()` would answer 0 right
+ * after an insert. A row read by its id, as `messenger:failed:remove` does, has no
  * delivery and is removed as the bridge does.
  *
  * Reading the queue stays with the connection it is given, because the bridge's
@@ -41,6 +49,8 @@ final class ClaimingConnection extends Connection
     /** @var array<string, DeliveryClaim> by the id of the row */
     private array $claims = [];
 
+    private ?DbalConnection $renewals = null;
+
     public function __construct(private readonly Connection $source, DbalConnection $driverConnection)
     {
         parent::__construct($source->getConfiguration(), $driverConnection);
@@ -48,6 +58,7 @@ final class ClaimingConnection extends Connection
 
     public function reset(): void
     {
+        $this->closeRenewals();
         parent::reset();
         $this->source->reset();
     }
@@ -101,18 +112,44 @@ final class ClaimingConnection extends Connection
             return;
         }
 
-        if ($seconds !== null && $this->configuration['redeliver_timeout'] < $seconds) {
-            throw new TransportException(sprintf('Doctrine redeliver_timeout (%ds) cannot be smaller than the keepalive interval (%ds).', $this->configuration['redeliver_timeout'], $seconds));
-        }
+        $timeout = (int) $this->configuration['redeliver_timeout'];
+        // The queue offers the row again one redeliver_timeout after this time,
+        // so more than that is asked for with a time that has not come yet.
+        $beyond = max(0, ($seconds ?? 0) - $timeout);
+        $deliveredAt = (new DateTimeImmutable('UTC'))->modify(sprintf('+%d seconds', $beyond));
 
-        $this->guarded(function () use ($claim): void {
-            $now = $this->driverConnection->convertToDatabaseValue(new DateTimeImmutable('UTC'), Types::DATETIME_IMMUTABLE);
+        $renewed = $this->guarded(function () use ($claim, $deliveredAt): bool {
+            $connection = $this->renewals();
+            $held = $this->deliveredAt($claim, $connection);
+
+            if (!$claim->has($held)) {
+                return false;
+            }
+
+            $current = $this->driverConnection->convertToPHPValue($held, Types::DATETIME_IMMUTABLE);
+
+            if ($current instanceof DateTimeImmutable && $current->format('Y-m-d H:i:s') >= $deliveredAt->format('Y-m-d H:i:s')) {
+                // Already held for longer than this asks for.
+                return true;
+            }
+
+            $value = $this->driverConnection->convertToDatabaseValue($deliveredAt, Types::DATETIME_IMMUTABLE);
 
             // No transaction, as in the bridge: this runs from a signal.
-            if ($this->driverConnection->update($claim->table, ['delivered_at' => $now], $claim->criteria()) > 0) {
-                $claim->renew((string) $now);
+            if ($connection->update($claim->table, ['delivered_at' => $value], ['id' => $claim->id, 'delivered_at' => $held]) < 1) {
+                return false;
             }
+
+            // As the database writes it, as the first one was read.
+            $claim->renew($this->deliveredAt($claim, $connection) ?? (string) $value);
+
+            return true;
         });
+
+        if (!$renewed && $beyond > 0) {
+            // As the bridge says it: an alarm that comes after the redeliver_timeout comes too late.
+            throw new TransportException(sprintf('Doctrine redeliver_timeout (%ds) cannot be smaller than the keepalive interval (%ds).', $timeout, (int) $seconds));
+        }
     }
 
     public function claimOf(string $id): ?DeliveryClaim
@@ -127,15 +164,51 @@ final class ClaimingConnection extends Connection
      */
     public function holds(DeliveryClaim $claim): bool
     {
-        return $this->guarded(function () use ($claim): bool {
-            do {
-                $criteria = $claim->criteria();
-                $held = $this->driverConnection->fetchOne(sprintf('SELECT 1 FROM %s WHERE id = :id AND delivered_at = :delivered_at', $claim->table), $criteria) !== false;
-                // A keepalive runs from a signal, so it can renew the claim meanwhile.
-            } while (!$held && $criteria !== $claim->criteria());
+        return $this->guarded(fn (): bool => $claim->has($this->deliveredAt($claim)));
+    }
 
-            return $held;
-        });
+    /**
+     * The time in the row now, or null when there is no row or nobody has it.
+     */
+    private function deliveredAt(DeliveryClaim $claim, ?DbalConnection $connection = null): ?string
+    {
+        $deliveredAt = ($connection ?? $this->driverConnection)->fetchOne(sprintf('SELECT delivered_at FROM %s WHERE id = ?', $claim->table), [$claim->id]);
+
+        return is_string($deliveredAt) ? $deliveredAt : null;
+    }
+
+    /**
+     * The connection of the renewals. SQLite has one writer at a time, and a
+     * database in memory has one connection, so there it is the same one.
+     *
+     * It waits for a lock for one second. The work that holds the row of its own
+     * message is stopped by the signal, so it would never let go of it; the renewal
+     * is lost, and the next one comes in a minute.
+     */
+    private function renewals(): DbalConnection
+    {
+        $platform = $this->driverConnection->getDatabasePlatform();
+
+        if (!$platform instanceof AbstractMySQLPlatform && !$platform instanceof PostgreSQLPlatform) {
+            return $this->driverConnection;
+        }
+
+        if ($this->renewals instanceof DbalConnection) {
+            return $this->renewals;
+        }
+
+        $connection = DriverManager::getConnection($this->driverConnection->getParams(), $this->driverConnection->getConfiguration());
+        $connection->executeStatement($platform instanceof PostgreSQLPlatform
+            ? "SET lock_timeout = '1s'"
+            : 'SET SESSION innodb_lock_wait_timeout = 1, lock_wait_timeout = 1');
+
+        return $this->renewals = $connection;
+    }
+
+    private function closeRenewals(): void
+    {
+        $this->renewals?->close();
+        $this->renewals = null;
     }
 
     private function claim(string $id, bool $redelivered): void
@@ -160,8 +233,23 @@ final class ClaimingConnection extends Connection
             return null;
         }
 
-        $removed = $this->guarded(fn (): bool => $this->driverConnection->delete($claim->table, $claim->criteria()) > 0);
+        $removed = $this->guarded(function () use ($claim): bool {
+            // A keepalive runs from a signal, so it can renew the time between
+            // the reading and the removal: then it is read again.
+            $before = null;
+
+            while ($claim->has($held = $this->deliveredAt($claim)) && $held !== $before) {
+                if ($this->driverConnection->delete($claim->table, ['id' => $claim->id, 'delivered_at' => $held]) > 0) {
+                    return true;
+                }
+
+                $before = $held;
+            }
+
+            return false;
+        });
         unset($this->claims[$id]);
+        $this->closeRenewals();
 
         return $removed;
     }

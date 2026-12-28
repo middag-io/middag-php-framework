@@ -19,6 +19,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 
 /**
  * Exercises every ConditionOperator arm of the evaluator against a set of form
@@ -37,14 +38,14 @@ final class ConditionEvaluatorTest extends TestCase
     }
 
     #[Test]
-    public function equalityMatchesStrictly(): void
+    public function equalityComparesTheValues(): void
     {
         self::assertTrue($this->eval(ConditionOperator::Eq, 'status', 'open', ['status' => 'open']));
         self::assertFalse($this->eval(ConditionOperator::Eq, 'status', 'open', ['status' => 'closed']));
     }
 
     #[Test]
-    public function inequalityIsTheStrictNegation(): void
+    public function inequalityIsTheNegation(): void
     {
         self::assertTrue($this->eval(ConditionOperator::Neq, 'status', 'open', ['status' => 'closed']));
         self::assertFalse($this->eval(ConditionOperator::Neq, 'status', 'open', ['status' => 'open']));
@@ -66,6 +67,81 @@ final class ConditionEvaluatorTest extends TestCase
         self::assertFalse($this->eval(ConditionOperator::NotIn, 'role', ['admin'], ['role' => 'admin']));
         // Non-array condition value: also unsatisfiable.
         self::assertFalse($this->eval(ConditionOperator::NotIn, 'role', 'admin', ['role' => 'guest']));
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    #[Test]
+    #[DataProvider('textComparisons')]
+    public function equalityIsOfTheText(mixed $expected, array $values, bool $same): void
+    {
+        self::assertSame($same, $this->eval(ConditionOperator::Eq, 'v', $expected, $values));
+        self::assertSame(!$same, $this->eval(ConditionOperator::Neq, 'v', $expected, $values));
+        self::assertSame($same, $this->eval(ConditionOperator::In, 'v', ['other', $expected], $values));
+        self::assertSame(!$same, $this->eval(ConditionOperator::NotIn, 'v', ['other', $expected], $values));
+    }
+
+    /** @return iterable<string, array{mixed, array<string, mixed>, bool}> */
+    public static function textComparisons(): iterable
+    {
+        yield 'a number and its text' => ['18', ['v' => 18], true];
+
+        yield 'a text and its number' => [18, ['v' => '18'], true];
+
+        yield 'another number' => ['17', ['v' => 18], false];
+
+        yield 'text is not read as a number' => ['18.0', ['v' => 18], false];
+
+        yield 'a checked box' => [true, ['v' => true], true];
+
+        yield 'a checked box and the text of the screen' => ['true', ['v' => true], true];
+
+        yield 'an unchecked box is not a checked one' => [true, ['v' => false], false];
+
+        yield 'an empty text' => ['', ['v' => ''], true];
+
+        yield 'nothing is not an empty text, as on the screen' => ['', ['v' => null], false];
+
+        yield 'a missing field' => ['', [], false];
+
+        yield 'a missing field and a value' => ['a', [], false];
+
+        yield 'zero is not empty' => ['', ['v' => 0], false];
+
+        yield 'a list with one entry' => ['a', ['v' => ['a']], true];
+
+        yield 'a list with two entries' => ['a', ['v' => ['a', 'b']], false];
+
+        yield 'a value with no text' => ['a', ['v' => new stdClass()], false];
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    #[Test]
+    #[DataProvider('numberComparisons')]
+    public function aComparisonIsOfNumbersAndNothingIsNotZero(ConditionOperator $operator, mixed $expected, array $values, bool $holds): void
+    {
+        self::assertSame($holds, $this->eval($operator, 'age', $expected, $values));
+    }
+
+    /** @return iterable<string, array{ConditionOperator, mixed, array<string, mixed>, bool}> */
+    public static function numberComparisons(): iterable
+    {
+        yield 'two texts' => [ConditionOperator::Lt, '18', ['age' => '9'], true];
+
+        yield 'a text and a number' => [ConditionOperator::Gte, '18', ['age' => 18], true];
+
+        yield 'null is not under 18' => [ConditionOperator::Lt, 18, ['age' => null], false];
+
+        yield 'missing is not under 18' => [ConditionOperator::Lte, 18, [], false];
+
+        yield 'a word is not over 18' => [ConditionOperator::Gt, 18, ['age' => 'abc'], false];
+
+        yield 'a list is not over 18' => [ConditionOperator::Gt, 18, ['age' => [20]], false];
+
+        yield 'a date is not a number' => [ConditionOperator::Gt, '2026-01-01', ['age' => '2026-02-01'], false];
     }
 
     #[Test]

@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Request;
 use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Request\AbstractFormRequest;
+use Middag\Framework\Http\Request\BranchTracker;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\ProbeController;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\TitleFormRequest;
@@ -35,6 +36,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  * @internal
  */
 #[CoversClass(AbstractFormRequest::class)]
+#[CoversClass(BranchTracker::class)]
 final class AbstractFormRequestTest extends TestCase
 {
     #[Test]

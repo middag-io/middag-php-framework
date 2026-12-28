@@ -12,10 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Runtime\Internal;
 
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
 use LogicException;
+use Middag\Framework\Database\Internal\FailureReportingMiddleware;
 use Middag\Framework\Mail\MailerFactory;
 use Psr\Log\LoggerInterface;
 use SensitiveParameter;
@@ -93,6 +95,8 @@ final readonly class StandaloneSecrets
             throw new LogicException('The "databaseUrl" option needs doctrine/dbal; run "composer require doctrine/dbal".');
         }
 
-        return DriverManager::getConnection((new DsnParser())->parse($this->databaseUrl));
+        $configuration = (new Configuration())->setMiddlewares([new FailureReportingMiddleware()]);
+
+        return DriverManager::getConnection((new DsnParser())->parse($this->databaseUrl), $configuration);
     }
 }

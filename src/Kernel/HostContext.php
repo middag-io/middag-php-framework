@@ -15,14 +15,15 @@ namespace Middag\Framework\Kernel;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 
 /**
- * A static slot where the standalone composition stores its
+ * A static slot where an application may keep its
  * {@see HostComponentContextInterface}.
  *
- * The slot serves the standalone runtime only, where one application runs per
- * process: the composition calls {@see self::set()} once and {@see self::get()}
- * returns what it stored, or null. No library reads it: the neutral bridge
- * between the adapters is {@see HostComponentContextInterface}, received by
- * injection.
+ * Nothing in the libraries writes it or reads it, the standalone composition
+ * included: an application that wants the slot calls {@see self::set()} once,
+ * at its start, and {@see self::get()} returns what it stored, or null. It
+ * serves a standalone application only, where one runs per process. The neutral
+ * bridge between the adapters is {@see HostComponentContextInterface}, received
+ * by injection.
  *
  * On a host (Moodle, WordPress) every plugin boots its own kernel, and several
  * plugins can share one request. A host plugin never reads this slot and
@@ -39,8 +40,7 @@ final class HostContext
     private function __construct() {}
 
     /**
-     * Register the host context. Called once by the host composition root during
-     * bootstrap.
+     * Store the context. The application calls it, once, at its start.
      */
     public static function set(HostComponentContextInterface $context): void
     {
@@ -48,7 +48,7 @@ final class HostContext
     }
 
     /**
-     * Resolve the registered host context, or null when no host has configured one.
+     * What the application stored, or null when it stored nothing.
      */
     public static function get(): ?HostComponentContextInterface
     {

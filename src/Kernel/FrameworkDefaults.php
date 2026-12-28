@@ -18,43 +18,57 @@ use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
+use Middag\Framework\Form\EntitySourceRegistry;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Renderer\InertiaRenderer;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Http\Auth\ActingUser;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\Container\LateService;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
+use Middag\Framework\Logging\DebugSwitch;
 use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
 use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
+use Middag\Framework\Persistence\Query\ListReader;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
+use Middag\Framework\Translation\Console\CompareTranslationsCommand;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
+use Middag\Framework\Translation\ScreenText;
 use Middag\Framework\Translation\StandaloneTranslator;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -123,7 +137,8 @@ final class FrameworkDefaults
 
         if (!$hookManagerBound) {
             $container->register(HookManagerInterface::class, HookManager::class)
-                ->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
+                ->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)])
+                ->setArgument('$debug', '%kernel.debug%');
         }
 
         if (!$container->has(ClockInterface::class)) {
@@ -133,7 +148,7 @@ final class FrameworkDefaults
         self::registerCacheDefaults($container);
         self::registerInfrastructureDefaults($container);
 
-        self::registerClockAlias($container);
+        self::registerSymfonyClock($container);
         self::registerFormDefaults($container);
         self::registerBusDefaults($container);
         self::registerPersistenceDefaults($container);
@@ -204,8 +219,11 @@ final class FrameworkDefaults
         }
 
         if (!$container->has(HttpClientInterface::class)) {
-            $container->register(HttpClientInterface::class, HttpClientInterface::class)
-                ->setFactory([HttpClientFactory::class, 'create']);
+            $container->register(HttpClientInterface::class, RequestIdHttpClient::class)
+                ->setArguments([
+                    (new Definition(HttpClientInterface::class))->setFactory([HttpClientFactory::class, 'create']),
+                    new Reference(RequestId::class),
+                ]);
         }
 
         if (!$container->has(Psr18ClientInterface::class)) {
@@ -218,19 +236,16 @@ final class FrameworkDefaults
     }
 
     /**
-     * Alias Symfony's clock contract to the PSR-20 clock when the bound clock
-     * implements it, so services can type either one.
+     * Give Symfony's clock contract the time of the PSR-20 clock, so services
+     * can type either one. It is a service over that clock, and not an alias:
+     * a product may bind its own PSR-20 clock after these defaults, and that
+     * one may not implement Symfony's contract.
      */
-    private static function registerClockAlias(ContainerBuilder $container): void
+    private static function registerSymfonyClock(ContainerBuilder $container): void
     {
-        if ($container->has(SymfonyClockInterface::class)) {
-            return;
-        }
-
-        $class = $container->findDefinition(ClockInterface::class)->getClass();
-
-        if ($class !== null && is_a($class, SymfonyClockInterface::class, true)) {
-            $container->setAlias(SymfonyClockInterface::class, ClockInterface::class);
+        if (!$container->has(SymfonyClockInterface::class)) {
+            $container->register(SymfonyClockInterface::class, Clock::class)
+                ->setArguments([new Reference(ClockInterface::class)]);
         }
     }
 
@@ -308,6 +323,8 @@ final class FrameworkDefaults
             $container->register(FormValidator::class, FormValidator::class)
                 ->setArguments([new Reference(ConditionEvaluator::class), new Reference(ValidatorInterface::class)])
                 ->setArgument('$timeZones', new Reference(InputTimeZoneProviderInterface::class))
+                // The application binds the registry, when it has a picker.
+                ->setArgument('$sources', new Reference(EntitySourceRegistry::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
                 // Messages re-rendered without a private value keep the locale.
                 ->setArgument('$messages', (new Definition(ViolationMessages::class))
                     ->setArgument('$keyMap', new Reference(ViolationKeyMap::class))
@@ -320,8 +337,18 @@ final class FrameworkDefaults
             $container->setAlias(FormValidatorInterface::class, FormValidator::class);
         }
 
+        if (!$container->has(ScreenText::class)) {
+            $container->register(ScreenText::class, ScreenText::class)->setArguments([
+                new Reference(TranslatorInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new Reference(TranslationProbeInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ]);
+        }
+
         if (!$container->has(InertiaFieldMapper::class)) {
-            $container->register(InertiaFieldMapper::class, InertiaFieldMapper::class);
+            $container->register(InertiaFieldMapper::class, InertiaFieldMapper::class)
+                ->setArgument('$sources', new Reference(EntitySourceRegistry::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->setArgument('$texts', new Reference(ScreenText::class));
         }
 
         if (!$container->has(InertiaRenderer::class)) {
@@ -375,6 +402,10 @@ final class FrameworkDefaults
             $container->register(EntityTypeRegistrar::class, EntityTypeRegistrar::class)
                 ->setArguments([new Reference(EntityTypeRegistryInterface::class)]);
         }
+
+        if (!$container->has(ListReader::class)) {
+            $container->register(ListReader::class, ListReader::class);
+        }
     }
 
     /**
@@ -385,9 +416,35 @@ final class FrameworkDefaults
      * `NullLogger`, with the null actor/origin resolvers — so logs go nowhere
      * until the app rebinds `LoggerFactory` with a real base path and
      * `enabled: true`. Guarded, so an adapter/app that wires real logging wins.
+     *
+     * {@see LogTrace} reads the version and the environment from the parameters
+     * that the host or the application sets.
      */
     private static function registerLoggingDefaults(ContainerBuilder $container): void
     {
+        if (!$container->has(RequestId::class)) {
+            $container->register(RequestId::class, RequestId::class);
+        }
+
+        foreach ([LogTrace::VERSION_PARAMETER, LogTrace::ENVIRONMENT_PARAMETER] as $parameter) {
+            if (!$container->hasParameter($parameter)) {
+                $container->setParameter($parameter, LogTrace::UNKNOWN);
+            }
+        }
+
+        if (!$container->has(LogTrace::class)) {
+            $container->register(LogTrace::class, LogTrace::class)
+                ->setArguments([
+                    new Reference(RequestId::class),
+                    '%' . LogTrace::VERSION_PARAMETER . '%',
+                    '%' . LogTrace::ENVIRONMENT_PARAMETER . '%',
+                    // A closure: the resolver can itself need the logger.
+                    LateService::argument($container, 'middag.log.acting_user', new Reference(ActingUser::class)),
+                ]);
+        }
+
+        HttpKernelFactory::registerActingUser($container);
+
         if (!$container->has(ActorResolverInterface::class)) {
             $container->register(NullActorResolver::class, NullActorResolver::class);
             $container->setAlias(ActorResolverInterface::class, NullActorResolver::class);
@@ -408,6 +465,8 @@ final class FrameworkDefaults
             $container->setAlias(UserContextResolverInterface::class, NullUserContextResolver::class);
         }
 
+        self::registerDebugSwitch($container);
+
         if (!$container->has(LoggerFactory::class)) {
             $container->register(LoggerFactory::class, LoggerFactory::class)
                 ->setArguments([
@@ -416,7 +475,40 @@ final class FrameworkDefaults
                     new Reference(OriginResolverInterface::class),
                     false,
                 ])
+                ->setArgument('$trace', new Reference(LogTrace::class))
+                ->setArgument('$debug', new Reference(DebugSwitch::class))
                 // A host adapter reads the factory by id to open its channels.
+                ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        }
+    }
+
+    /**
+     * The detailed log of one part, off until somebody turns it on, and always on
+     * with `kernel.debug`. The command that turns it on needs `symfony/console`.
+     */
+    private static function registerDebugSwitch(ContainerBuilder $container): void
+    {
+        if (!$container->hasParameter('kernel.debug')) {
+            $container->setParameter('kernel.debug', false);
+        }
+
+        if (!$container->has(DebugSwitch::class)) {
+            // A closure: the pool can itself need the logger.
+            $container->register(DebugSwitch::class, DebugSwitch::class)
+                ->setArguments([
+                    LateService::argument($container, 'middag.log.debug_pool', new Reference(CacheBindings::SERVICE_ID)),
+                    new Reference(ClockInterface::class),
+                    '%kernel.debug%',
+                ]);
+        }
+
+        if (class_exists(Command::class)) {
+            $container->register('middag.command.log_debug', DebugLogCommand::class)
+                ->setArguments([new Reference(DebugSwitch::class), new Reference(LoggerFactory::class)])
+                ->addTag('console.command', ['command' => DebugLogCommand::NAME])
+                ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+            $container->register('middag.command.translations_compare', CompareTranslationsCommand::class)
+                ->addTag('console.command', ['command' => CompareTranslationsCommand::NAME])
                 ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
     }

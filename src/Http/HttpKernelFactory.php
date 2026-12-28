@@ -13,9 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Http;
 
 use InvalidArgumentException;
+use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
+use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
+use Middag\Framework\Bus\Worker\FailedWork;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
+use Middag\Framework\Http\Auth\ActingUser;
 use Middag\Framework\Http\Console\RoutesAccessCommand;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -31,8 +35,10 @@ use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\EventListener\InertiaResponseListener;
+use Middag\Framework\Http\EventListener\RequestIdListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
+use Middag\Framework\Http\EventListener\UnmatchedAddressListener;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
@@ -69,8 +75,13 @@ use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Middag\Framework\Observability\ErrorReports;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Log\LoggerInterface;
@@ -162,6 +173,9 @@ final readonly class HttpKernelFactory
     /** The id of the URL matcher the router listener reads. */
     public const string URL_MATCHER_ID = 'middag.url_matcher';
 
+    /** The parameter with the IP addresses and CIDR ranges of the systems whose own request id is kept beside ours. */
+    public const string TRUSTED_CALLERS_PARAMETER = 'middag.request_id.trusted_callers';
+
     /** The id of the logger given to the error listener: redacting and fail-safe. */
     public const string ERROR_LOGGER_ID = 'middag.http.error_logger';
 
@@ -216,7 +230,7 @@ final readonly class HttpKernelFactory
     /** The options `registerSession()` accepts. */
     private const array SESSION_OPTIONS = [
         'attributes_key', 'flash_key', 'errors_key', 'csrf_namespace', 'flash_bag', 'environment',
-        'mock_storage', 'allow_same_site_none', 'host_storage',
+        'mock_storage', 'allow_same_site_none', 'lifetime', 'host_storage',
     ];
 
     /**
@@ -317,6 +331,8 @@ final readonly class HttpKernelFactory
      *   storage (default: the `kernel.environment` parameter, when set);
      * - `mock_storage`: `true` selects the mock storage on any environment;
      * - `allow_same_site_none`: `true` lets a `SameSite=None` ini stand, with `Secure`;
+     * - `lifetime`: the seconds a session lasts, so its record is kept until then
+     *   (standalone only; default: the ini of PHP decides);
      * - `host_storage`: the service id of the {@see HostSessionStorage}
      *   (default: its class name), for {@see SessionTarget::Host}.
      *
@@ -359,6 +375,15 @@ final readonly class HttpKernelFactory
             $container->setParameter($name, $value);
         }
 
+        $lifetime = $options['lifetime'] ?? null;
+
+        if (null !== $lifetime && (!\is_int($lifetime) || $lifetime < 1)) {
+            throw new InvalidArgumentException('The "lifetime" option is a positive number of seconds.');
+        }
+
+        // The log asks who acts in another way where the host owns the session.
+        $container->setParameter(ActingUser::HOST_SESSION_PARAMETER, SessionTarget::Host === $target);
+
         $environment = $options['environment'] ?? ($container->hasParameter('kernel.environment') ? $container->getParameter('kernel.environment') : null);
         $hostStorageId = $options['host_storage'] ?? HostSessionStorage::class;
 
@@ -369,6 +394,7 @@ final readonly class HttpKernelFactory
                 '$mockStorage' => true === ($options['mock_storage'] ?? false),
                 '$allowSameSiteNone' => true === ($options['allow_same_site_none'] ?? false),
                 '$hostStorage' => new Reference(\is_string($hostStorageId) ? $hostStorageId : HostSessionStorage::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                '$sessionLifetime' => $lifetime,
             ]);
 
         $container->register(self::SESSION_FLASH_BAG_ID, $flashBagClass)
@@ -452,6 +478,32 @@ final readonly class HttpKernelFactory
     }
 
     /**
+     * Who acts, for the log. {@see self::registerSession()} says whether the host
+     * owns the session; where it is never called, the answer is the careful one,
+     * which opens no session.
+     *
+     * @internal shared by the logging defaults
+     */
+    public static function registerActingUser(ContainerBuilder $container): void
+    {
+        if (!$container->hasParameter(ActingUser::HOST_SESSION_PARAMETER)) {
+            $container->setParameter(ActingUser::HOST_SESSION_PARAMETER, false);
+        }
+
+        $optional = static fn (string $id): Reference => new Reference($id, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+
+        self::listener($container, ActingUser::class, ActingUser::class, [
+            new ServiceClosureArgument(new Reference(UserContextResolverInterface::class)),
+            '%' . ActingUser::HOST_SESSION_PARAMETER . '%',
+            $optional(self::REQUEST_STACK_ID),
+            $optional(UserContextMiddlewarePass::FRAME_ID),
+            new ServiceClosureArgument($optional(AuthenticatorInterface::class)),
+            $optional(self::ACCESS_READER_ID),
+            $optional(FailedWork::class),
+        ]);
+    }
+
+    /**
      * The services the kernel reads that a host may have bound already.
      */
     private static function registerCollaborators(ContainerBuilder $container): void
@@ -522,6 +574,28 @@ final readonly class HttpKernelFactory
     }
 
     /**
+     * With no logger bound the reports go on, and nobody reads the notices about them.
+     */
+    private static function registerErrorReports(ContainerBuilder $container): void
+    {
+        if (!$container->has(ErrorReporterInterface::class) || !$container->has(LogTrace::class)) {
+            return;
+        }
+
+        $container->register(ErrorReports::class, ErrorReports::class)
+            ->setArguments([
+                new ServiceClosureArgument(new Reference(ErrorReporterInterface::class)),
+                new Reference(LogTrace::class),
+                new Definition(ThrowableTextRedactor::class, [
+                    $container->has(SecretRedactorInterface::class) ? new Reference(SecretRedactorInterface::class) : new Definition(DefaultSecretRedactor::class),
+                ]),
+                new Reference(self::ERROR_LOGGER_ID),
+            ])
+            ->addTag('kernel.event_subscriber')
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+    }
+
+    /**
      * Symfony's own listeners, wired as FrameworkBundle wires them.
      */
     private static function registerSymfonyListeners(ContainerBuilder $container): void
@@ -542,6 +616,8 @@ final readonly class HttpKernelFactory
 
         // controller: null, so it maps the status and logs but renders nothing;
         // the framework renders in ExceptionRenderListener.
+        self::registerErrorReports($container);
+
         $container->register('exception_listener', ErrorListener::class)
             ->setArguments([
                 null,
@@ -590,6 +666,18 @@ final readonly class HttpKernelFactory
         $reader = new Reference(self::ATTRIBUTE_READER_ID);
         $debug = '%kernel.debug%';
 
+        if (!$container->has(RequestId::class)) {
+            $container->register(RequestId::class, RequestId::class);
+        }
+
+        if (!$container->hasParameter(self::TRUSTED_CALLERS_PARAMETER)) {
+            $container->setParameter(self::TRUSTED_CALLERS_PARAMETER, []);
+        }
+
+        self::listener($container, 'middag.listener.request_id', RequestIdListener::class, [
+            new Reference(RequestId::class),
+            '%' . self::TRUSTED_CALLERS_PARAMETER . '%',
+        ]);
         self::listener($container, 'middag.listener.debug_mark', DebugMarkListener::class, [$debug]);
         self::listener($container, 'middag.listener.cors', CorsListener::class, [
             new Reference(RouteCollection::class),
@@ -631,6 +719,7 @@ final readonly class HttpKernelFactory
         self::listener($container, 'middag.listener.http_reset_services', HttpResetServicesListener::class, [
             new Reference(MessengerDefinitions::SERVICES_RESETTER, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
+        self::listener($container, 'middag.listener.unmatched_address', UnmatchedAddressListener::class);
         self::listener($container, 'middag.listener.wrapped_exception_unwrap', WrappedExceptionUnwrapListener::class);
         self::listener($container, 'middag.listener.exception_render', ExceptionRenderListener::class, [
             new Reference(ExceptionRendererInterface::class),

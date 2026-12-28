@@ -30,6 +30,7 @@ use Middag\Framework\Http\Session\SaveSessionListener;
 use Middag\Framework\Http\Session\SessionCacheControlListener;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\EventListener\HttpResetServicesListener;
+use Middag\Framework\Kernel\StartErrors;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Psr\Log\LoggerInterface;
@@ -100,24 +101,28 @@ final readonly class GuaranteesPass implements CompilerPassInterface
             throw new LogicException(sprintf('The standalone guarantees need the boolean parameter "%s".', StandaloneBootstrap::CSRF_ENABLED_PARAMETER));
         }
 
+        $errors = StartErrors::of($container);
         $listeners = $this->listeners($container);
 
         foreach ($this->guaranteed($container, $csrf) as [$event, $priority, $class]) {
             if (!$this->hasListener($container, $listeners, $event, $priority, $class)) {
-                throw new LogicException(sprintf('The standalone composition guarantees the listener %s on "%s" at priority %d; a module or config/services.php removed, re-prioritised or replaced it.', $class, $event, $priority));
+                $errors->add(new LogicException(sprintf('The standalone composition guarantees the listener %s on "%s" at priority %d; a module or config/services.php removed, re-prioritised or replaced it.', $class, $event, $priority)));
             }
         }
 
         if ($this->listenersOnly) {
+            $errors->settle();
+
             return;
         }
 
         if ($csrf && !$container->has(CsrfTokenVerifierInterface::class)) {
-            throw new LogicException(sprintf('The standalone composition guarantees the CSRF verifier "%s"; a module or config/services.php removed it.', CsrfTokenVerifierInterface::class));
+            $errors->add(new LogicException(sprintf('The standalone composition guarantees the CSRF verifier "%s"; a module or config/services.php removed it.', CsrfTokenVerifierInterface::class)));
         }
 
-        $this->checkChain($container, HttpClientInterface::class, 'the guarded client ' . GuardedHttpClient::class, $this->isGuardedClient(...));
-        $this->checkChain($container, LoggerInterface::class, RedactingLogger::class, fn (Definition $definition): bool => $this->isA($container, $definition, RedactingLogger::class));
+        $errors->attempt(fn () => $this->checkChain($container, HttpClientInterface::class, 'the guarded client ' . GuardedHttpClient::class, $this->isGuardedClient(...)));
+        $errors->attempt(fn () => $this->checkChain($container, LoggerInterface::class, RedactingLogger::class, fn (Definition $definition): bool => $this->isA($container, $definition, RedactingLogger::class)));
+        $errors->settle();
     }
 
     /**
@@ -153,6 +158,7 @@ final readonly class GuaranteesPass implements CompilerPassInterface
 
         if ($this->inertia) {
             $guaranteed[] = [KernelEvents::REQUEST, 384, InertiaRequestListener::class];
+            $guaranteed[] = [KernelEvents::REQUEST, 251, InertiaRequestListener::class];
             $guaranteed[] = [KernelEvents::VIEW, 8, InertiaRequestListener::class];
         }
 
@@ -280,8 +286,8 @@ final readonly class GuaranteesPass implements CompilerPassInterface
     }
 
     /**
-     * The guarded client: its class, or {@see HttpClientFactory::create()}
-     * without the private-network opt-out.
+     * The guarded client: its class, or {@see HttpClientFactory::create()}, which
+     * gives no other.
      */
     private function isGuardedClient(Definition $definition): bool
     {
@@ -291,13 +297,7 @@ final readonly class GuaranteesPass implements CompilerPassInterface
             return true;
         }
 
-        if ([HttpClientFactory::class, 'create'] !== $definition->getFactory()) {
-            return false;
-        }
-
-        $arguments = $definition->getArguments();
-
-        return true !== ($arguments['$allowPrivateNetwork'] ?? $arguments[4] ?? false);
+        return [HttpClientFactory::class, 'create'] === $definition->getFactory();
     }
 
     /**

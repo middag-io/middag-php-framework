@@ -27,7 +27,9 @@ use Middag\Framework\Kernel\Manager\HookManager;
  * dispatch-introspection trio ({@see self::currentFilter()}, {@see self::doingAction()},
  * {@see self::didAction()}). Event loops are broken the WP way — detach with
  * {@see self::removeAction()} before re-dispatching, or guard re-entry with
- * {@see self::doingAction()}. The contract does NOT auto-block re-entrancy.
+ * {@see self::doingAction()}. The contract does not block re-entrancy. An
+ * implementation may stop a chain that is too deep, as {@see HookManager} does at
+ * 16 hooks, one inside another.
  *
  * Grammar (WordPress's, deliberately not Symfony's event dispatcher):
  *

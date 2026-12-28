@@ -16,14 +16,18 @@ use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\Formatter\MiddagLineFormatter;
+use Middag\Framework\Logging\Handler\DebugSwitchHandler;
 use Middag\Framework\Logging\Handler\RotatingStreamHandler;
 use Middag\Framework\Logging\Processor\ActorOriginProcessor;
 use Middag\Framework\Logging\Processor\RedactionProcessor;
+use Middag\Framework\Logging\Processor\TraceProcessor;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Monolog\Handler\NullHandler;
 use Monolog\Logger;
+use Monolog\LogRecord;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Throwable;
 
 /**
  * PSR-3 logger factory. Produces one cached `LoggerInterface` per
@@ -38,6 +42,12 @@ use Psr\Log\NullLogger;
  * text of the message and of the fields, before write via a
  * {@see RedactionProcessor}; bind a custom {@see SecretRedactorInterface} (4th
  * constructor argument) to extend or replace the default key list.
+ *
+ * With a {@see LogTrace}, each line ends with the id of the request, the version,
+ * the environment and the name of the event; its beginning does not change.
+ *
+ * With a {@see DebugSwitch}, a channel writes its `debug` lines only while the
+ * detailed log of its module is on. Without one, it writes them always.
  *
  * @api
  */
@@ -54,6 +64,8 @@ final class LoggerFactory
         private readonly OriginResolverInterface $origin,
         private readonly bool $enabled = true,
         ?SecretRedactorInterface $redactor = null,
+        private readonly ?LogTrace $trace = null,
+        private readonly ?DebugSwitch $debug = null,
     ) {
         $this->redactor = $redactor ?? new DefaultSecretRedactor();
     }
@@ -85,11 +97,26 @@ final class LoggerFactory
         $handler->setFormatter(new MiddagLineFormatter());
 
         $logger = new Logger($module . '/' . $channel);
+        // The logger stays Monolog's, for who reads its name or adds a handler.
+        $logger->setExceptionHandler(static fn (Throwable $failure, LogRecord $record) => FailSafeLogger::tellOfLostLine($record->level->toPsrLogLevel(), $failure));
         $logger->pushProcessor(new RedactionProcessor($this->redactor));
         $logger->pushProcessor(new ActorOriginProcessor($this->actor, $this->origin));
-        $logger->pushHandler($handler);
+
+        if ($this->trace instanceof LogTrace) {
+            $logger->pushProcessor(new TraceProcessor($this->trace));
+        }
+
+        $logger->pushHandler($this->debug instanceof DebugSwitch ? new DebugSwitchHandler($handler, $this->debug, $module) : $handler);
 
         return $this->cache[$key] = $logger;
+    }
+
+    /**
+     * @internal for the command that turns on the detailed log, which says when nobody writes it
+     */
+    public function isEnabled(): bool
+    {
+        return $this->enabled;
     }
 
     /**

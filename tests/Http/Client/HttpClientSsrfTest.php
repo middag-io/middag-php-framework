@@ -14,7 +14,9 @@ namespace Middag\Framework\Tests\Http\Client;
 
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
+use Middag\Framework\Tests\Http\Client\Support\LocalProxy;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -46,9 +48,9 @@ final class HttpClientSsrfTest extends TestCase
     protected function tearDown(): void
     {
         $this->server->stop();
-        putenv('HTTP_PROXY');
-        putenv('http_proxy');
-        unset($_SERVER['http_proxy']);
+        putenv('HTTPS_PROXY');
+        putenv('https_proxy');
+        unset($_SERVER['https_proxy']);
     }
 
     #[Test]
@@ -60,7 +62,7 @@ final class HttpClientSsrfTest extends TestCase
         $this->expectException(TransportExceptionInterface::class);
 
         // The loopback server listens on this port: a connection would show in its log.
-        $client->request('GET', 'http://' . $host . ':' . $this->server->port() . '/ok')->getStatusCode();
+        $client->request('GET', 'https://' . $host . ':' . $this->server->port() . '/ok')->getStatusCode();
     }
 
     #[Test]
@@ -70,7 +72,7 @@ final class HttpClientSsrfTest extends TestCase
         $client = HttpClientFactory::create();
 
         try {
-            $client->request('GET', 'http://' . $host . ':' . $this->server->port() . '/ok')->getStatusCode();
+            $client->request('GET', 'https://' . $host . ':' . $this->server->port() . '/ok')->getStatusCode();
         } catch (TransportExceptionInterface) {
             // expected
         }
@@ -133,16 +135,39 @@ final class HttpClientSsrfTest extends TestCase
     {
         $this->expectException(TransportExceptionInterface::class);
 
-        HttpClientFactory::create()->request('GET', 'http://169.254.169.254/latest/meta-data/')->getStatusCode();
+        HttpClientFactory::create()->request('GET', 'https://169.254.169.254/latest/meta-data/')->getStatusCode();
     }
 
     #[Test]
-    public function theExplicitOptOutAcceptsAPrivateDestination(): void
+    public function theInternalHostThatIsNamedIsReached(): void
     {
-        $client = HttpClientFactory::create(allowPrivateNetwork: true);
+        $client = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1');
 
         self::assertSame(200, $client->request('GET', $this->server->url('/ok'))->getStatusCode());
         self::assertSame(['GET /ok host=127.0.0.1:' . $this->server->port()], $this->server->requests());
+    }
+
+    /**
+     * `localhost` and `127.0.0.1` are the same server, and only the first is named.
+     */
+    #[Test]
+    public function namingOneInternalHostDoesNotOpenTheOthers(): void
+    {
+        $client = HttpClientFactory::create(TestCertificate::trusted(), internalHost: 'localhost');
+        $other = $this->server->url('/ok');
+
+        self::assertSame(200, $client->request('GET', $this->server->url('/ok', 'LocalHost'))->getStatusCode());
+
+        foreach ([$other, $this->server->url('/redirect?to=' . rawurlencode($other), 'localhost')] as $url) {
+            try {
+                $client->request('GET', $url)->getStatusCode();
+                self::fail('Only the named host may be reached.');
+            } catch (TransportExceptionInterface $transportException) {
+                self::assertStringContainsString('Host "127.0.0.1" is blocked', $transportException->getMessage());
+            }
+        }
+
+        self::assertCount(2, $this->server->requests(), 'The named host and its redirect, and nothing else.');
     }
 
     #[Test]
@@ -156,9 +181,9 @@ final class HttpClientSsrfTest extends TestCase
     }
 
     #[Test]
-    public function aRelativeRedirectFromTheOptOutClientIsFollowedWithoutTheGuard(): void
+    public function aRelativeRedirectOfTheInternalHostIsFollowed(): void
     {
-        $client = HttpClientFactory::create(allowPrivateNetwork: true);
+        $client = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1');
 
         $response = $client->request('GET', $this->server->url('/redirect?to=/ok'));
 
@@ -172,7 +197,7 @@ final class HttpClientSsrfTest extends TestCase
 
         // A public-looking name forced onto the loopback by the caller.
         try {
-            $client->request('GET', 'http://203.0.113.9.example.invalid:' . $this->server->port() . '/ok', [
+            $client->request('GET', 'https://203.0.113.9.example.invalid:' . $this->server->port() . '/ok', [
                 'resolve' => ['203.0.113.9.example.invalid' => '127.0.0.1'],
             ])->getStatusCode();
             self::fail('The request must not succeed.');
@@ -186,42 +211,40 @@ final class HttpClientSsrfTest extends TestCase
     #[Test]
     public function anEnvironmentProxyDoesNotBypassTheGuard(): void
     {
-        $proxy = new LocalServer();
-        self::assertTrue($proxy->start());
+        $proxy = new LocalProxy($this->server);
 
         try {
-            putenv('HTTP_PROXY=http://127.0.0.1:' . $proxy->port());
-            putenv('http_proxy=http://127.0.0.1:' . $proxy->port());
-            $_SERVER['http_proxy'] = 'http://127.0.0.1:' . $proxy->port();
+            putenv('HTTPS_PROXY=http://127.0.0.1:' . $proxy->port());
+            putenv('https_proxy=http://127.0.0.1:' . $proxy->port());
+            $_SERVER['https_proxy'] = 'http://127.0.0.1:' . $proxy->port();
 
             try {
-                HttpClientFactory::create()->request('GET', 'http://10.1.2.3/ok')->getStatusCode();
+                HttpClientFactory::create()->request('GET', 'https://10.1.2.3/ok')->getStatusCode();
                 self::fail('The destination must be refused.');
             } catch (TransportExceptionInterface) {
                 // expected
             }
 
-            self::assertSame([], $proxy->requests(), 'The request reached the proxy.');
+            self::assertSame([], $proxy->tunnels(), 'The request reached the proxy.');
         } finally {
             $proxy->stop();
         }
     }
 
     #[Test]
-    public function theOptOutClientIgnoresTheProxyOfTheEnvironment(): void
+    public function theClientOfAnInternalHostIgnoresTheProxyOfTheEnvironment(): void
     {
-        $proxy = new LocalServer();
-        self::assertTrue($proxy->start());
+        $proxy = new LocalProxy($this->server);
 
         try {
-            putenv('HTTP_PROXY=http://127.0.0.1:' . $proxy->port());
-            putenv('http_proxy=http://127.0.0.1:' . $proxy->port());
-            $_SERVER['http_proxy'] = 'http://127.0.0.1:' . $proxy->port();
+            putenv('HTTPS_PROXY=http://127.0.0.1:' . $proxy->port());
+            putenv('https_proxy=http://127.0.0.1:' . $proxy->port());
+            $_SERVER['https_proxy'] = 'http://127.0.0.1:' . $proxy->port();
 
-            $status = HttpClientFactory::create(allowPrivateNetwork: true)->request('GET', $this->server->url('/ok'))->getStatusCode();
+            $status = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1')->request('GET', $this->server->url('/ok'))->getStatusCode();
 
             self::assertSame(200, $status);
-            self::assertSame([], $proxy->requests(), 'The environment proxy was used.');
+            self::assertSame([], $proxy->tunnels(), 'The environment proxy was used.');
             self::assertCount(1, $this->server->requests());
         } finally {
             $proxy->stop();
@@ -232,14 +255,13 @@ final class HttpClientSsrfTest extends TestCase
     public function aPlainSymfonyClientWouldUseTheEnvironmentProxy(): void
     {
         // Control: the proxy variable is honoured by Symfony itself, so the test above proves the factory's no_proxy.
-        $proxy = new LocalServer();
-        self::assertTrue($proxy->start());
+        $proxy = new LocalProxy($this->server);
 
         try {
-            $_SERVER['http_proxy'] = 'http://127.0.0.1:' . $proxy->port();
-            HttpClient::create()->request('GET', $this->server->url('/ok'))->getStatusCode();
+            $_SERVER['https_proxy'] = 'http://127.0.0.1:' . $proxy->port();
+            HttpClient::create(TestCertificate::trusted())->request('GET', $this->server->url('/ok'))->getStatusCode();
 
-            self::assertNotSame([], $proxy->requests());
+            self::assertNotSame([], $proxy->tunnels());
         } finally {
             $proxy->stop();
         }

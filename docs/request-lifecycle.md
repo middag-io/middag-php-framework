@@ -23,7 +23,7 @@ kernel.controller   access gate (login, capability, then CSRF) -> CSRF token sha
 arguments           Symfony's ArgumentResolver, with the framework's value resolvers
 kernel.controller_arguments   #[Cache] 304 -> #[Map*] payload resolver
 action              the controller runs
-kernel.view         array, JsonSerializable, object -> JSON (only if not a Response)
+kernel.view         array, JsonSerializable, object -> JSON; PSR-7 -> Response (only if not a Response)
 kernel.response     route middleware after() -> Inertia 303 -> prepare() ->
                     #[Cache] headers -> CORS headers -> Vary: X-Inertia ->
                     XSRF-TOKEN cookie -> session Cache-Control -> session save
@@ -42,8 +42,9 @@ A failure at any step before the response is built goes to `kernel.exception`
 
 | Priority | Piece | What it does |
 |---|---|---|
+| 1024 | `RequestIdListener::begin` | main request: gives the request an id, which goes in the answer (`X-Request-Id`), in the log, in the messages sent and in the calls of the HTTP client. The id that a stranger sends is ignored |
 | 512 | `DebugMarkListener` | marks the request with the kernel's debug flag, for the renderer |
-| 250 | `CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication and before the router: it matches the path with the requested method itself. A route without `#[Cors]` gets no preflight answer. A refused origin or method is still a 204 with no `Access-Control-Allow-*` header. The policy is read from the controller class, and the preflight never builds the controller |
+| 250 | `CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication and before the router: it matches the path with the requested method itself. A route without `#[Cors]` gets no preflight answer. A policy without `origins` lets no other site read. A refused origin or method is still a 204 with no `Access-Control-Allow-*` header. The policy is read from the controller class, and the preflight never builds the controller |
 | 128 | `RequestSessionListener` | main request: `$request->setSession()` with the one Symfony `Session` of the composition, unless the request already has a session (a host's wins). It does not start the session: the storage opens on first use |
 | 120 | `FlashShareListener` | main request: shares the flash messages (`FlashBag::all()`, a list per level) and the flashed validation errors as Inertia props, only when the request carries a previous session, so an anonymous request never starts one |
 | 100 | `LocaleListener::setDefaultLocale` | Symfony's: default locale on the request and the router context |
@@ -81,6 +82,7 @@ resolver and stays a 500.
 | Priority | Piece | What it does |
 |---|---|---|
 | 128 | `RouteAccessListener` | the access gate. It reads the requirements of whatever handler the route resolved (a controller action, an invokable, a closure) with `AccessRequirementReader` and asks `AccessGate::decide()`, which checks login, then capability, then CSRF; the first check that fails ends the decision. A route without `#[Auth]` requires login when an authenticator is bound and is public otherwise; `#[Auth(login: false)]` makes a route public. An Inertia visit that needs login gets a 409 with `X-Inertia-Location`, a client that expects JSON gets a 401 with `WWW-Authenticate`, a browser gets a 303 to the login URL (under the request's base path) and the requested page is saved in the session when the request carries one (a request built from PSR-7 has none yet); `#[Auth]` with no authenticator bound is a 401 for every client, never a redirect. A refused capability is a 403 (`forbidden`); a missing or throwing checker is a 403 too. The CSRF step runs when an authenticator or a session is bound and the route did not opt out with `#[Csrf(disabled: true)]`: a safe method passes, any other method needs a valid token and a request that does not come from another origin, or the answer is a 403 with the code `csrf_token_mismatch` (a missing verifier next to an authenticator refuses every unsafe method). Every refusal goes through `RefuseController`, so the action's arguments are never resolved and later listeners do not run. The controller and the services it injects are built before the gate decides, so a constructor must do no work with effects; the gate applies to sub-requests too. The listener receives its ports by constructor and never reads the container |
+| 127 | `ActingUser` | what the log says about who acts: the gate accepted this person. Nothing where the host owns the session |
 | 118 | `CsrfTokenShareListener` | main request, after the gate accepted it: asks the verifier for the token of the route's id, shares it as the Inertia prop `csrfToken` and puts it in the request attribute `_middag_csrf_token`. A route that opted out with `#[Csrf(disabled: true)]` never gets a token and never opens the session through CSRF. It decides nothing |
 | 64 | `RouteMiddlewareListener::before` | route middleware, first phase: `before()` outermost first, the first `Response` refuses the request |
 | 63 and below | adapter listeners | the extension point of a host adapter: a platform check (a CSRF opt-out, a nonce) registered with the tag of the event dispatcher. Priority 64 and above is reserved and refused when the container compiles. An adapter listener that needs the request set on the controller runs below priority 40 |
@@ -115,7 +117,8 @@ On 8.x `ControllerAttributesListener` dispatches the attribute events here and
 ### kernel.view
 
 `ControllerResultListener` (0) turns an array, a `JsonSerializable` or a plain
-object returned by the action into a `JsonResponse`. `null` and a scalar are not
+object returned by the action into a `JsonResponse`, and a PSR-7 response into
+the response, with its status, its headers and its cookies. `null` and a scalar are not
 handled: Symfony raises `ControllerDoesNotReturnResponseException` (a
 `LogicException`), a 500.
 
@@ -157,6 +160,7 @@ metadata of the controller that was running.
 
 | Priority | Piece | What it does |
 |---|---|---|
+| 66 | `UnmatchedAddressListener` | takes the address out of the 404 and the 405 of the router, before the log |
 | 64 | `WrappedExceptionUnwrapListener` | unwraps a Messenger wrapper to the exception that carries the highest status |
 | 62 | `ValidationFailedListener` | turns the 422 of a failed `#[Map*]` into the validation answer; any other status passes through |
 | 0 | `ErrorListener::logKernelException` | Symfony's: the status (mapping, own status, `#[WithHttpStatus]`, 500) and the one log line; the logger is `FailSafeLogger(RedactingLogger(inner))` |

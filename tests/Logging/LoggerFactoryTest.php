@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Logging;
 
+use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Logging\NullActorResolver;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use RuntimeException;
 
 /**
  * The PSR-3 logger factory: per-tuple Monolog loggers with caching, the
@@ -109,6 +111,30 @@ final class LoggerFactoryTest extends TestCase
         );
 
         self::assertInstanceOf(Logger::class, $factory->forChannel('core', 'system'));
+    }
+
+    #[Test]
+    public function aChannelThatFailsStopsNobody(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'mfw-channel');
+        $previous = (string) ini_set('error_log', $file);
+        $actor = new class implements ActorResolverInterface {
+            public function resolve(): string
+            {
+                throw new RuntimeException('no session for token=abc123');
+            }
+        };
+
+        try {
+            (new LoggerFactory($this->basePath, $actor, new NullOriginResolver()))->forChannel('billing', 'audit')->warning('order of ana@example.org failed');
+            $written = (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', $previous);
+            unlink($file);
+        }
+
+        self::assertStringEndsWith('[log] A line of level "warning" was not written: RuntimeException.' . PHP_EOL, $written);
+        self::assertSame(1, substr_count($written, PHP_EOL));
     }
 
     #[Test]

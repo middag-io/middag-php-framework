@@ -21,7 +21,13 @@ The framework has no dispatcher of its own. `Middag\Framework\Kernel\Container\E
 - `ContainerFactory::build()` makes that call;
 - a host that builds its own builder (the Moodle `setBuilder()` path, a hand-built boilerplate) makes it once, before the compile.
 
-Registering a second dispatcher fails, so publishers and listeners always share one instance.
+Registering a second dispatcher fails, so publishers and listeners always share the same listeners.
+
+### Events that call each other
+
+A listener may dispatch another event. When two events call each other, the chain stops at 16 events, one inside another. The next one is not delivered: `dispatch()` returns the event as if nobody listened, the 16 around it finish, and one warning in the log names the chain. Nothing is thrown, so what the listeners saved stays saved. Hooks have the same limit: `doAction()` returns, and `applyFilters()` returns the value as it came.
+
+The limit holds for whoever injects the dispatcher by one of the three interfaces, for `HostKernelInterface::dispatch()` and for the events of the models. The service `event_dispatcher` itself, which the kernel and the bus use, is Symfony's, with no limit.
 
 ```php
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;

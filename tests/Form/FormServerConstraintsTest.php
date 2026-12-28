@@ -23,6 +23,7 @@ use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\FieldMessage;
 use Middag\Ui\Form\FileValue;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -157,6 +158,77 @@ final class FormServerConstraintsTest extends TestCase
         self::assertSame([], $this->validate($field, ['doc' => $pdf]));
         // The name alone is still not enough for a real file named otherwise.
         self::assertArrayHasKey('doc', $this->validate($field, ['doc' => new UploadedFile($pdf->getPathname(), 'x.txt', null, null, true)]));
+    }
+
+    #[Test]
+    public function anEmptyFileIsRefusedInEveryField(): void
+    {
+        foreach ([FieldFactory::file('doc'), FieldFactory::file('doc')->maxSize(10)->accept(['.txt'])] as $field) {
+            self::assertSame('validation.file.empty', $this->validate($field, ['doc' => $this->upload(0, 'a.txt')])['doc']->key);
+        }
+
+        self::assertArrayHasKey('doc', $this->validate(FieldFactory::file('doc'), ['doc' => new FileValue('/f/a', 'a.txt', 0)]));
+    }
+
+    #[Test]
+    public function aNameThatSaysAnotherTypeIsRefused(): void
+    {
+        $gif = 'GIF89a' . "\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff" . ',' . "\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
+        $field = FieldFactory::file('doc')->accept(['image/*', 'application/pdf', 'text/plain', 'text/csv']);
+        $send = fn (string $content, string $name): array => $this->validate($field, ['doc' => new UploadedFile($this->tempFile($content), $name, null, null, true)]);
+
+        self::assertSame('validation.file.invalid_type', $send($gif, 'report.pdf')['doc']->key);
+        self::assertSame([], $send($gif, 'face.gif'));
+        self::assertSame([], $send($gif, 'face'), 'a name that says no type');
+        self::assertSame([], $send($gif, 'face.of-ana'), 'a name that says a type nobody knows');
+        self::assertSame([], $send("id;name\n1;Ana\n", 'people.csv'), 'a CSV is read as plain text');
+        self::assertArrayHasKey('doc', $send('<html><script>steal()</script></html>', 'face.gif'));
+        self::assertSame([], $this->validate(FieldFactory::file('doc'), ['doc' => new UploadedFile($this->tempFile($gif), 'report.pdf', null, null, true)]), 'a field that says no type checks none');
+    }
+
+    /**
+     * One format has several names, and the content says another one of them.
+     */
+    #[Test]
+    #[DataProvider('filesOfTheirKind')]
+    public function aFileWhoseContentIsOfTheKindOfItsNameIsAccepted(string $content, string $name, string $accept, bool $accepted): void
+    {
+        $file = new UploadedFile($this->tempFile((string) hex2bin($content)), $name, null, null, true);
+
+        self::assertSame($accepted, $this->validate(FieldFactory::file('doc')->accept([$accept]), ['doc' => $file]) === [], (string) $file->getMimeType());
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, bool}>
+     */
+    public static function filesOfTheirKind(): iterable
+    {
+        $tiff = '49492a0008000000000000000000';
+        $mp4 = '00000018667479706d703432000000006d70343269736f6d';
+        $pdf = bin2hex("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+        $zip = '504b03041400' . str_repeat('00', 40);
+
+        yield 'a raw photo' => [$tiff, 'photo.nef', 'image/*', true];
+
+        yield 'a sound in the container of a video' => [$mp4, 'voice.m4a', 'video/mp4', true];
+
+        yield 'a drawing saved as PDF' => [$pdf, 'logo.ai', 'application/pdf', true];
+
+        yield 'a picture that the server cannot read' => ['0001020300ff', 'photo.heic', 'application/octet-stream', true];
+
+        foreach (['qt  ' => 'video/*', '3gp4' => 'video/*', 'M4A ' => 'audio/*'] as $brand => $accept) {
+            yield 'an MP4 of the brand ' . $brand => ['0000001866747970' . bin2hex($brand) . '00000000' . bin2hex($brand . 'isom'), 'clip.mp4', $accept, true];
+        }
+
+        foreach (['shell.php', 'shell.phtml', 'shell.phar', 'setup.exe', 'page.xhtml'] as $name) {
+            yield 'a PDF with the name of a program, ' . $name => [$pdf, $name, 'application/pdf', false];
+        }
+
+        yield 'a text with the name of a program' => [bin2hex('hello'), 'shell.php', 'text/plain', false];
+
+        yield 'a PDF with the name of a page' => [$pdf, 'report.html', 'application/pdf', false];
+
+        yield 'a PDF with the name of a picture' => [$pdf, 'photo.png', 'application/pdf', false];
     }
 
     #[Test]

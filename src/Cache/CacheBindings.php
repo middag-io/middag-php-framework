@@ -13,23 +13,28 @@ declare(strict_types=1);
 namespace Middag\Framework\Cache;
 
 use InvalidArgumentException;
+use Middag\Framework\Cache\Internal\FailureMark;
+use Middag\Framework\Cache\Internal\FailurePause;
+use Middag\Framework\Cache\Internal\GuardedPool;
+use Middag\Framework\Cache\Internal\OpenTransaction;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface as Psr16CacheInterface;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
-use Symfony\Component\Cache\Adapter\ProxyAdapter;
 use Symfony\Component\Cache\Psr16Cache;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 
-use function is_a;
 use function rtrim;
 use function sys_get_temp_dir;
 
@@ -47,6 +52,21 @@ use function sys_get_temp_dir;
  * environment binds {@see ArrayAdapter} so tests never write to disk. The
  * in-memory adapter is never the dev or prod default.
  *
+ * What reads the cache by one of its contracts does not wait for a pool that is
+ * down: after a failure the pool is not asked for
+ * {@see self::DEFAULT_FAILURE_PAUSE} seconds, and counts as empty meanwhile. The
+ * other processes of the server read it in a small file of the cache directory,
+ * or of the temporary one, and do not ask the pool for a value either.
+ * The application changes the number with the container parameter
+ * {@see self::FAILURE_PAUSE_PARAMETER}.
+ *
+ * They also stay out of a transaction, where the pool is neither read nor
+ * written, and an entry is cleared after the commit. A host turns that on by
+ * binding the {@see AfterCommitQueue} of its transaction manager as a service,
+ * under the name of the class; without it the cache knows of no transaction.
+ *
+ * The service `cache.app` itself is the pool as it was bound, with neither.
+ *
  * @api
  */
 final class CacheBindings
@@ -54,8 +74,14 @@ final class CacheBindings
     /** Service id of the bound pool. */
     public const string SERVICE_ID = 'cache.app';
 
-    /** Service id of the {@see ProxyAdapter} wrapped around a pool without Contracts support. */
+    /** Service id of what the contracts are aliased to: the bound pool, with its pause after a failure and out of a transaction. */
     public const string PROXY_SERVICE_ID = 'cache.app.contracts';
+
+    /** The container parameter with the pause after a failure, in seconds; 0 for none. */
+    public const string FAILURE_PAUSE_PARAMETER = 'middag.cache.failure_pause';
+
+    /** For how many seconds a pool that failed is not asked, when the application does not say. */
+    public const int DEFAULT_FAILURE_PAUSE = 30;
 
     /** The environment that binds the in-memory adapter. */
     public const string TEST_ENVIRONMENT = 'test';
@@ -65,8 +91,9 @@ final class CacheBindings
 
     /**
      * Register `cache.app` (when the host did not), the AdapterInterface and
-     * Contracts aliases, and the PSR-16 cache over the pool. Every binding is
-     * guarded: what the host or the component already bound wins.
+     * Contracts aliases, the PSR-16 cache and the {@see AreaCache}, all over the
+     * pool with its pause after a failure and out of a transaction. Every binding is guarded: what
+     * the host or the component already bound wins.
      *
      * @param null|string $cacheDirectory the kernel cache directory; the pool lives in `<dir>/pools/app`. Null uses `sys_get_temp_dir()/middag-cache`
      */
@@ -76,17 +103,24 @@ final class CacheBindings
             $container->setDefinition(self::SERVICE_ID, self::componentPool($container, $cacheDirectory, $environment));
         }
 
+        self::registerGuardedPool($container, $cacheDirectory, $environment);
+
         if (!$container->has(AdapterInterface::class)) {
-            $container->setAlias(AdapterInterface::class, self::SERVICE_ID);
+            $container->setAlias(AdapterInterface::class, self::PROXY_SERVICE_ID);
         }
 
         if (!$container->has(CacheContract::class)) {
-            $container->setAlias(CacheContract::class, self::contractsServiceId($container));
+            $container->setAlias(CacheContract::class, self::PROXY_SERVICE_ID);
         }
 
         if (!$container->has(Psr16CacheInterface::class)) {
             $container->register(Psr16CacheInterface::class, Psr16Cache::class)
-                ->setArguments([new Reference(self::SERVICE_ID)]);
+                ->setArguments([new Reference(self::PROXY_SERVICE_ID)]);
+        }
+
+        if (!$container->has(AreaCache::class)) {
+            $container->register(AreaCache::class, AreaCache::class)
+                ->setArguments([new Reference(CacheContract::class), new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
         }
     }
 
@@ -174,23 +208,44 @@ final class CacheBindings
             ]);
     }
 
-    /**
-     * The service id that answers the Contracts cache: `cache.app` itself when
-     * its class implements it, else a {@see ProxyAdapter} over `cache.app`.
-     */
-    private static function contractsServiceId(ContainerBuilder $container): string
+    private static function registerGuardedPool(ContainerBuilder $container, ?string $cacheDirectory, string $environment): void
     {
-        $class = $container->findDefinition(self::SERVICE_ID)->getClass();
-
-        if (null !== $class && is_a($class, CacheContract::class, true)) {
-            return self::SERVICE_ID;
+        if (!$container->hasParameter(self::FAILURE_PAUSE_PARAMETER)) {
+            $container->setParameter(self::FAILURE_PAUSE_PARAMETER, self::DEFAULT_FAILURE_PAUSE);
         }
 
-        if (!$container->has(self::PROXY_SERVICE_ID)) {
-            $container->register(self::PROXY_SERVICE_ID, ProxyAdapter::class)
-                ->setArguments([new Reference(self::SERVICE_ID)]);
+        if ($container->has(self::PROXY_SERVICE_ID)) {
+            return;
         }
 
-        return self::PROXY_SERVICE_ID;
+        $pause = new Definition(FailurePause::class, ['$seconds' => '%' . self::FAILURE_PAUSE_PARAMETER . '%']);
+
+        if ($container->has(ClockInterface::class)) {
+            $pause->setArgument('$clock', new Reference(ClockInterface::class));
+        }
+
+        // The tests never write to disk.
+        if (self::TEST_ENVIRONMENT !== $environment) {
+            $pause->setArgument('$mark', new Definition(FailureMark::class, [$cacheDirectory]));
+        }
+
+        $container->register(self::PROXY_SERVICE_ID, GuardedPool::class)
+            ->setFactory([GuardedPool::class, 'over'])
+            ->setArguments([new Reference(self::SERVICE_ID), $pause, self::openTransaction($container)]);
+    }
+
+    /**
+     * The standalone composition says it with its connection. A host says it
+     * with its queue alone.
+     */
+    private static function openTransaction(ContainerBuilder $container): Definition|Reference|null
+    {
+        if ($container->has(OpenTransaction::class)) {
+            return new Reference(OpenTransaction::class);
+        }
+
+        return $container->has(AfterCommitQueue::class)
+            ? new Definition(OpenTransaction::class, [new ServiceClosureArgument(new Reference(AfterCommitQueue::class))])
+            : null;
     }
 }

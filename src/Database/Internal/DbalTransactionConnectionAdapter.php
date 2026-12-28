@@ -16,11 +16,13 @@ use Closure;
 use Doctrine\DBAL\Connection;
 use Generator;
 use LogicException;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use PDO;
 use PDOException;
 use Throwable;
@@ -33,21 +35,28 @@ use Throwable;
  * DBAL counts the transactions it opens. One opened on the PDO behind its back
  * made DBAL try to open a second one as soon as something else used it, such
  * as a dispatch to `doctrine://`, and PDO refused it. Opened here, that second
- * one is a savepoint of the first, and so is a nested {@see self::transaction()}.
+ * one is a savepoint of the first. A nested {@see self::transaction()} joins the
+ * first one.
  *
- * The first statement that fails ends the transaction, or the nested one it is
- * in, also when the work catches the exception ({@see TransactionGuard}). A
- * nested one that failed is undone alone, and the outer one goes on.
+ * The first failure, of a statement or of a nested one, ends the whole
+ * transaction, also when the work catches the exception
+ * ({@see TransactionGuard}), and also a failure on the DBAL connection itself
+ * ({@see FailureReportingMiddleware}). In a transaction that the application began on the
+ * DBAL connection, the failure marks it to be undone, so its commit fails.
  *
  * @internal
  */
 final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapterInterface
 {
+    private PDO $pdo;
+
     private PdoConnectionAdapter $adapter;
 
     private TransactionGuard $guard;
 
-    public function __construct(private Connection $connection)
+    private AfterCommitQueue $afterCommit;
+
+    public function __construct(private Connection $connection, ?AfterCommitQueue $afterCommit = null)
     {
         $pdo = $connection->getNativeConnection();
 
@@ -55,8 +64,31 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             throw new LogicException(sprintf('The database connection needs a PDO driver, and this one gives %s.', get_debug_type($pdo)));
         }
 
+        $this->pdo = $pdo;
         $this->guard = new TransactionGuard($pdo);
+
+        foreach ($connection->getConfiguration()->getMiddlewares() as $middleware) {
+            if ($middleware instanceof FailureReportingMiddleware) {
+                $middleware->listen($pdo, $this->guard->fail(...));
+            }
+        }
+
         $this->adapter = new PdoConnectionAdapter($pdo);
+        $this->afterCommit = $afterCommit ?? new AfterCommitQueue(new ErrorLogFallbackLogger());
+    }
+
+    /**
+     * Whether the connection has no transaction, or only the ones that
+     * {@see self::transaction()} opened. One that was opened on the DBAL
+     * connection or on PDO by hand ends where nobody tells this class.
+     */
+    public function seesTheEndOfItsTransaction(): bool
+    {
+        if ($this->afterCommit->isOpen()) {
+            return $this->connection->getTransactionNestingLevel() === 1;
+        }
+
+        return !$this->connection->isTransactionActive() && !$this->pdo->inTransaction();
     }
 
     public function transaction(callable $work): mixed
@@ -65,32 +97,12 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             return $this->nested($work);
         }
 
-        $this->connection->beginTransaction();
-        $this->guard->open();
+        $result = $this->outermost($work);
 
-        try {
-            $result = $work($this);
-            $this->guard->assertCanCommit();
-            $this->assertLevel(1);
-            $this->connection->commit();
+        // After everything else: what runs here undoes nothing any more.
+        $this->afterCommit->commit();
 
-            return $result;
-        } catch (Throwable $throwable) {
-            try {
-                $this->unwind(1);
-
-                // DBAL leaves the transaction when its commit fails.
-                if ($this->connection->isTransactionActive()) {
-                    $this->connection->rollBack();
-                }
-            } catch (Throwable) {
-                // The caller needs the first failure, not the one of the rollback.
-            }
-
-            throw $throwable;
-        } finally {
-            $this->guard->close();
-        }
+        return $result;
     }
 
     public function supports(Capability $feature): bool
@@ -230,39 +242,89 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
     }
 
     /**
-     * A savepoint of the open transaction. It is made here and not by a nested
-     * `beginTransaction()` of DBAL, whose count stays wrong when the server has
-     * ended the transaction and the savepoint is gone.
+     * The transaction itself; its list of work after the commit stays open.
+     */
+    private function outermost(callable $work): mixed
+    {
+        $this->connection->beginTransaction();
+        $this->guard->open();
+        $this->afterCommit->open();
+
+        try {
+            $result = $work($this);
+            $this->guard->assertCanCommit();
+            $this->assertLevel(1);
+            $this->connection->commit();
+
+            return $result;
+        } catch (Throwable $throwable) {
+            $this->afterCommit->rollback();
+
+            try {
+                $this->unwind(1);
+
+                // DBAL leaves the transaction when its commit fails.
+                if ($this->connection->isTransactionActive()) {
+                    $this->connection->rollBack();
+                }
+            } catch (Throwable) {
+                // The caller needs the first failure, not the one of the rollback.
+            }
+
+            throw $this->guard->reasonOf($throwable);
+        } finally {
+            $this->guard->close();
+        }
+    }
+
+    /**
+     * A part of the open transaction: it commits with it, and its failure ends it.
+     *
+     * The transaction may be one that the application began on the DBAL
+     * connection. Its end is not seen from here, so it has no list of work after
+     * the commit, and the mark of DBAL is what refuses its commit.
      */
     private function nested(callable $work): mixed
     {
         $this->guard->refuseAfterAFailure();
 
-        $savepoint = 'nested_' . bin2hex(random_bytes(6));
-        $this->connection->createSavepoint($savepoint);
         $level = $this->connection->getTransactionNestingLevel();
+        $listed = $this->afterCommit->isOpen();
+        $ours = $this->guard->isOpen();
         $this->guard->open();
+
+        if ($listed) {
+            $this->afterCommit->open();
+        }
 
         try {
             $result = $work($this);
             $this->guard->assertCanCommit();
             $this->assertLevel($level);
-            $this->connection->releaseSavepoint($savepoint);
         } catch (Throwable $throwable) {
-            $this->guard->close();
-            $this->unwind($level);
+            $failure = $this->guard->reasonOf($throwable);
+            $this->guard->fail($failure);
 
-            try {
-                $this->connection->rollbackSavepoint($savepoint);
-            } catch (Throwable) {
-                // The savepoint is gone, and the outer transaction with it.
-                $this->guard->fail($throwable);
+            if ($listed) {
+                $this->afterCommit->rollback();
             }
 
-            throw $throwable;
+            $this->unwind($level);
+
+            if (!$ours && $this->connection->isTransactionActive()) {
+                $this->connection->setRollbackOnly();
+            }
+
+            throw $failure;
+        } finally {
+            if (!$ours) {
+                $this->guard->close();
+            }
         }
 
-        $this->guard->close();
+        if ($listed) {
+            $this->afterCommit->commit();
+        }
 
         return $result;
     }

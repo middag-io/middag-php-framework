@@ -20,7 +20,8 @@ use UnexpectedValueException;
  * message or a field of a log: the credentials of a URL, of an authorization or
  * a cookie header, a JSON Web Token, the prefixed keys of common providers, and
  * the value of each `key=value`, `key: value` or `"key":"value"` pair whose key
- * the {@see SecretRedactorInterface} takes for a secret.
+ * the {@see SecretRedactorInterface} takes for a secret. What a pattern added to
+ * {@see DefaultSecretRedactor} matches is removed too.
  *
  * A secret with no known shape and no key beside it cannot be told from any
  * other word, so this text belongs in a log and never in a row or on a screen.
@@ -51,13 +52,19 @@ final readonly class SecretTextRedactor
     ];
 
     /** A pair of a JSON text that is itself inside a JSON string. */
-    private const string ESCAPED_PAIR = '/\\\+"(?<key>[\w.-]+)\\\+"\s*:\s*\\\+"(?<value>[^"\\\]*)/';
+    private const string ESCAPED_PAIR = '/\\\+"(?<key>[\w.-]+(?:\[[\w.-]*\])*)\\\+"\s*:\s*\\\+"(?<value>[^"\\\]*)/';
 
     /** A key and its `=`, `:` or `=>`. The place of a line (`Auth.php:42`) and a call (`Auth::run()`) are not pairs. */
-    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
+    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+(?:\[[\h"\'\\\]*+[\w.-]*+[\h"\'\\\]*+\])*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
+
+    /** A run of an address, up to the next parameter, that has something percent-encoded. */
+    private const string ENCODED = '/(?<run>[^\s"\'<>&;,]*%[0-9A-Fa-f]{2}[^\s"\'<>&;,]*+)/';
 
     /** A quote that never closes takes the rest: the text can be cut inside it. */
-    private const string VALUE = '/\G(?:"(?:[^"\\\]++|\\\.)*+(?:"|\\\?\z)|\'(?:[^\'\\\]++|\\\.)*+(?:\'|\\\?\z)|[^\s,;&"\'<>(){}\[\]]+)/s';
+    private const string VALUE = '/\G(?:\\\++(?<quote>["\'])(?:(?!\\\++\k<quote>)[^\r\n])*+(?:\\\++\k<quote>)?|"(?:[^"\\\]++|\\\.)*+(?:"|\\\?\z)|\'(?:[^\'\\\]++|\\\.)*+(?:\'|\\\?\z)|[^\s,;&"\'<>(){}\[\]]+)/s';
+
+    /** A number written in groups, such as a phone or a card: the value of a pair ends at the first space, and the rest is part of it. */
+    private const string NUMBER = '/\G\+?\(?\d(?:[\h().-]*\d)*/';
 
     public function __construct(private SecretRedactorInterface $redactor) {}
 
@@ -70,7 +77,7 @@ final readonly class SecretTextRedactor
 
             // Every secret is looked for in the text as it came: one replaced
             // first would hide the key or the shape of the next.
-            $ranges = [...$this->shapes($text), ...$this->escapedPairs($text), ...$this->pairs($text)];
+            $ranges = [...$this->shapes($text), ...$this->additions($text), ...$this->escapedPairs($text), ...$this->pairs($text), ...$this->encoded($text)];
         } catch (UnexpectedValueException) {
             // A text the engine cannot read is not shown unread.
             return DefaultSecretRedactor::REDACTED;
@@ -123,6 +130,32 @@ final readonly class SecretTextRedactor
     }
 
     /**
+     * What the patterns of the project match.
+     *
+     * @return list<array{int, int, string}> offset, end, replacement
+     *
+     * @throws UnexpectedValueException when the engine gives up on the text
+     */
+    private function additions(string $text): array
+    {
+        $ranges = [];
+
+        foreach ($this->redactor instanceof DefaultSecretRedactor ? $this->redactor->additionalPatterns() : [] as $pattern) {
+            if (preg_match_all($pattern, $text, $matches, PREG_OFFSET_CAPTURE) === false) {
+                throw new UnexpectedValueException(preg_last_error_msg());
+            }
+
+            foreach ($matches[0] as [$found, $start]) {
+                if ($found !== '') {
+                    $ranges[] = [$start, $start + strlen($found), DefaultSecretRedactor::REDACTED];
+                }
+            }
+        }
+
+        return $ranges;
+    }
+
+    /**
      * @return list<array{int, int, string}> offset, end, replacement
      */
     private function escapedPairs(string $text): array
@@ -156,7 +189,8 @@ final readonly class SecretTextRedactor
         for ($offset = 0; ($match = $this->match(self::KEY, $text, $offset)) !== null;) {
             $offset = $match[0][1] + strlen($match[0][0]);
 
-            $value = $this->match(self::VALUE, $text, $offset)[0][0] ?? null;
+            $number = $this->match(self::NUMBER, $text, $offset)[0][0] ?? '';
+            $value = $this->match(self::VALUE, $text, $offset)[0][0] ?? ($number === '' ? null : $number);
 
             if ($value === null || $this->isProse($match[0][0], $match[1][0], $value)) {
                 continue;
@@ -173,7 +207,7 @@ final readonly class SecretTextRedactor
             $replacement = $this->redactValue(trim($match[1][0], '"\''), $value);
 
             if ($replacement !== $value) {
-                $ranges[] = [$start, $start + strlen($value), $replacement];
+                $ranges[] = [$start, $start + max(strlen($value), strlen($number)), $replacement];
             }
         }
 
@@ -193,6 +227,35 @@ final readonly class SecretTextRedactor
             && str_ends_with(rtrim($pair), ':')
             && preg_match('/^\p{L}{1,20}[.!?]?$/Du', $value) === 1
             && $this->redactor->redact([$key . '_count' => 'x']) === [$key . '_count' => 'x'];
+    }
+
+    /**
+     * What is percent-encoded is read decoded, as who receives it reads it: an
+     * address inside a parameter, or the name of a nested one. Nothing decoded
+     * reaches the log: the value of the run is hidden whole.
+     *
+     * @return list<array{int, int, string}> offset, end, replacement
+     */
+    private function encoded(string $text): array
+    {
+        $ranges = [];
+
+        for ($offset = 0; ($match = $this->match(self::ENCODED, $text, $offset)) !== null;) {
+            [$run, $start] = $match['run'];
+            $offset = $start + strlen($run);
+            $decoded = rawurldecode($run);
+
+            if ($this->redact($decoded) === $decoded) {
+                continue;
+            }
+
+            // The name of the parameter stays, when it says nothing by itself.
+            $name = strstr($run, '=', true);
+            $kept = $name === false || $this->redact(rawurldecode($name)) !== rawurldecode($name) ? 0 : strlen($name) + 1;
+            $ranges[] = [$start + $kept, $offset, DefaultSecretRedactor::REDACTED];
+        }
+
+        return $ranges;
     }
 
     /**

@@ -8,6 +8,7 @@ Moved to the hub: [framework overview](https://docs.middag.dev/framework/explana
 |---|---|
 | [Standalone application](standalone.md) | An application without a host, end to end on `StandaloneApp`: routes, login, CSRF, modules, console, queue and production settings |
 | [Request lifecycle](request-lifecycle.md) | The kernel events in order and where each piece of the framework runs |
+| [Data of a person](personal-data.md) | Where each module keeps data of a person, and the step that exports or erases in all of them |
 | [Writing a host adapter](host-adapter.md) | The ports an adapter implements and how the conformance kit proves each one |
 | [Works like Symfony](works-like-symfony.md) | The rule for Symfony names, what each area takes from Symfony unchanged, every deliberate difference, and what `FrameworkBundle` gives that this does not |
 | [Coming from Laravel](coming-from-laravel.md) | The rule for Laravel names, and where each borrowed API (facades, form requests, flash, Model, Collection, route middleware) differs |
@@ -43,3 +44,4 @@ Moved to the hub: [framework overview](https://docs.middag.dev/framework/explana
 | [FW-024](decisions/FW-024-ports-stability-and-conformance-kit.md) | Ports, stability levels and the conformance kit |
 | [FW-025](decisions/FW-025-standalone-default-composition.md) | Standalone default composition: one final class, closed options, fixed listener order |
 | [FW-026](decisions/FW-026-entry-rule-until-2-0-0.md) | The entry rule of 2.0.0: what may still enter before the cut |
+| [FW-027](decisions/FW-027-personal-data-places.md) | Personal data: each module declares its places, and one step exports or erases in all of them |

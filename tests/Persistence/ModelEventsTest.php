@@ -222,6 +222,19 @@ final class ModelEventsTest extends TestCase
     }
 
     #[Test]
+    public function aDeleteThatRemovedNoRowAnswersFalseAndFiresNoDeleted(): void
+    {
+        $first = Gadget::findOrFail(1);
+        $second = Gadget::findOrFail(1);
+        self::assertTrue($first->delete());
+
+        $this->log = [];
+        self::assertFalse($second->delete());
+        self::assertSame(['Deleting'], $this->log);
+        self::assertFalse($second->exists(), 'The record is gone, whoever removed it.');
+    }
+
+    #[Test]
     public function deletingCanBeCancelledAndKeepsTheRow(): void
     {
         Gadget::deleting(static fn (): bool => false);

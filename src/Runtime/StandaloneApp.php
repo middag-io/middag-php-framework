@@ -12,12 +12,17 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Runtime;
 
+use DateTimeZone;
+use Exception;
 use InvalidArgumentException;
 use LogicException;
+use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\DependencyInjection\CsrfServices;
@@ -28,11 +33,18 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\ContainerFactory;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
+use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
+use Middag\Framework\Kernel\StartErrors;
+use Middag\Framework\Logging\LogTrace;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
+use Middag\Framework\Runtime\Internal\StandaloneConsole;
 use Middag\Framework\Runtime\Internal\StandaloneSecrets;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Container\ContainerInterface;
@@ -41,6 +53,7 @@ use ReflectionClass;
 use SensitiveParameter;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\CommandLoader\CommandLoaderInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -48,7 +61,6 @@ use Symfony\Component\HttpFoundation\Session\Flash\FlashBag;
 use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
-use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
  * The standalone default composition (FW-025): one call assembles the
@@ -62,13 +74,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  *
  * Listener order, fixed by the composition (higher runs first):
  *
- * - `kernel.request`: trusted hosts and proxies (256), rate limit (252), CORS
+ * - `kernel.request`: id of the request (1024), Inertia settings (384), trusted
+ *   hosts and proxies (256), rate limit (252), Inertia shared props (251), CORS
  *   preflight (250), session (128), flash (120), router (32);
  * - `kernel.controller`: access gate with login, capability and CSRF (128),
  *   token share (118), route middleware (64);
  * - `kernel.response`: CORS headers, `XSRF-TOKEN` cookie (-100), security
  *   headers (-200), session cache control (-1000) and save (-1001);
- * - `kernel.terminate`: request-scoped services reset (-1024).
+ * - `kernel.terminate`: request-scoped services reset (-1024), end of the id of
+ *   the request (-2048).
  *
  * Extension goes through `modules` and the project's `config/services.php`.
  *
@@ -96,30 +110,42 @@ final class StandaloneApp
 
     private ?Application $console = null;
 
+    /**
+     * @param array<string, string> $queuesThatLoseFailures outside prod only: there it is refused
+     */
     private function __construct(
         private readonly ContainerInterface $container,
         private readonly HttpKernelInterface $kernel,
+        private readonly array $queuesThatLoseFailures,
     ) {}
 
     /**
      * Build the application.
      *
-     * @param string                                                                      $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
-     * @param bool                                                                        $debug            required, as for Symfony's kernel
-     * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator    an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
-     * @param AccessDefault                                                               $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
-     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
-     * @param list<string>                                                                $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
-     * @param int                                                                         $trustedHeaders   a `Request::HEADER_*` bit set
-     * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
-     * @param list<class-string<AbstractModule>>                                          $modules          the closed module list
-     * @param array<string, string|TransportOptions>                                      $transports       transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
-     * @param null|string                                                                 $failureTransport a key of `transports`; required with a durable transport, and not `sync://` for one in prod
-     * @param null|string                                                                 $databaseUrl      the DBAL URL of the one connection
-     * @param null|Cors                                                                   $cors             global CORS response headers; never a preflight answer
-     * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
-     * @param null|InertiaConfiguration                                                   $inertia          the Inertia settings; null renders no Inertia page
-     * @param null|string                                                                 $storageDirectory absolute root of the default filesystem; null is `<projectDir>/var/storage`
+     * @param string                                                                      $projectDir            absolute, existing directory with `src/` and a `composer.json` that maps it
+     * @param bool                                                                        $debug                 required, as for Symfony's kernel; true is refused in production
+     * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator         an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
+     * @param AccessDefault                                                               $accessDefault         `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
+     * @param null|string                                                                 $environment           `dev`, `test`, `prod` or an alias; null reads it from `MIDDAG_ENV` or `APP_ENV`, and nobody saying it is refused; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
+     * @param list<string>                                                                $trustedProxies        IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
+     * @param int                                                                         $trustedHeaders        a `Request::HEADER_*` bit set
+     * @param list<string>                                                                $trustedHosts          host regexes; required when debug is false
+     * @param list<class-string<AbstractModule>>                                          $modules               the closed module list
+     * @param array<string, string|TransportOptions>                                      $transports            transport name => Messenger DSN, or a TransportOptions with the DSN, the transport options, the serializer, the retry strategy and a failure transport, as in Symfony's messenger configuration; empty handles every message in the request
+     * @param null|string                                                                 $failureTransport      a key of `transports`; required with a durable transport, and not `sync://` for one in prod
+     * @param array<class-string, Delivery>                                               $delivery              what happens with a lost delivery and the total time, by message class, for a type that the application cannot annotate with `#[Delivery]`
+     * @param string                                                                      $scheduleTimezone      the time zone of a schedule that names none
+     * @param null|ScheduleOptions                                                        $schedule              where the schedules keep their turn and their state; without it, `messenger:consume scheduler_<name>` is refused
+     * @param null|string                                                                 $databaseUrl           the DBAL URL of the one connection
+     * @param null|Cors                                                                   $cors                  global CORS response headers; never a preflight answer
+     * @param null|RateLimitPolicy                                                        $rateLimit             on by default; null turns it off
+     * @param null|InertiaConfiguration                                                   $inertia               the Inertia settings; null renders no Inertia page
+     * @param null|string                                                                 $storageDirectory      absolute root of the default filesystem; null is `<projectDir>/var/storage`
+     * @param int                                                                         $sessionLifetime       seconds from the login to the end of a session of `SessionAuthenticator`, even in use; 12 hours by default
+     * @param null|string                                                                 $version               the version of the application, which each line of the log says; null writes `unknown`
+     * @param null|BootFailurePolicyInterface                                             $failurePolicy         what happens when a module fails in `register()` or `boot()`; null stops the start
+     * @param null|MaintenanceGateInterface                                               $maintenance           when it says so, every route answers 503 and `messenger:consume` takes no message; `new FileMaintenanceGate($path)` brings `maintenance:on` and `:off`; null has no maintenance
+     * @param null|string                                                                 $maintenanceCapability who holds it, signed in, still uses the application during a maintenance; it needs `maintenance` and an authenticator
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
@@ -148,28 +174,58 @@ final class StandaloneApp
         SecurityHeaders $securityHeaders = new SecurityHeaders(),
         ?InertiaConfiguration $inertia = null,
         ?string $storageDirectory = null,
+        array $delivery = [],
+        string $scheduleTimezone = 'UTC',
+        ?ScheduleOptions $schedule = null,
+        int $sessionLifetime = SessionAuthenticator::DEFAULT_LIFETIME,
+        ?string $version = null,
+        ?BootFailurePolicyInterface $failurePolicy = null,
+        ?MaintenanceGateInterface $maintenance = null,
+        ?string $maintenanceCapability = null,
     ): self {
-        $projectDir = self::projectDir($projectDir);
-        $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
-        $authenticatorClass = self::authenticatorClass($authenticator);
-        $authenticated = null !== $authenticatorClass;
-        $resolved = self::environment($environment, $debug);
-        self::checkEnvironment($resolved);
+        // Every option is checked before the first error is thrown, so all of
+        // them are told at once. An empty value counts as one not given.
+        $errors = new StartErrors();
+        $databaseUrl = '' === trim((string) $databaseUrl) ? null : $databaseUrl;
+        $failureTransport = '' === trim((string) $failureTransport) ? null : $failureTransport;
+        $trustedProxies = self::given($trustedProxies);
+        $trustedHosts = self::given($trustedHosts);
 
-        self::checkAccess($authenticated, $accessDefault);
-        self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
-        self::checkCookie($debug, $cookie);
-        self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
-        $applicationId = self::applicationId($projectDir);
-        $cookie = self::cookie($cookie, $applicationId);
+        $projectDir = $errors->attempt(static fn (): string => self::projectDir($projectDir), '');
+        $storageDirectory = $errors->attempt(static fn (): string => null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory), '');
+        $applicationId = '' === $projectDir ? '' : $errors->attempt(static fn (): string => self::applicationId($projectDir), '');
+        $environment = $errors->attempt(static fn (): string => self::environment($environment), '');
+        $resolved = (string) DiscoveryConditions::normalize($environment);
+        self::checkEnvironment($errors, $resolved);
+        $errors->attempt(static fn () => self::checkDebug($debug, $environment));
+
+        $authenticated = !$authenticator instanceof NoAuthenticator;
+        $authenticatorClass = $errors->attempt(static fn (): ?string => self::authenticatorClass($authenticator));
+        $errors->attempt(static fn () => self::checkAccess($authenticated, $accessDefault));
+        self::checkTrustedNetwork($errors, $debug, $trustedProxies, $trustedHosts);
+        $errors->attempt(static fn () => self::checkCookie($debug, $cookie));
+        $errors->attempt(static fn () => self::checkSessionLifetime($sessionLifetime));
+        self::checkTransports($errors, $resolved, $transports, $failureTransport, $databaseUrl);
+        $errors->attempt(static fn () => self::checkMailerDsn($mailerDsn));
+        $errors->attempt(static fn () => self::checkScheduleTimezone($scheduleTimezone));
+
+        $maintenanceCapability = '' === trim((string) $maintenanceCapability) ? null : $maintenanceCapability;
+        $errors->attempt(static function () use ($maintenance, $maintenanceCapability, $authenticated): void {
+            if (null !== $maintenanceCapability && (!$maintenance instanceof MaintenanceGateInterface || !$authenticated)) {
+                throw new InvalidArgumentException('The "maintenanceCapability" option needs the "maintenance" option and an authenticator.');
+            }
+        });
 
         $moduleLoader = new ModuleLoader($modules);
-        $moduleLoader->load();
+        $moduleLoader->collect($errors);
+        $errors->stop();
+
+        $cookie = self::cookie($cookie, $applicationId);
 
         // Step 1: process-wide state, set once and identically on every boot.
         self::applyTrustedNetwork($trustedProxies, $trustedHeaders, $trustedHosts);
         self::applySessionIni($cookie);
-        Environment::reportHostHint($resolved);
+        Environment::reportHostHint($environment);
 
         $parameters = [
             StandaloneBootstrap::PREFIX . 'cookie' => $cookie->toArray(),
@@ -183,7 +239,12 @@ final class StandaloneApp
             CsrfServices::XSRF_COOKIE_NAME_PARAMETER => $cookie->xsrfCookieName,
             // A literal % in the path is escaped, so the container reads it as written.
             StandaloneBootstrap::STORAGE_DIRECTORY_PARAMETER => str_replace('%', '%%', $storageDirectory),
+            StandaloneBootstrap::SESSION_LIFETIME_PARAMETER => $sessionLifetime,
             ComponentIdentity::PARAMETER => $applicationId,
+            RecurringCommandPass::TIMEZONE_PARAMETER => $scheduleTimezone,
+            LogTrace::VERSION_PARAMETER => str_replace('%', '%%', $version ?? LogTrace::UNKNOWN),
+            // As the application says it: `staging` is not written as `prod`.
+            LogTrace::ENVIRONMENT_PARAMETER => str_replace('%', '%%', $environment),
         ];
 
         $bootstrap = new StandaloneBootstrap(
@@ -200,6 +261,10 @@ final class StandaloneApp
             $cors,
             $inertia instanceof InertiaConfiguration,
             \is_string($authenticator) ? $authenticatorClass : null,
+            $delivery,
+            $schedule instanceof ScheduleOptions,
+            $maintenance instanceof MaintenanceGateInterface ? $maintenance::class : null,
+            $maintenanceCapability,
         );
 
         // The key of the dump: every option except the object options set as
@@ -207,13 +272,14 @@ final class StandaloneApp
         // flashBag; of the first four, only whether one was given). A DSN
         // enters only through the hash.
         $key = substr(hash('sha256', serialize([
-            $parameters, $modules, $transports, $failureTransport, $databaseUrl, $mailerDsn,
-            $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration,
+            $parameters, $modules, $transports, $failureTransport, $delivery, $databaseUrl, $mailerDsn,
+            $cors instanceof Cors ? get_object_vars($cors) : null, $inertia instanceof InertiaConfiguration, $schedule instanceof ScheduleOptions,
             $authenticated, $authenticatorClass, \is_string($authenticator), $logger instanceof LoggerInterface, $renderer instanceof ExceptionRendererInterface,
             $trustedProxies, $trustedHeaders, $trustedHosts,
+            $maintenance instanceof MaintenanceGateInterface ? $maintenance::class : null, $maintenanceCapability,
         ])), 0, 16);
 
-        $factory = new ContainerFactory(cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
+        $factory = new ContainerFactory($failurePolicy, cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
 
         $synthetics = [
             StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn, array_map(
@@ -239,6 +305,14 @@ final class StandaloneApp
             $synthetics[InertiaConfiguration::class] = $inertia;
         }
 
+        if ($schedule instanceof ScheduleOptions) {
+            $synthetics[ScheduleOptions::class] = $schedule;
+        }
+
+        if ($maintenance instanceof MaintenanceGateInterface) {
+            $synthetics[StandaloneBootstrap::MAINTENANCE_GATE_ID] = $maintenance;
+        }
+
         $definitions = [];
 
         foreach ($synthetics as $id => $instance) {
@@ -249,16 +323,21 @@ final class StandaloneApp
         $container = $factory->build($bootstrap, $definitions, $projectDir);
 
         // Modules register and boot after the compile, in dependency order;
-        // a module that fails to boot stops the application. The enabled list
+        // under one policy for a module that fails: by default it stops the
+        // application. The enabled list
         // comes from the container, so a boot from the dump builds nothing.
         $enabledClasses = $container->getParameter(ModuleLoader::ENABLED_PARAMETER);
         $enabled = $moduleLoader->modulesOf(\is_array($enabledClasses) ? $enabledClasses : []);
 
-        foreach ($enabled as $module) {
-            $module->register($container);
+        $reports = $container->get(ErrorReports::class);
+
+        // Not at every request: when the container is compiled, and in console().
+        if ($moduleLoader->compiled() && $reports instanceof ErrorReports) {
+            $reports->warnWithoutDestination();
         }
 
-        $factory->bootModules($enabled);
+        self::tellModulesOff($container, $moduleLoader->off());
+        $factory->bootModules($factory->registerModules($enabled, $container));
 
         $kernel = $container->get(HttpKernelFactory::KERNEL_ID);
 
@@ -266,7 +345,7 @@ final class StandaloneApp
             throw new LogicException('The standalone container has no HTTP kernel.');
         }
 
-        return new self($container, $kernel);
+        return new self($container, $kernel, self::queuesThatLoseFailures($transports, $failureTransport));
     }
 
     /**
@@ -317,6 +396,9 @@ final class StandaloneApp
      * `console.terminate` and `console.signal` reach the listeners that
      * `ConsoleEvents::ALIASES` already lets `#[AsEventListener]` subscribe to
      * (see {@see EventDispatcherRegistrar}).
+     *
+     * A command called wrong ends with 2, and with no terminal every yes or no
+     * question receives no, also when its default is yes.
      */
     public function console(): Application
     {
@@ -324,17 +406,33 @@ final class StandaloneApp
             return $this->console;
         }
 
-        $console = new Application('middag');
+        $dispatcher = $this->container->get(EventDispatcherRegistrar::SERVICE_ID);
+
+        if (!$dispatcher instanceof EventDispatcherInterface) {
+            throw new LogicException(sprintf('The service "%s" must be a Symfony event dispatcher: got %s.', EventDispatcherRegistrar::SERVICE_ID, get_debug_type($dispatcher)));
+        }
+
+        $errors = $this->container->get(StandaloneConsole::ERROR_REDACTOR_ID);
+        $console = new StandaloneConsole('middag', $dispatcher, $errors instanceof ThrowableTextRedactor ? $errors : null);
         $loader = $this->container->get(ConsoleEntryPass::COMMAND_LOADER);
 
         if ($loader instanceof CommandLoaderInterface) {
             $console->setCommandLoader($loader);
         }
 
-        $dispatcher = $this->container->get(EventDispatcherRegistrar::SERVICE_ID);
+        $reports = $this->container->get(ErrorReports::class);
 
-        if ($dispatcher instanceof EventDispatcherInterface) {
-            $console->setDispatcher($dispatcher);
+        if ($reports instanceof ErrorReports) {
+            $reports->warnWithoutDestination();
+        }
+
+        $logger = $this->container->get(LoggerInterface::class);
+
+        // The console runs the workers, so the notice is here, once, and not in each request.
+        if ($logger instanceof LoggerInterface) {
+            foreach ($this->queuesThatLoseFailures as $queue => $failure) {
+                $logger->warning('The failed messages of the queue {queue} go to {failure}, which keeps none: one that fails again is lost. In prod this is refused.', ['queue' => $queue, 'failure' => $failure]);
+            }
         }
 
         return $this->console = $console;
@@ -417,33 +515,81 @@ final class StandaloneApp
      *
      * @throws InvalidArgumentException
      */
-    private static function checkEnvironment(string $resolved): void
+    private static function checkEnvironment(StartErrors $errors, string $resolved): void
+    {
+        foreach (self::environmentSignals() as $signal => $value) {
+            $environment = DiscoveryConditions::normalize($value);
+
+            if (null === $environment) {
+                $errors->add(self::unknownSignal($signal));
+            } elseif ('' !== $resolved && $environment !== $resolved) {
+                $errors->add(new InvalidArgumentException(sprintf('The composition environment is "%s", but %s says "%s": make them agree, or unset the variable.', $resolved, $signal, $environment)));
+            }
+        }
+    }
+
+    /**
+     * What the process says about the environment, by the name of who says it.
+     *
+     * @return array<string, string>
+     */
+    private static function environmentSignals(): array
     {
         $signals = \defined('PHPUNIT_TEST') && PHPUNIT_TEST ? ['PHPUNIT_TEST' => Environment::ENV_TEST] : [];
 
         foreach (['MIDDAG_ENV', 'APP_ENV'] as $name) {
             foreach ([getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null] as $value) {
                 if (\is_string($value) && '' !== $value) {
-                    $signals[$name . '=' . $value] = DiscoveryConditions::normalize($value) ?? Environment::ENV_PROD;
+                    $signals[$name . '=' . $value] = $value;
                 }
             }
         }
 
-        foreach ($signals as $signal => $environment) {
-            if ($environment !== $resolved) {
-                throw new InvalidArgumentException(sprintf('The composition environment is "%s", but %s says "%s": make them agree, or unset the variable.', $resolved, $signal, $environment));
-            }
-        }
+        return $signals;
     }
 
-    private static function environment(?string $environment, bool $debug): string
+    /**
+     * The environment as it was said: by the option, or by the process when
+     * the option is not given. Nobody saying it is refused, because no value is
+     * safe for everybody, and so is a name that nobody knows.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function environment(?string $environment): string
     {
-        if (null === $environment) {
-            return $debug ? Environment::ENV_DEV : Environment::ENV_PROD;
+        if (null !== $environment && '' !== trim($environment)) {
+            return null !== DiscoveryConditions::normalize($environment) ? $environment
+                : throw new InvalidArgumentException(sprintf('The "environment" option "%s" is not dev, test, prod or one of their aliases.', $environment));
         }
 
-        return DiscoveryConditions::normalize($environment)
-            ?? throw new InvalidArgumentException(sprintf('The "environment" option "%s" is not dev, test, prod or one of their aliases.', $environment));
+        foreach (self::environmentSignals() as $signal => $value) {
+            return null !== DiscoveryConditions::normalize($value) ? $value : throw self::unknownSignal($signal);
+        }
+
+        throw new InvalidArgumentException('Nobody said the environment: pass the "environment" option (dev, test or prod), or set APP_ENV.');
+    }
+
+    private static function unknownSignal(string $signal): InvalidArgumentException
+    {
+        return new InvalidArgumentException(sprintf('%s is not the name of an environment: use dev, test, prod or one of their aliases, or unset the variable.', $signal));
+    }
+
+    /**
+     * Production does not start with the details of an error on, whoever says
+     * that it is the production: the option or a variable. A staging
+     * environment is built as production and is not production.
+     */
+    private static function checkDebug(bool $debug, string $environment): void
+    {
+        if (!$debug) {
+            return;
+        }
+
+        foreach ([$environment, ...array_values(self::environmentSignals())] as $said) {
+            if (Environment::ENV_PROD === DiscoveryConditions::normalize($said) && !DiscoveryConditions::isStaging($said)) {
+                throw new InvalidArgumentException('The "debug" option is true and the environment is "prod": production does not start with the details of an error on. Pass debug: false, or say the environment this is.');
+            }
+        }
     }
 
     /**
@@ -485,22 +631,24 @@ final class StandaloneApp
      * @param list<string> $trustedProxies
      * @param list<string> $trustedHosts
      */
-    private static function checkTrustedNetwork(bool $debug, array $trustedProxies, array $trustedHosts): void
+    private static function checkTrustedNetwork(StartErrors $errors, bool $debug, array $trustedProxies, array $trustedHosts): void
     {
         foreach ($trustedProxies as $proxy) {
             if (self::trustsWhoeverConnects($proxy)) {
-                throw new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s": it trusts whoever connects.', $proxy));
+                $errors->add(new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s": it trusts whoever connects.', $proxy)));
             }
         }
 
+        $trusted = array_values(array_filter($trustedProxies, static fn (string $proxy): bool => !self::trustsWhoeverConnects($proxy)));
+
         foreach (self::OPPOSITE_ADDRESSES as [$low, $high]) {
-            if (IpUtils::checkIp($low, $trustedProxies) && IpUtils::checkIp($high, $trustedProxies)) {
-                throw new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s" together: they trust whoever connects.', implode('", "', $trustedProxies)));
+            if (IpUtils::checkIp($low, $trusted) && IpUtils::checkIp($high, $trusted)) {
+                $errors->add(new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s" together: they trust whoever connects.', implode('", "', $trusted))));
             }
         }
 
         if (!$debug && [] === $trustedHosts) {
-            throw new InvalidArgumentException('The "trustedHosts" option is required when "debug" is false.');
+            $errors->add(new InvalidArgumentException('The "trustedHosts" option is required when "debug" is false.'));
         }
     }
 
@@ -533,37 +681,93 @@ final class StandaloneApp
         }
     }
 
+    private static function checkMailerDsn(#[SensitiveParameter] string $mailerDsn): void
+    {
+        if ('' === trim($mailerDsn)) {
+            throw new InvalidArgumentException('The "mailerDsn" option is empty: pass the DSN, or "null://null" to send nothing.');
+        }
+    }
+
+    /**
+     * One line, at the start that compiled the container. A warning, the lowest
+     * level that a production log keeps by default.
+     *
+     * @param array<string, string> $off the reason of each module
+     */
+    private static function tellModulesOff(ContainerInterface $container, array $off): void
+    {
+        $logger = $off === [] ? null : $container->get(LoggerInterface::class);
+
+        if ($logger instanceof LoggerInterface) {
+            $logger->warning('[boot] Modules that are off: {modules}', ['modules' => implode('; ', array_map(static fn (string $name, string $why): string => $name . ' (' . $why . ')', array_keys($off), $off))]);
+        }
+    }
+
+    /**
+     * The entries of a list with the empty ones left out.
+     *
+     * @param list<string> $entries
+     *
+     * @return list<string>
+     */
+    private static function given(array $entries): array
+    {
+        return array_values(array_filter($entries, static fn (string $entry): bool => '' !== trim($entry)));
+    }
+
+    private static function checkScheduleTimezone(string $timezone): void
+    {
+        try {
+            new DateTimeZone($timezone);
+        } catch (Exception $exception) {
+            throw new InvalidArgumentException(sprintf('The "scheduleTimezone" option is not a time zone: "%s".', $timezone), 0, $exception);
+        }
+    }
+
+    private static function checkSessionLifetime(int $sessionLifetime): void
+    {
+        if ($sessionLifetime < 1) {
+            throw new InvalidArgumentException('The "sessionLifetime" option must be at least one second.');
+        }
+    }
+
     /**
      * @param array<string, string|TransportOptions> $transports
      */
-    private static function checkTransports(string $environment, array $transports, ?string $failureTransport, ?string $databaseUrl): void
+    private static function checkTransports(StartErrors $errors, string $environment, array $transports, ?string $failureTransport, ?string $databaseUrl): void
     {
         $durable = false;
 
         foreach ($transports as $name => $transport) {
             $dsn = $transport instanceof TransportOptions ? $transport->dsn : $transport;
 
+            if ('' === trim($dsn)) {
+                $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" has an empty DSN.', $name)));
+
+                continue;
+            }
+
             if ($transport instanceof TransportOptions && null !== $transport->failureTransport && !\array_key_exists($transport->failureTransport, $transports)) {
-                throw new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" is not a key of "transports".', $transport->failureTransport, $name));
+                $errors->add(new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" is not a key of "transports".', $transport->failureTransport, $name)));
             }
 
             if (str_starts_with($dsn, 'in-memory://') && Environment::ENV_PROD === $environment) {
-                throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory://, which loses every message in prod.', $name));
+                $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory://, which loses every message in prod.', $name)));
             }
 
             if (str_starts_with($dsn, 'in-memory://') && self::serializesInMemory($dsn) && self::usesCommandSerializer($transport)) {
-                throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory:// with serialize, which the command serializer cannot acknowledge: it writes a closed list of stamps and TransportMessageIdStamp is not one of them, so the id the in-memory transport acks by is lost on the round trip. Drop serialize, or give the transport a serializer of its own.', $name));
+                $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory:// with serialize, which the command serializer cannot acknowledge: it writes a closed list of stamps and TransportMessageIdStamp is not one of them, so the id the in-memory transport acks by is lost on the round trip. Drop serialize, or give the transport a serializer of its own.', $name)));
             }
 
             if (str_starts_with($dsn, DoctrineTransportFactory::SCHEME)) {
                 if (null === $databaseUrl) {
-                    throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine:// and needs the "databaseUrl" option.', $name));
+                    $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine:// and needs the "databaseUrl" option.', $name)));
                 }
 
                 $missing = DoctrineTransportFactory::isAvailable() ? null : DoctrineTransportFactory::PACKAGE . ' and ' . DoctrineTransportFactory::DBAL_PACKAGE;
 
                 if (null !== $missing) {
-                    throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine://, which needs %s.', $name, $missing));
+                    $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine://, which needs %s.', $name, $missing)));
                 }
             }
 
@@ -573,35 +777,44 @@ final class StandaloneApp
         }
 
         if (null !== $failureTransport && !\array_key_exists($failureTransport, $transports)) {
-            throw new InvalidArgumentException(sprintf('The "failureTransport" option "%s" is not a key of "transports".', $failureTransport));
+            $errors->add(new InvalidArgumentException(sprintf('The "failureTransport" option "%s" is not a key of "transports".', $failureTransport)));
         }
 
         if ($durable && null === $failureTransport) {
-            throw new InvalidArgumentException('The "failureTransport" option is required when a durable transport is configured.');
+            $errors->add(new InvalidArgumentException('The "failureTransport" option is required when a durable transport is configured.'));
         }
 
         if (Environment::ENV_PROD === $environment) {
-            self::refuseSyncFailureTransports($transports, $failureTransport);
+            foreach (self::queuesThatLoseFailures($transports, $failureTransport) as $name => $failure) {
+                $errors->add(new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" uses sync://, which keeps no message: in prod a failed one is lost.', $failure, $name)));
+            }
         }
     }
 
     /**
-     * `sync://` keeps nothing: it runs the message again on the spot, and a
-     * second failure loses it. A queue in prod needs a place that keeps it.
+     * The queues that keep their work, and whose failed messages go to a place
+     * that keeps nothing: `sync://` runs the message again on the spot, and
+     * `in-memory://` ends with the process. A second failure loses the message.
      *
      * @param array<string, string|TransportOptions> $transports
+     *
+     * @return array<string, string> the queue, and its failure transport
      */
-    private static function refuseSyncFailureTransports(array $transports, ?string $failureTransport): void
+    private static function queuesThatLoseFailures(array $transports, ?string $failureTransport): array
     {
         $dsns = array_map(static fn (string|TransportOptions $transport): string => $transport instanceof TransportOptions ? $transport->dsn : $transport, $transports);
+        $keepsNothing = static fn (string $dsn): bool => str_starts_with($dsn, 'sync://') || str_starts_with($dsn, 'in-memory://');
+        $queues = [];
 
         foreach ($transports as $name => $transport) {
             $failure = ($transport instanceof TransportOptions ? $transport->failureTransport : null) ?? $failureTransport;
 
-            if (null !== $failure && !str_starts_with($dsns[$name], 'sync://') && str_starts_with($dsns[$failure], 'sync://')) {
-                throw new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" uses sync://, which keeps no message: in prod a failed one is lost.', $failure, $name));
+            if (null !== $failure && !$keepsNothing($dsns[$name]) && $keepsNothing($dsns[$failure] ?? '')) {
+                $queues[$name] = $failure;
             }
         }
+
+        return $queues;
     }
 
     /**

@@ -15,6 +15,7 @@ namespace Middag\Framework\Form;
 use DateTimeImmutable;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\Input\InputNormalizer;
+use Middag\Framework\Form\Schema\ChoiceDeclaration;
 use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Framework\Form\Validation\ServerConstraints;
 use Middag\Framework\Form\Validation\ViolationMessages;
@@ -43,6 +44,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   custom `NotBlank` rule makes the field required and replaces it;
  * - the typed constraint of the field type ({@see ServerConstraints::typeConstraints()}),
  *   checked first: a value of the wrong type is reported alone;
+ * - the limit of every text and list ({@see ServerConstraints::limits()}): 10,000
+ *   characters and 1,000 items when the field says no other. A value over it is
+ *   reported alone;
  * - the bounds and shape the field declares ({@see ServerConstraints::forField()}):
  *   number `min`/`max`/`step`, text length, `pattern` (no delimiters, tested
  *   against the whole value), file `maxSize` and `accept`; and the date
@@ -51,14 +55,22 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   is read in the input time zone of the bound
  *   {@see InputTimeZoneProviderInterface} (UTC without one);
  * - the custom Symfony constraints attached with `AbstractField::rule()`;
- * - a select, native select, radio or multiselect with static options only
- *   accepts their values (`Choice`, compared as strings). Options from a loader
- *   are not checked here.
+ * - a field of choice (select, native select, multiselect, radio, autocomplete
+ *   and entity picker) accepts only what may be chosen (`Choice`, compared as
+ *   strings): what its source answers for the scope of the field, or what is in
+ *   its list, static or loaded. A field that has none of these accepts no
+ *   value, unless it carries a `Choice` rule of its own, alone or inside
+ *   another rule, which is then its list. The list of an enum property of a DTO
+ *   is its cases. What the form says that the record already holds (`saved()`) is
+ *   accepted as it is, unless the field asks for another choice
+ *   (`mustChooseAgain()`). Tags are typed by the person and are not checked.
  *
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
  * own treatment of null/empty for length and regex constraints and keeping
  * comparison constraints from firing on an empty string. A read-only field is
- * not validated: its posted value is discarded.
+ * not validated: its posted value is discarded. Neither is a field that its
+ * conditions hide ({@see FieldVisibility}): it is not required, and a condition
+ * of another field reads it as not sent.
  *
  * Returns per-field errors as ui {@see FieldMessage}s: one when there is
  * exactly one error, or a list when several constraints are violated. Each
@@ -75,10 +87,14 @@ final readonly class FormValidator implements FormValidatorInterface
         private ViolationMessages $messages,
         private InputNormalizer $normalizer = new InputNormalizer(),
         private ?InputTimeZoneProviderInterface $timeZones = null,
+        private ?EntitySourceRegistry $sources = null,
     ) {}
 
     /**
      * Validate the given values against the schema.
+     *
+     * Give them as they were sent: the conditions read what was typed, and the
+     * rules read what it becomes ({@see InputNormalizer}).
      *
      * @param array<int, FieldInterface|LayoutElementInterface> $schema
      * @param array<string, mixed>                              $values
@@ -88,10 +104,20 @@ final readonly class FormValidator implements FormValidatorInterface
     public function validate(array $schema, array $values): array
     {
         $errors = [];
-        $values = $this->normalizer->normalize($schema, $values);
+        $visibility = new FieldVisibility($this->evaluator, $this->normalizer);
+        $hiddenNames = $visibility->hidden($schema, $values);
+        $onTheScreen = $visibility->valuesOnTheScreen($schema, $values, $hiddenNames);
+        $hidden = array_flip($hiddenNames);
+        $values = array_diff_key($this->normalizer->normalize($schema, $values), $hidden);
 
         foreach (SchemaFields::flatten($schema) as $field) {
             $def = $field->toDefinition();
+
+            // Nobody sees the field, so nothing is asked for it, and what was
+            // sent for it is left out.
+            if (isset($hidden[$def->name])) {
+                continue;
+            }
 
             // A read-only value is discarded, so there is nothing to validate.
             if (($def->attributes['readonly'] ?? false) === true) {
@@ -99,7 +125,7 @@ final readonly class FormValidator implements FormValidatorInterface
             }
 
             $value = $values[$def->name] ?? null;
-            $isRequired = $this->isFieldRequired($def, $values);
+            $isRequired = $this->isFieldRequired($def, $onTheScreen);
 
             // Optional + empty: nothing to validate.
             if (!$isRequired && in_array($value, [null, '', []], true)) {
@@ -127,13 +153,21 @@ final readonly class FormValidator implements FormValidatorInterface
      *
      * A value of the wrong type is reported alone (the typed constraint of the
      * field type), so length, pattern and choice checks never see a value
-     * they cannot read. A select, native select, radio or multiselect with
-     * static options also refuses a value outside them (Symfony's `Choice`).
+     * they cannot read.
      *
      * @return list<ConstraintViolationInterface>
      */
     private function violationsFor(FieldDefinition $def, mixed $value, bool $isRequired): array
     {
+        $custom = $this->customConstraints($def->attributes);
+        $overLimit = [...$this->validator->validate($value, ServerConstraints::limits($def, $value, $custom))];
+
+        // Nothing else reads a value that is too large, neither a source of
+        // options nor a rule.
+        if ($overLimit !== []) {
+            return $overLimit;
+        }
+
         $blank = $isRequired && !$this->hasCustomNotBlank($def) ? [new Assert\NotBlank()] : [];
 
         $typed = [...$this->validator->validate($value, ServerConstraints::typeConstraints($def->type))];
@@ -149,10 +183,17 @@ final readonly class FormValidator implements FormValidatorInterface
             array_push($violations, ...$this->validator->validate($value, $constraints));
         }
 
-        $custom = $this->customConstraints($def->attributes);
+        $kept = ChoiceDeclaration::kept($def, $value);
 
         if ($custom !== []) {
-            array_push($violations, ...$this->validator->validate($value, $custom));
+            // The rules of an enum property are written for its cases.
+            $keptByTheRules = array_map(static fn (int|string $entry): mixed => ChoiceDeclaration::enumCase($def, $entry) ?? $entry, $kept);
+
+            foreach ($this->validator->validate(ChoiceDeclaration::enumCase($def, $value) ?? $value, ChoiceDeclaration::keeping($custom, $keptByTheRules)) as $violation) {
+                if (!ChoiceDeclaration::refusesOnlyAKeptValue($violation, $keptByTheRules)) {
+                    $violations[] = $violation;
+                }
+            }
         }
 
         if ($violations === [] && in_array($def->type, [FieldType::Date, FieldType::DateTime], true)) {
@@ -165,47 +206,101 @@ final readonly class FormValidator implements FormValidatorInterface
             }
         }
 
-        $choices = $this->allowedChoices($def);
-
-        if ($choices === null || $value === null || $value === '') {
-            return $violations;
-        }
-
-        $choice = $def->type === FieldType::Multiselect
-            ? $this->validator->validate(array_map($this->choiceValue(...), (array) $value), [new Assert\Choice(choices: $choices, multiple: true)])
-            : $this->validator->validate($this->choiceValue($value), [new Assert\Choice(choices: $choices)]);
-
-        array_push($violations, ...$choice);
+        array_push($violations, ...$this->choiceViolations($def, $value, $kept));
 
         return $violations;
     }
 
     /**
-     * The values a choice field accepts, as the strings the renderer sends
-     * them as, or null when the field is not a choice field or its options
-     * are not static (an options loader is resolved at render time only).
+     * The violation of a value that may not be chosen. It is the same one for a
+     * value that does not exist and for one of another scope or person.
+     *
+     * @param list<int|string> $kept what the record already holds, which is not checked
+     *
+     * @return list<ConstraintViolationInterface>
+     */
+    private function choiceViolations(FieldDefinition $def, mixed $value, array $kept): array
+    {
+        if (!ChoiceDeclaration::isChoice($def->type)) {
+            return [];
+        }
+
+        // There is nothing to check in an entry that came empty, or as it was.
+        $chosen = array_values(array_filter(
+            is_array($value) ? $value : [$value],
+            static fn (mixed $entry): bool => $entry !== null && $entry !== '' && !in_array($entry, $kept, true),
+        ));
+
+        if ($chosen === []) {
+            return [];
+        }
+
+        $choices = $this->allowedChoices($def, $chosen);
+
+        if ($choices === null) {
+            return [];
+        }
+
+        $chosen = array_map($this->choiceValue(...), $chosen);
+
+        return [...(is_array($value)
+            ? $this->validator->validate($chosen, [new Assert\Choice(choices: $choices, multiple: true)])
+            : $this->validator->validate($chosen[0], [new Assert\Choice(choices: $choices)]))];
+    }
+
+    /**
+     * What a field of choice accepts, as the strings the renderer sends: of
+     * the chosen values, the ones its source allows, or else its list. A field
+     * with no source and no list accepts nothing. Null when a `Choice` rule of
+     * the field is its list: the rule has already run, or runs on the object of
+     * the DTO when only the object can read the list.
+     *
+     * @param non-empty-list<mixed> $chosen
      *
      * @return null|list<string>
      */
-    private function allowedChoices(FieldDefinition $def): ?array
+    private function allowedChoices(FieldDefinition $def, array $chosen): ?array
     {
-        if (!in_array($def->type, [FieldType::Select, FieldType::NativeSelect, FieldType::Radio, FieldType::Multiselect], true)) {
-            return null;
+        $source = ChoiceDeclaration::sourceKey($def);
+
+        if ($source !== null) {
+            return $this->allowedBySource($source, ChoiceDeclaration::context($def), $chosen);
         }
 
-        if (isset($def->attributes['options_loader']) || $def->options === []) {
-            return null;
+        $listed = ChoiceDeclaration::listedValues($def);
+
+        if ($listed !== null) {
+            return $listed;
         }
 
-        $choices = [];
+        $checkedByARule = ($def->attributes['choice_of_the_object'] ?? false) === true
+            || ChoiceDeclaration::hasRule($this->customConstraints($def->attributes));
 
-        foreach ($def->options as $key => $option) {
-            $choices[] = is_array($option) && isset($option['value'], $option['label']) && is_scalar($option['value'])
-                ? (string) $option['value']
-                : (string) $key;
+        return $checkedByARule ? null : [];
+    }
+
+    /**
+     * @param non-empty-list<mixed> $chosen
+     *
+     * @return list<string>
+     */
+    private function allowedBySource(string $source, ChoiceContext $context, array $chosen): array
+    {
+        $ids = array_values(array_filter($chosen, static fn (mixed $entry): bool => is_int($entry) || is_string($entry)));
+
+        if ($ids === [] || !$this->sources instanceof EntitySourceRegistry || !$this->sources->has($source)) {
+            return [];
         }
 
-        return $choices;
+        $allowed = [];
+
+        foreach ($this->sources->choosable($source, $context, $ids) as $option) {
+            if ($option['allowed'] && is_scalar($option['value'])) {
+                $allowed[] = (string) $option['value'];
+            }
+        }
+
+        return $allowed;
     }
 
     /**

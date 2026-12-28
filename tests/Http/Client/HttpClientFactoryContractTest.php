@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Client;
 
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\LimitedRetryHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -26,6 +28,7 @@ use ReflectionProperty;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\HttpClient\Retry\GenericRetryStrategy;
 use Symfony\Component\HttpClient\RetryableHttpClient;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Throwable;
 
@@ -58,30 +61,35 @@ final class HttpClientFactoryContractTest extends TestCase
     {
         $client = HttpClientFactory::create(retry: new GenericRetryStrategy(), maxRetries: 2);
 
-        self::assertInstanceOf(RetryableHttpClient::class, $client);
-        $inner = (new ReflectionProperty(RetryableHttpClient::class, 'client'))->getValue($client);
+        self::assertInstanceOf(LimitedRetryHttpClient::class, $client);
+        $retryable = (new ReflectionProperty(LimitedRetryHttpClient::class, 'client'))->getValue($client);
+        self::assertInstanceOf(RetryableHttpClient::class, $retryable);
+        $inner = (new ReflectionProperty(RetryableHttpClient::class, 'client'))->getValue($retryable);
         self::assertInstanceOf(GuardedHttpClient::class, $inner, 'The guard must sit inside the retry decorator.');
     }
 
     #[Test]
-    public function theOptOutLeavesTheGuardOut(): void
+    public function anInternalHostIsNotReachedOverHttp(): void
     {
-        self::assertNotInstanceOf(GuardedHttpClient::class, HttpClientFactory::create(allowPrivateNetwork: true));
+        $this->expectException(TransportExceptionInterface::class);
+        $this->expectExceptionMessage('only HTTPS is allowed');
+
+        HttpClientFactory::create(internalHost: '127.0.0.1')->request('GET', 'http://127.0.0.1:1/');
     }
 
     #[Test]
-    public function theOptOutIsAnArgumentOfCreateOnly(): void
+    public function theInternalHostIsAnArgumentOfCreateOnly(): void
     {
         $parameters = array_map(static fn (ReflectionParameter $p): string => $p->getName(), (new ReflectionMethod(HttpClientFactory::class, 'create'))->getParameters());
 
-        self::assertSame(['options', 'baseUri', 'retry', 'maxRetries', 'allowPrivateNetwork'], $parameters);
+        self::assertSame(['options', 'baseUri', 'retry', 'maxRetries', 'internalHost'], $parameters);
         self::assertSame(['create', 'createPsr18'], array_values(array_map(static fn (ReflectionMethod $m): string => $m->getName(), (new ReflectionClass(HttpClientFactory::class))->getMethods(ReflectionMethod::IS_PUBLIC))));
     }
 
     #[Test]
     public function aNoPrivateNetworkOptionInTheOptionArrayDoesNotTurnTheGuardOff(): void
     {
-        foreach (['allow_private_network' => true, 'allowPrivateNetwork' => true, 'no_guard' => true] as $key => $value) {
+        foreach (['allow_private_network' => true, 'internalHost' => 'localhost', 'no_guard' => true] as $key => $value) {
             try {
                 $client = HttpClientFactory::create([$key => $value]);
             } catch (Throwable) {
@@ -113,7 +121,7 @@ final class HttpClientFactoryContractTest extends TestCase
         }
 
         try {
-            $psr = HttpClientFactory::createPsr18(HttpClientFactory::create(allowPrivateNetwork: true));
+            $psr = HttpClientFactory::createPsr18(HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1'));
             $response = $psr->sendRequest((new Psr18Client())->createRequest('GET', $server->url('/ok')));
 
             self::assertSame(200, $response->getStatusCode());

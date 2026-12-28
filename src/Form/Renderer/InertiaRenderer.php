@@ -26,6 +26,7 @@ use Middag\Ui\Shared\Enum\FormComponent;
 use Middag\Ui\Shared\Enum\RenderTarget;
 use Middag\Ui\Shared\ValueObject\RendererOutput;
 use Middag\Ui\Shared\ValueObject\Translatable;
+use SplFileInfo;
 
 /**
  * Inertia form renderer adapter for the `@middag-io/react` form_panel.
@@ -66,7 +67,11 @@ final readonly class InertiaRenderer implements FormRendererInterface
             // The lib binds the form to `values` (keyed by field key), not to a
             // per-field default prop — so field defaults are seeded here and a
             // fresh (unsubmitted) form renders them. Submitted/hydrated state wins.
-            'values' => array_diff_key(array_merge($this->collectDefaults($items), $state->values()), array_flip($this->passwordNames($items))),
+            // An uploaded file is of one request: the page cannot hold it.
+            'values' => array_filter(
+                array_diff_key(array_merge($this->collectDefaults($items), $state->values()), array_flip($this->passwordNames($items))),
+                static fn (mixed $value): bool => !$value instanceof SplFileInfo,
+            ),
             'errors' => $state->errors(),
             'meta' => [],
         ];

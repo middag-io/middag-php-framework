@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
@@ -29,12 +30,16 @@ use Throwable;
  *    default is {@see AccessDefault::RequireLogin}. A missing authenticator,
  *    or one that throws, never grants.
  * 2. Capability: every requirement must be granted (AND). A missing checker,
- *    or one that throws, denies.
+ *    or one that throws, denies. A checker that also declares capabilities
+ *    ({@see DeclaresCapabilitiesInterface}) is asked about the key first: one
+ *    that is not declared denies, with a warning in the log.
  * 3. CSRF (FW-021), when an authenticator or a session is bound
  *    ({@see self::csrfApplies()}) and the route did not opt out with
  *    `#[Csrf(disabled: true)]`: the verifier checks the token of the route's
  *    id. A safe request passes. A missing verifier refuses an unsafe request,
- *    and a verifier that throws refuses.
+ *    and a verifier that throws refuses. On a public page of an application
+ *    with no host, a visitor with no session is checked by the origin of the
+ *    request alone ({@see self::checksTheOriginAlone()}).
  *
  * A route that is public by opt-out is checked for neither login nor
  * capability; CSRF still applies to it.
@@ -77,10 +82,7 @@ final readonly class AccessGate
             return $this->csrfAccepted($requirements, $request) ? AccessOutcome::Granted : AccessOutcome::CsrfRejected;
         }
 
-        $loginNeeded = $requirements->login
-            || (AccessSource::Undeclared === $requirements->source && AccessDefault::RequireLogin === $this->default);
-
-        if ($loginNeeded && !$this->authenticated($request)) {
+        if ($this->requiresLogin($requirements) && !$this->authenticated($request)) {
             return AccessOutcome::LoginRequired;
         }
 
@@ -114,6 +116,25 @@ final readonly class AccessGate
     }
 
     /**
+     * Whether the origin of the request is the whole CSRF check (FW-021): the
+     * action is public, the visitor has no session, and the verifier is the one
+     * of the framework, over its own session. Then no token is made, so the page
+     * opens no session. A host binds its own verifier, and nothing changes there.
+     *
+     * The gate and the listener that shares the token both ask here.
+     */
+    public function checksTheOriginAlone(AccessRequirements $requirements, Request $request): bool
+    {
+        $public = AccessSource::OptOut === $requirements->source
+            || (!$this->requiresLogin($requirements) && [] === $requirements->requirements);
+
+        return $public
+            && !$requirements->csrfExempt
+            && $this->csrf instanceof SymfonyCsrfTokenVerifier
+            && !$request->hasPreviousSession();
+    }
+
+    /**
      * Whether an authenticator is bound. The listener uses it to tell a
      * missing port (401 for every client) from a caller who is not logged in.
      */
@@ -138,18 +159,22 @@ final readonly class AccessGate
                 return true;
             }
 
-            $this->logger?->critical('The route {path} needs a CSRF check and no CSRF verifier is bound; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->critical('The route {route} needs a CSRF check and no CSRF verifier is bound; the request is refused.', [
+                'route' => self::routeOf($request),
             ]);
 
             return false;
         }
 
+        if ($this->checksTheOriginAlone($requirements, $request)) {
+            return SafeRequest::check($request) || true === RequestOriginChecker::check($request);
+        }
+
         try {
             return $this->csrf->isRequestValid($request, $requirements->csrfTokenId);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The CSRF verifier failed for {path}; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->error('The CSRF verifier failed for {route}; the request is refused.', [
+                'route' => self::routeOf($request),
                 'exception' => $throwable,
             ]);
 
@@ -157,11 +182,17 @@ final readonly class AccessGate
         }
     }
 
+    private function requiresLogin(AccessRequirements $requirements): bool
+    {
+        return $requirements->login
+            || (AccessSource::Undeclared === $requirements->source && AccessDefault::RequireLogin === $this->default);
+    }
+
     private function authenticated(Request $request): bool
     {
         if (!$this->authenticator instanceof AuthenticatorInterface) {
-            $this->logger?->critical('The route {path} requires login and no authenticator is bound; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->critical('The route {route} requires login and no authenticator is bound; the request is refused.', [
+                'route' => self::routeOf($request),
             ]);
 
             return false;
@@ -170,8 +201,8 @@ final readonly class AccessGate
         try {
             return $this->authenticator->check();
         } catch (Throwable $throwable) {
-            $this->logger?->error('The authenticator failed while checking {path}; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->error('The authenticator failed while checking {route}; the request is refused.', [
+                'route' => self::routeOf($request),
                 'exception' => $throwable,
             ]);
 
@@ -182,23 +213,57 @@ final readonly class AccessGate
     private function granted(CapabilityRequirement $requirement, Request $request): bool
     {
         if (!$this->capabilities instanceof CapabilityCheckerInterface) {
-            $this->logger?->critical('The route {path} requires a capability and no capability checker is bound; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->critical('The route {route} requires a capability and no capability checker is bound; the request is refused.', [
+                'route' => self::routeOf($request),
             ]);
 
             return false;
         }
 
         try {
+            $key = $requirement->key();
+
+            if (null !== $key && $this->capabilities instanceof DeclaresCapabilitiesInterface && !$this->capabilities->declares($key)) {
+                $this->logger?->warning('The capability {capability} that {route} requires is not declared; the request is refused.', [
+                    'capability' => $key,
+                    'route' => self::routeOf($request),
+                ]);
+
+                return false;
+            }
+
             return $this->capabilities->isGranted($requirement);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The capability checker failed for {capability} on {path}; the request is refused.', [
+            $this->logger?->error('The capability checker failed for {capability} on {route}; the request is refused.', [
                 'capability' => $requirement->key() ?? $requirement->definitionClass ?? 'definition',
-                'path' => $request->getPathInfo(),
+                'route' => self::routeOf($request),
                 'exception' => $throwable,
             ]);
 
             return false;
         }
+    }
+
+    /**
+     * What the log says of the request: the name of the route, or the action
+     * where the host names none. Never the address, which can hold the data of a
+     * person or a token (`/reset/{token}`).
+     */
+    private static function routeOf(Request $request): string
+    {
+        $route = $request->attributes->get('_route');
+
+        if (is_string($route) && '' !== $route) {
+            return $route;
+        }
+
+        $action = $request->attributes->get('_controller');
+
+        return match (true) {
+            is_string($action) => $action,
+            is_array($action) && isset($action[0], $action[1]) && is_string($action[1]) => (is_object($action[0]) ? $action[0]::class : (string) $action[0]) . '::' . $action[1],
+            is_object($action) => $action::class,
+            default => '(no route)',
+        };
     }
 }

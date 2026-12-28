@@ -21,6 +21,7 @@ use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -75,14 +76,14 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
     public function aLoginThroughTheCompositionsSessionOpensAProtectedRoute(): void
     {
         $app = $this->app();
-        $token = $this->visit($app);
+        $this->visit($app);
 
-        $login = $this->post($app, '/login', $token);
+        $login = $this->post($app, '/login');
         self::assertSame(200, $login->getStatusCode(), (string) $login->getContent());
         $body = json_decode((string) $login->getContent(), true, 512, \JSON_THROW_ON_ERROR);
         self::assertSame(7, $body['id']);
-        self::assertNotSame('', $body['before'], 'the login ran on the started session of the request');
-        self::assertNotSame($body['before'], $body['after'], 'the login migrates the session');
+        self::assertSame('', $body['before'], 'a visitor who signs in had no session');
+        self::assertNotSame('', $body['after']);
 
         $me = $this->send($app, $this->request('GET', '/me'));
         self::assertSame(200, $me->getStatusCode(), (string) $me->getContent());
@@ -93,10 +94,14 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
     public function aLoginRotatesTheCsrfToken(): void
     {
         $app = $this->app();
-        $token = $this->visit($app);
+        $this->visit($app);
+        $token = $this->cookie($this->post($app, '/login'), 'XSRF-TOKEN');
+        self::assertNotNull($token, 'the first session of the visitor comes with its token');
 
         $login = $this->post($app, '/login', $token);
         self::assertSame(200, $login->getStatusCode(), (string) $login->getContent());
+        $body = json_decode((string) $login->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertNotSame($body['before'], $body['after'], 'the login migrates the session');
 
         $stale = $this->post($app, '/login', $token);
         self::assertSame(403, $stale->getStatusCode(), 'a token read before the login does not validate after it');
@@ -105,6 +110,49 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
         self::assertNotNull($fresh, 'the login response carries a new token');
         self::assertNotSame($token, $fresh);
         self::assertSame(200, $this->post($app, '/login', $fresh)->getStatusCode());
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    #[Test]
+    #[DataProvider('origins')]
+    public function aFormOfAPublicPageIsProtectedByTheOriginOfTheRequest(array $headers, int $status): void
+    {
+        $request = $this->request('POST', '/login');
+        $request->headers->add($headers);
+
+        $response = $this->send($this->app(), $request);
+
+        self::assertSame($status, $response->getStatusCode(), (string) $response->getContent());
+        self::assertSame($status === 200, $response->headers->getCookies() !== [], 'the session begins with the login, and not before');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, int}>
+     */
+    public static function origins(): iterable
+    {
+        yield 'the page of the application' => [['Origin' => 'http://localhost'], 200];
+
+        yield 'an older browser, with only the address of the page' => [['Referer' => 'http://localhost/login'], 200];
+
+        yield 'the browser says that it is the same origin' => [['Sec-Fetch-Site' => 'same-origin'], 200];
+
+        yield 'another site' => [['Origin' => 'https://other.example.org'], 403];
+
+        yield 'a sibling address' => [['Sec-Fetch-Site' => 'same-site'], 403];
+
+        yield 'nothing says where it came from' => [[], 403];
+    }
+
+    #[Test]
+    public function aVisitorThatHasASessionStillNeedsTheToken(): void
+    {
+        $app = $this->app();
+        $this->post($app, '/login');
+
+        self::assertSame(403, $this->post($app, '/login')->getStatusCode(), 'the origin alone is not enough here');
     }
 
     #[Test]
@@ -138,20 +186,20 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
     }
 
     /**
-     * A first visit: the XSRF token the response hands out. The session cookie
-     * goes into the jar, so the next requests of the test name the session.
+     * A first visit to a public page, which opens no session.
      */
-    private function visit(StandaloneApp $app): string
+    private function visit(StandaloneApp $app): void
     {
-        $token = $this->cookie($this->send($app, $this->request('GET', '/')), 'XSRF-TOKEN');
-        self::assertNotNull($token, 'the visit shares a token');
+        $page = $this->send($app, $this->request('GET', '/'));
 
-        return $token;
+        self::assertSame(200, $page->getStatusCode());
+        self::assertSame([], $page->headers->getCookies(), 'the page keeps nothing about who reads it');
     }
 
-    private function post(StandaloneApp $app, string $path, string $token): Response
+    private function post(StandaloneApp $app, string $path, string $token = ''): Response
     {
         $request = $this->request('POST', $path);
+        $request->headers->set('Sec-Fetch-Site', 'same-origin');
         $request->headers->set('X-XSRF-TOKEN', $token);
 
         return $this->send($app, $request);

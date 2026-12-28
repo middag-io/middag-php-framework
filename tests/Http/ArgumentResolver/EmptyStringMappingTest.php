@@ -63,6 +63,32 @@ final class EmptyStringMappingTest extends TestCase
     }
 
     #[Test]
+    public function aFractionForAnIntegerIsRefusedAndNeverCut(): void
+    {
+        $requests = [
+            Request::create('/', 'POST', ['age' => '1.9']),
+            Request::create('/', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{"age":1.9}'),
+        ];
+
+        // Symfony collects the error and still calls the constructor with the raw
+        // value, so PHP tells of the cut. The object never reaches the action.
+        set_error_handler(static fn (): bool => true, E_DEPRECATED);
+
+        try {
+            foreach ($requests as $request) {
+                try {
+                    $this->map($request);
+                    self::fail('1.9 is not an integer.');
+                } catch (HttpException $exception) {
+                    self::assertSame(422, $exception->getStatusCode());
+                }
+            }
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    #[Test]
     public function anEmptyStringInJsonStaysAnEmptyString(): void
     {
         $request = Request::create('/', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{"nickname":"","handle":""}');

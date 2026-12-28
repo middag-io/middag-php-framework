@@ -16,6 +16,8 @@ use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\ServerProcess;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
@@ -40,8 +42,9 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 #[RequiresPhpExtension('curl')]
 final class SingleDeliveryTest extends TestCase
 {
-    /** @var null|resource */
-    private $process;
+    private ?ServerProcess $server = null;
+
+    private ?ServerProcess $tls = null;
 
     private string $log = '';
 
@@ -50,38 +53,16 @@ final class SingleDeliveryTest extends TestCase
     protected function setUp(): void
     {
         $this->log = (string) tempnam(sys_get_temp_dir(), 'mfw-drop-');
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        self::assertNotFalse($socket);
-        $address = (string) stream_socket_get_name($socket, false);
-        fclose($socket);
-        $port = substr($address, (int) strrpos($address, ':') + 1);
-        $this->base = 'http://api.pin.invalid:' . $port;
-
-        $process = proc_open([\PHP_BINARY, __DIR__ . '/Support/dropping_server.php', $port, $this->log], [], $pipes);
-        self::assertIsResource($process);
-        $this->process = $process;
-
-        for ($i = 0; $i < 100; ++$i) {
-            $probe = @fsockopen('127.0.0.1', (int) $port, $errno, $error, 0.1);
-
-            if (false !== $probe) {
-                fclose($probe);
-
-                return;
-            }
-
-            usleep(50_000);
-        }
-
-        self::fail('The server did not start.');
+        $port = ServerProcess::freePort();
+        $this->server = new ServerProcess([\PHP_BINARY, __DIR__ . '/Support/dropping_server.php', (string) $port, $this->log], $port);
+        $this->tls = ServerProcess::tlsInFrontOf($port);
+        $this->base = 'https://api.pin.invalid:' . $this->tls->port;
     }
 
     protected function tearDown(): void
     {
-        if (\is_resource($this->process)) {
-            proc_terminate($this->process, 9);
-            proc_close($this->process);
-        }
+        $this->tls?->stop();
+        $this->server?->stop();
 
         @unlink($this->log);
     }
@@ -120,7 +101,7 @@ final class SingleDeliveryTest extends TestCase
     #[Test]
     public function aHostThatBuildsTheGuardedClientItselfHasItToo(): void
     {
-        $client = new GuardedHttpClient(HttpClient::create(), new ScriptedGuard(['api.pin.invalid' => '127.0.0.1']));
+        $client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), new ScriptedGuard(['api.pin.invalid' => '127.0.0.1']));
         self::assertSame('ok', $client->request('GET', $this->base . '/ok')->getContent());
 
         try {
@@ -169,10 +150,12 @@ final class SingleDeliveryTest extends TestCase
 
     private function client(bool $guarded): HttpClientInterface
     {
-        $options = $guarded ? [] : ['resolve' => ['api.pin.invalid' => '127.0.0.1']];
+        if (!$guarded) {
+            return new SingleDeliveryHttpClient(HttpClient::create(TestCertificate::trusted() + ['resolve' => ['api.pin.invalid' => '127.0.0.1']]));
+        }
 
         return (new ReflectionMethod(HttpClientFactory::class, 'assemble'))
-            ->invoke(null, $options, null, null, 0, $guarded ? new ScriptedGuard(['api.pin.invalid' => '127.0.0.1']) : null);
+            ->invoke(null, TestCertificate::trusted(), null, null, 0, new ScriptedGuard(['api.pin.invalid' => '127.0.0.1']));
     }
 
     /**

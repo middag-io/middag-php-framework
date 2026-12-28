@@ -13,7 +13,9 @@ declare(strict_types=1);
 namespace Middag\Framework\Kernel\Module;
 
 use LogicException;
+use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Contract\ModuleLoaderInterface;
+use Middag\Framework\Kernel\StartErrors;
 use ReflectionClass;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -65,6 +67,11 @@ final class ModuleLoader implements ModuleLoaderInterface
     /** @var null|list<AbstractModule> modules in dependency order, once loaded */
     private ?array $ordered = null;
 
+    /** @var array<string, string> */
+    private array $off = [];
+
+    private bool $compiled = false;
+
     /**
      * @param list<class-string<AbstractModule>> $modules
      */
@@ -78,6 +85,18 @@ final class ModuleLoader implements ModuleLoaderInterface
      */
     public function load(): void
     {
+        $errors = new StartErrors();
+        $this->collect($errors);
+        $errors->stop();
+    }
+
+    /**
+     * {@see self::load()} that keeps every error in place of throwing them.
+     *
+     * @internal
+     */
+    public function collect(StartErrors $errors): void
+    {
         if (null !== $this->ordered) {
             return;
         }
@@ -87,41 +106,54 @@ final class ModuleLoader implements ModuleLoaderInterface
 
         foreach ($this->modules as $class) {
             if (!class_exists($class)) {
-                throw new LogicException(sprintf('The module "%s" is not a class.', $class));
+                $errors->add(new LogicException(sprintf('The module "%s" is not a class.', $class)));
+
+                continue;
             }
 
             $reflection = new ReflectionClass($class);
 
             if ($reflection->isAbstract() || !$reflection->isSubclassOf(AbstractModule::class)) {
-                throw new LogicException(sprintf('The module "%s" must be a concrete class that extends %s.', $class, AbstractModule::class));
+                $errors->add(new LogicException(sprintf('The module "%s" must be a concrete class that extends %s.', $class, AbstractModule::class)));
+
+                continue;
             }
 
             if (isset($seen[$class])) {
-                throw new LogicException(sprintf('The module "%s" is listed twice.', $class));
+                $errors->add(new LogicException(sprintf('The module "%s" is listed twice.', $class)));
+
+                continue;
             }
 
             $seen[$class] = true;
 
             /** @var AbstractModule $module */
             $module = new $class();
-            $name = $this->slugOf($module);
+            $name = self::nameOf($module);
 
             if (isset($byName[$name])) {
-                throw new LogicException(sprintf('The modules "%s" and "%s" share the name "%s".', $byName[$name]::class, $class, $name));
+                $errors->add(new LogicException(sprintf('The modules "%s" and "%s" share the name "%s".', $byName[$name]::class, $class, $name)));
+
+                continue;
             }
 
             $byName[$name] = $module;
         }
 
+        $missing = false;
+
         foreach ($byName as $name => $module) {
             foreach ($module->getDependencies() as $dependency) {
                 if (!isset($byName[$dependency])) {
-                    throw new LogicException(sprintf('The module "%s" depends on "%s", which no listed module provides.', $name, $dependency));
+                    $errors->add(new LogicException(sprintf('The module "%s" depends on "%s", which no listed module provides.', $name, $dependency)));
+                    $missing = true;
                 }
             }
         }
 
-        $this->ordered = $this->sort($byName);
+        if (!$missing && \count($byName) === \count($this->modules)) {
+            $this->ordered = $errors->attempt(fn (): array => $this->sort($byName));
+        }
     }
 
     /**
@@ -135,7 +167,7 @@ final class ModuleLoader implements ModuleLoaderInterface
         foreach ($this->ordered ?? [] as $position => $module) {
             $rows[] = [
                 'class' => $module::class,
-                'slug' => $this->slugOf($module),
+                'slug' => self::nameOf($module),
                 'group' => 'standalone',
                 'priority' => $position,
                 'hidden' => false,
@@ -154,20 +186,29 @@ final class ModuleLoader implements ModuleLoaderInterface
      */
     public function enabled(): array
     {
-        $this->load();
-        $enabled = [];
-        $names = [];
+        return $this->separate()[0];
+    }
 
-        foreach ($this->ordered ?? [] as $module) {
-            if (!$module->isEnabled() || array_diff($module->getDependencies(), array_keys($names)) !== []) {
-                continue;
-            }
+    /**
+     * The modules that {@see self::applyTo()} did not compose, by name, each with
+     * the reason: the one that the module gives ({@see AbstractModule::whyDisabled()}),
+     * or the module that it needs and that is off too. Empty before `applyTo()`, and
+     * so in a start from the dumped container: who writes it to the log writes it
+     * once for each compile.
+     *
+     * @return array<string, string>
+     */
+    public function off(): array
+    {
+        return $this->off;
+    }
 
-            $names[$this->slugOf($module)] = true;
-            $enabled[] = $module;
-        }
-
-        return $enabled;
+    /**
+     * Whether this start compiled the container, and did not load it from the disk.
+     */
+    public function compiled(): bool
+    {
+        return $this->compiled;
     }
 
     /**
@@ -187,8 +228,10 @@ final class ModuleLoader implements ModuleLoaderInterface
      */
     public function applyTo(ContainerBuilder $container): array
     {
-        $enabled = $this->enabled();
+        $this->compiled = true;
+        [$enabled, $off] = $this->separate();
         $this->assertUniqueHooks($enabled);
+        $this->off = array_map(static fn (array $one): string => $one[1] === [] ? $one[0]->whyDisabled() : sprintf('it needs "%s", which is off', implode('", "', $one[1])), $off);
 
         foreach ($enabled as $module) {
             $extension = $module->getContainerExtension();
@@ -242,6 +285,48 @@ final class ModuleLoader implements ModuleLoaderInterface
         }
 
         return $modules;
+    }
+
+    /**
+     * The module name, or the kebab-case short class name when it is empty:
+     * the name the dependencies of another module write.
+     *
+     * @internal
+     */
+    public static function nameOf(ModuleInterface $module): string
+    {
+        $name = $module->getName();
+
+        if ('' !== $name) {
+            return $name;
+        }
+
+        $short = (new ReflectionClass($module))->getShortName();
+
+        return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $short));
+    }
+
+    /**
+     * @return array{list<AbstractModule>, array<string, array{AbstractModule, list<string>}>} the enabled modules in dependency order;
+     *                                                                                         and by name each other one, with the modules it needs that are off
+     */
+    private function separate(): array
+    {
+        $this->load();
+        $enabled = [];
+        $off = [];
+
+        foreach ($this->ordered ?? [] as $module) {
+            $missing = array_values(array_intersect($module->getDependencies(), array_keys($off)));
+
+            if ($missing === [] && $module->isEnabled()) {
+                $enabled[] = $module;
+            } else {
+                $off[self::nameOf($module)] = [$module, $missing];
+            }
+        }
+
+        return [$enabled, $off];
     }
 
     /**
@@ -308,22 +393,6 @@ final class ModuleLoader implements ModuleLoaderInterface
                 throw new LogicException(sprintf('The module %s adds a compiler pass in "%s" at priority %d; a module pass runs in "%s" at a priority from %d to %d (FW-022).', $module::class, $type, $priority, PassConfig::TYPE_BEFORE_OPTIMIZATION, self::MODULE_PASS_MIN_PRIORITY, self::MODULE_PASS_MAX_PRIORITY));
             }
         }
-    }
-
-    /**
-     * The module name, or the kebab-case short class name when it is empty.
-     */
-    private function slugOf(AbstractModule $module): string
-    {
-        $name = $module->getName();
-
-        if ('' !== $name) {
-            return $name;
-        }
-
-        $short = (new ReflectionClass($module))->getShortName();
-
-        return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $short));
     }
 
     /**

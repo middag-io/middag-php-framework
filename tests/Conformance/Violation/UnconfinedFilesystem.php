@@ -14,9 +14,11 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 
 /**
- * A filesystem that joins the path to the root and checks nothing.
+ * A filesystem that joins the path to the root and checks nothing, not even
+ * whether the path is taken.
  *
  * @internal
  */
@@ -40,7 +42,12 @@ final readonly class UnconfinedFilesystem implements FilesystemInterface
         return $contents;
     }
 
-    public function write(string $path, string $contents): void
+    public function open(string $path): OpenFileInterface
+    {
+        return new WholeOpenFile($this->root . '/' . $path);
+    }
+
+    public function write(string $path, string $contents, bool $replace = false): void
     {
         $file = $this->root . '/' . $path;
         @mkdir(\dirname($file), 0o775, true);

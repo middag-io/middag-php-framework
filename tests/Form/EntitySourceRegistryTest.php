@@ -12,9 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Form;
 
+use Middag\Framework\Form\ChoiceContext;
 use Middag\Framework\Form\Contract\EntitySourceInterface;
 use Middag\Framework\Form\EntitySourceRegistry;
+use Middag\Framework\Form\FieldFactory;
+use Middag\Framework\Tests\Form\Fixture\StudentSource;
+use Middag\Ui\Form\Group;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -36,8 +41,56 @@ final class EntitySourceRegistryTest extends TestCase
 
         self::assertSame(
             [['value' => 1, 'label' => 'Ada'], ['value' => 2, 'label' => 'Alan']],
-            $registry->resolve('customers'),
+            $registry->resolve('customers', new ChoiceContext('customer_id')),
         );
+    }
+
+    #[Test]
+    public function asksTheSourceWhatMayBeChosen(): void
+    {
+        $registry = new EntitySourceRegistry();
+        $registry->register('students', new StudentSource());
+
+        self::assertSame(
+            [['value' => 10, 'label' => 'Ana', 'allowed' => true]],
+            $registry->choosable('students', new ChoiceContext('student_id', ['school' => 1]), [10, 20]),
+        );
+    }
+
+    #[Test]
+    public function theSearchOfAFieldReadsTheScopeFromTheForm(): void
+    {
+        $registry = new EntitySourceRegistry();
+        $registry->register('students', new StudentSource());
+        $schema = [Group::of('row')->fields(
+            FieldFactory::text('title'),
+            FieldFactory::entityPicker('student_id')->source('students')->scope(['school' => 2]),
+        )];
+
+        self::assertSame([['value' => 20, 'label' => 'Bia']], $registry->searchField($schema, 'student_id'));
+        self::assertSame([], $registry->searchField($schema, 'student_id', 'Ana'));
+    }
+
+    #[Test]
+    #[DataProvider('fieldsWithNoSource')]
+    public function theSearchOfAFieldWithNoSourceIsRefused(string $field, string $message): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage($message);
+
+        (new EntitySourceRegistry())->searchField([FieldFactory::text('title'), FieldFactory::entityPicker('owner')->source('users')], $field);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function fieldsWithNoSource(): iterable
+    {
+        yield 'not a picker' => ['title', 'The field "title" names no entity source.'];
+
+        yield 'not in the form' => ['missing', 'The form has no field "missing".'];
+
+        yield 'not registered' => ['owner', 'Entity source not registered: users'];
     }
 
     #[Test]
@@ -48,19 +101,29 @@ final class EntitySourceRegistryTest extends TestCase
 
             public int $limit = 0;
 
-            public function resolve(string $search = '', int $limit = 20): array
+            public ?ChoiceContext $context = null;
+
+            public function resolve(ChoiceContext $context, string $search = '', int $limit = 20): array
             {
+                $this->context = $context;
                 $this->search = $search;
                 $this->limit = $limit;
 
+                return [];
+            }
+
+            public function choosable(ChoiceContext $context, array $values): array
+            {
                 return [];
             }
         };
 
         $registry = new EntitySourceRegistry();
         $registry->register('agents', $source);
-        $registry->resolve('agents', 'ad', 5);
+        $context = new ChoiceContext('agent_id', ['team' => 7]);
+        $registry->resolve('agents', $context, 'ad', 5);
 
+        self::assertSame($context, $source->context);
         self::assertSame('ad', $source->search);
         self::assertSame(5, $source->limit);
     }
@@ -84,7 +147,7 @@ final class EntitySourceRegistryTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Entity source not registered: missing');
 
-        $registry->resolve('missing');
+        $registry->resolve('missing', new ChoiceContext('owner'));
     }
 
     /**
@@ -96,9 +159,14 @@ final class EntitySourceRegistryTest extends TestCase
             /** @param array<int, array{value: mixed, label: string}> $rows */
             public function __construct(private array $rows) {}
 
-            public function resolve(string $search = '', int $limit = 20): array
+            public function resolve(ChoiceContext $context, string $search = '', int $limit = 20): array
             {
                 return $this->rows;
+            }
+
+            public function choosable(ChoiceContext $context, array $values): array
+            {
+                return [];
             }
         };
     }

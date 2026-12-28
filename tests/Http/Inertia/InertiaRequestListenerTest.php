@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Http\Inertia;
 
 use Closure;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
+use Middag\Framework\Http\EventListener\RequestIdListener;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Inertia\InertiaAdapter;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
@@ -186,7 +187,7 @@ final class InertiaRequestListenerTest extends TestCase
 
             if ($priority > 384) {
                 // Above it only listeners that mark the request and never answer.
-                self::assertInstanceOf(DebugMarkListener::class, $object);
+                self::assertContains($object::class, [RequestIdListener::class, DebugMarkListener::class]);
             }
         }
 

@@ -1,0 +1,8 @@
+{
+    "name": "example/own-manager-app",
+    "autoload": {
+        "psr-4": {
+            "Middag\\Framework\\Tests\\Fixtures\\OwnManagerApp\\src\\": "src/"
+        }
+    }
+}

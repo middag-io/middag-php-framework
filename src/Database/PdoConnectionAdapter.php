@@ -17,6 +17,7 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\Internal\TransactionGuard;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PDOException;
@@ -28,8 +29,8 @@ use Throwable;
  *
  * Suitable for any ANSI-compatible RDBMS (MySQL, PostgreSQL, SQLite). Platform
  * adapters (Moodle, WordPress) wrap their native DB APIs instead. Reports the
- * conservative ANSI baseline through supports(): transactions and streaming
- * only; RETURNING/UPSERT/JSON/schema-diff are left to engine-specific adapters.
+ * conservative baseline through supports(): transactions, streaming and, on
+ * MySQL, MariaDB and PostgreSQL, row locks; RETURNING/UPSERT/JSON/schema-diff are left to engine-specific adapters.
  *
  * The record helpers (insert, update, delete, find, findAll) bind every value
  * and check every identifier before building SQL: the table must be `table` or
@@ -71,6 +72,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
     {
         return match ($feature) {
             Capability::Transactions, Capability::Streaming => true,
+            Capability::RowLock => in_array($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME), ['mysql', 'pgsql'], true),
             Capability::UpdateLimit => $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql',
             default => false,
         };
@@ -151,7 +153,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
                 // The caller needs the first failure, not the one of the rollback.
             }
 
-            throw $throwable;
+            throw $this->guard->reasonOf($throwable);
         } finally {
             $this->guard->close();
         }
@@ -218,7 +220,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         if ($conditions === []) {
             // Empty conditions would compile to `DELETE FROM <table>` and wipe
             // every row. Refuse it (consistent with the insert/update guards);
-            // an intentional bulk delete goes through the query builder.
+            // an intentional one is deleteAll() of the query builder.
             throw new MiddagPersistenceException('SQL delete failed: refusing to delete all rows (empty conditions).');
         }
 
@@ -287,10 +289,32 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
     private function failure(string $what, PDOException $pdoException): MiddagPersistenceException
     {
-        $failure = new MiddagPersistenceException($what . ': ' . $pdoException->getMessage(), 0, $pdoException);
+        $failure = $this->repeatsAKey($pdoException)
+            ? new MiddagDuplicateRecordException($what . ': a record with this key is already there.', 0, $pdoException)
+            : new MiddagPersistenceException($what . ': ' . $pdoException->getMessage(), 0, $pdoException);
         $this->guard->fail($failure);
 
         return $failure;
+    }
+
+    /**
+     * Whether the statement repeated a primary or a unique key. PostgreSQL has
+     * a SQLSTATE for it. MySQL and SQLite put every broken constraint under
+     * 23000: the first has a number for it, and the second only its message.
+     */
+    private function repeatsAKey(PDOException $pdoException): bool
+    {
+        $state = (string) ($pdoException->errorInfo[0] ?? $pdoException->getCode());
+
+        if ('23505' === $state) {
+            return true;
+        }
+
+        return '23000' === $state && match ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) {
+            'mysql' => in_array((int) ($pdoException->errorInfo[1] ?? 0), [1062, 1586], true),
+            'sqlite' => 1 === preg_match('/UNIQUE constraint failed|PRIMARY KEY must be unique|(?:is|are) not unique/', $pdoException->getMessage()),
+            default => false,
+        };
     }
 
     private function dialectForDriver(PDO $pdo): SqlDialectInterface
@@ -298,6 +322,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         return match ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) {
             'mysql' => new MysqlSqlDialect(),
             'pgsql' => new PostgresSqlDialect(),
+            'sqlite' => new StandardSqlDialect(rowLocks: false),
             default => new StandardSqlDialect(),
         };
     }

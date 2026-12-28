@@ -33,13 +33,37 @@ bin/console debug:scheduler
 
 Recurring commands use `#[RecurringCommand]`; `scheduler_<name>` is the receiver to consume.
 
+A schedule needs a place for its turn and for its state, so that it has one run at a time and one run after the time lost while no worker was running. Say it with the `schedule` option of `StandaloneApp`. It needs `symfony/lock`:
+
+```php
+use Middag\Framework\Runtime\ScheduleOptions;
+use Symfony\Component\Cache\Adapter\PdoAdapter;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\PdoStore;
+
+schedule: new ScheduleOptions(new LockFactory(new PdoStore($dsn)), new PdoAdapter($dsn)),
+```
+
+- **A lock on files serves one server only.** `FlockStore` is enough for an application with one server. With two, each one would run every schedule: use a store that they share, such as the database or Redis. The same is true for the state.
+- The state is a cache that a deploy does not empty. Without it, what was due while the worker was off is forgotten.
+- A time that comes while the run before did not end is skipped, with a warning in the log. A run has the turn for 1 hour at most; work that needs more asks for it with `DeliveryTimeInterface::extend()`.
+- A command that is sent to a queue leaves the turn when it is sent.
+
+To run one now, by hand and in the same turn:
+
+```sh
+bin/console middag:recurring:run PruneCommand --by=ana
+```
+
+Over a run that did not end it does nothing and answers 3. The log says who asked: `--by`, or the system account. When a class is declared more than once, the command lists each declaration with its id, and `PruneCommand#1f2e3d4c` names one.
+
 ## Delivery is at least once
 
 A message is delivered at least once, so a handler can run more than once for the same message. It runs again from the start when:
 
 - the handler throws, and the transport's retry strategy has retries left;
 - the worker dies after the handler did its work and before the message was acknowledged;
-- the handler takes longer than the `redeliver_timeout` of `doctrine://` (3600 seconds by default), so another worker receives the same message while the first still runs;
+- the handler takes longer than the `redeliver_timeout` of `doctrine://` (3600 seconds by default) and nothing renews its message ([A handler that runs for long](#a-handler-that-runs-for-long)), so another worker receives the same message while the first still runs;
 - someone runs `messenger:failed:retry`.
 
 A handler that charges or notifies would do it twice. Make the effect safe to repeat in one of two ways:
@@ -50,7 +74,7 @@ A handler that charges or notifies would do it twice. Make the effect safe to re
 **A lost delivery is a failed attempt.** When a worker dies, or takes longer than `redeliver_timeout`, `doctrine://` offers its message again once that time has passed. The next worker counts a failed attempt and sends the message again with the retry delay. With no retry left, the message goes to the failure transport, where `messenger:failed:show` names a `LostDeliveryException`. A message that brings its worker down each time therefore stops after `max_retries`.
 
 - The first worker, if it was only slow, no longer owns the message: when it ends, it does not remove it and sends no retry of it.
-- A handler that always takes longer than `redeliver_timeout` runs once per attempt, and its message ends in the failure transport. Set `redeliver_timeout` above the longest handler, or run `messenger:consume --keepalive`.
+- A handler that always takes longer than `redeliver_timeout` runs once per attempt, and its message ends in the failure transport. It happens only where nothing renews the message ([A handler that runs for long](#a-handler-that-runs-for-long)). There, set `redeliver_timeout` above the longest handler.
 - A message being retried from the failure transport is not counted. It stays there until it is handled or removed.
 
 ## Where to dispatch
@@ -91,6 +115,67 @@ The text of the exception, its previous exceptions and its trace are in the log.
 - For a row that cannot be decoded, `messenger:failed:show` can print the error it meets while it reads the row, a text that is not stored. This is Symfony's behaviour: 8.1 prints it with `-vv`; 7.4 always prints it, and its Doctrine transport removes that row.
 
 This differs from Symfony, which writes the text in the row. Decision: [FW-008](decisions/FW-008-command-bus-async-job-model.md#deliberate-exceptions).
+
+## Lost work, and work that takes too long
+
+A worker can stop in the middle of a message, and then nobody knows whether the work ran. By default it runs again. A type that must not run twice says so, and its message waits in the failure transport for a person:
+
+```php
+use Middag\Framework\Bus\Attribute\Delivery;
+use Middag\Framework\Bus\Enum\OnLost;
+
+#[Delivery(onLost: OnLost::Hold, deadlineSeconds: 86400)]
+final readonly class ChargeCard implements CommandInterface
+```
+
+`deadlineSeconds` is the total time of the work, from its first dispatch to its last try. It is 3 days by default. Past it, the message does not start, and goes to the failure transport. A delay that the sender asked for is not counted.
+
+For a type that you cannot annotate, declare the same in `MessengerOptions::$delivery`, or in the `delivery` option of `StandaloneApp`:
+
+```php
+new MessengerOptions(/* ... */, delivery: [VendorMessage::class => new Delivery(OnLost::Repeat)]);
+```
+
+A type that is tried again and says nothing about a lost delivery is named once in the log. Declare `OnLost::Repeat` when it is safe to repeat.
+
+### A handler that runs for long
+
+A queue offers a message again when its delivery takes longer than the queue allows (`redeliver_timeout` on `doctrine://`, 1 hour by default).
+
+**Where PHP has `pcntl`, there is nothing to do.** `messenger:consume` renews the message at each 60 seconds while its handler runs, and stops when the total time of the type is over ([`#[Delivery]`](decisions/FW-008-command-bus-async-job-model.md)). Work shorter than a minute never receives the signal. Two things to know:
+
+- PHP attends to the signal between two instructions. One call that blocks for longer than `redeliver_timeout`, such as one query of 2 hours, is not renewed meanwhile.
+- The signal ends the wait that is open at that second, and never a work that waits for nothing. A call to another system, a query and a file written with no lock do not see it.
+
+  | The handler waits in | What it sees | What to do |
+  | --- | --- | --- |
+  | `sleep()`, `usleep()` | It ends early | Compare the clock in a loop |
+  | `file_put_contents(..., LOCK_EX)`, with the file in use | `false`, and **nothing is written** | Check the answer, and try again |
+  | `flock()`, with the file in use | `false`, without the lock | Check the answer, and try again |
+  | `acquire(true)` of a Symfony lock kept in a file | `LockConflictedException` | Try again |
+  | `stream_select()`, `pcntl_waitpid()` | `false` and `-1` | Call it again |
+
+- A handler that uses `SIGALRM` for a limit of its own takes the place of the renewal while it runs. The worker takes the signal back for the next message. Do not set a handler of `SIGALRM` when the application starts: it is called at each renewal.
+
+`--keepalive=20` changes the interval, and `--keepalive=0` turns it off.
+
+**Without `pcntl`, or inside Moodle and WordPress,** a handler that works in steps asks for more time between them:
+
+```php
+public function __construct(private DeliveryTimeInterface $time) {}
+
+public function __invoke(ImportOrders $command): void
+{
+    foreach ($this->pages($command) as $page) {
+        $this->time->extend(300); // at least 5 more minutes, from now
+        $this->import($page);
+    }
+}
+```
+
+On SQLite, ask before a transaction, and not inside it: a transaction that is undone takes the new time back. On MySQL and PostgreSQL the request has a connection of its own.
+
+In a queue without that limit, or in a request, the call does nothing. It does not promise that only one process has the work.
 
 ## Extending the transport layer
 
@@ -184,7 +269,7 @@ Prove it in the host's own suite by extending `Middag\Framework\Bus\Conformance\
 A host queue needs a failure transport that keeps a failed message until it is retried or removed. A host adapter checks this at compile time, before any transport exists, so the contract is on the factory:
 
 - The factory implements `Middag\Framework\Bus\Transport\DurableFailureTransportFactoryInterface` and declares its scheme through the static `durableScheme()` (such as `moodle-failed://`). It is registered with the tag `messenger.transport_factory`.
-- The transport it creates is a `TransportInterface`, a `ListableReceiverInterface` and a `MessageCountAwareInterface`, which `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove` need. A failure outlives the process that kept it, and a retry that fails with retries left keeps it (Symfony sends it again with its delay, then acks the copy it retried).
+- The transport it creates is a `TransportInterface`, a `ListableReceiverInterface` and a `MessageCountAwareInterface`, which `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove` need. A failure outlives the process that kept it, and a retry that fails keeps it: the message is sent again with its delay, and then the copy that was retried is acked or rejected.
 - An adapter's compiler pass asks `Middag\Framework\Bus\DependencyInjection\DurableFailureTransports::isDurable($container, $dsn)` about the failure transport of each host queue. A DSN whose scheme no durable factory declares, `sync://` and `in-memory://` included, is not durable.
 
 Prove the transport side by extending `Middag\Framework\Bus\Conformance\DurableFailureTransportConformanceTestCase`. The failure transports of the Moodle and WordPress adapters implement the contract, and a plugin may bring its own.

@@ -1,0 +1,8 @@
+{
+    "name": "example/end-sessions-app",
+    "autoload": {
+        "psr-4": {
+            "Middag\\Framework\\Tests\\Fixtures\\EndSessionsApp\\src\\": "src/"
+        }
+    }
+}

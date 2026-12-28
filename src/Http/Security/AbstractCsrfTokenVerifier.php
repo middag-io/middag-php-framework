@@ -126,9 +126,11 @@ abstract class AbstractCsrfTokenVerifier implements CsrfTokenVerifierInterface
      * session is open.
      *
      * Return `true` only for a credential the browser never attaches on its
-     * own: an `Authorization: Bearer` header, or a token parameter such as the
-     * Moodle `wstoken`. Never for a cookie, and never for HTTP Basic or another server-side scheme, which the
-     * browser keeps and sends again by itself.
+     * own, such as an `Authorization: Bearer` header or a token in the body.
+     * Never for a cookie, and never for HTTP Basic or another server-side
+     * scheme, which the browser keeps and sends again by itself. A key in the
+     * address is not a credential to accept either: the address stays in the
+     * history, in the logs and in the `Referer`.
      *
      * The hook is safe only under two conditions the host keeps:
      * - its {@see HostSessionStorage::hostSessionActive()} is `true` whenever

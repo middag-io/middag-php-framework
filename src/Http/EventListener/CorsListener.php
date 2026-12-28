@@ -14,10 +14,9 @@ namespace Middag\Framework\Http\EventListener;
 
 use Closure;
 use Middag\Framework\Http\Attribute\Cors;
-use Middag\Framework\Http\Routing\ControllerReflection;
+use Middag\Framework\Http\Routing\ActionPath;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Psr\Container\ContainerInterface;
-use ReflectionMethod;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -56,6 +55,9 @@ final readonly class CorsListener
     /** The optional service id of the global policy: a `Cors` that adds response headers to a route without `#[Cors]`. */
     public const string GLOBAL_POLICY_ID = 'middag.cors.global_policy';
 
+    /** The attribute of a preflight that this listener answered. */
+    private const string ANSWERED = '_middag_cors_preflight';
+
     /**
      * @param null|ContainerInterface $controllers       where the actual response finds a `_controller` that is a service id and not a class, when the class map does not name it
      * @param array<string, string>   $controllerClasses controller service id => class, so a preflight reads `#[Cors]` from the class and never builds the controller
@@ -90,6 +92,7 @@ final readonly class CorsListener
         $response = new Response('', Response::HTTP_NO_CONTENT);
         $this->applyPreflight($cors, $requested, $request, $response);
 
+        $request->attributes->set(self::ANSWERED, true);
         $event->setResponse($response);
     }
 
@@ -97,6 +100,13 @@ final readonly class CorsListener
     public function onResponse(ResponseEvent $event): void
     {
         $request = $event->getRequest();
+
+        // The answer of a preflight is the one of its route. It has no action
+        // here, so the global policy would write over it.
+        if (true === $request->attributes->get(self::ANSWERED)) {
+            return;
+        }
+
         $target = $this->target($request->attributes->get('_controller'));
         $cors = (null === $target ? null : $this->resolve($target[0], $target[1])) ?? $this->global;
 
@@ -249,21 +259,14 @@ final readonly class CorsListener
     }
 
     /**
-     * The `#[Cors]` of an action: the method's, else the class's (the class's
-     * only for an action answered by `__call`).
+     * The `#[Cors]` of an action, the nearest one ({@see ActionPath::nearest()}).
+     * One that a child class lost would leave the action to the global policy,
+     * which may be wider. An action answered by `__call` has no method to carry
+     * one.
      */
     private function resolve(object|string $controller, string $method): ?Cors
     {
-        // An action answered by __call has no method to carry attributes.
-        $attributes = method_exists($controller, $method)
-            ? (new ReflectionMethod($controller, $method))->getAttributes(Cors::class)
-            : [];
-
-        if ($attributes === []) {
-            $attributes = ControllerReflection::of($controller)->getAttributes(Cors::class);
-        }
-
-        return $attributes === [] ? null : $attributes[0]->newInstance();
+        return (new ActionPath())->nearest($controller, $method, Cors::class);
     }
 
     /**

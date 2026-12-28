@@ -12,11 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Conformance\Violation;
 
+use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
 use Middag\Framework\Kernel\Conformance\ConfigResolverConformanceTestCase;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 
 /**
- * A host resolver that ignores the entity scope.
+ * A host resolver that ignores the entity scope, and does not say which sources
+ * lost.
  *
  * @internal
  */
@@ -34,12 +36,23 @@ final class ConfigResolverViolation extends ConfigResolverConformanceTestCase im
 
     public static function brokenClauses(): array
     {
-        return ['anEntityScopedValueDoesNotAnswerForTheGlobalKey'];
+        return [
+            'anEntityScopedValueDoesNotAnswerForTheGlobalKey',
+            'theOriginOfAnEntityIsTheOneOfItsOwnValue',
+            'theOriginNamesTheSourcesThatLost',
+        ];
     }
 
     protected function createResolver(): ConfigResolverInterface
     {
         return new IgnoresEntityScopeResolver();
+    }
+
+    protected function createResolverWithTwoSources(string $key, string $winner, string $loser): ConfigResolverInterface
+    {
+        $this->seed($key, null, $winner);
+
+        return new IgnoresEntityScopeResolver(new EnvConfigResolver([strtoupper($key) => $loser]));
     }
 
     protected function seed(string $key, ?string $entitySlug, string $value): void

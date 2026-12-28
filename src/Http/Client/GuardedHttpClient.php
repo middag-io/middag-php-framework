@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Client;
 
+use Closure;
 use Generator;
 use InvalidArgumentException;
 use Symfony\Component\HttpClient\AsyncDecoratorTrait;
@@ -38,11 +39,29 @@ use Symfony\Contracts\Service\ResetInterface;
  * {@see AsyncContext::replaceRequest()}, so every hop passes the guard. The rules
  * are Symfony's: 303 turns any method into GET (HEAD stays HEAD), 301 and 302
  * turn POST into GET, the body and its headers go with the method (a 307 or
- * 308 to another origin sends the body again), and `Authorization` and
- * `Cookie` do not leave the original scheme, host and port; every other
- * header follows, as in Symfony and the Fetch standard. One rule is not
- * Symfony's: a hop from HTTPS to HTTP is refused with a `TransportException`,
- * even to the same host.
+ * 308 to another origin sends the body again). Two rules are not Symfony's.
+ *
+ * A credential does not leave the original scheme, host and port. A key or a
+ * signature travels in a header of any name, so only the headers that describe
+ * the content, and the key against repetition ({@see self::FOLLOWING_HEADERS}) go to another origin, and the
+ * client certificate stays behind too. Give default headers with
+ * {@see self::withOptions()}, and not to the decorated client: this decorator
+ * cannot hold back the ones that it does not know.
+ *
+ * Every call has a limit of time and of size. One that says neither `timeout`
+ * nor `max_duration` has {@see self::DEFAULT_MAX_DURATION} seconds in total, with
+ * its redirects. One that says its `timeout`, which is of silence, keeps it, and
+ * no total cuts it. An answer larger than {@see self::DEFAULT_MAX_BYTES} is
+ * refused while it is read, and a call that expects more says it in the option
+ * `extra.max_bytes`. This decorator does not see the defaults of the decorated
+ * client: give both with {@see self::withOptions()}.
+ *
+ * No answer to a write is not a failure: when the request may have arrived, the
+ * exception has an {@see UnknownOutcomeException} among the previous ones.
+ *
+ * Only HTTPS leaves. An `http://` destination is refused with a
+ * `TransportException`, on the first request and on a redirect, even to the
+ * same host. The rule is of the destination: a proxy may speak plain HTTP.
  *
  * A host written with percent-encoding is decoded before the guard sees it,
  * and the transport gets the decoded host, so the guard, the pin and the
@@ -105,6 +124,19 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
      */
     public const array REVIEWED_MAJORS = [7, 8];
 
+    /** The whole time of a call that says no time of its own, in seconds. */
+    public const float DEFAULT_MAX_DURATION = 30.0;
+
+    /** The largest answer of a call that says no `extra.max_bytes`: 10 MB. */
+    public const int DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+
+    /** The headers that follow a redirect to another origin: none of them says who calls. */
+    private const array FOLLOWING_HEADERS = [
+        'accept', 'accept-encoding', 'accept-language', 'cache-control',
+        'content-encoding', 'content-language', 'content-length', 'content-type',
+        'idempotency-key', 'range', 'transfer-encoding', 'user-agent',
+    ];
+
     /** @var array<string, mixed> */
     private array $defaultOptions = self::OPTIONS_DEFAULTS;
 
@@ -112,7 +144,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     private array $configuredOptions = [];
 
     /** @var array<string, null> */
-    private array $noAuthOptions = ['auth_basic' => null, 'auth_bearer' => null];
+    private array $noAuthOptions = ['auth_basic' => null, 'auth_bearer' => null, 'local_cert' => null, 'local_pk' => null, 'passphrase' => null];
 
     private HttpClientInterface $client;
 
@@ -145,6 +177,18 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         [$url, $options] = self::prepareRequest($method, $url, $options, $this->defaultOptions, true);
 
+        $maxBytes = $options['extra']['max_bytes'] ?? self::DEFAULT_MAX_BYTES;
+
+        if (!\is_int($maxBytes) || $maxBytes < 1) {
+            throw new InvalidArgumentException('The option "extra.max_bytes" must be a number of bytes above 0.');
+        }
+
+        unset($options['extra']['max_bytes']);
+
+        if (!isset($givenOptions['timeout']) && !isset($givenOptions['max_duration']) && !isset($this->configuredOptions['timeout']) && !isset($this->configuredOptions['max_duration'])) {
+            $givenOptions['max_duration'] = $options['max_duration'] = self::DEFAULT_MAX_DURATION;
+        }
+
         // Pass only what the caller gave and what this decorator needs, so the inner client applies its own defaults to the rest.
         $options = array_intersect_key($options, $givenOptions + $this->configuredOptions + ['headers' => true, 'normalized_headers' => true, 'body' => true, 'resolve' => true, 'max_redirects' => true]);
 
@@ -168,6 +212,11 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         }
 
         $url = implode('', $url);
+
+        if (!self::isHttps($url)) {
+            throw new TransportException(\sprintf('The address "%s" is not HTTPS, and only HTTPS is allowed. Change it to "https://" where it is configured.', self::origin($url)));
+        }
+
         $guard = $this->guard;
 
         // The proxy this request connects through, pinned on the first hop
@@ -206,25 +255,33 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         };
 
         if (0 >= $maxRedirects = $options['max_redirects']) {
-            return new AsyncResponse($this->client, $method, $url, $options);
+            return new AsyncResponse($this->client, $method, $url, $options, self::lastHop($method, self::limitedTo($maxBytes)));
         }
+
+        $limited = self::limitedTo($maxBytes);
 
         // $url already contains the query: it must not be added again to redirect targets.
         unset($options['query']);
         $options['max_redirects'] = 0;
-        $redirectHeaders['with_auth'] = $redirectHeaders['no_auth'] = $options['headers'];
-        $bodyOffset = \is_resource($options['body']) && stream_get_meta_data($options['body'])['seekable'] ? ftell($options['body']) : false;
+        $redirectHeaders['with_auth'] = $options['headers'];
+        $redirectHeaders['no_auth'] = array_filter($options['headers'], static fn (string $line): bool => \in_array(strtolower((string) strstr($line, ':', true)), self::FOLLOWING_HEADERS, true));
 
-        if (isset($options['normalized_headers']['host']) || isset($options['normalized_headers']['authorization']) || isset($options['normalized_headers']['cookie'])) {
-            $redirectHeaders['no_auth'] = array_filter($redirectHeaders['no_auth'], static fn ($h): bool => 0 !== stripos($h, 'Host:') && 0 !== stripos($h, 'Authorization:') && 0 !== stripos($h, 'Cookie:'));
-        }
+        // An empty value keeps the decorated client from adding its default for the name. `Host` is the transport's own to set.
+        $withheld = array_fill_keys(array_diff(array_keys($options['normalized_headers']), self::FOLLOWING_HEADERS, ['host']), []) + ['authorization' => [], 'cookie' => []];
+        $bodyOffset = \is_resource($options['body']) && stream_get_meta_data($options['body'])['seekable'] ? ftell($options['body']) : false;
 
         $noAuthOptions = $this->noAuthOptions;
         $redirectCount = 0;
 
-        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $noAuthOptions, $self, $bodyOffset, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
-            if (null !== $chunk->getError() || $chunk->isTimeout() || !$chunk->isFirst()) {
-                yield $chunk;
+        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, $limited, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
+            if (null !== $chunk->getError()) {
+                yield from self::unanswered($method, $chunk, $context);
+
+                return;
+            }
+
+            if (!$chunk->isFirst()) {
+                yield from $limited($chunk, $context);
 
                 return;
             }
@@ -232,7 +289,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             $statusCode = $context->getStatusCode();
 
             if ($statusCode < 300 || 400 <= $statusCode || null === $url = $context->getInfo('redirect_url')) {
-                $context->passthru();
+                $context->passthru($limited);
 
                 yield $chunk;
 
@@ -241,10 +298,8 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
             try {
                 // A hop never leaves HTTPS for HTTP, not even on the same host (FW-023, Deliberate exceptions).
-                $from = (string) $context->getInfo('url');
-
-                if ('https' === strtolower((string) parse_url($from, \PHP_URL_SCHEME)) && 'http' === strtolower((string) parse_url($url, \PHP_URL_SCHEME))) {
-                    throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin($from), self::origin($url)));
+                if (!self::isHttps($url)) {
+                    throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin((string) $context->getInfo('url')), self::origin($url)));
                 }
 
                 [$url, $hopHost] = self::normalizeUrlHost($url);
@@ -271,7 +326,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
                 fseek($options['body'], $bodyOffset);
             }
 
-            // Authorization and Cookie MUST NOT follow, except within the initial scheme, host and port.
+            // A credential does not follow, except within the initial scheme, host and port.
             $port = parse_url($url, \PHP_URL_PORT);
             $sameOrigin = parse_url($url, \PHP_URL_SCHEME) . ':' === $redirectHeaders['scheme'] && $redirectHeaders['host'] === $hopHost && ($redirectHeaders['port'] ?? null) === $port;
             $options['headers'] = $sameOrigin ? $redirectHeaders['with_auth'] : $redirectHeaders['no_auth'];
@@ -283,7 +338,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
             // The decorated client must not add its default credentials either.
             $hop = $context->replaceRequest($method, $url, $sameOrigin ? $options : [
-                'headers' => $options['headers'] + ['Authorization' => [], 'Cookie' => []],
+                'headers' => $options['headers'] + $withheld,
                 'extra' => ['skip_default_credentials' => true] + ($options['extra'] ?? []),
             ] + $noAuthOptions + $options);
 
@@ -295,7 +350,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             }
 
             if ($redirectCount >= $maxRedirects) {
-                $context->passthru();
+                $context->passthru(self::lastHop($method, $limited));
             }
         });
     }
@@ -611,6 +666,73 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $offset = false === $at ? (false === $start ? 0 : $start + 2) : $at + 1;
 
         return [substr($url, 0, $offset) . $normalized . substr($url, $offset + \strlen($host)), $normalized];
+    }
+
+    /**
+     * The hop whose answer goes to the caller, whatever its status.
+     *
+     * @param Closure(ChunkInterface, AsyncContext): Generator<int, ChunkInterface> $limited
+     *
+     * @return Closure(ChunkInterface, AsyncContext): Generator<int, ChunkInterface>
+     */
+    private static function lastHop(string $method, Closure $limited): Closure
+    {
+        return static function (ChunkInterface $chunk, AsyncContext $context) use ($method, $limited): Generator {
+            if (null !== $chunk->getError()) {
+                yield from self::unanswered($method, $chunk, $context);
+
+                return;
+            }
+
+            if ($chunk->isFirst()) {
+                $context->passthru($limited);
+            }
+
+            yield from $limited($chunk, $context);
+        };
+    }
+
+    /**
+     * An error that came before the status of the answer.
+     *
+     * @return Generator<int, ChunkInterface>
+     *
+     * @throws TransportExceptionInterface
+     */
+    private static function unanswered(string $method, ChunkInterface $chunk, AsyncContext $context): Generator
+    {
+        try {
+            // True for a pause that the caller may still wait through; anything else is thrown.
+            $chunk->isTimeout();
+        } catch (TransportExceptionInterface $failure) {
+            throw LostAnswer::failure($method, $failure, $context);
+        }
+
+        yield $chunk;
+    }
+
+    /**
+     * Counts what the caller receives, already decompressed, and stops the
+     * answer that passes the limit.
+     *
+     * @return Closure(ChunkInterface, AsyncContext): Generator<int, ChunkInterface>
+     */
+    private static function limitedTo(int $maxBytes): Closure
+    {
+        $received = 0;
+
+        return static function (ChunkInterface $chunk, AsyncContext $context) use ($maxBytes, &$received): Generator {
+            if (null === $chunk->getError() && $maxBytes < $received += \strlen($chunk->getContent())) {
+                throw new AnswerTooLargeException(\sprintf('The answer of "%s" is larger than %d bytes. A call that expects a larger one says it in the option "extra.max_bytes".', self::origin((string) $context->getInfo('url')), $maxBytes));
+            }
+
+            yield $chunk;
+        };
+    }
+
+    private static function isHttps(string $url): bool
+    {
+        return 'https' === strtolower((string) parse_url($url, \PHP_URL_SCHEME));
     }
 
     /**

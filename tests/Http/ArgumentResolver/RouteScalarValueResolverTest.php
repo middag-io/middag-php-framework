@@ -58,6 +58,8 @@ final class RouteScalarValueResolverTest extends TestCase
 
         yield 'integral exponent int' => ['int', '1e3', 1000];
 
+        yield 'a whole number with a point' => ['int', '1.0', 1];
+
         yield 'float' => ['float', '1.5', 1.5];
 
         yield 'int as float' => ['float', '2', 2.0];
@@ -96,6 +98,12 @@ final class RouteScalarValueResolverTest extends TestCase
 
         yield 'overflowing int' => ['int', '99999999999999999999'];
 
+        yield 'a fraction for int' => ['int', '1.9'];
+
+        yield 'a negative fraction for int' => ['int', '-0.5'];
+
+        yield 'a fraction as a number for int' => ['int', 1.9];
+
         yield 'letters for float' => ['float', 'abc'];
 
         yield 'maybe for bool' => ['bool', 'maybe'];
@@ -103,28 +111,6 @@ final class RouteScalarValueResolverTest extends TestCase
         yield 'array for string' => ['string', ['a']];
 
         yield 'array for bool' => ['bool', ['a']];
-    }
-
-    #[Test]
-    public function aFractionalValueForAnIntIsTruncatedWithADeprecationLikeSymfony(): void
-    {
-        $deprecations = [];
-        set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
-            $deprecations[] = [$level, $message];
-
-            return true;
-        });
-
-        try {
-            $resolved = $this->resolve('int', '1.5');
-        } finally {
-            restore_error_handler();
-        }
-
-        self::assertSame([1], $resolved);
-        self::assertCount(1, $deprecations);
-        self::assertSame(E_DEPRECATED, $deprecations[0][0]);
-        self::assertStringContainsString('loses precision', $deprecations[0][1]);
     }
 
     #[Test]

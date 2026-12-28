@@ -2,7 +2,7 @@
 title: 'Argument resolution and request input on the Symfony ArgumentResolver'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-15
+last-updated: 2026-12-28
 lang: en
 domains: [framework, http, forms]
 deciders: [leadership]
@@ -48,7 +48,8 @@ The list is the Symfony list with its priorities, plus the own-named resolvers. 
 |---|---|---|
 | 120 | `RequestValueResolver`, `SessionValueResolver` | Symfony |
 | 110 | `InertiaValueResolver`, `FormRequestValueResolver`, `FormValueResolver` | own, `Middag\Framework\Http\ArgumentResolver` |
-| 100 | `BackedEnumValueResolver`, `UidValueResolver`, `DateTimeValueResolver` | Symfony |
+| 100 | `BackedEnumValueResolver`, `UidValueResolver` | Symfony |
+| 100 | `RouteDateValueResolver`, with Symfony's `DateTimeValueResolver` inside and under its name | own |
 | 100 | `RouteScalarValueResolver`, registered after the three above | own |
 | 0 | resolvers a component adds | component |
 | -50 | `ServiceValueResolver` | Symfony |
@@ -92,11 +93,12 @@ Rules:
 - `null` reaches a nullable argument as `null`;
 - no type, a union type or an intersection type gets the raw value;
 - `string` accepts a scalar or a `Stringable`, `bool` uses `FILTER_VALIDATE_BOOL` with `FILTER_NULL_ON_FAILURE | FILTER_REQUIRE_SCALAR`, and `int` and `float` coerce as PHP does for a typed argument, so `06` becomes `6`;
-- a value that cannot be coerced (`abc` for an `int`, an overflowing integer, `maybe` for a `bool`) is a `NotFoundHttpException`.
+- a value that cannot be coerced (`abc` for an `int`, an overflowing integer, `maybe` for a `bool`) is a `NotFoundHttpException`;
+- **a fraction for an `int` is a `NotFoundHttpException` too (amendment of 2026-12-28).** Until then `1.9` was cut to `1`, as in Symfony 8.1, which answers for another record than the one asked. A form and a DTO already refused it. `1.0` is still `1`.
 
 Differences between the two lines, and what the framework does:
 
-- **Route scalars.** 7.4 returns the raw attribute and never answers 404 (`RequestAttributeValueResolver.php:25-28`). 8.1 coerces and answers 404 (`:26-76`). The framework registers its own resolver on both lines, so the behaviour is the 8.1 one. When the supported range excludes 7.4, Symfony's resolver is registered in place of the class.
+- **Route scalars.** 7.4 returns the raw attribute and never answers 404 (`RequestAttributeValueResolver.php:25-28`). 8.1 coerces and answers 404 (`:26-76`). The framework registers its own resolver on both lines, so the behaviour is the 8.1 one. When the supported range excludes 7.4, Symfony's resolver is registered in place of the class, if it also refuses a fraction for an `int`.
 - **Backed enums.** For a route attribute that is neither an int nor a string, 7.4 throws `LogicException` and 8.1 answers 404 (`BackedEnumValueResolver.php` 7.4 `:55-57`, 8.1 `:58-60`). A route value from the URL is always a string, so the difference needs a listener that sets an array or an object as a route attribute. The framework does not shim it.
 - **Pinned arguments.** `ArgumentResolver` appends `new RequestAttributeValueResolver()` after a pinned resolver (`ArgumentResolver.php:75-79`). On 7.4 that fallback gives a raw route value. The framework does not replace it, because it is not a service.
 
@@ -209,7 +211,7 @@ The framework's reference page for this ADR lists the three treatments.
   2. Authorization is `#[Auth]` on the action (FW-020). There is no `authorize()`.
   3. A failure is the 422 body or the Inertia flash and a 303 back. There are no `$redirect`, `$redirectRoute` or `$errorBag` properties and no redirect-back configuration. The error bag comes from `X-Inertia-Error-Bag`.
   4. Uploaded files are not part of `input()` or of the validated data. Use `#[MapUploadedFile]` or `$request->files`.
-- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` is not affected; a DTO relies on the treatment in the previous section. The form engine does not use `input()` either: it has its own normalization, `InputNormalizer` (FW-003), which trims with the same `StringTrimmer`.
+- **Scope.** Laravel runs trim and empty-to-null as global middleware for every request. Here they run inside `AbstractFormRequest::input()` only, so `#[Map*]` is not affected: the text of a DTO is never changed. Since 2026-12-28 a required property with only spaces is refused all the same, because `NotBlank` on a property of an object reads the text without the spaces around it (`VisibleTextNotBlankValidator`), except a password. For `''`, a DTO relies on the treatment in the previous section. The form engine does not use `input()` either: it has its own normalization, `InputNormalizer` (FW-003), which trims with the same `StringTrimmer`.
 - **URL data.** The URL is part of the input, as in Laravel. The docblock and the reference page say so and tell the author to declare every field the action reads.
 
 ### The form engine
@@ -298,12 +300,22 @@ The "Dates from a form" section above stays for a property that declares its for
 - **Grammar.** `YYYY-MM-DD`, and `YYYY-MM-DDTHH:MM` with optional `:SS`, an optional fraction after the seconds and an optional `Z` or `±HH:MM`. Refused with a 422 field error: relative text, slash formats, a year that is not four digits, an impossible date or time, an offset on a calendar date, and a number in the body. A date-time without an offset whose time a daylight saving change skips in the input time zone is an impossible time and is refused, not moved forward; a repeated time is the first of the two; a calendar date whose 00:00 is skipped is the first instant of that day. The `@N` timestamp of a route argument (`DateTimeValueResolver`) is not input of this kind and is unchanged.
 - **Machine-to-machine (request DTOs).** A date-time without an offset is refused; with one, the instant is kept. `IsoDateTimeNormalizer` applies `IsoDateParser::parseApiInput()` to a date property without `#[Field]`. A `datetime_timezone` in the context does not choose the read zone; the instant read is expressed in it, as Symfony's normalizer does.
 - **Forms filled in by a person** (the form engine, what the React client posts to it, and a DTO date property declared with `#[Field]`). A date-time without an offset is read in the input time zone; with one, it is that instant. `IsoDateParser::parseFormInput()` gives the instant, and the form's `min_date`/`max_date`/`step` compare in that zone. A `#[Field]` property is a form field a person fills in even when `#[MapRequestPayload]` or `#[MapQueryString]` maps the DTO: `FieldDateInputLoader` marks it in the serializer metadata (`IsoDateTimeNormalizer::FORM_INPUT_KEY`), so `2026-12-11T10:00` with `America/Sao_Paulo` bound is 13:00Z through the form engine and through the DTO alike, whether the request is JSON or a form post. The content type of the request does not choose the rule.
-- **Exceptions.** (1) A DTO date property with an explicit `#[Context]` that declares a `datetime_format` keeps Symfony's parsing of that format, with or without `#[Field]`. (2) The `min_date`/`max_date` bounds a developer writes on a form field keep PHP's date parser for a value outside the ISO grammar (`today`), in the input time zone: they are configuration, not input.
+- **Exceptions.** (1) A DTO date property with an explicit `#[Context]` that declares a `datetime_format` keeps Symfony's parsing of that format, with or without `#[Field]` (its time zone: amendment of 2026-12-28). (2) The `min_date`/`max_date` bounds a developer writes on a form field keep PHP's date parser for a value outside the ISO grammar (`today`), in the input time zone: they are configuration, not input.
 - **Calendar dates** have no time zone; where an instant is needed it is 00:00 in the input time zone.
 - **One configuration point.** The input time zone is `Shared\Contract\InputTimeZoneProviderInterface` (port class C), bound to `UtcInputTimeZoneProvider` by `FrameworkDefaults` unless the plugin, the application or the adapter binds it. The request never chooses it, and there is no other setting. The Moodle adapter can offer the user's time zone (`core_date`) and the WordPress adapter the site time zone (`wp_timezone()`); neither imposes it.
 - **Output** stays RFC 3339 with an offset.
 
 Alternatives rejected: the machine rule for a `#[Field]` DTO property (the first version of this amendment), because a form a person fills in stays human input and the client's content type must not choose the semantics; a time zone sent by the client (a header or a field), because the server would trust the client with how its own records are read; a configurable read time zone for DTOs too, because a machine caller can always send an offset and a silent guess hides a bug; keeping PHP's parser, because `11/12/2026` is read differently by a person in Brazil and by PHP.
+
+## Amendment of 2026-12-28: one input time zone for every typed date
+
+Two readings did not ask the bound input time zone and used the one of the server: a DTO date property that declares its format, and the date of an address that a controller receives as an argument. Somebody who typed 10:00 got another instant, according to the machine.
+
+- Both now read a value without an offset in the zone of `InputTimeZoneProviderInterface`, UTC when nothing else is bound. A value that carries its own offset keeps it, and so does a property whose context has a `datetime_timezone`. The `@N` timestamp of a route argument has no zone and does not change.
+- `DateTimeValueResolver` reads in the zone of its clock, so the framework gives it a clock in the input time zone (`InputZoneClock`). The resolver stays Symfony's.
+- **A date of an address that does not exist is a 404 (second amendment of 2026-12-28).** PHP moves `2026-02-30` to March 2, so a wrong address opened the page of another day. `RouteDateValueResolver` refuses a day, an hour or a minute that is not in the calendar, and a time that a daylight saving change skips in the input time zone, before Symfony's resolver reads the value. What else Symfony accepts does not change, such as `tomorrow` or `@N`. It has the name of Symfony's resolver, so `#[MapDateTime]` finds it too.
+- The adapter of a host binds the zone of the host, and the application may bind another one before it. This replaces "neither imposes it" above.
+- Output, and what is already saved, do not change.
 
 ## Tests that prove it
 
@@ -312,7 +324,7 @@ Alternatives rejected: the machine rule for a `#[Field]` DTO property (the first
 | The kernel uses the Symfony `ArgumentResolver`; the list and priorities are the table above; no resolver reads a service by id from the full container | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` | coded |
 | A component resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | coded |
 | `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`valueResolverPinsAndDisablesAResolverPerArgument`) | coded |
-| Route scalars: `06` is `6`, `abc` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | coded |
+| Route scalars: `06` is `6`, `abc` for an `int` is 404, `1.9` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver, except the fraction | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | coded |
 | `InertiaValueResolver` returns the entry point, also for a closure | `tests/Http/ArgumentResolver/InertiaValueResolverTest` | coded |
 | `FormValueResolver`: new instance per resolution, hydrate and validate on an unsafe method, empty form on a safe one, near miss for an unregistered form | `tests/Http/ArgumentResolver/FormValueResolverTest` | coded |
 | `FormRequestValueResolver`: service with dependencies, `initialize()`, `validate()`, near miss | `tests/Http/ArgumentResolver/FormRequestValueResolverTest` | coded |
@@ -326,6 +338,9 @@ Alternatives rejected: the machine rule for a `#[Field]` DTO property (the first
 | The 422 body and the stored errors have the same messages | `tests/Http/Validation/ValidationErrorBagTest` | coded |
 | A form date with `#[Context]` maps without a deprecation on 8.1; a date outside the format is a field error | `tests/Http/ArgumentResolver/DateFormatMappingTest` | coded |
 | The date input rule: each accepted format and each refused case (relative text, slash, short year, impossible date or time, number, offset on a calendar date, a form time skipped by a daylight saving change); a DTO date-time without an offset is a 422 and one with an offset is that instant; a form value without an offset is read in the bound input time zone (`2026-12-11T10:00` in `America/Sao_Paulo` is 13:00Z); a header, query parameter or field never changes the zone; the form and the DTO give the same instant for the same input with an offset; a `#[Field]` DTO date-time without an offset is read in the input time zone (the same instant as the form engine, JSON and form post), a plain property of the same DTO is a 422, and a `#[Field]` property with a declared format keeps Symfony's parsing | `tests/Shared/Date/IsoDateParserTest`, `tests/Http/ArgumentResolver/DateInputRuleTest`, `tests/Form/FormDateInputTimeZoneTest` | coded |
+| A required property with only spaces is refused, the text is not changed, and a password keeps its spaces | `tests/Http/Validation/VisibleTextNotBlankValidatorTest` | coded |
+| A DTO date with a declared format and the date of an address are read in the input time zone, UTC when none is bound; an offset in the value and a `datetime_timezone` win | `tests/Http/ArgumentResolver/DateInputRuleTest` | coded |
+| A date or a time of an address that does not exist is a 404, with and without `#[MapDateTime]` | `tests/Http/ArgumentResolver/DateInputRuleTest` | coded |
 | `?string` from a form is `''`; `?int`, `?float` and `?DateTimeImmutable` from `''` are `null`; JSON `''` stays `''`; `AtLeastOneOf([Blank, Length(min: 3)])` accepts `''` and `null` and refuses `ab` | `tests/Http/ArgumentResolver/EmptyStringMappingTest` | coded |
 | `AbstractFormRequest`: `''` becomes `null` and the result validates | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | `AbstractFormRequest`: query and body are merged and the body wins; trim runs before `''` to `null`; password keys are not trimmed; nested arrays; files are not input | `tests/Http/Request/AbstractFormRequestInputTest` | coded |

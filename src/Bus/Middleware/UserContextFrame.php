@@ -21,19 +21,22 @@ use Middag\Framework\Bus\Context\UserContextStamp;
  * {@see UserContextMiddleware} opens a frame while a received envelope, or a
  * dispatch with an explicit {@see UserContextStamp},
  * is handled, and closes it in a `finally`. A dispatch made inside a frame
- * inherits its user id instead of asking the resolver. One service holds the
+ * inherits its context instead of asking the resolver. One service holds the
  * frames, so a handler that dispatches on another bus still inherits.
  *
  * @internal
  */
 final class UserContextFrame
 {
-    /** @var list<null|int|string> */
+    /** @var list<null|UserContextStamp> */
     private array $frames = [];
 
-    public function open(int|string|null $userId): void
+    /**
+     * @param null|UserContextStamp $context null for a handling with no stamp: it has no user
+     */
+    public function open(?UserContextStamp $context): void
     {
-        $this->frames[] = $userId;
+        $this->frames[] = $context;
     }
 
     public function close(): void
@@ -47,10 +50,10 @@ final class UserContextFrame
     }
 
     /**
-     * The user id of the innermost frame; null when that frame has none, or when no frame is open.
+     * The context of the innermost frame, to give to a dispatch made inside it; with no user when that frame has none, or when no frame is open.
      */
-    public function current(): int|string|null
+    public function current(): UserContextStamp
     {
-        return [] === $this->frames ? null : $this->frames[array_key_last($this->frames)];
+        return ([] === $this->frames ? null : $this->frames[array_key_last($this->frames)]) ?? new UserContextStamp(null);
     }
 }

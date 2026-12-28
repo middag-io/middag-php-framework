@@ -43,7 +43,7 @@ final readonly class UserContextFrameMiddleware implements MiddlewareInterface
             return $stack->next()->handle($envelope, $stack);
         }
 
-        $this->frame->open($stamp?->getUserId());
+        $this->frame->open($stamp);
 
         try {
             return $stack->next()->handle($envelope, $stack);

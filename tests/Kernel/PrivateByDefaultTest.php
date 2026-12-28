@@ -26,7 +26,9 @@ use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\AnonymousAuthenticator;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ComponentFacade;
@@ -84,6 +86,8 @@ final class PrivateByDefaultTest extends TestCase
         ResponseEmitterInterface::class,
         HookManagerInterface::class,
         LoggerFactory::class,
+        ErrorReports::class,
+        PersonalData::class,
         GreetingInterface::class,
         ProbeController::class,
         RequestStack::class,
@@ -91,9 +95,14 @@ final class PrivateByDefaultTest extends TestCase
         'event_dispatcher',
         'http_kernel',
         'messenger.bus.default',
+        'middag.command.log_debug',
         'middag.command.routes_access',
+        'middag.command.translations_compare',
+        'middag.event_dispatcher.limited',
         'middag.facade_swaps',
         'middag.hook_register_locator',
+        'middag.log.acting_user',
+        'middag.log.debug_pool',
         'middag.session',
         'middag.worker_factory',
         'request_stack',

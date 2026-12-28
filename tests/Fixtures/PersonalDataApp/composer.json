@@ -1,0 +1,8 @@
+{
+    "name": "example/modular-app",
+    "autoload": {
+        "psr-4": {
+            "Middag\\Framework\\Tests\\Fixtures\\PersonalDataApp\\src\\": "src/"
+        }
+    }
+}

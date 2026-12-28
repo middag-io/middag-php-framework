@@ -23,8 +23,7 @@ use Middag\Framework\Database\Contract\ConnectionInterface;
  *
  * Usage:
  *   $runner = MysqlMigrationRunner::make($builder, $connection, 'my_lib');
- *   $runner->install();
- *   $runner->upgrade($runner->getInstalledVersion());
+ *   $runner->upgradeTo(2026122800);
  *
  * @api
  */

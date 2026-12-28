@@ -17,6 +17,7 @@ use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * @internal
@@ -28,7 +29,7 @@ final class NullResolversTest extends TestCase
 {
     protected function tearDown(): void
     {
-        unset($_SERVER['REMOTE_ADDR']);
+        Request::setTrustedProxies([], Request::HEADER_X_FORWARDED_FOR);
     }
 
     public function testActorResolverAlwaysReturnsSystem(): void
@@ -45,14 +46,19 @@ final class NullResolversTest extends TestCase
         self::assertSame('cli', (new NullOriginResolver())->resolve());
     }
 
-    public function testOriginResolverReturnsIpWhenRemoteAddrSet(): void
+    public function testTheOriginIsTheOneThatATrustedProxySays(): void
     {
-        if (PHP_SAPI === 'cli') {
-            self::markTestSkipped('PHP_SAPI=cli short-circuits ip branch');
-        }
+        $server = ['REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '203.0.113.7', 'HTTP_FORWARDED' => 'for=198.51.100.9'];
 
-        $_SERVER['REMOTE_ADDR'] = '203.0.113.7';
-        self::assertSame('ip:203.0.113.7', (new NullOriginResolver())->resolve());
+        self::assertSame('system', NullOriginResolver::ofServer([]));
+        self::assertSame('ip:10.0.0.2', NullOriginResolver::ofServer($server), 'nobody is trusted');
+
+        Request::setTrustedProxies(['10.0.0.2'], Request::HEADER_X_FORWARDED_FOR);
+        self::assertSame('ip:203.0.113.7', NullOriginResolver::ofServer($server));
+        self::assertSame('ip:192.0.2.5', NullOriginResolver::ofServer(['REMOTE_ADDR' => '192.0.2.5'] + $server), 'who is not the proxy writes the header too');
+
+        Request::setTrustedProxies(['10.0.0.2'], Request::HEADER_X_FORWARDED_FOR | Request::HEADER_FORWARDED);
+        self::assertSame('ip:10.0.0.2', NullOriginResolver::ofServer($server), 'the two headers disagree');
     }
 
     public function testUserContextResolverReturnsNull(): void

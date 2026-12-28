@@ -16,6 +16,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
@@ -70,7 +71,7 @@ abstract class MailTransportConformanceTestCase extends TestCase
         try {
             $transport->send($this->email($this->accepted()), $envelope);
             $this->fail('A recipient the host cannot deliver to must be refused.');
-        } catch (TransportException) {
+        } catch (TransportExceptionInterface) {
             $this->assertSame([], $this->delivered(), 'Nothing may be delivered, not even in part.');
         }
     }

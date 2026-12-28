@@ -22,6 +22,7 @@ use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Shared\Util\Environment;
+use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Tests\Fixture\Discovery\src\AbstractBaseService;
 use Middag\Framework\Tests\Fixture\Discovery\src\Billing\Entity\Invoice;
@@ -57,10 +58,14 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+use Stringable;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * Service discovery over Symfony's `FileLoader::registerClasses()`: the
@@ -171,6 +176,53 @@ final class ServiceDiscoveryTest extends TestCase
         self::assertTrue($dev->hasDefinition(DevOnlyService::class));
         self::assertTrue($dev->hasDefinition(NotInProductionService::class));
         self::assertSame(StripeGatewayService::class, (string) $dev->getAlias('gateway.sandbox'));
+    }
+
+    #[Test]
+    public function productionNamesWhatItLeftOutAndTheOtherEnvironmentsNameNothing(): void
+    {
+        self::assertSame([DevOnlyService::class, NotInProductionService::class], ServiceDiscovery::leftOut($this->discoverRules()), 'a class with #[Exclude] is not one of them');
+
+        putenv('MIDDAG_ENV=dev');
+        self::assertSame([], ServiceDiscovery::leftOut($this->discoverRules()));
+    }
+
+    #[Test]
+    public function productionStartsAndWritesOneLineForEachCompileWithWhatItLeftOut(): void
+    {
+        $logger = new RecordingLogger();
+        $directory = sys_get_temp_dir() . '/middag-left-out-' . bin2hex(random_bytes(6));
+
+        try {
+            foreach (['the compile', 'the dump'] as $start) {
+                // The debug flag of the host lets nothing in.
+                $factory = new ContainerFactory(cacheDirectory: $directory, debug: true);
+                $factory->addSynthetic(LoggerInterface::class, $logger);
+                $container = $factory->build($this->configured(), [LoggerInterface::class => null], self::RULES, self::RULES_NS);
+
+                self::assertFalse($container->has(DevOnlyService::class), $start);
+                $factory->reset();
+                self::assertCount(1, $logger->records, $start);
+                self::assertSame('warning', $logger->records[0]['level']);
+                self::assertSame(['classes' => DevOnlyService::class . ', ' . NotInProductionService::class], $logger->records[0]['context']);
+            }
+        } finally {
+            (new Filesystem())->remove($directory);
+        }
+    }
+
+    #[Test]
+    public function aLoggerThatFailsDoesNotStopTheStart(): void
+    {
+        $factory = new ContainerFactory();
+        $factory->addSynthetic(LoggerInterface::class, new class extends AbstractLogger {
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                throw new RuntimeException('The disk is full.');
+            }
+        });
+
+        self::assertSame($factory->build($this->configured(), [LoggerInterface::class => null], self::RULES, self::RULES_NS), $factory->getContainer());
     }
 
     #[Test]
@@ -399,6 +451,13 @@ final class ServiceDiscoveryTest extends TestCase
         ServiceDiscovery::register($container, self::RULES, self::RULES_NS);
 
         return $container;
+    }
+
+    private function configured(): BootstrapInterface
+    {
+        return $this->bootstrap(static function (ContainerBuilder $container): void {
+            $container->register(ConfiguredService::class, ConfiguredService::class)->setArguments(['host']);
+        });
     }
 
     /**

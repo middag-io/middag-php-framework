@@ -17,7 +17,8 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
- * A host filesystem that does not confine a path to its root.
+ * A host filesystem that does not confine a path to its root and
+ * writes over a file that is there, and whose open file is not held.
  *
  * @internal
  */
@@ -34,7 +35,17 @@ final class FilesystemViolation extends FilesystemConformanceTestCase implements
 
     public static function brokenClauses(): array
     {
-        return ['aPathThatClimbsOutOfTheRootIsRefusedAndNothingIsWritten'];
+        return [
+            'aPathThatClimbsOutOfTheRootIsRefusedAndNothingIsWritten',
+            'aTakenPathIsRefusedUnlessTheCallAsksToReplace',
+            'anAcceptedRiskDoesNotWriteOverATakenPath',
+            'openingAMissingFileThrowsAtTheCall',
+            'anOpenFileGivesItsSizeAndItsContentInPieces',
+            'aRangeOfAnOpenFileIsReadAlone',
+            'twoReadingsOfAnOpenFileDoNotMix',
+            'anOpenFileIsTheVersionThatWasOpened',
+            'aClosedFileRefusesToReadAndClosesAgain',
+        ];
     }
 
     protected function createFilesystem(): FilesystemInterface

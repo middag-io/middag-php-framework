@@ -19,6 +19,7 @@ use Middag\Framework\Tests\Http\Fixture\CorsController;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -122,6 +123,58 @@ final class CorsHeaderApplierTest extends TestCase
     }
 
     /**
+     * A controller that extends another one keeps its policy, and one of its own
+     * takes the place of it.
+     */
+    public function testAControllerKeepsThePolicyOfItsParentClass(): void
+    {
+        $child = CorsPolicyOfTheParent::class;
+        self::assertSame('https://app.example', $this->actual($child, 'action', 'https://app.example')->headers->get('Access-Control-Allow-Origin'));
+        self::assertFalse($this->actual($child, 'action', 'https://other.example')->headers->has('Access-Control-Allow-Origin'));
+        self::assertSame('https://app.example', $this->preflight($child, 'https://app.example', 'GET')->headers->get('Access-Control-Allow-Origin'));
+
+        self::assertFalse($this->actual(CorsPolicyOfItsOwn::class, 'action', 'https://app.example')->headers->has('Access-Control-Allow-Origin'));
+    }
+
+    /**
+     * With a global policy for every site, a method written again lost the one
+     * that its parent class or its trait had, and was open.
+     */
+    public function testAMethodThatIsWrittenAgainKeepsThePolicyItHad(): void
+    {
+        foreach ([CorsMethodWrittenAgain::class, CorsTraitMethodWrittenAgain::class] as $controller) {
+            $kernel = KernelHarness::create()
+                ->controller($controller)
+                ->route('probe', '/probe', [$controller, 'action'])
+                ->configure(static function (ContainerBuilder $container): void {
+                    $container->register(CorsListener::GLOBAL_POLICY_ID, Cors::class)->setArguments([['*']]);
+                })
+                ->build();
+
+            foreach (['https://app.example' => 'https://app.example', 'https://other.example' => null] as $origin => $expected) {
+                $request = Request::create('/probe', server: ['HTTP_ORIGIN' => $origin]);
+                self::assertSame($expected, $kernel->handleRequest($request)->headers->get('Access-Control-Allow-Origin'), $controller);
+            }
+        }
+    }
+
+    /**
+     * A policy that forgets the list opens the answer to nobody.
+     */
+    public function testAPolicyWithoutAListOfOriginsLetsNoSiteRead(): void
+    {
+        $actual = $this->actual(CorsPreflightNoList::class, 'action', 'https://any.example');
+        self::assertSame('ok', $actual->getContent());
+        self::assertFalse($actual->headers->has('Access-Control-Allow-Origin'));
+        self::assertContains('Origin', $actual->getVary());
+
+        $preflight = $this->preflight(CorsPreflightNoList::class, 'https://any.example', 'GET');
+        self::assertSame(204, $preflight->getStatusCode());
+        self::assertFalse($preflight->headers->has('Access-Control-Allow-Origin'));
+        self::assertFalse($preflight->headers->has('Access-Control-Allow-Methods'));
+    }
+
+    /**
      * @param class-string $controller
      */
     private function actual(string $controller, string $action, ?string $origin): Response
@@ -189,7 +242,19 @@ final class CorsPreflightFull
  */
 final class CorsPreflightBare
 {
-    #[Cors]
+    #[Cors(origins: ['*'])]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsPreflightNoList
+{
+    #[Cors(methods: ['GET'])]
     public function action(): Response
     {
         return new Response('ok');
@@ -201,9 +266,86 @@ final class CorsPreflightBare
  */
 final class CorsPreflightGetOnly
 {
-    #[Cors(methods: ['GET'])]
+    #[Cors(origins: ['*'], methods: ['GET'])]
     public function action(): Response
     {
         return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+#[Cors(origins: ['https://app.example'])]
+abstract class CorsPolicyOfTheApplication
+{
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+class CorsPolicyOfTheParent extends CorsPolicyOfTheApplication
+{
+    public function action(): Response
+    {
+        return new Response('of the child');
+    }
+}
+
+/**
+ * @internal
+ */
+#[Cors]
+final class CorsPolicyOfItsOwn extends CorsPolicyOfTheParent {}
+
+/**
+ * @internal
+ */
+class CorsPolicyOnTheMethod
+{
+    #[Cors(origins: ['https://app.example'])]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsMethodWrittenAgain extends CorsPolicyOnTheMethod
+{
+    public function action(): Response
+    {
+        return new Response('again');
+    }
+}
+
+/**
+ * @internal
+ */
+trait CorsPolicyInATrait
+{
+    #[Cors(origins: ['https://app.example'])]
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+final class CorsTraitMethodWrittenAgain
+{
+    use CorsPolicyInATrait;
+
+    public function action(): Response
+    {
+        return new Response('again');
     }
 }

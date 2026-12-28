@@ -36,6 +36,8 @@ use Middag\Framework\Persistence\Event\Saved;
 use Middag\Framework\Persistence\Event\Saving;
 use Middag\Framework\Persistence\Event\Updated;
 use Middag\Framework\Persistence\Event\Updating;
+use Middag\Framework\Persistence\Internal\ExactNumber;
+use Middag\Framework\Persistence\Internal\ReadFilter;
 use Middag\Framework\Persistence\Query\Expression;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Relation\BelongsTo;
@@ -70,8 +72,8 @@ use UnitEnum;
  * Events follow Laravel's `Eloquent\Concerns\HasEvents` (FW-013): save() and
  * delete() own the event sequence and the protected
  * performInsert()/performUpdate() seams stay free for a subclass. Global scopes
- * follow `HasGlobalScopes`: newQuery() applies them, instance persistence never
- * does.
+ * follow `HasGlobalScopes`: newQuery() applies them. A model that was read under
+ * them is written by its id only while they still reach its row; see save().
  *
  * @api
  */
@@ -174,6 +176,12 @@ abstract class Model implements JsonSerializable
     protected array $relations = [];
 
     protected bool $exists = false;
+
+    /** @var array<string, mixed> what the row has to hold still in the write that is under way */
+    private array $heldByRow = [];
+
+    /** The global scopes this record was read under; null when it was read with none, or not read. */
+    private ?ReadFilter $readFilter = null;
 
     /** True while toArray() walks the loaded relations of this instance (cycle guard). */
     private bool $serializing = false;
@@ -485,6 +493,14 @@ abstract class Model implements JsonSerializable
         $this->fireModelEvent(new Retrieved($this));
     }
 
+    /**
+     * @internal used by ModelQuery to say which global scopes the row was read under
+     */
+    public function readUnder(ReadFilter $filter): void
+    {
+        $this->readFilter = $filter;
+    }
+
     // ========================================================================
     // GLOBAL SCOPES (Illuminate\Database\Eloquent\Concerns\HasGlobalScopes)
     // ========================================================================
@@ -568,8 +584,7 @@ abstract class Model implements JsonSerializable
     }
 
     /**
-     * A query with `$with` eager-loaded and no global scope; what instance
-     * persistence reads through.
+     * A query with `$with` eager-loaded and no global scope.
      *
      * @return ModelQuery<static>
      */
@@ -621,7 +636,7 @@ abstract class Model implements JsonSerializable
         $model = static::find($id);
 
         if ($model === null) {
-            throw new MiddagNotFoundException(sprintf('%s not found for the given key.', static::class));
+            throw self::notFound();
         }
 
         return $model;
@@ -889,8 +904,10 @@ abstract class Model implements JsonSerializable
      *
      * Missing keys return null, except under a custom cast, which is called
      * with null (it may build its value from other columns). Recognised cast
-     * tokens: int|integer, float|double|real, bool|boolean, string, array|json,
-     * datetime|immutable_datetime|date (DateTimeImmutable; date at 00:00:00),
+     * tokens: int|integer, float|double|real, decimal:N (an exact number, as text with
+     * N decimal places), bool|boolean, string, array|json,
+     * datetime|immutable_datetime (DateTimeImmutable; kept in UTC, and a text
+     * that names no zone is in UTC), date (DateTimeImmutable at 00:00:00 in UTC),
      * timestamp (int Unix seconds) and a backed enum class; unknown tokens pass
      * the value through unchanged.
      */
@@ -1019,6 +1036,18 @@ abstract class Model implements JsonSerializable
      * here so an override of the seams keeps its events: `saving`, then
      * `creating` or `updating`, the write, `created` or `updated`, `saved`. A
      * cancelled `-ing` event stops before any SQL and returns false.
+     *
+     * A record that was read under a global scope is written under it too. When
+     * the scope now gives another condition, such as the one of another
+     * customer, or the id is not the one that was read, the row is looked for
+     * under the scopes first, and a row that they hide is not found. While they
+     * give the same conditions, a row that its own change took out of a scope,
+     * such as a post that is no longer published, is still saved; one that somebody
+     * else changed in a column that a scope compares by value is not. This holds
+     * for a record that was created or serialized too. A record that was read with
+     * `withoutGlobalScopes()` is saved with none.
+     *
+     * @throws MiddagNotFoundException when a global scope hides the row, or when it is not there any more
      */
     public function save(): bool
     {
@@ -1031,6 +1060,7 @@ abstract class Model implements JsonSerializable
                 return false;
             }
 
+            $this->heldByRow = $this->assertReachable();
             $saved = $this->performUpdate();
 
             if ($saved) {
@@ -1044,6 +1074,7 @@ abstract class Model implements JsonSerializable
             $saved = $this->performInsert();
 
             if ($saved) {
+                $this->readFilter = ReadFilter::created($this);
                 $this->fireModelEvent(new Created($this));
             }
         }
@@ -1065,7 +1096,13 @@ abstract class Model implements JsonSerializable
 
     /**
      * Delete by primary key: `deleting`, the write, `deleted`. There is no
-     * quiet form, as in Laravel. Global scopes never apply.
+     * quiet form, as in Laravel. The global scopes hold as in {@see self::save()}.
+     *
+     * True only when this call removed the row. When somebody removed it first,
+     * the answer is false and `deleted` does not fire, unlike Laravel: a
+     * listener writes history, and this call deleted nothing.
+     *
+     * @throws MiddagNotFoundException when a global scope hides the row
      */
     public function delete(): bool
     {
@@ -1077,9 +1114,20 @@ abstract class Model implements JsonSerializable
             return false;
         }
 
+        $this->heldByRow = $this->assertReachable();
         $key = $this->requireKey();
-        $this->newModelQuery()->where($this->primaryKey, $key)->delete();
+        $removed = $this->queryOfTheRow($key)->delete();
+
+        // Nothing removed: gone already, or somebody else's by now.
+        if (0 === $removed && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow, true)) {
+            throw self::notFound();
+        }
+
         $this->exists = false;
+
+        if ($removed === 0) {
+            return false;
+        }
 
         $this->fireModelEvent(new Deleted($this));
 
@@ -1088,7 +1136,9 @@ abstract class Model implements JsonSerializable
 
     /**
      * Re-read this record from the database into a NEW instance, or null when
-     * it no longer exists (or was never persisted).
+     * it no longer exists (or was never persisted). The global scopes apply, as
+     * in a list: a row that they hide is null too. With no scope, the way is
+     * `withoutGlobalScopes()->find($key)`.
      */
     public function fresh(): ?static
     {
@@ -1098,11 +1148,14 @@ abstract class Model implements JsonSerializable
             return null;
         }
 
-        return $this->newQueryWithoutScopes()->find($key);
+        return $this->newQuery()->find($key);
     }
 
     /**
-     * Reload this instance's attributes from the database in place.
+     * Reload this instance's attributes from the database in place. The global
+     * scopes apply, as in {@see self::fresh()}.
+     *
+     * @throws MiddagNotFoundException when the row is gone, or a global scope hides it
      */
     public function refresh(): static
     {
@@ -1110,12 +1163,15 @@ abstract class Model implements JsonSerializable
             return $this;
         }
 
-        $fresh = $this->newQueryWithoutScopes()->find($this->requireKey());
+        $fresh = $this->newQuery()->find($this->requireKey());
 
-        if ($fresh instanceof Model) {
-            $this->attributes = $fresh->getAttributes();
-            $this->syncOriginal();
+        if (!$fresh instanceof Model) {
+            throw self::notFound();
         }
+
+        $this->attributes = $fresh->getAttributes();
+        $this->readFilter = $fresh->readFilter;
+        $this->syncOriginal();
 
         return $this;
     }
@@ -1214,8 +1270,7 @@ abstract class Model implements JsonSerializable
      */
     protected function serializeDate(DateTimeInterface $date): string
     {
-        return DateTimeImmutable::createFromInterface($date)
-            ->setTimezone(new DateTimeZone('UTC'))
+        return $this->inUtc(DateTimeImmutable::createFromInterface($date))
             ->format('Y-m-d\TH:i:s.u\Z');
     }
 
@@ -1417,7 +1472,14 @@ abstract class Model implements JsonSerializable
         }
 
         $key = $this->requireKey();
-        $this->newModelQuery()->where($this->primaryKey, $key)->update($this->attributesForUpdate());
+        $written = $this->queryOfTheRow($key)->update($this->attributesForUpdate());
+
+        // MySQL answers zero also when nothing changed, so the row says which it was.
+        // Locked, so a transaction does not answer with the row of before.
+        if (0 === $written && !$this->queryOfTheRow($key)->toBuilder()->lockForUpdate()->exists()) {
+            throw self::notFound();
+        }
+
         $this->syncOriginal();
 
         return true;
@@ -1450,7 +1512,7 @@ abstract class Model implements JsonSerializable
 
     protected function freshTimestamp(): string
     {
-        return (new DateTimeImmutable())->format('Y-m-d H:i:s');
+        return $this->inUtc(new DateTimeImmutable())->format('Y-m-d H:i:s');
     }
 
     /**
@@ -1468,6 +1530,14 @@ abstract class Model implements JsonSerializable
         }
 
         return null;
+    }
+
+    /**
+     * The decimal places of a `decimal:N` cast, or null for any other one.
+     */
+    private function decimalPlaces(string $cast): ?int
+    {
+        return preg_match('/^decimal:(\d+)$/', $cast, $parts) ? (int) $parts[1] : null;
     }
 
     /**
@@ -1512,6 +1582,45 @@ abstract class Model implements JsonSerializable
             && $method->getNumberOfRequiredParameters() === 0;
     }
 
+    private static function notFound(): MiddagNotFoundException
+    {
+        return new MiddagNotFoundException(sprintf('%s not found for the given key.', static::class));
+    }
+
+    /**
+     * Before a write by id: a row that the global scopes hide answers as one
+     * that does not exist.
+     *
+     * @return array<string, mixed> the values that the row has to hold still, which go in the
+     *                              condition of the write, so a change in between is not written over
+     *
+     * @throws MiddagNotFoundException when it does
+     */
+    private function assertReachable(): array
+    {
+        $key = $this->requireKey();
+        $read = $this->original[$this->primaryKey] ?? null;
+        $sameRow = is_scalar($key) && is_scalar($read) ? (string) $key === (string) $read : $key === $read;
+
+        $held = ($this->readFilter ?? ReadFilter::unknown())->reaches($this, $key, $sameRow, $this->original);
+
+        return $held ?? throw self::notFound();
+    }
+
+    /**
+     * @return ModelQuery<static>
+     */
+    private function queryOfTheRow(mixed $key): ModelQuery
+    {
+        $query = $this->newModelQuery()->where($this->primaryKey, $key);
+
+        foreach ($this->heldByRow as $column => $value) {
+            $query->where($column, $value);
+        }
+
+        return $query;
+    }
+
     private function requireKey(): mixed
     {
         $key = $this->getKey();
@@ -1539,13 +1648,19 @@ abstract class Model implements JsonSerializable
             return $value instanceof $cast ? $value : $cast::from($value); // @phpstan-ignore-line — $cast is a backed enum; $value is its scalar DB value
         }
 
+        $places = $this->decimalPlaces($cast);
+
+        if (null !== $places) {
+            return ExactNumber::of($value, $places);
+        }
+
         return match ($cast) {
             'int', 'integer' => (int) $value,
             'float', 'double', 'real' => (float) $value,
             'bool', 'boolean' => (bool) $value,
             'string' => $this->asString($value),
             'datetime', 'immutable_datetime' => $this->asDateTime($value),
-            'date' => $this->asDateTime($value)->setTime(0, 0),
+            'date' => $this->asDay($value),
             'timestamp' => $this->asDateTime($value)->getTimestamp(),
             'array', 'json' => $this->asArray($value),
             default => $value,
@@ -1615,6 +1730,12 @@ abstract class Model implements JsonSerializable
         throw new InvalidArgumentException('Cannot cast a non-scalar value to string.');
     }
 
+    /**
+     * The instant that a value of a date cast says. The database keeps instants
+     * in UTC with no zone in the text, so a text that names no zone is in UTC,
+     * whatever the zone of the server. One that names its zone, and an object,
+     * say their own.
+     */
     private function asDateTime(mixed $value): DateTimeImmutable
     {
         if ($value instanceof DateTimeImmutable) {
@@ -1625,19 +1746,31 @@ abstract class Model implements JsonSerializable
             return DateTimeImmutable::createFromInterface($value);
         }
 
-        if (is_int($value)) {
-            return (new DateTimeImmutable())->setTimestamp($value);
-        }
-
-        if (is_string($value) && !is_numeric($value)) {
-            return new DateTimeImmutable($value);
-        }
+        $utc = new DateTimeZone('UTC');
 
         if (is_numeric($value)) {
-            return (new DateTimeImmutable())->setTimestamp((int) $value);
+            return (new DateTimeImmutable('now', $utc))->setTimestamp((int) $value);
+        }
+
+        if (is_string($value)) {
+            return new DateTimeImmutable($value, $utc);
         }
 
         throw new InvalidArgumentException('Cannot cast the given value to a datetime.');
+    }
+
+    /**
+     * The day that a value says in its own zone, at 00:00 in UTC. A day has no
+     * zone, so it is never converted: it reads the same on every server.
+     */
+    private function asDay(mixed $value): DateTimeImmutable
+    {
+        return new DateTimeImmutable($this->asDateTime($value)->format('Y-m-d'), new DateTimeZone('UTC'));
+    }
+
+    private function inUtc(DateTimeImmutable $instant): DateTimeImmutable
+    {
+        return $instant->setTimezone(new DateTimeZone('UTC'));
     }
 
     /**
@@ -1734,8 +1867,14 @@ abstract class Model implements JsonSerializable
             return $value->value;
         }
 
+        $places = $this->decimalPlaces($cast);
+
+        if (null !== $places) {
+            return ExactNumber::of($value, $places);
+        }
+
         $stored = match ($cast) {
-            'datetime', 'immutable_datetime' => $this->asDateTime($value)->format('Y-m-d H:i:s'),
+            'datetime', 'immutable_datetime' => $this->inUtc($this->asDateTime($value))->format('Y-m-d H:i:s'),
             'date' => $this->asDateTime($value)->format('Y-m-d'),
             'timestamp' => $this->asDateTime($value)->getTimestamp(),
             default => $value,

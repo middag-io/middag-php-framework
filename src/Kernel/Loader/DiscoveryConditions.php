@@ -40,4 +40,13 @@ final class DiscoveryConditions
             default => null,
         };
     }
+
+    /**
+     * Whether the raw value names a staging environment: one built as
+     * production (`prod`) that is not the production.
+     */
+    public static function isStaging(string $value): bool
+    {
+        return 'staging' === strtolower(trim($value));
+    }
 }

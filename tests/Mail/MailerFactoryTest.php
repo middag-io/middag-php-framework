@@ -13,13 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Mail;
 
 use Middag\Framework\Mail\MailerFactory;
+use Middag\Framework\Mail\Transport\RecipientReportingTransport;
 use Middag\Framework\Tests\Mail\Support\RecordingHostTransport;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Messenger\SendEmailMessage;
-use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Mime\Email;
@@ -49,7 +49,7 @@ final class MailerFactoryTest extends TestCase
     {
         $transport = MailerFactory::transport('smtp://127.0.0.1:1');
 
-        self::assertInstanceOf(EsmtpTransport::class, $transport);
+        self::assertInstanceOf(RecipientReportingTransport::class, $transport);
         self::assertSame('smtp://127.0.0.1:1', (string) $transport);
     }
 

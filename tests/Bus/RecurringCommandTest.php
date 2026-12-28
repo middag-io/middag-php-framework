@@ -72,6 +72,7 @@ final class RecurringCommandTest extends TestCase
 
         $context = new MessageContext('default', 'id', $this->createStub(TriggerInterface::class), new DateTimeImmutable());
         $yielded = iterator_to_array($messages[array_key_first($messages)]->getMessages($context), false);
+        $yielded = array_map(static fn (object $message): object => Envelope::wrap($message)->getMessage(), $yielded);
 
         self::assertEquals([new NightlyCommand()], $yielded);
     }

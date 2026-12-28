@@ -12,10 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\ArgumentResolver\Fixture;
 
+use DateTimeImmutable;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Attribute\MapDateTime;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\HttpKernel\Attribute\MapUploadedFile;
@@ -207,6 +209,34 @@ final class ProbeController
     public function isoDateQuery(#[MapQueryString(validationFailedStatusCode: 422)] IsoDateDto $dto): Response
     {
         $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
+    public function routeDate(DateTimeImmutable $at): Response
+    {
+        $this->received = [$at];
+
+        return new Response('ok');
+    }
+
+    public function routeDateAttribute(#[MapDateTime] DateTimeImmutable $at): Response
+    {
+        $this->received = [$at];
+
+        return new Response('ok');
+    }
+
+    public function optionalRouteDate(?DateTimeImmutable $at): Response
+    {
+        $this->received = [$at];
+
+        return new Response('ok');
+    }
+
+    public function routeDateFormat(#[MapDateTime(format: 'Y-m-d H:i')] DateTimeImmutable $at): Response
+    {
+        $this->received = [$at];
 
         return new Response('ok');
     }

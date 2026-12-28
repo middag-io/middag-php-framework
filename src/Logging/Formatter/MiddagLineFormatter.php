@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Logging\Formatter;
 
+use Middag\Framework\Logging\Processor\TraceProcessor;
 use Middag\Framework\Logging\UnreadableValue;
 use Monolog\Formatter\LineFormatter;
 use Monolog\LogRecord;
@@ -23,6 +24,10 @@ use Throwable;
  * without changes.
  *
  * Shape: `[datetime] [origin] [actor] LEVEL: message {context-json}`
+ *
+ * What a {@see TraceProcessor} left in the record comes after all of that, as one
+ * more JSON object: `... LEVEL: message {context-json} {trace-json}`. The part
+ * before it is the one of a line with no trace, byte by byte.
  *
  * A value that throws while it is written becomes a neutral marker, and the
  * rest of the line is written.
@@ -44,6 +49,20 @@ final class MiddagLineFormatter extends LineFormatter
     }
 
     public function format(LogRecord $record): string
+    {
+        $line = $this->line($record);
+        $trace = $record->extra['trace'] ?? null;
+
+        if (!is_array($trace)) {
+            return $line;
+        }
+
+        $json = json_encode($trace, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+        return $json === false ? $line : substr($line, 0, -1) . ' ' . $json . "\n";
+    }
+
+    private function line(LogRecord $record): string
     {
         try {
             return parent::format($record);

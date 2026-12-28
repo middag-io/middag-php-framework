@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Kernel\Manager;
 
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Tests\Bus\Command\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -186,5 +187,40 @@ final class HookManagerRemovalTest extends TestCase
         self::assertSame(0, $hooks->didAction('x'));
         self::assertFalse($hooks->hasAction('x'));
         self::assertNull($hooks->currentFilter());
+    }
+
+    public function testTwoHooksThatCallEachOtherStopAtSixteenWithOneWarning(): void
+    {
+        $logger = new RecordingLogger();
+        $hooks = new HookManager($logger);
+        $started = 0;
+        $finished = 0;
+
+        foreach (['enrolled' => 'certified', 'certified' => 'enrolled'] as $tag => $next) {
+            $hooks->addAction($tag, static function () use ($hooks, $next, &$started, &$finished): void {
+                ++$started;
+                $hooks->doAction($next);
+                ++$finished;
+            });
+        }
+
+        $hooks->doAction('enrolled');
+
+        self::assertSame(16, $started);
+        self::assertSame(16, $finished, 'what already ran is not lost');
+        self::assertSame(8, $hooks->didAction('enrolled'), 'the one that did not run is not counted');
+        self::assertFalse($hooks->doingAction());
+        self::assertCount(1, $logger->messagesAtLevel('warning'));
+
+        $hooks->doAction('enrolled');
+        self::assertCount(2, $logger->messagesAtLevel('warning'), 'the next chain starts from zero');
+    }
+
+    public function testAFilterPastTheLimitReturnsTheValueAsItCame(): void
+    {
+        $hooks = new HookManager(new RecordingLogger());
+        $hooks->addFilter('title', static fn (mixed $value): mixed => $hooks->applyFilters('title', (int) $value + 1));
+
+        self::assertSame(16, $hooks->applyFilters('title', 0));
     }
 }

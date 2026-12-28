@@ -22,7 +22,8 @@
 /release-please-config.json         export-ignore
 /phpunit.xml                        export-ignore
 /phpdoc.dist.xml                    export-ignore
-/bin                                export-ignore
+/bin/*.php                          export-ignore
+/bin/*.sh                           export-ignore
 /tests                              export-ignore
 /docs                               export-ignore
 /CHANGELOG.md                       export-ignore

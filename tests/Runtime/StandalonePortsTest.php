@@ -15,7 +15,9 @@ namespace Middag\Framework\Tests\Runtime;
 use InvalidArgumentException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
+use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\EntitySourceRegistry;
+use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
 use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
@@ -24,6 +26,7 @@ use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
@@ -39,6 +42,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException as ContainerRuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
@@ -141,6 +145,20 @@ final class StandalonePortsTest extends TestCase
         yield 'component context' => [ContextModule::class, HostComponentContextInterface::class];
 
         yield 'entity source registry' => [PickerModule::class, EntitySourceRegistry::class];
+    }
+
+    #[Test]
+    public function aServiceThatTakesAPortOnlyWhenItIsBoundCompilesWithoutIt(): void
+    {
+        $container = new ContainerBuilder();
+        FrameworkDefaults::register($container);
+        $container->getAlias(FormValidatorInterface::class)->setPublic(true);
+        $container->addCompilerPass(new UnboundPortPass());
+        $container->compile();
+
+        $validator = $container->get(FormValidatorInterface::class);
+        self::assertInstanceOf(FormValidatorInterface::class, $validator);
+        self::assertArrayHasKey('owner', $validator->validate([FieldFactory::entityPicker('owner')->source('users')], ['owner' => '1']));
     }
 
     /**

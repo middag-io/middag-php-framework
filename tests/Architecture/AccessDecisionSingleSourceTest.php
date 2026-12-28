@@ -44,16 +44,19 @@ final class AccessDecisionSingleSourceTest extends TestCase
     /**
      * Every file allowed to name the ports: the two contracts, the gate and its
      * callers that bind or hand the ports over, the standalone implementations
-     * and what reads the authenticator's identity, the conformance kit, and the
+     * and what reads the authenticator's identity (the log, which decides nothing), the conformance kit, and the
      * standalone composition, which binds the ports and decides nothing.
      */
     private const array MAY_NAME_THE_PORTS = [
+        'Http/Auth/ActingUser.php',
         'Http/Auth/SessionAuthenticator.php',
         'Http/Auth/SessionCapabilityChecker.php',
         'Http/Auth/SessionUserContextResolver.php',
         'Http/Contract/AuthenticatorInterface.php',
         'Http/Contract/CapabilityCheckerInterface.php',
         'Http/DependencyInjection/AccessConfigurationPass.php',
+        // Reads the login path only; the gate decides for it.
+        'Http/EventListener/MaintenanceListener.php',
         'Http/EventListener/RouteAccessListener.php',
         'Http/HttpKernelFactory.php',
         'Http/Security/AccessGate.php',

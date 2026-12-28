@@ -87,6 +87,8 @@ final class CsrfInPlaceLoginTest extends TestCase
         $send = static function (string $method, string $path, ?string $token = null) use ($kernel, $session): Response {
             $request = Request::create('https://app.example.test' . $path, $method);
             $request->setSession($session);
+            // A visitor that already has a session.
+            $request->cookies->set($session->getName(), 'known');
             $request->headers->set('Accept', 'application/json');
 
             if (null !== $token) {

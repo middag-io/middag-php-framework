@@ -16,6 +16,7 @@ use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -90,7 +91,7 @@ final class HttpClientFactoryOptionsTest extends TestCase
     #[Test]
     public function aBaseUriToAPrivateNameIsRefusedByTheGuardNotJustTheLiteral(): void
     {
-        $client = $this->stack(['base_uri' => 'http://nowhere.pin.invalid:' . $this->server->port() . '/api/']);
+        $client = $this->stack(['base_uri' => 'https://nowhere.pin.invalid:' . $this->server->port() . '/api/']);
 
         try {
             $client->request('GET', 'items')->getStatusCode();
@@ -134,6 +135,18 @@ final class HttpClientFactoryOptionsTest extends TestCase
         self::assertCount(2, $this->server->requests());
     }
 
+    #[Test]
+    public function aDefaultHeaderIsSentAndDoesNotFollowARedirectToAnotherOrigin(): void
+    {
+        $client = $this->stack(['headers' => ['X-Api-Key' => 's3cret']]);
+
+        $same = $client->request('GET', $this->server->url('/echo', 'api.pin.invalid'))->toArray();
+        $other = $client->request('GET', $this->server->url('/redirect?to=' . rawurlencode($this->server->url('/echo', 'hop.pin.invalid')), 'api.pin.invalid'))->toArray();
+
+        self::assertSame('s3cret', $same['headers']['x-api-key'] ?? null);
+        self::assertArrayNotHasKey('x-api-key', $other['headers']);
+    }
+
     /**
      * @param array<string, mixed> $options
      */
@@ -141,7 +154,7 @@ final class HttpClientFactoryOptionsTest extends TestCase
     {
         $assemble = new ReflectionMethod(HttpClientFactory::class, 'assemble');
 
-        $client = $assemble->invoke(null, $options, $baseUri, null, 3, $this->guard);
+        $client = $assemble->invoke(null, $options + TestCertificate::trusted(), $baseUri, null, 3, $this->guard);
         self::assertInstanceOf(GuardedHttpClient::class, $client);
 
         return $client;

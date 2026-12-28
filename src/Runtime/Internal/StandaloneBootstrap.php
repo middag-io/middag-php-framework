@@ -14,23 +14,39 @@ namespace Middag\Framework\Runtime\Internal;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use LogicException;
+use Middag\Framework\Bus\Attribute\Delivery;
+use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
+use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
+use Middag\Framework\Bus\Middleware\LeftTransactionMiddleware;
+use Middag\Framework\Bus\Schedule\ScheduleTurns;
+use Middag\Framework\Bus\Transport\ScheduleTransportFactory;
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Cache\Internal\OpenTransaction;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
+use Middag\Framework\Database\Internal\DbalTransactionManager;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
+use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\EventListener\CorsListener;
+use Middag\Framework\Http\EventListener\HttpsRedirectListener;
+use Middag\Framework\Http\EventListener\MaintenanceListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
 use Middag\Framework\Http\EventListener\SecurityHeadersListener;
 use Middag\Framework\Http\HttpClientFactory;
@@ -38,9 +54,12 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
+use Middag\Framework\Kernel\Bootstrap\FileMaintenanceGate;
+use Middag\Framework\Kernel\Bootstrap\MaintenanceStop;
 use Middag\Framework\Kernel\Bootstrap\NullMaintenanceGate;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
+use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Kernel\Contract\BootstrapInterface;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
@@ -48,9 +67,18 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\DebugSwitch;
+use Middag\Framework\Logging\FailSafeLogger;
+use Middag\Framework\Logging\Handler\DebugSwitchHandler;
+use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Middag\Framework\Logging\TraceLogger;
+use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
+use Middag\Framework\Runtime\Container\RouteTablePass;
+use Middag\Framework\Runtime\ScheduleOptions;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\Framework\Security\HmacSignatureVerifier;
@@ -73,6 +101,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\Messenger\Command\SetupTransportsCommand;
 use Symfony\Component\Messenger\Command\StatsCommand;
@@ -119,6 +148,12 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     /** The parameter holding the root of the default filesystem (the `storageDirectory` option). */
     public const string STORAGE_DIRECTORY_PARAMETER = self::PREFIX . 'storage_directory';
 
+    /** The parameter holding the seconds a session lasts after the login (the `sessionLifetime` option). */
+    public const string SESSION_LIFETIME_PARAMETER = self::PREFIX . 'session_lifetime';
+
+    /** The id of the maintenance gate that the application gave. */
+    public const string MAINTENANCE_GATE_ID = self::PREFIX . 'maintenance_gate';
+
     /** The directory under the project that holds the cache and other runtime files. */
     public const string VAR_DIRECTORY = 'var';
 
@@ -126,6 +161,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
      * @param array<string, mixed>                      $parameters         the scalar parameters of the composition, written as they are
      * @param array<string, string|TransportOptions>    $transports         transport name => DSN or options
      * @param null|class-string<AuthenticatorInterface> $authenticatorClass the authenticator given as a class, registered here as an autowired service
+     * @param array<class-string, Delivery>             $delivery           what the application says about the delivery of a type
+     * @param bool                                      $schedule           whether the application says where its schedules keep their turn
+     * @param null|class-string                         $maintenance        the class of the maintenance gate the application gave
      */
     public function __construct(
         private string $projectDir,
@@ -141,6 +179,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         private ?Cors $cors,
         private bool $inertia,
         private ?string $authenticatorClass = null,
+        private array $delivery = [],
+        private bool $schedule = false,
+        private ?string $maintenance = null,
+        private ?string $maintenanceCapability = null,
     ) {}
 
     public function configure(ContainerBuilder $builder): void
@@ -166,6 +208,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $this->registerConsole($builder);
         $this->registerRoutes($builder);
         $this->registerEntityTypes($builder);
+        $this->registerMaintenance($builder);
         $this->registerPorts($builder);
         $this->discoverModules($builder);
         $this->moduleLoader->applyTo($builder);
@@ -186,7 +229,34 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                     $container->removeDefinition(HttpKernelFactory::INERTIA_RESETTER_ID);
                 }
             }, PassConfig::TYPE_BEFORE_OPTIMIZATION, 1024);
+
+            return;
         }
+
+        // The settings first, and the providers of shared props, which may read
+        // the database, only after the limit of requests (252).
+        $builder->addCompilerPass(new class implements CompilerPassInterface {
+            public function process(ContainerBuilder $container): void
+            {
+                // Removed by the project: the guarantees pass names it.
+                if (!$container->hasDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID)) {
+                    return;
+                }
+
+                $definition = $container->getDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
+                $tags = array_filter(
+                    $definition->getTag('kernel.event_listener'),
+                    static fn (array $tag): bool => KernelEvents::REQUEST !== ($tag['event'] ?? null),
+                );
+                $tags[] = ['event' => KernelEvents::REQUEST, 'method' => 'onSettings', 'priority' => 384];
+                $tags[] = ['event' => KernelEvents::REQUEST, 'method' => 'onSharedProps', 'priority' => 251];
+                $definition->clearTag('kernel.event_listener');
+
+                foreach ($tags as $tag) {
+                    $definition->addTag('kernel.event_listener', $tag);
+                }
+            }
+        }, PassConfig::TYPE_BEFORE_OPTIMIZATION, 1024);
     }
 
     public function platform(): string
@@ -263,8 +333,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     /**
      * The logger chain, from the inside out: the injected or default Monolog
-     * logger, then {@see RedactingLogger}; the kernel's error layer adds the
-     * fail-safe around it.
+     * logger, then {@see TraceLogger}, which adds the id of the request, then
+     * {@see RedactingLogger}, then {@see FailSafeLogger}: no service stops
+     * because a line could not be written.
      *
      * A `LoggerInterface` the project's `config/services.php` defines is the
      * inner logger: the project's definition wins, and it is still redacted.
@@ -283,7 +354,12 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->removeDefinition(LoggerInterface::class);
         } elseif (!$this->injectedLogger) {
             $builder->register(self::INNER_LOGGER_ID, Logger::class)
-                ->setArguments(['app', [new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, $this->debug ? Level::Debug : Level::Warning])]]);
+                ->setArguments(['app', [new Definition(DebugSwitchHandler::class, [
+                    new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, Level::Debug]),
+                    new Reference(DebugSwitch::class),
+                    DebugSwitch::APP,
+                    $this->debug ? Level::Debug : Level::Warning,
+                ])]]);
         }
 
         if (!$builder->has(SecretRedactorInterface::class)) {
@@ -291,8 +367,21 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->setAlias(SecretRedactorInterface::class, DefaultSecretRedactor::class);
         }
 
-        $builder->register(LoggerInterface::class, RedactingLogger::class)
-            ->setArguments([new Reference(self::INNER_LOGGER_ID), new Reference(SecretRedactorInterface::class)]);
+        $builder->register(StandaloneConsole::ERROR_REDACTOR_ID, ThrowableTextRedactor::class)
+            ->setArguments([new Reference(SecretRedactorInterface::class)])
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+
+        $builder->register(LoggerInterface::class, FailSafeLogger::class)
+            ->setArguments([new Definition(RedactingLogger::class, [
+                new Definition(TraceLogger::class, [new Reference(self::INNER_LOGGER_ID), new Reference(LogTrace::class)]),
+                new Reference(SecretRedactorInterface::class),
+            ])]);
+
+        if ($builder->hasParameter(LogTrace::VERSION_PARAMETER) && LogTrace::UNKNOWN !== $builder->getParameter(LogTrace::VERSION_PARAMETER)) {
+            $builder->register(self::PREFIX . 'listener.version_mark', VersionMarkListener::class)
+                ->setArguments([new Reference(CacheBindings::SERVICE_ID), new Reference(LoggerInterface::class), '%' . LogTrace::VERSION_PARAMETER . '%'])
+                ->addTag('kernel.event_subscriber');
+        }
     }
 
     private function refuseTwoLoggers(): void
@@ -312,6 +401,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         HttpKernelFactory::registerSession($builder, SessionTarget::Standalone, [
             'environment' => $this->environment,
             'allow_same_site_none' => Cookie::SAMESITE_NONE === $cookie['same_site'],
+            'lifetime' => $builder->getParameter(self::SESSION_LIFETIME_PARAMETER),
         ]);
 
         // The flash bag given as an option, a synthetic service, is the session's bag.
@@ -329,21 +419,39 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
      */
     private function registerAuthenticator(ContainerBuilder $builder): void
     {
-        if (null === $this->authenticatorClass) {
-            return;
+        if (null !== $this->authenticatorClass) {
+            $builder->register($this->authenticatorClass, $this->authenticatorClass)
+                ->setAutowired(true);
+
+            $builder->setAlias(AuthenticatorInterface::class, $this->authenticatorClass);
         }
 
-        $builder->register($this->authenticatorClass, $this->authenticatorClass)
-            ->setAutowired(true);
+        // Also the one that the project defines for an authenticator of its own
+        // to wrap: the option holds unless the definition says another time.
+        foreach ($builder->getDefinitions() as $id => $definition) {
+            $arguments = $definition->getArguments();
 
-        $builder->setAlias(AuthenticatorInterface::class, $this->authenticatorClass);
+            // The lifetime by name, or as the seventh argument.
+            if (SessionAuthenticator::class === ($definition->getClass() ?? $id) && !isset($arguments['$lifetime']) && !isset($arguments[6])) {
+                $definition->setArgument('$lifetime', '%' . self::SESSION_LIFETIME_PARAMETER . '%');
+            }
+        }
     }
 
+    /**
+     * The checker reads the capabilities from the source the application binds.
+     * {@see AccessConfigurationPass} stops the compile when a route needs it
+     * and there is none.
+     */
     private function registerAccess(ContainerBuilder $builder): void
     {
         if ($this->authenticated && !$builder->has(CapabilityCheckerInterface::class)) {
             $builder->register(SessionCapabilityChecker::class, SessionCapabilityChecker::class)
-                ->setArguments([new Reference(AuthenticatorInterface::class)]);
+                ->setArguments([
+                    new Reference(AuthenticatorInterface::class),
+                    new Reference(CapabilitySourceInterface::class),
+                    new Reference(RequestStack::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                ]);
             $builder->setAlias(CapabilityCheckerInterface::class, SessionCapabilityChecker::class);
         }
     }
@@ -360,6 +468,12 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $builder->register(self::PREFIX . 'listener.security_headers', SecurityHeadersListener::class)
             ->setArguments([$headers['frame_ancestors'], $headers['referrer_policy'], $headers['hsts_max_age'], '%kernel.debug%'])
             ->addTag('kernel.event_listener', ['event' => 'kernel.response', 'method' => '__invoke', 'priority' => -200]);
+
+        if (true === $headers['redirect_to_https']) {
+            // After the request id and the debug mark, before the rate limit and CORS.
+            $builder->register(self::PREFIX . 'listener.https_redirect', HttpsRedirectListener::class)
+                ->addTag('kernel.event_listener', ['event' => 'kernel.request', 'method' => '__invoke', 'priority' => 300]);
+        }
 
         $rate = $builder->getParameter(self::PREFIX . 'rate_limit');
 
@@ -388,8 +502,11 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     {
         // The guarded client of FW-023: GuardedHttpClient over HttpClient::create().
         if (!$builder->has(HttpClientInterface::class)) {
-            $builder->register(HttpClientInterface::class, HttpClientInterface::class)
-                ->setFactory([HttpClientFactory::class, 'create']);
+            $builder->register(HttpClientInterface::class, RequestIdHttpClient::class)
+                ->setArguments([
+                    (new Definition(HttpClientInterface::class))->setFactory([HttpClientFactory::class, 'create']),
+                    new Reference(RequestId::class),
+                ]);
         }
 
         if (!$builder->has(MailerTransportInterface::class)) {
@@ -413,8 +530,45 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // The framework's adapter over the native PDO of the same connection,
         // whose transaction DBAL opens: one connection, one transaction scope.
         if (!$builder->has(ConnectionAdapterInterface::class)) {
-            $builder->register(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class)
-                ->setArguments([new Reference(DbalConnection::class)]);
+            $builder->register(DbalTransactionConnectionAdapter::class, DbalTransactionConnectionAdapter::class)
+                ->setArguments([new Reference(DbalConnection::class), new Reference(AfterCommitQueue::class)]);
+            $builder->setAlias(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class);
+            $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
+                ->setArguments([new Reference(LoggerInterface::class)]);
+
+            // How the cache knows that a transaction is open, also one opened by hand.
+            $builder->register(OpenTransaction::class, OpenTransaction::class)
+                ->setArguments([new ServiceClosureArgument(new Reference(AfterCommitQueue::class)), new ServiceClosureArgument(new Reference(DbalConnection::class))]);
+
+            // Over this adapter only: a connection of the application brings its own manager.
+            if (!$builder->has(TransactionManagerInterface::class)) {
+                $builder->register(TransactionManagerInterface::class, DbalTransactionManager::class)
+                    ->setArguments([new Reference(DbalConnection::class), new Reference(DbalTransactionConnectionAdapter::class), new Reference(AfterCommitQueue::class)]);
+            }
+        }
+    }
+
+    /**
+     * Next to the handler of every bus: a transaction that a handling leaves open
+     * is undone before the next message.
+     */
+    private function guardTheTransactionOfAHandling(ContainerBuilder $builder): void
+    {
+        $builder->register('messenger.middleware.left_transaction', LeftTransactionMiddleware::class)
+            ->setArguments([new Reference(DbalConnection::class), new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+
+        foreach (array_keys($builder->findTaggedServiceIds('messenger.bus')) as $busId) {
+            $middleware = [];
+
+            foreach ((array) $builder->getParameter($busId . '.middleware') as $entry) {
+                if (is_array($entry) && 'handle_message' === ($entry['id'] ?? null)) {
+                    $middleware[] = ['id' => 'left_transaction'];
+                }
+
+                $middleware[] = $entry;
+            }
+
+            $builder->setParameter($busId . '.middleware', $middleware);
         }
     }
 
@@ -422,13 +576,31 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
     {
         MessengerDefinitions::register($builder);
 
+        // The schedules of this composition: with no host, the turn of each one
+        // is kept where the application says, and without that they do not start.
+        if ($this->schedule) {
+            $builder->register(ScheduleTurns::class, ScheduleTurns::class)
+                ->setFactory([StandaloneSchedule::class, 'turns'])
+                ->setArguments([new Reference(ScheduleOptions::class), new Reference(ClockInterface::class), '%' . ComponentIdentity::PARAMETER . '%']);
+            $builder->setAlias(RecurringTurnInterface::class, ScheduleTurns::class);
+        }
+
+        $builder->getDefinition('scheduler.messenger_transport_factory')
+            ->setClass(ScheduleTransportFactory::class)
+            ->addArgument(new Reference(ScheduleTurns::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
+            ->addArgument(new Reference(LoggerInterface::class));
+
         $transports = [];
 
         foreach ($this->transports as $name => $transport) {
             $transports[$name] = $transport instanceof TransportOptions ? $transport : new TransportOptions($transport);
         }
 
-        MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport));
+        MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport, delivery: $this->delivery));
+
+        if ($this->database) {
+            $this->guardTheTransactionOfAHandling($builder);
+        }
 
         // The DSN reaches the transport from the synthetic secrets service on
         // every boot, never as a definition argument, so the dumped container
@@ -508,6 +680,46 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $builder->addCompilerPass(new ConsoleEntryPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -12);
     }
 
+    /**
+     * Nothing without a gate. With one, the pages and the worker stand down
+     * during its maintenance; the other commands go on.
+     */
+    private function registerMaintenance(ContainerBuilder $builder): void
+    {
+        if (null === $this->maintenance) {
+            return;
+        }
+
+        $gate = new Reference(self::MAINTENANCE_GATE_ID);
+        $logger = new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+        $builder->setAlias(MaintenanceGateInterface::class, self::MAINTENANCE_GATE_ID);
+        $builder->register(MaintenanceStop::class, MaintenanceStop::class)->setArguments([$gate, $logger]);
+
+        $capability = null !== $this->maintenanceCapability;
+        $builder->register(self::PREFIX . 'listener.maintenance', MaintenanceListener::class)
+            ->setArguments([
+                new Reference(MaintenanceStop::class),
+                new Reference(ExceptionRendererInterface::class),
+                $this->authenticated ? new Reference(AuthenticatorInterface::class) : null,
+                $capability ? new Reference(HttpKernelFactory::ACCESS_GATE_ID) : null,
+                $this->maintenanceCapability,
+                $logger,
+            ])
+            // After the access gate (128) and before the route middleware (64).
+            ->addTag('kernel.event_listener', ['event' => 'kernel.controller', 'method' => '__invoke', 'priority' => 96]);
+
+        $builder->getDefinition(MessengerConsoleCommands::CONSUME)
+            ->addMethodCall('standDownDuring', [new Reference(MaintenanceStop::class)]);
+
+        if (is_a($this->maintenance, FileMaintenanceGate::class, true)) {
+            foreach (['on' => MaintenanceOnCommand::class, 'off' => MaintenanceOffCommand::class] as $name => $command) {
+                $builder->register($command, $command)
+                    ->setArguments([$gate, $logger])
+                    ->addTag('console.command', ['command' => 'maintenance:' . $name]);
+            }
+        }
+    }
+
     private function registerRoutes(ContainerBuilder $builder): void
     {
         $builder->register(RouteCollection::class, RouteCollection::class)
@@ -517,6 +729,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                 '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
                 $this->environment,
             ]);
+        $builder->addCompilerPass(new RouteTablePass($this->environment), PassConfig::TYPE_BEFORE_OPTIMIZATION, RouteTablePass::PRIORITY);
 
         // Symfony's generator over the compiled routes and the request context
         // RouterListener fills from the current request, as FrameworkBundle's

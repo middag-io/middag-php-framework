@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Database\Matrix;
 
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\MysqlSqlDialect;
@@ -303,12 +304,8 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
-    public function aSharedAndAnExclusiveRowLockRunOnEveryServerEngine(): void
+    public function aSharedAndAnExclusiveRowLockRunOnEveryEngine(): void
     {
-        if (MatrixConnection::driver() === 'sqlite') {
-            self::markTestSkipped('SQLite has no row-lock syntax.');
-        }
-
         $this->seed(1);
 
         $names = $this->connection->transaction(fn (): array => [
@@ -317,6 +314,61 @@ final class QueryBuilderMatrixTest extends TestCase
         ]);
 
         self::assertSame(['p1', 'p1'], $names);
+    }
+
+    /**
+     * The clause reaches the server: another connection that asks for the same row
+     * is refused while the first one holds it.
+     */
+    #[Test]
+    public function aLockedRowIsKeptFromAnotherConnection(): void
+    {
+        if (!$this->connection->supports(Capability::RowLock)) {
+            self::markTestSkipped('The engine has no row locks.');
+        }
+
+        $this->seed(1);
+        $another = MatrixConnection::dbal();
+        $table = $this->connection->dialect()->table('middag_matrix_people');
+
+        try {
+            $seen = $this->connection->transaction(function () use ($another, $table): array {
+                $skip = " WHERE email = 'e1@x.test' FOR UPDATE SKIP LOCKED";
+                $free = count($another->fetchAllAssociative('SELECT name FROM ' . $table . $skip));
+                $this->people()->where('email', 'e1@x.test')->lockForUpdate()->first();
+
+                return [$free, count($another->fetchAllAssociative('SELECT name FROM ' . $table . $skip))];
+            });
+        } finally {
+            $another->close();
+        }
+
+        self::assertSame([1, 0], $seen);
+    }
+
+    #[Test]
+    public function aDeleteWithALimitRemovesThatManyOrIsRefused(): void
+    {
+        $this->seed(3);
+
+        if (!$this->connection->supports(Capability::UpdateLimit)) {
+            $this->expectException(LogicException::class);
+        }
+
+        self::assertSame(1, $this->people()->where('email', '<>', '')->orderBy('email')->limit(1)->delete());
+        self::assertSame(2, $this->people()->count());
+    }
+
+    #[Test]
+    public function anUpdateWithALimitChangesThatManyOrIsRefused(): void
+    {
+        $this->seed(3);
+
+        if (!$this->connection->supports(Capability::UpdateLimit)) {
+            $this->expectException(LogicException::class);
+        }
+
+        self::assertSame(1, $this->people()->where('email', '<>', '')->limit(1)->update(['name' => 'one']));
     }
 
     #[Test]

@@ -18,6 +18,8 @@ use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Container\ControllerLocatorPass;
 use Middag\Framework\Kernel\Container\TaggedLocatorPass;
+use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Date\InputZoneClock;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Form\Contract\FormInterface;
 use Reflector;
@@ -25,6 +27,7 @@ use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\HttpKernel\Attribute\AsTargetedValueResolver;
@@ -58,7 +61,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * |---|---|
  * | 120 | `RequestValueResolver`, `SessionValueResolver` |
  * | 110 | {@see InertiaValueResolver}, {@see FormRequestValueResolver}, {@see FormValueResolver} |
- * | 100 | `BackedEnumValueResolver`, `UidValueResolver`, `DateTimeValueResolver`, then {@see RouteScalarValueResolver} |
+ * | 100 | `BackedEnumValueResolver`, `UidValueResolver`, {@see RouteDateValueResolver} (Symfony's `DateTimeValueResolver` inside), then {@see RouteScalarValueResolver} |
  * | 0 | resolvers a component adds |
  * | -50 | `ServiceValueResolver` |
  * | -100 | `DefaultValueResolver` |
@@ -121,7 +124,15 @@ final class ArgumentResolverDefinitions
 
         self::registerResolver($container, 'argument_resolver.backed_enum_resolver', BackedEnumValueResolver::class, 100);
         self::registerResolver($container, 'argument_resolver.uid', UidValueResolver::class, 100);
-        self::registerResolver($container, 'argument_resolver.datetime', DateTimeValueResolver::class, 100, [new Reference('clock', ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+        // Symfony's resolver reads a date without an offset in the zone of its clock.
+        $timeZones = new Reference(InputTimeZoneProviderInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE);
+        $dates = new Definition(DateTimeValueResolver::class, [
+            new Definition(InputZoneClock::class, [new Reference('clock', ContainerBuilder::NULL_ON_INVALID_REFERENCE), $timeZones]),
+        ]);
+        // It keeps the name of Symfony's, which `#[MapDateTime]` pins.
+        $container->register('argument_resolver.datetime', RouteDateValueResolver::class)
+            ->setArguments([$dates, $timeZones])
+            ->addTag(self::TAG_RESOLVER, ['priority' => 100, 'name' => DateTimeValueResolver::class]);
         // Registered after the three above: the same priority keeps registration order.
         self::registerResolver($container, 'argument_resolver.route_scalar', RouteScalarValueResolver::class, 100);
 

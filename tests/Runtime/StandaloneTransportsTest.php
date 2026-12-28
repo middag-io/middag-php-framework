@@ -30,10 +30,13 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Psr\Log\AbstractLogger;
 use stdClass;
+use Stringable;
 use Symfony\Component\Console\Command\LazyCommand;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
@@ -50,6 +53,7 @@ final class StandaloneTransportsTest extends TestCase
     {
         // create() reports the environment as the host hint; leave none behind.
         Environment::reset();
+        Request::setTrustedHosts([]);
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
@@ -67,10 +71,11 @@ final class StandaloneTransportsTest extends TestCase
 
         StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
+            debug: 'prod' !== $environment,
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
             environment: $environment,
+            trustedHosts: ['^localhost$'],
             transports: $transports,
             failureTransport: $failure,
             databaseUrl: $database,
@@ -160,10 +165,11 @@ final class StandaloneTransportsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
+            debug: 'prod' !== $environment,
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
             environment: $environment,
+            trustedHosts: ['^localhost$'],
             transports: $transports,
             failureTransport: 'failed',
             databaseUrl: 'sqlite:///:memory:',
@@ -186,6 +192,59 @@ final class StandaloneTransportsTest extends TestCase
             'kept' => new TransportOptions('doctrine://default?queue_name=kept', failureTransport: 'kept'),
             'failed' => 'sync://',
         ]];
+    }
+
+    /**
+     * @param array<string, string|TransportOptions> $transports
+     * @param list<array<string, string>>            $expected
+     */
+    #[Test]
+    #[DataProvider('placesForFailures')]
+    public function outsideProdAPlaceForFailuresThatKeepsNothingIsToldOnce(array $transports, array $expected): void
+    {
+        $told = [];
+        $logger = new class($told) extends AbstractLogger {
+            /** @param list<array<string, string>> $told */
+            public function __construct(private array &$told) {}
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                if (isset($context['failure'])) {
+                    $this->told[] = ['queue' => $context['queue'] ?? '', 'failure' => $context['failure']];
+                }
+            }
+        };
+        $app = StandaloneApp::create(
+            projectDir: __DIR__ . '/../Fixtures/App',
+            debug: true,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+            logger: $logger,
+            transports: $transports,
+            failureTransport: 'failed',
+            databaseUrl: 'sqlite:///:memory:',
+        );
+        self::assertSame([], $told, 'a request says nothing');
+
+        $app->console();
+        $app->console();
+
+        self::assertSame($expected, $told);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string|TransportOptions>, list<array<string, string>>}>
+     */
+    public static function placesForFailures(): iterable
+    {
+        yield 'sync' => [['async' => 'doctrine://default', 'failed' => 'sync://'], [['queue' => 'async', 'failure' => 'failed']]];
+
+        yield 'in memory' => [['async' => 'doctrine://default', 'failed' => 'in-memory://'], [['queue' => 'async', 'failure' => 'failed']]];
+
+        yield 'one that keeps them' => [['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'], []];
+
+        yield 'a queue that keeps nothing either' => [['async' => 'in-memory://', 'failed' => 'in-memory://'], []];
     }
 
     #[Test]
@@ -255,7 +314,7 @@ final class StandaloneTransportsTest extends TestCase
 
         $status = $console->run(new ArrayInput(['command' => RunRecurringCommand::NAME, RunRecurringCommand::ARGUMENT => 'Missing']), $output);
 
-        self::assertSame(1, $status);
+        self::assertSame(2, $status);
         self::assertStringContainsString('No recurring command "Missing"', $output->fetch());
     }
 }

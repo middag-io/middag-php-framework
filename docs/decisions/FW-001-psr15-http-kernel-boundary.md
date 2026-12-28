@@ -2,7 +2,7 @@
 title: 'HTTP kernel on Symfony HttpKernel with kernel.* events; PSR-15 as an optional edge'
 status: accepted
 date: 2026-05-20
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, http]
 deciders: [leadership]
@@ -65,9 +65,11 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 
 | Event | Priority | Listener | Job |
 |---|---|---|---|
+| `kernel.request` | 1024 | `Middag\Framework\Http\EventListener\RequestIdListener::begin` (amendment of 2026-12-28) | main request only: gives the request an id of ours (`Middag\Framework\Observability\RequestId`). The id that arrives in `X-Request-Id` is ignored, unless the caller is on the list `middag.request_id.trusted_callers`; then it is kept beside ours |
 | `kernel.request` | 384 | `Middag\Framework\Http\Inertia\InertiaRequestListener` (FW-016) | every composition that renders Inertia pages (the standalone one with its `inertia` option, FW-025), main request only (on a host, the serving plugin's), from the `InertiaConfiguration` service: resets the Inertia configuration, flushes the shared props, binds the request stack and writes the plugin's configuration and the props of its `SharedPropsProviderInterface` services, before any listener that can answer |
 | `kernel.request` | 256 | `ValidateRequestListener` (FW-025) | trusted hosts and trusted proxies |
 | `kernel.request` | 252 | `Middag\Framework\Http\EventListener\RateLimitListener` (FW-025) | throttling before CORS, session, router and access |
+| `kernel.request` | 251 | `Middag\Framework\Http\Inertia\InertiaRequestListener::onSharedProps` (FW-025) | the standalone composition with its `inertia` option only: the props of the `SharedPropsProviderInterface` services, after the limit of requests, so a refused request runs none; there the listener at 384 writes the settings alone, and an error page built with Inertia still has them. A host has no limit here and does both steps at 384 (amendment of 2026-12-28) |
 | `kernel.request` | 250 | `Middag\Framework\Http\EventListener\CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication |
 | `kernel.request` | 128 | `Middag\Framework\Http\Session\RequestSessionListener` (FW-021) | starts the session before anything reads it |
 | `kernel.request` | 120 | `Middag\Framework\Http\Session\FlashShareListener` (FW-021) | shares flash messages |
@@ -75,6 +77,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.request` | 32 | `RouterListener` | match, `_route`, `_controller`, 404, 405 with `Allow` |
 | `kernel.request` | 16 | `LocaleListener::onKernelRequest` | Symfony's, after the router so `_locale` is known |
 | `kernel.controller` | 128 | `RouteAccessListener` (FW-020) | the gate: login, capability, CSRF |
+| `kernel.controller` | 127 | `ActingUser` (FW-015, amendment of 2026-12-28) | tells the log who acts, when the framework owns the session |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` (FW-021, FW-025) | shares the token after the gate accepted |
 | `kernel.controller` | 64 | `Middag\Framework\Http\EventListener\RouteMiddlewareListener::before` | route middleware, first phase |
 | `kernel.controller` | 40 | `Middag\Framework\Http\EventListener\ControllerLifecycleListener` | `setRequest()` for a request handler that did not get it at 96; the generic controller base answers with its `initializeRequest()` hook (FW-022) |
@@ -84,8 +87,9 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.controller_arguments` | -10000 (8.x) | `ControllerAttributesListener::beforeController` | dispatches the attribute events; `#[Cache]` computes its 304 here |
 | `kernel.controller_arguments` | 0 in 7.4, -10100 in 8.1 | `RequestPayloadValueResolver` | deserializes and validates `#[Map*]` (FW-019) |
 | `kernel.view` | 8 | `Middag\Framework\Http\Inertia\InertiaRequestListener::onView` (FW-016) | builds the Inertia page from an `InertiaResponse`, only for the request this kernel's listener recorded at 384; any other request throws `LogicException` |
-| `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON |
+| `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON; a PSR-7 response becomes the response, with its status |
 | `kernel.response` | 10000 (8.x) | `ControllerAttributesListener::afterController` | dispatches the attribute events in reverse order; `#[Cache]` applies its headers here |
+| `kernel.response` | 1024, -256 | `Middag\Framework\Http\EventListener\RequestIdListener::answer`, `::answerAgain` (amendment of 2026-12-28) | `X-Request-Id` in the answer of the main request, errors included; the second one only when a step in between replaced the answer |
 | `kernel.response` | 64 | `RouteMiddlewareListener::after` | route middleware, second phase |
 | `kernel.response` | 20 | `Middag\Framework\Http\EventListener\InertiaResponseListener::upgradeRedirect` | 303 for redirects after PUT, PATCH or DELETE on Inertia requests; a POST redirect keeps its status |
 | `kernel.response` | 0 | `ResponseListener` | `Response::prepare()` |
@@ -97,6 +101,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.response` | -200 | `Middag\Framework\Http\EventListener\SecurityHeadersListener` (FW-025) | fixed headers on every response |
 | `kernel.response` | -1000 | session Cache-Control listener (FW-021) | private on a response that used the session |
 | `kernel.response` | -1001 | `SaveSessionListener` (FW-021) | saves the session, standalone composition only |
+| `kernel.exception` | 66 | `UnmatchedAddressListener` | take the address out of the 404 and the 405 of the router, before the log |
 | `kernel.exception` | 64 | `WrappedExceptionUnwrapListener` (FW-010) | unwrap Messenger wrappers |
 | `kernel.exception` | 62 | `ValidationFailedListener` (FW-019) | turn a failed `#[Map*]` into the validation answer, after the unwrap and above `ErrorListener` |
 | `kernel.exception` | 0 | `ErrorListener::logKernelException` | status mapping and log level (FW-010) |
@@ -105,6 +110,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.finish_request` | 0 | `LocaleListener::onKernelFinishRequest` | Symfony's, restores the parent request's locale in the router context |
 | `kernel.finish_request` | 0 | `ControllerLifecycleListener::restore` | after a sub-request, gives a shared controller it reached the parent request back (`setRequest()`) |
 | `kernel.terminate` | -1024 | `Middag\Framework\Kernel\EventListener\HttpResetServicesListener` (FW-016) | calls `services_resetter->reset()` after every other terminate listener; never registered in a worker (FW-008) |
+| `kernel.terminate` | -2048 | `Middag\Framework\Http\EventListener\RequestIdListener::end` (amendment of 2026-12-28) | the id of before is back: a kernel can run inside a message |
 
 `InertiaResponseListener` is split in two methods, `upgradeRedirect` at 20 and `addVary` at -20, and `CorsListener::onResponse` runs at -15, for one reason: Symfony 7.4's `CacheAttributeListener` (-10) skips the `vary` of a `#[Cache]` when the response already has a `Vary` header. A `Vary` added by Inertia or CORS above -10 would therefore silently drop `#[Cache(vary: [...])]`. Both headers are added below the cache listener, and the cache `Vary` is kept on 7.4 and on 8.x. The test is `KernelVaryTest` (`aCacheVaryAndTheInertiaVaryAreBothOnTheResponse`, `aCorsPolicyVaryDoesNotHideTheCacheVary`), with the same expected value on both lines.
 
@@ -120,6 +126,8 @@ A request without an `Origin` header is not a CORS request: it gets no CORS head
 
 - Order is fixed: access gate (priority 128), route middleware first phase (64), controller lifecycle (40), argument resolution, controller call.
 - It holds because both listeners run on `kernel.controller`, and `HttpKernel` resolves arguments after that event and before `kernel.controller_arguments`.
+- **The `condition` of a route runs before the gate (amendment of 2026-12-28).** It is part of the choice of the route, on `kernel.request`, and the gate needs the route to know what it asks. So a condition does not protect: it runs for a caller that nobody has checked. It must not read data of a person nor change anything, and who has to protect a route uses `#[Auth]`.
+- **What was sent is read after the gate (amendment of 2026-12-28).** The body becomes an argument, such as a DTO of `#[MapRequestPayload]`, so a caller without the login or the capability never reaches its reading. The one thing that the gate itself reads there is the field of the CSRF token, after the login and the capability.
 - A listener on `kernel.controller` cannot return a response. A refusing listener calls `Middag\Framework\Http\EventListener\RefuseController::apply(ControllerEvent $event, Response $response): void`. It does two things:
   - `$event->setController(static fn (): Response => $response)`, so the argument resolver reads a closure with no parameters and the original action's arguments are never resolved. No attributes are passed, so Symfony recomputes them from the closure (none). The grouped-by-class shape of 7.4 and the flat list of 8.1 never come into play;
   - `$event->stopPropagation()`, so later `kernel.controller` listeners do not run.
@@ -207,6 +215,7 @@ An adapter that needs to act before the gate has two ways. A listener on `kernel
 
 - `Middag\Framework\Http\Psr15\Psr15RequestHandler implements Psr\Http\Server\RequestHandlerInterface`. It converts the PSR-7 request to HttpFoundation, calls `HttpKernelInterface::handle()` with the main request type and `catch: true`, and converts the response back.
 - It exists for one case: a plugin that composes PSR-15 middleware around the kernel. The plugin composes its own PSR-15 middleware around `Psr15RequestHandler`. No host entry point goes through it.
+- **A file that somebody sent is not a page of the application (amendment of 2026-12-28).** `Middag\Framework\Http\Response\FileResponse` (`@api`) is the one answer for it: a download, or a picture of a short list (PNG, JPEG, GIF, WebP) that opens in the page after its content was read. SVG is not in the list, because it may hold a script, and a PDF is a download. Each product built this answer by hand, and one that forgets a header lets a page sent by somebody run in its address.
 - A PSR-7 response cannot stream. `StreamedResponse` and `BinaryFileResponse` reach the PSR-7 edge buffered. The documentation says so and points streaming code to the HttpFoundation entry.
 - `Psr15RequestHandler` does not call `terminate()`. The code that emits owns it.
 
@@ -342,6 +351,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | A sub-request runs the gate and the route middleware | tests/Http/KernelSubRequestTest | coded |
 | `terminate()` dispatches `kernel.terminate` after the response is emitted | tests/Http/KernelTerminateTest | coded |
 | Order gate, route middleware, arguments: a refusing middleware leaves an uncoercible route value, a DTO and a service argument untouched | tests/Http/EventListener/RouteMiddlewareOrderTest (`aRefusingMiddlewareRunsNoResolverNoServiceConstructionNoDeserialization`) | coded |
+| The `condition` of a route runs before the gate, and the body of a request that the gate refuses is not read for a DTO | tests/Http/EventListener/RouteAccessOrderTest (`theConditionOfARouteRunsBeforeTheGate`, `whatWasSentIsReadOnlyAfterTheGate`) | coded |
 | A gate refusal stops the middleware and the lifecycle listener | tests/Http/EventListener/RefuseControllerTest | coded |
 | A capability the logged-in user lacks is refused by the gate before any middleware runs | tests/Http/EventListener/RouteAccessOrderTest (`aLoggedInUserWithoutTheCapabilityIsRefusedByTheGateBeforeAnyMiddleware`) | coded |
 | A shared controller gets the parent request back when a sub-request finishes | tests/Http/EventListener/ControllerListenersTest (`aSharedControllerGetsTheParentRequestBackWhenASubRequestFinishes`) | coded |
@@ -367,6 +377,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | coded |
 | Host emitter rules: first-value replace, `Set-Cookie` append, `sendContent()`, no finish-request, headers already sent (kit `Http\Conformance\ResponseEmitterConformanceTestCase` in `src/Http/Conformance`, FW-024) | tests/Conformance/ResponseEmitterDefaultsTest | coded |
 | `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/Emitter/StreamedResponseEmitTest | coded |
+| A file that somebody sent leaves as a download, or as a picture when its content is one; the name writes no header; it leaves in pieces and is closed | tests/Http/Response/FileResponseTest | coded |
 | The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | coded |
 | No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | coded |
 | A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | coded |

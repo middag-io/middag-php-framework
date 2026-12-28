@@ -16,6 +16,7 @@ use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -54,7 +55,7 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
     public function theFirstRequestConnectsToThePinnedAddressNotToDns(): void
     {
         $guard = new ScriptedGuard(['first.pin.invalid' => '127.0.0.1']);
-        $client = new GuardedHttpClient(HttpClient::create(), $guard);
+        $client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard);
 
         $response = $client->request('GET', $this->server->url('/ok', 'first.pin.invalid'));
 
@@ -66,7 +67,7 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
     public function everyRedirectHopConnectsToItsOwnPinnedAddress(): void
     {
         $guard = new ScriptedGuard(['first.pin.invalid' => '127.0.0.1', 'second.pin.invalid' => '127.0.0.1', 'third.pin.invalid' => '127.0.0.1']);
-        $client = new GuardedHttpClient(HttpClient::create(), $guard);
+        $client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard);
 
         $second = $this->server->url('/redirect?to=' . rawurlencode($this->server->url('/ok', 'third.pin.invalid')), 'second.pin.invalid');
         $response = $client->request('GET', $this->server->url('/redirect?to=' . rawurlencode($second), 'first.pin.invalid'));
@@ -84,17 +85,17 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
             $seen[] = [$url, $options['resolve'] ?? null];
 
             return 1 === \count($seen)
-                ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://hop2.example/next'])
+                ? new MockResponse('', ['http_code' => 302, 'redirect_url' => 'https://hop2.example/next'])
                 : new MockResponse('done');
         });
         $guard = new ScriptedGuard(['hop1.example' => '93.184.216.34', 'hop2.example' => '93.184.216.35']);
         $client = new GuardedHttpClient($inner, $guard);
 
-        $client->request('GET', 'http://hop1.example/start', ['resolve' => ['hop1.example' => '127.0.0.1', 'other.example' => '127.0.0.1']])->getContent();
+        $client->request('GET', 'https://hop1.example/start', ['resolve' => ['hop1.example' => '127.0.0.1', 'other.example' => '127.0.0.1']])->getContent();
 
         self::assertSame([
-            ['http://hop1.example/start', ['hop1.example' => '93.184.216.34']],
-            ['http://hop2.example/next', ['hop2.example' => '93.184.216.35']],
+            ['https://hop1.example/start', ['hop1.example' => '93.184.216.34']],
+            ['https://hop2.example/next', ['hop2.example' => '93.184.216.35']],
         ], $seen);
     }
 
@@ -110,12 +111,12 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
         $inner = new MockHttpClient(static function (string $method, string $url, array $options) use (&$seen): MockResponse {
             $seen[] = $options['resolve'] ?? null;
 
-            return new MockResponse('', ['http_code' => 302, 'redirect_url' => 'http://rebind.example/again']);
+            return new MockResponse('', ['http_code' => 302, 'redirect_url' => 'https://rebind.example/again']);
         });
         $client = new GuardedHttpClient($inner, $guard);
 
         try {
-            $client->request('GET', 'http://rebind.example/')->getStatusCode();
+            $client->request('GET', 'https://rebind.example/')->getStatusCode();
             self::fail('The rebound hop must be refused.');
         } catch (TransportExceptionInterface) {
             // expected
@@ -128,7 +129,7 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
     public function aCallerResolveEntryIsReplacedByTheCheckedAddress(): void
     {
         $guard = new ScriptedGuard(['first.pin.invalid' => '127.0.0.1']);
-        $client = new GuardedHttpClient(HttpClient::create(), $guard);
+        $client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard);
 
         // The caller points the name at a private address; the guard's answer wins.
         $response = $client->request('GET', $this->server->url('/ok', 'first.pin.invalid'), ['resolve' => ['first.pin.invalid' => '10.255.255.1']]);
@@ -144,7 +145,7 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
 
         $this->expectException(TransportExceptionInterface::class);
 
-        $client->request('GET', 'http://name.example/')->getStatusCode();
+        $client->request('GET', 'https://name.example/')->getStatusCode();
     }
 
     #[Test]
@@ -155,6 +156,6 @@ final class GuardedHttpClientPinsResolveOnEachHopTest extends TestCase
 
         $this->expectException(TransportExceptionInterface::class);
 
-        $client->request('GET', 'http://127.0.0.1/')->getStatusCode();
+        $client->request('GET', 'https://127.0.0.1/')->getStatusCode();
     }
 }

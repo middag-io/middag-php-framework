@@ -20,12 +20,13 @@ use LogicException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
+use Middag\Framework\Cache\Internal\GuardedPool;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\RendererRegistry;
 use Middag\Framework\Http\Attribute\Cors;
-use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
@@ -53,6 +54,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Mail\Transport\DroppingTransport;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Persistence\Model;
@@ -75,7 +77,6 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use SplFileInfo;
 use Symfony\Component\Cache\Adapter\AdapterInterface as CacheAdapterInterface;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
@@ -83,7 +84,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\EventListener\RouterListener;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
 use Symfony\Component\HttpKernel\KernelEvents;
-use Symfony\Component\Mailer\Transport\NullTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
@@ -130,6 +130,14 @@ final class StandaloneCompositionTest extends TestCase
         'securityHeaders' => false,
         'inertia' => false,
         'storageDirectory' => false,
+        'delivery' => false,
+        'scheduleTimezone' => false,
+        'schedule' => false,
+        'sessionLifetime' => false,
+        'version' => false,
+        'failurePolicy' => false,
+        'maintenance' => false,
+        'maintenanceCapability' => false,
     ];
 
     public static function setUpBeforeClass(): void
@@ -164,7 +172,7 @@ final class StandaloneCompositionTest extends TestCase
             $type = $parameter->getType();
 
             if ($type instanceof ReflectionNamedType && 'array' === $type->getName()) {
-                self::assertContains($parameter->getName(), ['trustedProxies', 'trustedHosts', 'modules', 'transports'], 'only the documented lists are arrays');
+                self::assertContains($parameter->getName(), ['trustedProxies', 'trustedHosts', 'modules', 'transports', 'delivery'], 'only the documented lists are arrays');
             }
         }
 
@@ -387,9 +395,9 @@ final class StandaloneCompositionTest extends TestCase
             FilesystemInterface::class => LocalFilesystem::class,
             ConfigResolverInterface::class => EnvConfigResolver::class,
             MaintenanceGateInterface::class => NullMaintenanceGate::class,
-            CacheAdapterInterface::class => ArrayAdapter::class,
-            TransportInterface::class => NullTransport::class,
-            HttpClientInterface::class => GuardedHttpClient::class,
+            CacheAdapterInterface::class => GuardedPool::class,
+            TransportInterface::class => DroppingTransport::class,
+            HttpClientInterface::class => RequestIdHttpClient::class,
             TranslatorInterface::class => Translator::class,
             RecurringCommandCatalog::class => RecurringCommandCatalog::class,
             ActorResolverInterface::class => NullActorResolver::class,

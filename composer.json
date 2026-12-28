@@ -36,7 +36,7 @@
     "ext-pdo": "*",
     "dragonmantank/cron-expression": "^3.4",
     "egulias/email-validator": "^4.0",
-    "middag-io/ui": "^2.0.0-rc.10",
+    "middag-io/ui": "^2.0.0-rc.15",
     "monolog/monolog": "^3.0",
     "nyholm/psr7": "^1.8.2",
     "phpdocumentor/reflection-docblock": "^5.2 || ^6.0",
@@ -74,7 +74,7 @@
     "symfony/psr-http-message-bridge": "^7.4 || ^8.1",
     "symfony/rate-limiter": "^7.4 || ^8.1",
     "symfony/routing": "^7.4 || ^8.1",
-    "symfony/scheduler": "^7.4 || ^8.1",
+    "symfony/scheduler": "^7.4.26 || ^8.1.14",
     "symfony/security-core": "^7.4 || ^8.1",
     "symfony/security-csrf": "^7.4 || ^8.1",
     "symfony/serializer": "^7.4 || ^8.1",
@@ -100,10 +100,13 @@
     "symfony/doctrine-messenger": "^7.4 || ^8.1",
     "symfony/error-handler": "^7.4 || ^8.1",
     "symfony/expression-language": "^7.4 || ^8.1",
+    "symfony/lock": "^7.4 || ^8.1",
     "symfony/stopwatch": "^7.4 || ^8.1"
   },
   "conflict": {
     "doctrine/dbal": "<4.4.5",
+    "middag-io/moodle": "<2.0.0-rc.33",
+    "middag-io/wordpress": "<2.0.0-rc.20",
     "sentry/sentry": "<4.0",
     "symfony/amqp-messenger": "<7.4 || >=8.0,<8.1",
     "symfony/doctrine-messenger": "<7.4 || >=8.0,<8.1",
@@ -122,9 +125,12 @@
     "symfony/amqp-messenger": "AMQP/RabbitMQ async transport for the Messenger worker (^7.4 || ^8.1)",
     "symfony/doctrine-messenger": "Persistent DB-backed async transport for the Messenger worker (^7.4 || ^8.1)",
     "symfony/expression-language": "Required for route conditions (#[Route(condition: ...)]) and for #[Cache] expressions (etag, lastModified, if given as a string); a route with either fails to load without it (^7.4 || ^8.1)",
-    "symfony/lock": "Recommended single-run locking around messenger:consume and the scheduler (concurrency is a host concern by design) (^7.4 || ^8.1)",
+    "symfony/lock": "The turn of a schedule in an application with no host: StandaloneApp needs it to run #[RecurringCommand] (^7.4 || ^8.1)",
     "symfony/redis-messenger": "Redis async transport for the Messenger worker (^7.4 || ^8.1)"
   },
+  "bin": [
+    "bin/middag-compare-translations"
+  ],
   "autoload": {
     "psr-4": {
       "Middag\\Framework\\": "src/"

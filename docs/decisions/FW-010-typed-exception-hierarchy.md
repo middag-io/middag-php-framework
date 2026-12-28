@@ -2,7 +2,7 @@
 title: 'One framework exception family that is an HTTP exception, with Symfony owning status and log'
 status: accepted
 date: 2026-04-05
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, exceptions, http]
 deciders: [leadership]
@@ -53,14 +53,16 @@ abstract class MiddagException extends RuntimeException implements HttpException
 - `getHeaders()` is for headers that belong to the failure (`Allow`, `WWW-Authenticate`, `Retry-After`).
 - Every throwable declared in `src/` descends from this root.
 - A foreign exception is wrapped into the matching framework exception where it is caught, with the original as `previous`.
+- A write that repeats a primary or a unique key raises `MiddagDuplicateRecordException`, on every connection, and its message carries no text of the database, which names the value. The connection kit has the clause.
 - `#[WithHttpStatus]` is not used on a `MiddagException` subclass: `ErrorListener` skips it for an `HttpExceptionInterface`, so it would be silently ignored. A test refuses it.
 
 Classes, in the framework:
 
 | Class | Status | `error` code | Log level |
 |---|---|---|---|
-| `MiddagException` (root), `MiddagInfrastructureException`, `MiddagPersistenceException`, `MiddagLifecycleViolationException` | 500 | `server_error` | `error` |
+| `MiddagException` (root), `MiddagInfrastructureException`, `MiddagPersistenceException`, `MiddagDuplicateRecordException` (extends `MiddagPersistenceException`), `MiddagLifecycleViolationException` | 500 | `server_error` | `error` |
 | `MiddagDomainException` | 400 | `http_error` | `info` |
+| `MiddagConflictException` (extends `MiddagDomainException`): the moment does not allow the action | 409 | `conflict`, or the one that a subclass declares to say why | `info` |
 | `MiddagNotFoundException` | 404 | `not_found` | `info` |
 | `MiddagValidationException` | 422 | `validation_failed` | `info` |
 | `MiddagAuthenticationException` | 401 | `unauthorized` | `notice` |
@@ -71,7 +73,7 @@ Classes, in the framework:
 
 `Symfony\Component\HttpKernel\EventListener\ErrorListener` is registered with `controller: null`, so `onKernelException()` does nothing (it returns at the first line when the controller is null) and the framework renders itself. Its other arguments:
 
-- `logger`: in every composition, `Middag\Framework\Logging\FailSafeLogger(Middag\Framework\Logging\RedactingLogger(inner))`. `RedactingLogger` runs the context and the message through `SecretRedactorInterface` (FW-025, Logging and rendering), so a record with `password` or `token` in its context never reaches the inner logger with the value. `FailSafeLogger` swallows any throwable from what it wraps, so a failing logger never replaces the response. A host binds only `inner` (its PSR-3 logger); the composition adds the two decorators, and a logger without redaction is never passed to `ErrorListener`. The trace in a record carries no argument values. With no PSR-3 logger bound, nothing is logged, as in Symfony.
+- `logger`: in every composition, `Middag\Framework\Logging\FailSafeLogger(Middag\Framework\Logging\RedactingLogger(inner))`. `RedactingLogger` runs the context and the message through `SecretRedactorInterface` (FW-025, Logging and rendering), so a record with `password` or `token` in its context never reaches the inner logger with the value. `FailSafeLogger` swallows any throwable from what it wraps, so a failing logger never replaces the response; the short line that it leaves is in FW-025, Logging and rendering. A host binds only `inner` (its PSR-3 logger); the composition adds the two decorators, and a logger without redaction is never passed to `ErrorListener`. The trace in a record carries no argument values. With no PSR-3 logger bound, nothing is logged, as in Symfony.
 - `debug`: the host's debug decision. Only `true` counts; the environment is never read.
 - `exceptionsMapping`: the entries of the container parameter `middag.exceptions_mapping` first, then the framework defaults (same shape as Symfony's: class to `log_level`, `status_code`, `log_channel`; every entry has the three keys). The first entry whose class matches by `instanceof` wins (`ErrorListener` walks the map in order), so a host entry for a class that a default also matches decides. A host or plugin adds its foreign exception classes there.
 
@@ -133,7 +135,7 @@ A `MiddagValidationException` goes to the validation response of the form decisi
 
 **Message.** For status below 500 the body carries the exception's message only when the origin is a `MiddagException` or an `HttpException` with no previous (thrown on purpose). Otherwise it carries the status text, because the message may echo client input or a driver error. One `HttpException` with no previous is not thrown on purpose: the `NotFoundHttpException` that Symfony's `HttpKernel` throws for a request with no `_controller` ("Unable to find the controller for path"). It carries the status text, and its own text stays in the log. Any other `HttpException` with no previous keeps its message, for example `HttpException::fromStatusCode(409, 'Order already paid')` from an action or the 404 of `#[MapQueryParameter]` (`ControllerNotFoundTest`). For 500 and above the body carries the status text (`Server Error` for 500), whatever the message, unless debug is on.
 
-**Format.** `$isJson` comes from the single JSON-client detection of FW-020 (Refusal), `Middag\Framework\Http\Request\ExpectsJson::check()`: an Inertia visit is never JSON, and any other request is when `isXmlHttpRequest()`, `getPreferredFormat(null) === 'json'` or the route default `_format` is `json`. This record has no rule of its own, and `AbstractApiController` answers JSON whatever the request says (FW-005). `DefaultExceptionRenderer` emits:
+**Format.** `$isJson` comes from the single JSON-client detection of FW-020 (Refusal), `Middag\Framework\Http\Request\ExpectsJson::check()`: an Inertia visit is never JSON, and any other request is when `isXmlHttpRequest()`, the body is JSON (`Content-Type`), the `Accept` lists `application/problem+json`, `getPreferredFormat(null)` is `json` or a format built on it (`jsonld`, `jsonapi`, `problem`), or the route default `_format` is `json` (amendment of 2026-12-28, in FW-020). This record has no rule of its own, and `AbstractApiController` answers JSON whatever the request says (FW-005). `DefaultExceptionRenderer` emits:
 
 - the JSON envelope `{"success": false, "error": <code>, "message": <text>}`; with host debug `true` and status 500 or more it adds a `debug` member; a 4xx never has one;
 - `application/problem+json` when the request's `Accept` lists it: `{"type", "title", "status", "detail", "code"}`, plus `violations` for a 422, a list of `{"propertyPath", "title"}` entries in the shape of Symfony's `ConstraintViolationListNormalizer`. `title` is the status text, `detail` follows the message rule, `code` is the error code (an extension member that RFC 9457 allows), and `type` is `urn:middag:error:<code>`. The JSON envelope keeps `errors` for a 422: it is a different body with its own readers. An Inertia visit never gets JSON;
@@ -151,7 +153,9 @@ A `MiddagValidationException` goes to the validation response of the form decisi
 | 401 | `unauthorized` |
 | 403 | `forbidden` |
 | 403 declared by `MiddagCsrfTokenMismatchException::getErrorCode()` | `csrf_token_mismatch` |
+| 409 | `conflict` |
 | 422 | `validation_failed` |
+| 429 | `rate_limited` |
 | any other 4xx | `http_error` |
 
 - `resolve()` honours a declared code only on a 4xx and only when it matches `^[a-z][a-z0-9_]*$`; otherwise it falls back to the status row.
@@ -226,7 +230,7 @@ Packages: `symfony/http-kernel` 7.4.25 and 8.1.13, `symfony/messenger` 7.4.24 an
 | Single root; each subclass fixes its status | `tests/Exception/ExceptionHierarchyTest` | coded |
 | Every exception class declared in `src/` extends the root | `tests/Architecture/ExceptionRootTest` | coded |
 | The root implements `HttpExceptionInterface`; `getHeaders()` default; `getErrorCode()` default | `tests/Exception/MiddagExceptionHttpContractTest` | coded |
-| Code table: 5xx always `server_error`, 404, 405, 401, 403, 422, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | coded |
+| Code table: 5xx always `server_error`, 404, 405, 401, 403, 409, 422, 429, other 4xx, `csrf_token_mismatch`; declared-code rules | `tests/Exception/ErrorCodeTest` | coded |
 | Problem `type` is `urn:middag:error:<code>` and differs only for a declaring class | `tests/Exception/ErrorCodeTest` (`problemType`) | coded |
 | Every concrete subclass declares a log level; 5xx never below `error`; no `#[WithHttpStatus]` on a subclass | `tests/Architecture/ExceptionLogLevelTest` | coded |
 | Status precedence: mapping, own status, `#[WithHttpStatus]` on a foreign class, 500; `MiddagException` with status 409 is 409, `#[WithHttpStatus(418)]` is 418, a `RequestExceptionInterface` is 400, a 5xx is logged once; a mapping entry of the host decides before a framework default; a foreign exception with neither mapping nor attribute is a 500 with no headers | `tests/Http/EventListener/ErrorStatusPrecedenceTest` | coded |

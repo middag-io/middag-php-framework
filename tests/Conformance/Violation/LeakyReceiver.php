@@ -12,12 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Conformance\Violation;
 
+use Middag\Framework\Bus\Context\FirstDispatchStamp;
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayHostQueue;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
- * A host receiver that never removes a row, whatever the Worker settles.
+ * A host receiver that never removes a row, whatever the Worker settles, and
+ * loses the instant of the first dispatch.
  *
  * @internal
  */
@@ -27,7 +29,7 @@ final readonly class LeakyReceiver implements TransportInterface
 
     public function get(): iterable
     {
-        return $this->queue->get();
+        return array_map(static fn (Envelope $envelope): Envelope => $envelope->withoutAll(FirstDispatchStamp::class), $this->queue->get());
     }
 
     public function ack(Envelope $envelope): void {}

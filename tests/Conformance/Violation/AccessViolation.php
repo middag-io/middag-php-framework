@@ -12,23 +12,34 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Conformance\Violation;
 
+use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Security\Conformance\AccessConformanceTestCase;
 use Middag\Framework\Tests\Conformance\StandaloneAccessPorts;
 
 /**
- * A host whose capability checker grants every requirement, and that declares
- * neither integer nor string user ids.
+ * A host whose capability checker grants every requirement, that declares
+ * neither integer nor string user ids, and whose authenticator returns from
+ * `endAllSessions()` with every session still open.
  *
  * @internal
  */
 final class AccessViolation extends AccessConformanceTestCase implements ViolatesTheKit
 {
-    use StandaloneAccessPorts;
+    use StandaloneAccessPorts {
+        authenticator as private standaloneAuthenticator;
+    }
 
     public static function brokenClauses(): array
     {
-        return ['anAuthenticatedCallerWithoutTheCapabilityIsDenied', 'everyRequirementMustBeGranted', 'theIdKeepsItsTypeForAnIntegerAndForAUuid'];
+        return ['anAuthenticatedCallerWithoutTheCapabilityIsDenied', 'everyRequirementMustBeGranted', 'theIdKeepsItsTypeForAnIntegerAndForAUuid',
+            'endingTheSessionsOfAPersonRefusesEachOneAndNoOneElses', 'endingTheSessionsOfThePersonOfTheRequestEndsTheCurrentOneToo',
+            'keepingTheCurrentSessionEndsOnlyTheOthersOfThePerson', 'keepingTheCurrentSessionKeepsNoneOfAnotherPerson'];
+    }
+
+    protected function authenticator(): AuthenticatorInterface
+    {
+        return new EndsNoSessionAuthenticator($this->standaloneAuthenticator());
     }
 
     protected function capabilityChecker(): CapabilityCheckerInterface

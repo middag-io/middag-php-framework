@@ -59,7 +59,10 @@ final readonly class FormValueResolver implements ValueResolverInterface
         assert($form instanceof FormInterface);
 
         if (!$request->isMethodSafe()) {
-            $form->hydrate($request->getPayload()->all());
+            // What was uploaded comes apart from the rest, and is validated with
+            // it. A file input left empty sends nothing.
+            $files = array_filter($request->files->all(), static fn (mixed $file): bool => $file !== null);
+            $form->hydrate(array_replace($request->getPayload()->all(), $files));
             $form->validate();
         }
 

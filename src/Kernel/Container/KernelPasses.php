@@ -28,6 +28,7 @@ use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Privacy\DependencyInjection\PersonalDataPass;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -94,6 +95,10 @@ final class KernelPasses
             $facades[] = $facade;
         }
 
+        // What is wrong in the configuration is told at once, at the end of the
+        // removing passes.
+        MissingReferencesPass::register($container);
+
         // FacadeSwapPass::register() with the host entries listed by id: the
         // swap pass at -8, then the visibility pass at -16.
         $container->addCompilerPass(new FacadeSwapPass(array_values(array_unique($facades))), PassConfig::TYPE_BEFORE_OPTIMIZATION, FacadeSwapPass::PRIORITY);
@@ -105,6 +110,7 @@ final class KernelPasses
         // every guarded service the host bound first wins.
         HttpKernelFactory::register($container);
         self::registerHookLocator($container);
+        PersonalDataPass::register($container);
         self::registerHttpPasses($container);
         self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);

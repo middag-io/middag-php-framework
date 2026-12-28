@@ -16,6 +16,7 @@ use Middag\Framework\Form\Validation\EcmaScriptPattern;
 use Middag\Framework\Shared\Util\Debug;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
+use Stringable;
 
 /**
  * Evaluates a condition against a set of form values.
@@ -25,6 +26,12 @@ use Middag\Ui\Shared\Enum\ConditionOperator;
  *
  * Semantics (the server side of the `middag-io/ui` FormCondition contract):
  *
+ * - `equals`, `not_equals`, `in`, `not_in`: compared as text, because the
+ *   screen receives the condition value as text: `18` and `'18'` are the same,
+ *   and `true` is `'true'`. As on the screen, null and a missing key are not
+ *   `''`; {@see FieldVisibility} says which of them an empty field is.
+ * - `gt`, `gte`, `lt`, `lte`: compared as numbers. When one side is missing or
+ *   is not a number, the answer is no: a missing age is not under 18.
  * - `truthy`/`falsy`: falsy is null, false, 0, '0', '' and []; every other
  *   value is truthy (PHP's boolean cast).
  * - `empty`: a missing key, null, '' or []. Unlike `falsy`, 0, '0' and false
@@ -59,22 +66,109 @@ final class ConditionEvaluator
     public function evaluate(Condition $cond, array $values): bool
     {
         $actual = $values[$cond->field] ?? null;
+        $text = array_key_exists($cond->field, $values) ? $this->fieldText($actual) : 'undefined';
 
         return match ($cond->operator) {
-            ConditionOperator::Eq => $actual === $cond->value,
-            ConditionOperator::Neq => $actual !== $cond->value,
-            ConditionOperator::In => is_array($cond->value) && in_array($actual, $cond->value, true),
-            ConditionOperator::NotIn => is_array($cond->value) && !in_array($actual, $cond->value, true),
-            ConditionOperator::Gt => $actual > $cond->value,
-            ConditionOperator::Gte => $actual >= $cond->value,
-            ConditionOperator::Lt => $actual < $cond->value,
-            ConditionOperator::Lte => $actual <= $cond->value,
+            ConditionOperator::Eq => $this->isSame($text, $cond->value),
+            ConditionOperator::Neq => !$this->isSame($text, $cond->value),
+            ConditionOperator::In => is_array($cond->value) && $this->isOneOf($text, $cond->value),
+            ConditionOperator::NotIn => is_array($cond->value) && !$this->isOneOf($text, $cond->value),
+            ConditionOperator::Gt => $this->compare($actual, $cond->value, static fn (float|int $a, float|int $b): bool => $a > $b),
+            ConditionOperator::Gte => $this->compare($actual, $cond->value, static fn (float|int $a, float|int $b): bool => $a >= $b),
+            ConditionOperator::Lt => $this->compare($actual, $cond->value, static fn (float|int $a, float|int $b): bool => $a < $b),
+            ConditionOperator::Lte => $this->compare($actual, $cond->value, static fn (float|int $a, float|int $b): bool => $a <= $b),
             ConditionOperator::Truthy => (bool) $actual,
             ConditionOperator::Falsy => !$actual,
             ConditionOperator::Exists => array_key_exists($cond->field, $values) && $actual !== null,
             ConditionOperator::Empty => !array_key_exists($cond->field, $values) || $actual === null || $actual === '' || $actual === [],
             ConditionOperator::Matches => is_string($actual) && is_string($cond->value) && $this->matches($cond->value, $actual),
         };
+    }
+
+    /**
+     * The value of a condition as the text the screen receives.
+     */
+    public static function wireText(mixed $value): string
+    {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
+        return is_scalar($value) || $value instanceof Stringable ? (string) $value : '';
+    }
+
+    /**
+     * Whether a field and a condition value are the same text on the screen.
+     */
+    private function isSame(?string $text, mixed $expected): bool
+    {
+        return $text !== null && !is_array($expected) && $text === self::wireText($expected);
+    }
+
+    /**
+     * @param array<mixed> $expected
+     */
+    private function isOneOf(?string $text, array $expected): bool
+    {
+        foreach ($expected as $value) {
+            if ($this->isSame($text, $value)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A field value as the text the screen compares: a boolean is `true` or
+     * `false`, null is `null`, and a list is its entries joined by a comma, where
+     * null is empty. Null when it has no text, such as a file.
+     */
+    private function fieldText(mixed $value): ?string
+    {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
+        if ($value === null) {
+            return 'null';
+        }
+
+        if (is_scalar($value)) {
+            return (string) $value;
+        }
+
+        if (!is_array($value)) {
+            return null;
+        }
+
+        $texts = array_map(fn (mixed $entry): ?string => $entry === null ? '' : $this->fieldText($entry), $value);
+
+        return in_array(null, $texts, true) ? null : implode(',', $texts);
+    }
+
+    /**
+     * @param callable(float|int, float|int): bool $holds
+     */
+    private function compare(mixed $actual, mixed $expected, callable $holds): bool
+    {
+        $left = $this->number($actual);
+        $right = $this->number($expected);
+
+        return $left !== null && $right !== null && $holds($left, $right);
+    }
+
+    private function number(mixed $value): float|int|null
+    {
+        if (is_bool($value)) {
+            return (int) $value;
+        }
+
+        if (is_string($value) && is_numeric($value)) {
+            $value += 0;
+        }
+
+        return is_int($value) || (is_float($value) && is_finite($value)) ? $value : null;
     }
 
     /**

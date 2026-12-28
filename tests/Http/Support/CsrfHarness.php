@@ -54,6 +54,8 @@ final readonly class CsrfHarness
     {
         $request = Request::create($uri, $method, $parameters, [], [], $server, $content);
         $request->setSession($this->session);
+        // A visitor that already has a session.
+        $request->cookies->set($this->session->getName(), 'known');
 
         return $request;
     }

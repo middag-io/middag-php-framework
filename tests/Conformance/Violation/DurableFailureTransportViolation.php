@@ -31,7 +31,7 @@ final class DurableFailureTransportViolation extends DurableFailureTransportConf
 {
     public static function brokenClauses(): array
     {
-        return ['aFailureOutlivesTheTransportThatKeptIt', 'aListedFailureIsFoundByItsId', 'aFailedRetryKeepsTheFailure'];
+        return ['aFailureOutlivesTheTransportThatKeptIt', 'aListedFailureIsFoundByItsId', 'aFailedRetryKeepsTheFailure', 'aRetryThatFailsForGoodKeepsTheFailure'];
     }
 
     protected function createFailureTransport(): ListableReceiverInterface&MessageCountAwareInterface&TransportInterface

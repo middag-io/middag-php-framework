@@ -12,24 +12,53 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Conformance\Violation;
 
+use Closure;
 use Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase;
+use Middag\Framework\Database\AfterCommitQueue;
+use Middag\Framework\Tests\Cache\Support\RemotePool;
+use Middag\Framework\Tests\Cache\Support\RemoteStore;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 /**
- * A host adapter that never persists: each instance has its own memory.
+ * A host adapter that never persists, because each instance has its own
+ * memory, and that the host binds with nothing in front of it.
  *
  * @internal
  */
 final class CacheAdapterViolation extends CacheAdapterConformanceTestCase implements ViolatesTheKit
 {
+    private RemoteStore $store;
+
     public static function brokenClauses(): array
     {
-        return ['aValueSavedThroughOneInstanceIsReadThroughAnother'];
+        return [
+            'aValueSavedThroughOneInstanceIsReadThroughAnother',
+            'aBackendThatFailedIsNotAskedForAWhile',
+            'whatWasClearedWhileTheBackendWasDownDoesNotComeBack',
+            'aValueOfATransactionThatWasUndoneNeverEnters',
+            'aClearingInsideATransactionWaitsForItsCommit',
+        ];
     }
 
     protected function createAdapter(): AdapterInterface
     {
-        return new ArrayAdapter();
+        $this->store = new RemoteStore();
+
+        return new RemotePool($this->store);
+    }
+
+    protected function createPool(AdapterInterface $adapter, ClockInterface $clock, AfterCommitQueue $transaction): AdapterInterface
+    {
+        return $adapter;
+    }
+
+    protected function breakBackend(): Closure
+    {
+        $this->store->up = false;
+
+        return function (): void {
+            $this->store->up = true;
+        };
     }
 }

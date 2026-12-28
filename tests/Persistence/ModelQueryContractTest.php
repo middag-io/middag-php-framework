@@ -307,6 +307,19 @@ final class ModelQueryContractTest extends TestCase
     }
 
     #[Test]
+    #[ProvesMethod(ModelQuery::class, 'updateAll')]
+    #[ProvesMethod(ModelQuery::class, 'deleteAll')]
+    public function updateAllAndDeleteAllReachEveryRowOfTheQuery(): void
+    {
+        self::assertSame(4, Gadget::query()->updateAll(['active' => 0]));
+        self::assertSame(0, Gadget::query()->where('active', 1)->count());
+
+        self::assertSame(2, Gadget::query()->where('tenant', 2)->deleteAll(), 'A condition still applies.');
+        self::assertSame(2, Gadget::query()->deleteAll());
+        self::assertSame(0, Gadget::query()->count());
+    }
+
+    #[Test]
     #[ProvesMethod(ModelQuery::class, 'toSql')]
     #[ProvesMethod(ModelQuery::class, 'toBuilder')]
     public function toSqlAndToBuilderShowTheScopedQuery(): void

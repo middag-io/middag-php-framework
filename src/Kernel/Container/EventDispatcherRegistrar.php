@@ -16,12 +16,16 @@ use LogicException;
 use Middag\Framework\Exception\MiddagLifecycleViolationException;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface as PsrEventDispatcherInterface;
+use Psr\Log\LoggerInterface;
 use ReflectionMethod;
 use Reflector;
 use Symfony\Component\Console\ConsoleEvents;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\EventDispatcher\DependencyInjection\AddEventAliasesPass;
 use Symfony\Component\EventDispatcher\DependencyInjection\RegisterListenersPass;
@@ -35,6 +39,11 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  * Registers Symfony's event dispatcher on any `ContainerBuilder`, as the
  * `ServicesBundle` of Symfony 8.1 does, plus the event aliases of the
  * `FrameworkBundle`.
+ *
+ * Through the three interfaces, {@see self::resolve()} and the events of the
+ * models, a chain has a limit of 16 events, one inside another: past it the
+ * event is not delivered, whoever dispatched it receives it back, and a warning
+ * goes to the log. The service {@see self::SERVICE_ID} is Symfony's, with no limit.
  *
  * `KernelPasses::register()` calls it, so the framework's `ContainerFactory`
  * and every host that builds its own builder get the dispatcher through that
@@ -83,8 +92,18 @@ final class EventDispatcherRegistrar
             ->addTag('event_dispatcher.dispatcher', ['name' => self::SERVICE_ID])
             ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
 
+        // What code of the application dispatches through: the same dispatcher
+        // and the same listeners, with the limit. The kernel and the bus keep
+        // the plain one, whose events are not inside one another.
+        $container->register(LimitedEventDispatcher::SERVICE_ID, LimitedEventDispatcher::class)
+            ->setArguments([
+                new Reference(self::SERVICE_ID),
+                new ServiceClosureArgument(new Reference(LoggerInterface::class, SymfonyContainerInterface::NULL_ON_INVALID_REFERENCE)),
+            ])
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+
         foreach (self::ALIASES as $alias) {
-            $container->setAlias($alias, self::SERVICE_ID);
+            $container->setAlias($alias, LimitedEventDispatcher::SERVICE_ID);
         }
 
         $container->registerForAutoconfiguration(EventSubscriberInterface::class)
@@ -125,13 +144,14 @@ final class EventDispatcherRegistrar
     }
 
     /**
-     * The event dispatcher of `$container`.
+     * The event dispatcher of `$container`, with the limit on a chain of events.
      *
      * @throws MiddagLifecycleViolationException when the container has no event dispatcher
      */
     public static function resolve(ContainerInterface $container): EventDispatcherInterface
     {
-        $dispatcher = $container->has(self::SERVICE_ID) ? $container->get(self::SERVICE_ID) : null;
+        $id = $container->has(LimitedEventDispatcher::SERVICE_ID) ? LimitedEventDispatcher::SERVICE_ID : self::SERVICE_ID;
+        $dispatcher = $container->has($id) ? $container->get($id) : null;
 
         if (!$dispatcher instanceof EventDispatcherInterface) {
             throw new MiddagLifecycleViolationException(sprintf(

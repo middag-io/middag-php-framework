@@ -38,6 +38,7 @@ use Symfony\Component\Routing\RouteCollection;
  */
 #[CoversClass(RoutesAccessCommand::class)]
 #[CoversClass(RouteAccessReport::class)]
+#[CoversClass(RouteAccessRow::class)]
 final class RoutesAccessCommandTest extends TestCase
 {
     #[Test]

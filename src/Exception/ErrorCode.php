@@ -24,7 +24,9 @@ namespace Middag\Framework\Exception;
  * | 405 | `method_not_allowed` |
  * | 401 | `unauthorized` |
  * | 403 | `forbidden` |
+ * | 409 | `conflict` |
  * | 422 | `validation_failed` |
+ * | 429 | `rate_limited` |
  * | any other status | `http_error` |
  *
  * A 4xx exception may declare its own code through `getErrorCode()`
@@ -45,7 +47,11 @@ final class ErrorCode
 
     public const string METHOD_NOT_ALLOWED = 'method_not_allowed';
 
+    public const string CONFLICT = 'conflict';
+
     public const string VALIDATION_FAILED = 'validation_failed';
+
+    public const string RATE_LIMITED = 'rate_limited';
 
     public const string HTTP_ERROR = 'http_error';
 
@@ -81,7 +87,9 @@ final class ErrorCode
             403 => self::FORBIDDEN,
             404 => self::NOT_FOUND,
             405 => self::METHOD_NOT_ALLOWED,
+            409 => self::CONFLICT,
             422 => self::VALIDATION_FAILED,
+            429 => self::RATE_LIMITED,
             default => self::HTTP_ERROR,
         };
     }

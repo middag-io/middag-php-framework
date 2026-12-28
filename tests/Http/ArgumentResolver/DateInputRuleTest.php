@@ -22,11 +22,13 @@ use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Schema\FieldSchemaReader;
 use Middag\Framework\Form\Validation\ServerConstraints;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Http\ArgumentResolver\RouteDateValueResolver;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Http\Serializer\FieldDateInputLoader;
 use Middag\Framework\Http\Serializer\IsoDateTimeNormalizer;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Date\InputZoneClock;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\FieldDateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\InheritedFieldDateDto;
@@ -44,6 +46,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
 use Symfony\Component\Validator\Validation;
@@ -61,6 +64,8 @@ use Symfony\Component\Validator\Validation;
  */
 #[CoversClass(IsoDateTimeNormalizer::class)]
 #[CoversClass(FieldDateInputLoader::class)]
+#[CoversClass(InputZoneClock::class)]
+#[CoversClass(RouteDateValueResolver::class)]
 final class DateInputRuleTest extends TestCase
 {
     #[Test]
@@ -263,6 +268,130 @@ final class DateInputRuleTest extends TestCase
 
         self::assertInstanceOf(DateTimeImmutable::class, $dto->legacyAt);
         self::assertSame('2026-12-11 10:00', $dto->legacyAt->format('Y-m-d H:i'));
+        self::assertSame('2026-12-11T13:00:00Z', $this->utc($dto->legacyAt));
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    #[Test]
+    #[DataProvider('declaredFormats')]
+    public function aDeclaredFormatWithoutAnOffsetIsReadInTheInputTimeZone(string $value, array $context, ?string $zone, string $utc): void
+    {
+        $server = date_default_timezone_get();
+        date_default_timezone_set('Asia/Tokyo');
+
+        try {
+            $normalizer = new IsoDateTimeNormalizer(timeZones: $zone === null ? null : new FixedInputTimeZone($zone));
+            $date = $normalizer->denormalize($value, DateTimeImmutable::class, null, $context);
+        } finally {
+            date_default_timezone_set($server);
+        }
+
+        self::assertSame($utc, $this->utc(DateTimeImmutable::createFromInterface($date)));
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, mixed>, null|string, string}>
+     */
+    public static function declaredFormats(): iterable
+    {
+        $local = [DateTimeNormalizer::FORMAT_KEY => 'Y-m-d\TH:i'];
+
+        yield 'the bound zone' => ['2026-12-11T10:00', $local, 'America/Sao_Paulo', '2026-12-11T13:00:00Z'];
+
+        yield 'UTC when none is bound, not the server' => ['2026-12-11T10:00', $local, null, '2026-12-11T10:00:00Z'];
+
+        yield 'the zone of the property wins' => ['2026-07-11T10:00', $local + [DateTimeNormalizer::TIMEZONE_KEY => 'Europe/Lisbon'], 'America/Sao_Paulo', '2026-07-11T09:00:00Z'];
+
+        yield 'the offset of the value wins' => ['2026-12-11T10:00+02:00', [DateTimeNormalizer::FORMAT_KEY => 'Y-m-d\TH:iP'], 'America/Sao_Paulo', '2026-12-11T08:00:00Z'];
+    }
+
+    #[Test]
+    #[DataProvider('addresses')]
+    public function aDateOfAnAddressIsReadInTheInputTimeZone(string $value, string $action, ?string $zone, string $utc): void
+    {
+        $server = date_default_timezone_get();
+        date_default_timezone_set('Asia/Tokyo');
+
+        try {
+            $date = $this->dispatch(Request::create('/'), $action, $zone, ['at' => $value])->received[0] ?? null;
+        } finally {
+            date_default_timezone_set($server);
+        }
+
+        self::assertInstanceOf(DateTimeImmutable::class, $date);
+        self::assertSame($utc, $this->utc($date));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, null|string, string}>
+     */
+    public static function addresses(): iterable
+    {
+        yield 'the bound zone' => ['2026-12-11T10:00', 'routeDate', 'America/Sao_Paulo', '2026-12-11T13:00:00Z'];
+
+        yield 'UTC when none is bound, not the server' => ['2026-12-11T10:00', 'routeDate', null, '2026-12-11T10:00:00Z'];
+
+        yield 'the offset of the value wins' => ['2026-12-11T10:00+02:00', 'routeDate', 'America/Sao_Paulo', '2026-12-11T08:00:00Z'];
+
+        yield 'a day' => ['2026-12-11', 'routeDate', 'America/Sao_Paulo', '2026-12-11T03:00:00Z'];
+
+        yield 'February 29 of a year that has it' => ['2028-02-29', 'routeDate', null, '2028-02-29T00:00:00Z'];
+
+        yield 'a day whose midnight the clock skipped' => ['2018-11-04', 'routeDate', 'America/Sao_Paulo', '2018-11-04T03:00:00Z'];
+
+        yield 'a timestamp' => ['86400', 'routeDate', 'America/Sao_Paulo', '1970-01-02T00:00:00Z'];
+
+        yield 'a declared format' => ['2026-12-11 10:00', 'routeDateFormat', 'America/Sao_Paulo', '2026-12-11T13:00:00Z'];
+    }
+
+    #[Test]
+    #[DataProvider('addressesOfNoDate')]
+    public function aDateOfAnAddressThatDoesNotExistIsNotFound(string $value, string $action, ?string $zone = null): void
+    {
+        $this->expectException(NotFoundHttpException::class);
+
+        $this->dispatch(Request::create('/'), $action, $zone, ['at' => $value]);
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: string, 2?: string}>
+     */
+    public static function addressesOfNoDate(): iterable
+    {
+        yield 'a day' => ['2026-02-30', 'routeDate'];
+
+        yield 'February 29 of a year that has none' => ['2026-02-29', 'routeDate'];
+
+        yield 'a day with a time' => ['2026-02-30T10:00', 'routeDate'];
+
+        yield 'a day with an offset' => ['2026-02-30T10:00Z', 'routeDate'];
+
+        yield 'a day in the format of a database' => ['2026-04-31 10:00:00', 'routeDate'];
+
+        yield 'a day with the month in words' => ['30 February 2026', 'routeDate'];
+
+        yield 'a month' => ['2026-13-01', 'routeDate'];
+
+        yield 'an hour' => ['2026-02-01T25:00', 'routeDate'];
+
+        yield 'an hour that the clock skipped' => ['2026-03-08T02:30', 'routeDate', 'America/New_York'];
+
+        yield 'the attribute with no format' => ['2026-02-30', 'routeDateAttribute'];
+
+        yield 'a declared format' => ['2026-02-30 10:00', 'routeDateFormat'];
+
+        yield 'an argument that may be null' => ['2026-02-30', 'optionalRouteDate'];
+
+        yield 'no date at all' => ['abc', 'routeDate'];
+    }
+
+    #[Test]
+    public function aDateOfAnAddressMayBeMissingWhenTheArgumentAllows(): void
+    {
+        self::assertSame([null], $this->dispatch(Request::create('/'), 'optionalRouteDate', null, ['at' => null])->received);
+        self::assertSame([null], $this->dispatch(Request::create('/'), 'optionalRouteDate', null, ['at' => ''])->received);
     }
 
     #[Test]
@@ -336,7 +465,10 @@ final class DateInputRuleTest extends TestCase
         }
     }
 
-    private function dispatch(Request $request, string $action, ?string $zone): ProbeController
+    /**
+     * @param array<string, mixed> $attributes the values of the route
+     */
+    private function dispatch(Request $request, string $action, ?string $zone, array $attributes = []): ProbeController
     {
         $harness = ResolverHarness::build(static function (ContainerBuilder $container) use ($zone): void {
             $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
@@ -346,7 +478,7 @@ final class DateInputRuleTest extends TestCase
             }
         });
 
-        $harness->handle($request, ProbeController::class . '::' . $action);
+        $harness->handle($request, ProbeController::class . '::' . $action, $attributes);
 
         $probe = $harness->container->get(ProbeController::class);
         self::assertInstanceOf(ProbeController::class, $probe);

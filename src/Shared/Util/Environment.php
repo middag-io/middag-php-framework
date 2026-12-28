@@ -17,7 +17,12 @@ use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 /**
  * Environment detection (platform-agnostic).
  *
- * Static helper exposing `isDevelopment()` / `isProduction()` / `isTesting()`.
+ * Static helper exposing `isDevelopment()` / `isProduction()` / `isTesting()` /
+ * `isStaging()`. A site marked as staging is built as production
+ * ({@see self::getEnvironment()} is `prod`: no development tool enters) and is
+ * not production ({@see self::isProduction()} is false: code that charges
+ * somebody or writes to real people asks this).
+ *
  * The class is not an extension point: the adapters call it directly, so a
  * subclass changes nothing. The host reports its hint through
  * {@see self::reportHostHint()}; its protected helper is internal.
@@ -64,9 +69,22 @@ class Environment
         return static::getEnvironment() === self::ENV_DEV;
     }
 
+    /**
+     * Whether this is the production. A staging environment is not, although
+     * it is built as one.
+     */
     public static function isProduction(): bool
     {
-        return static::getEnvironment() === self::ENV_PROD;
+        return static::getEnvironment() === self::ENV_PROD && !self::isStaging();
+    }
+
+    /**
+     * Whether who says the environment calls it `staging`: the variable, or
+     * the host when there is no variable.
+     */
+    public static function isStaging(): bool
+    {
+        return !self::isPhpunit() && DiscoveryConditions::isStaging(self::said() ?? '');
     }
 
     public static function isTesting(): bool
@@ -82,25 +100,19 @@ class Environment
      *   2. `MIDDAG_ENV` / `APP_ENV` environment variable → normalized.
      *   3. the hint reported through `reportHostHint()` → normalized.
      *   4. default: prod (unknown values count as prod).
+     *
+     * It is how the application is built, so `staging` answers `prod`; ask
+     * {@see self::isProduction()} whether this is the production.
      */
     public static function getEnvironment(): string
     {
-        if (defined('PHPUNIT_TEST') && PHPUNIT_TEST) {
+        if (self::isPhpunit()) {
             return self::ENV_TEST;
         }
 
-        foreach (['MIDDAG_ENV', 'APP_ENV'] as $var) {
-            $value = getenv($var);
-            if ($value !== false && $value !== '') {
-                return self::normalizeEnv($value);
-            }
-        }
+        $said = self::said();
 
-        if (self::$hostHint !== null && self::$hostHint !== '') {
-            return self::normalizeEnv(self::$hostHint);
-        }
-
-        return self::ENV_PROD;
+        return $said === null ? self::ENV_PROD : self::normalizeEnv($said);
     }
 
     /**
@@ -109,5 +121,26 @@ class Environment
     protected static function normalizeEnv(string $env): string
     {
         return DiscoveryConditions::normalize($env) ?? self::ENV_PROD;
+    }
+
+    private static function isPhpunit(): bool
+    {
+        return defined('PHPUNIT_TEST') && PHPUNIT_TEST;
+    }
+
+    /**
+     * The name of the environment as it was said, or null when nobody said it.
+     */
+    private static function said(): ?string
+    {
+        foreach (['MIDDAG_ENV', 'APP_ENV'] as $var) {
+            $value = getenv($var);
+
+            if ($value !== false && $value !== '') {
+                return $value;
+            }
+        }
+
+        return self::$hostHint === '' ? null : self::$hostHint;
     }
 }

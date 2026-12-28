@@ -2,7 +2,7 @@
 title: 'Hosts are ADAPTERS of framework ports'
 status: accepted
 date: 2026-11-04
-last-updated: 2026-12-06
+last-updated: 2026-12-28
 lang: en
 domains: [framework, adapters, portability]
 deciders: [leadership]
@@ -56,7 +56,19 @@ Logging and observability are ports like any other. Each has an OSS default and 
 | `SecretRedactorInterface` | `DefaultSecretRedactor` |
 | `ErrorReporterInterface` | `NullErrorReporter` (`SentryErrorReporter` when the consumer installs `sentry/sentry`) |
 | `ProfileCollectorInterface` | `ProfileCollector` |
-| PSR-3 `LoggerInterface` | in `StandaloneApp`, the logger chain of FW-025 (Monolog error-log logger, then `RedactingLogger`, then `FailSafeLogger` for the kernel `ErrorListener`, FW-010); outside `StandaloneApp`, `LoggerFactory` (a rotating file per module and channel) and `ErrorLogFallbackLogger` when nothing is bound |
+| PSR-3 `LoggerInterface` | in `StandaloneApp`, the logger chain of FW-025 (Monolog error-log logger, then `TraceLogger`, then `RedactingLogger`, then `FailSafeLogger` for the kernel `ErrorListener`, FW-010); outside `StandaloneApp`, `LoggerFactory` (a rotating file per module and channel) and `ErrorLogFallbackLogger` when nothing is bound |
+
+`DefaultSecretRedactor` also hides the e-mail and the phone of a person, by the name of the field (amendment of 2026-12-28). It names no national document, because the framework knows no country: the application or the adapter gives the names, and the patterns of the numbers inside a text, to its constructor.
+
+Each line also says the id of the request, the version and the environment of the application, and the name of the event (`Logging\LogTrace`, amendment of 2026-12-28). A host adapter says the version and the environment in the parameters `middag.version` and `middag.environment`; one that does not know leaves `unknown`, so a copy of a site is never taken for production. A host that binds its own logger adds them with `TraceLogger`, inside its `RedactingLogger`. The new data comes at the end of the line, and what is before it does not change, because tools read the line with a fixed pattern.
+
+The same end of the line says who acted, as `actorId`, and, when a person acts as another one, in whose name, as `onBehalfOfId` (amendment of 2026-12-28). They are ids of the application, never a name. The answer comes from the `UserContextResolverInterface` that the bus already asks, `getImpersonation()` included, and, while a message is handled and while its failure is told, from the context of that message. The actor at the beginning of the line stays the one of `ActorResolverInterface`. A question of the log has no effect: where the framework owns the session, it is asked only when the session is already open and its login is valid, or when the access gate has accepted the person; a resolver that fails, or that writes to the log itself, costs only the two fields. A host whose resolver throws while a person acts as another one has none of the two in those lines, so it answers with the two ids.
+
+The library calls the bound `ErrorReporterInterface` (amendment of 2026-12-28): one time for each request answered with 500 or more, in `kernel.terminate`, for each command that ends with an error, and for each queued work that is not tried again. `Observability\ErrorReports` hides what looks like a secret first, and sends `code`, `requestId`, `version` and `environment`, and no id of a person, because the tool is often of another company. What the tool adds by itself, such as the address and the headers of the request, is filtered in the configuration of the tool. A reporter that throws costs one line of the log. A host calls `warnWithoutDestination()` at its start, which says when the tool is bound and nothing gets to it. A fatal error of PHP, such as the end of the memory, is not reported by the library: the tools have a handler of their own for it. Test: `tests/Runtime/StandaloneErrorReportsTest`.
+
+Who keeps a logger does not keep the container (amendment of 2026-12-28). The logger asks for the acting person, and for the pool of the detailed log, by a weak reference (`Kernel\Container\LateService`). A logger that lives longer than its container still writes its lines, without `actorId` and without the detailed log. Test: `tests/Runtime/StandaloneKeptLoggerTest`.
+
+The detailed log (the level `debug`) is turned on for one part, for up to one hour, and turns itself off (`Logging\DebugSwitch`, amendment of 2026-12-28). A part is the module of a channel. `LoggerFactory` with a `DebugSwitch` writes the `debug` lines of a channel only while its part is on; without one, it writes them always, as before. The state is in `cache.app`, because every process of the application reads it, and no new place has to be configured. When the pool cannot be read, or is cleared, every part is off: the log goes on at its normal level, which is the safe side.
 
 An adapter may override any of them (Moodle supplies its actor and origin resolvers). The framework never reads a log path, a channel name or a DSN from a host global.
 

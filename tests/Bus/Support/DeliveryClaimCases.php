@@ -12,12 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Support;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception as DbalException;
 use Middag\Framework\Bus\Command\CommandSerializer;
 use Middag\Framework\Bus\Transport\DeliveryClaim;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
@@ -109,6 +112,90 @@ trait DeliveryClaimCases
     }
 
     #[Test]
+    public function aMessageIsKeptForLongerThanTheRedeliverTimeoutAndNeverForLess(): void
+    {
+        $worker = $this->worker();
+        $envelope = $this->take($worker, send: true);
+        $until = fn (): string => (string) $this->dbal()->fetchOne('SELECT delivered_at FROM ' . self::TABLE);
+
+        $worker->keepalive($envelope, 7200);
+        $held = $until();
+        self::assertGreaterThan((new DateTimeImmutable('+3500 seconds', new DateTimeZone('UTC')))->format('Y-m-d H:i:s'), $held);
+
+        $worker->keepalive($envelope, 7200);
+        $worker->keepalive($envelope, 60);
+        $worker->keepalive($envelope);
+        self::assertGreaterThanOrEqual($held, $until());
+
+        $worker->ack($envelope);
+        self::assertSame(0, $this->rows('default'));
+    }
+
+    /**
+     * The queue is in the database of the application, so a transaction that is
+     * undone takes the new time back with it. The work that ended stays ended.
+     */
+    #[Test]
+    #[DataProvider('settlements')]
+    public function moreTimeThatATransactionUndoesLeavesTheMessageWithItsWorker(string $settle): void
+    {
+        $worker = $this->worker();
+        $envelope = $this->take($worker, send: true);
+
+        $this->dbal()->beginTransaction();
+        $worker->keepalive($envelope, 7200);
+        $worker->keepalive($envelope, 9000);
+        $this->dbal()->rollBack();
+
+        $worker->{$settle}($envelope);
+
+        self::assertSame(0, $this->rows('default'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function settlements(): iterable
+    {
+        yield 'the work ended' => ['ack'];
+
+        yield 'the work failed' => ['reject'];
+    }
+
+    #[Test]
+    public function moreTimeCanBeAskedAgainAfterATransactionUndidIt(): void
+    {
+        $worker = $this->worker();
+        $envelope = $this->take($worker, send: true);
+        $this->dbal()->beginTransaction();
+        $worker->keepalive($envelope, 7200);
+        $this->dbal()->rollBack();
+
+        $worker->keepalive($envelope, 7200);
+
+        $until = (string) $this->dbal()->fetchOne('SELECT delivered_at FROM ' . self::TABLE);
+        self::assertGreaterThan((new DateTimeImmutable('+3500 seconds', new DateTimeZone('UTC')))->format('Y-m-d H:i:s'), $until);
+    }
+
+    #[Test]
+    public function aWorkerWhoseTimeWasUndoneDoesNotTakeTheMessageFromTheNextOne(): void
+    {
+        $late = $this->worker();
+        $lateEnvelope = $this->take($late, send: true);
+        $this->dbal()->beginTransaction();
+        $late->keepalive($lateEnvelope, 7200);
+        $this->dbal()->rollBack();
+        $this->timePasses();
+        usleep(1_100_000);
+        $holder = $this->worker();
+        $this->take($holder);
+
+        $late->ack($lateEnvelope);
+
+        self::assertSame(1, $this->rows('default'));
+    }
+
+    #[Test]
     public function aSecondDeliveryIsToldFromTheFirst(): void
     {
         [, $first, , $second] = $this->messageTakenByASecondWorker();
@@ -118,14 +205,15 @@ trait DeliveryClaimCases
     }
 
     /**
-     * Symfony's own rule: with that interval another worker takes the message
-     * before the first keepalive.
+     * Symfony's own message: with that interval another worker takes the
+     * message before the first keepalive.
      */
     #[Test]
-    public function aKeepaliveSlowerThanTheRedeliverTimeoutIsRefused(): void
+    public function aKeepaliveSlowerThanTheRedeliverTimeoutIsToldWhenItComesTooLate(): void
     {
         $worker = $this->worker();
         $envelope = $this->take($worker, send: true);
+        $this->timePasses();
 
         $this->expectException(TransportException::class);
         $this->expectExceptionMessage('cannot be smaller than the keepalive interval');

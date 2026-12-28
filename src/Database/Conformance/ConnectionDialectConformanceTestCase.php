@@ -15,6 +15,8 @@ namespace Middag\Framework\Database\Conformance;
 use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -235,6 +237,49 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function aRepeatedKeyHasAnErrorOfItsOwnWithNoTextOfTheDatabase(): void
+    {
+        $connection = $this->connection();
+        $table = $this->table();
+        $connection->execute("INSERT INTO {$table} (id, name) VALUES (4242, 'one')");
+
+        try {
+            $connection->execute("INSERT INTO {$table} (id, name) VALUES (4242, 'two')");
+            $this->fail('A repeated key was accepted.');
+        } catch (MiddagDuplicateRecordException $duplicate) {
+            $this->assertStringNotContainsString('4242', $duplicate->getMessage(), 'The message names no value.');
+            $this->assertStringNotContainsStringIgnoringCase('constraint', $duplicate->getMessage());
+            $this->assertStringNotContainsStringIgnoringCase('duplicate entry', $duplicate->getMessage());
+        }
+
+        try {
+            $connection->execute("INSERT INTO {$table} (id, no_such_column) VALUES (4243, 'x')");
+            $this->fail('A column that does not exist was accepted.');
+        } catch (MiddagPersistenceException $failure) {
+            $this->assertNotInstanceOf(MiddagDuplicateRecordException::class, $failure, 'Only a repeated key is a duplicate.');
+        }
+
+        $this->assertSame(1, $this->rowCount());
+    }
+
+    /**
+     * MySQL and SQLite give one SQLSTATE to every broken constraint, so a
+     * connection that reads only that code says that this record already exists.
+     */
+    #[Test]
+    final public function aMissingRequiredValueIsNotARepeatedKey(): void
+    {
+        try {
+            $this->connection()->execute('INSERT INTO ' . $this->table() . ' (id, name) VALUES (4244, NULL)');
+            $this->fail('A NULL was accepted in a column that is NOT NULL.');
+        } catch (MiddagPersistenceException $failure) {
+            $this->assertNotInstanceOf(MiddagDuplicateRecordException::class, $failure, 'Only a repeated key is a duplicate.');
+        }
+
+        $this->assertSame(0, $this->rowCount());
+    }
+
+    #[Test]
     final public function supportsAnswersForEveryCapabilityAndNeverOverClaims(): void
     {
         $connection = $this->connection();
@@ -296,10 +341,10 @@ abstract class ConnectionDialectConformanceTestCase extends TestCase
         $connection->execute("INSERT INTO {$table} (id, name) VALUES (1, 'kept')");
 
         $writes = [
-            'update with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->limit(1)->offset(1)->update(['name' => 'changed']),
-            'delete with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->offset(1)->delete(),
-            'update with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->update(['name' => 'changed']),
-            'delete with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->delete(),
+            'update with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->where('name', 'kept')->limit(1)->offset(1)->update(['name' => 'changed']),
+            'delete with offset' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->where('name', 'kept')->offset(1)->delete(),
+            'update with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->where('name', 'kept')->update(['name' => 'changed']),
+            'delete with join' => static fn (): int => QueryBuilder::on($connection, self::TABLE)->join('kit_tags', 'kit_tags.item_id', '=', self::TABLE . '.id')->where('name', 'kept')->delete(),
         ];
 
         foreach ($writes as $write => $run) {

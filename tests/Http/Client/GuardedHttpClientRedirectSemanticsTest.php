@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Http\Client;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
+use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -42,7 +43,7 @@ final class GuardedHttpClientRedirectSemanticsTest extends TestCase
             self::markTestSkipped('proc_open is unavailable.');
         }
 
-        $this->client = new GuardedHttpClient(HttpClient::create(), new ScriptedGuard([
+        $this->client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), new ScriptedGuard([
             'origin.pin.invalid' => '127.0.0.1',
             'other.pin.invalid' => '127.0.0.1',
         ]));
@@ -114,13 +115,14 @@ final class GuardedHttpClientRedirectSemanticsTest extends TestCase
     }
 
     #[Test]
-    public function authorizationAndCookieDoNotFollowARedirectToAnotherOrigin(): void
+    public function credentialHeadersDoNotFollowARedirectToAnotherOrigin(): void
     {
-        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Keep' => 'yes']], 'other.pin.invalid');
+        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Api-Key' => 'k', 'Accept-Language' => 'pt-br']], 'other.pin.invalid');
 
         self::assertArrayNotHasKey('authorization', $echo['headers']);
         self::assertArrayNotHasKey('cookie', $echo['headers']);
-        self::assertSame('yes', $echo['headers']['x-keep']);
+        self::assertArrayNotHasKey('x-api-key', $echo['headers']);
+        self::assertSame('pt-br', $echo['headers']['accept-language']);
     }
 
     #[Test]
@@ -150,12 +152,13 @@ final class GuardedHttpClientRedirectSemanticsTest extends TestCase
     }
 
     #[Test]
-    public function authorizationFollowsARedirectWithinTheSameOrigin(): void
+    public function credentialHeadersFollowARedirectWithinTheSameOrigin(): void
     {
-        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1']]);
+        $echo = $this->followed('GET', 302, ['headers' => ['Authorization' => 'Bearer s3cret', 'Cookie' => 'sid=1', 'X-Api-Key' => 'k']]);
 
         self::assertSame('Bearer s3cret', $echo['headers']['authorization']);
         self::assertSame('sid=1', $echo['headers']['cookie']);
+        self::assertSame('k', $echo['headers']['x-api-key']);
     }
 
     #[Test]

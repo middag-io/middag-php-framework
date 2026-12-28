@@ -12,19 +12,28 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Mail;
 
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Mail\Transport\DroppingTransport;
+use Middag\Framework\Mail\Transport\RecipientReportingTransport;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport;
+use Symfony\Component\Mailer\Transport\NullTransport;
+use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
  * Builds the Symfony mailer the framework binds (FW-023): `Mailer` over a
  * transport, `null://null` by default so mail is dropped without an error on
- * the standalone. The framework never reads mail credentials from the
+ * the standalone. Each message dropped there leaves one warning in the log, in the
+ * error log of PHP when no logger is given. The framework never reads mail credentials from the
  * environment; a component passes its own DSN.
+ *
+ * Over one SMTP server, a refusal of recipients is a {@see RefusedRecipientsException},
+ * which names them, and nothing was sent to the others.
  *
  * @api
  */
@@ -37,7 +46,13 @@ final class MailerFactory
         ?EventDispatcherInterface $dispatcher = null,
         ?LoggerInterface $logger = null,
     ): TransportInterface {
-        return Transport::fromDsn($dsn, $dispatcher, null, $logger);
+        $transport = Transport::fromDsn($dsn, $dispatcher, null, $logger);
+
+        return match (true) {
+            $transport instanceof NullTransport => new DroppingTransport($dispatcher, $logger ?? new ErrorLogFallbackLogger('mail')),
+            $transport instanceof SmtpTransport => new RecipientReportingTransport($transport),
+            default => $transport,
+        };
     }
 
     public static function create(

@@ -249,6 +249,25 @@ final class CorsListenerTest extends TestCase
         self::assertSame(405, $preflight->getStatusCode(), 'the global policy only adds headers');
     }
 
+    /**
+     * A browser refuses `*` in the answer of a route with credentials.
+     */
+    #[Test]
+    public function aGlobalPolicyForEverySiteLeavesThePreflightOfARouteAsItIs(): void
+    {
+        $global = new Cors(origins: ['*'], exposeHeaders: ['X-Global']);
+
+        $allowed = $this->preflight($this->builder($global), '/api/ok', self::ORIGIN, 'GET');
+        self::assertSame(204, $allowed->getStatusCode());
+        self::assertSame(self::ORIGIN, $allowed->headers->get('Access-Control-Allow-Origin'));
+        self::assertSame('true', $allowed->headers->get('Access-Control-Allow-Credentials'));
+        self::assertFalse($allowed->headers->has('Access-Control-Expose-Headers'));
+        self::assertContains('Origin', $allowed->getVary());
+
+        $refused = $this->preflight($this->builder($global), '/api/ok', 'https://other.example.test', 'GET');
+        self::assertFalse($refused->headers->has('Access-Control-Allow-Origin'), 'a site that the route does not name');
+    }
+
     private function builder(?Cors $global = null): KernelBuilder
     {
         $calls = &$this->actionCalls;
@@ -283,7 +302,7 @@ final class CorsListenerTest extends TestCase
                 return new Response('ok');
             }
 
-            #[Cors]
+            #[Cors(origins: ['*'])]
             public function wild(): Response
             {
                 return new Response('wild');

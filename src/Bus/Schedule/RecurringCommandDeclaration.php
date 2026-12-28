@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Bus\Schedule;
 
 use DateInterval;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use Throwable;
 
@@ -53,11 +54,38 @@ final readonly class RecurringCommandDeclaration
     }
 
     /**
+     * The name of this declaration, apart from any other of the same class: 8
+     * hexadecimal digits of what it declares, the same in every process.
+     */
+    public function id(): string
+    {
+        return substr(hash('sha256', serialize([
+            $this->commandClass, $this->schedule, $this->kind->value, $this->cron, $this->frequency,
+            $this->timezone, $this->arguments, $this->transports, $this->from, $this->until,
+        ])), 0, 8);
+    }
+
+    /**
      * Builds the command through its constructor with the named arguments.
      */
     public function createCommand(): object
     {
         return new ($this->commandClass)(...$this->arguments);
+    }
+
+    /**
+     * When a cron declaration that names a zone runs next after `$run`, on the
+     * clock of that zone: an hour that the clock jumps over runs at the change,
+     * and one that comes twice runs once. `null` for any other declaration. It
+     * is for a host whose own schedule knows no zone.
+     */
+    public function nextRunInItsZone(DateTimeImmutable $run): ?DateTimeImmutable
+    {
+        if ($this->kind !== RecurrenceKind::Cron || $this->timezone === null) {
+            return null;
+        }
+
+        return PlaceHourTrigger::cron((string) $this->cron, $this->createCommand(), $this->timezone)->getTrigger()->getNextRunDate($run);
     }
 
     /**

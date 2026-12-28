@@ -16,7 +16,9 @@ use Attribute;
 use InvalidArgumentException;
 
 /**
- * Declares per-route CORS for a controller action (method- or class-level).
+ * Declares per-route CORS for a controller action (method- or class-level). The
+ * one of the method wins; then, class by class from the concrete one up, the one
+ * of the method that it replaced and the one of the class, with their traits.
  *
  * The kernel answers a CORS preflight (an OPTIONS request with `Origin` and
  * `Access-Control-Request-Method`) only for a route that carries this
@@ -35,7 +37,8 @@ use InvalidArgumentException;
  *
  * A non-wildcard origin list echoes the request `Origin` only when it is on the
  * list, never another origin, and adds `Vary: Origin`; any other origin gets no
- * CORS header. The wildcard cannot be combined with credentials.
+ * CORS header, and so does every origin when the list is empty. The wildcard is
+ * written on purpose and cannot be combined with credentials.
  *
  * Symfony has no CORS attribute (its ecosystem uses NelmioCorsBundle's YAML
  * config), so this is framework-owned and platform-agnostic.
@@ -46,13 +49,13 @@ use InvalidArgumentException;
 final readonly class Cors
 {
     /**
-     * @param list<string> $origins       allowed origins, or `['*']` for any
+     * @param list<string> $origins       which sites may read the answer, such as `['https://app.example.com']`, or `['*']` for any; none when it says nothing
      * @param list<string> $methods       `Access-Control-Allow-Methods`
      * @param list<string> $headers       `Access-Control-Allow-Headers`
      * @param list<string> $exposeHeaders `Access-Control-Expose-Headers`
      */
     public function __construct(
-        public array $origins = ['*'],
+        public array $origins = [],
         public array $methods = [],
         public array $headers = [],
         public bool $credentials = false,

@@ -53,7 +53,27 @@ final class ErrorLogFallbackLogger extends AbstractLogger
             $line = $this->line($text, UnreadableValue::replaceIn($context));
         }
 
-        error_log(sprintf('[%s.%s] %s', $this->channel, (string) $level, $line));
+        error_log(sprintf('[%s.%s] %s', $this->channel, (string) $level, $this->oneLine($line)));
+    }
+
+    /**
+     * Line breaks and control characters are written as text, so what someone
+     * typed stays inside its own line. Unicode line breaks count too: some log
+     * viewers split on them.
+     */
+    private function oneLine(string $line): string
+    {
+        $escaped = preg_replace_callback(
+            '/[\x00-\x08\x0A-\x1F\x7F]/',
+            static fn (array $found): string => match ($found[0]) {
+                "\n" => '\n',
+                "\r" => '\r',
+                default => sprintf('\x%02X', \ord($found[0])),
+            },
+            $line,
+        ) ?? '';
+
+        return str_replace(["\u{2028}", "\u{2029}", "\u{0085}"], ['\u2028', '\u2029', '\u0085'], $escaped);
     }
 
     /**

@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Kernel;
 
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
 use Psr\SimpleCache\CacheInterface as Psr16CacheInterface;
+use ReflectionProperty;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
@@ -93,10 +95,11 @@ final class InfrastructureBindingsTest extends TestCase
 
         $client = $container->get(HttpClientInterface::class);
 
-        self::assertInstanceOf(GuardedHttpClient::class, $client);
+        self::assertInstanceOf(RequestIdHttpClient::class, $client);
+        self::assertInstanceOf(GuardedHttpClient::class, (new ReflectionProperty(RequestIdHttpClient::class, 'client'))->getValue($client));
 
         $this->expectException(TransportExceptionInterface::class);
-        $client->request('GET', 'http://127.0.0.1:1/')->getStatusCode();
+        $client->request('GET', 'https://127.0.0.1:1/')->getStatusCode();
     }
 
     #[Test]
@@ -111,19 +114,17 @@ final class InfrastructureBindingsTest extends TestCase
         PublishForTestPass::publish($prod, AdapterInterface::class, 'cache.app', CacheContract::class, Psr16CacheInterface::class);
         $prod->compile();
 
-        $pool = $prod->get(AdapterInterface::class);
-        self::assertInstanceOf(FilesystemAdapter::class, $pool);
-        self::assertSame($pool, $prod->get('cache.app'));
-        self::assertSame($pool, $prod->get(CacheContract::class));
+        self::assertInstanceOf(FilesystemAdapter::class, $prod->get('cache.app'));
+        self::assertSame($prod->get(AdapterInterface::class), $prod->get(CacheContract::class));
         $prod->get(Psr16CacheInterface::class)->set('k', 'v');
         self::assertDirectoryExists($dir . '/pools/app');
 
         $test = new ContainerBuilder();
         $test->setParameter('kernel.environment', 'test');
         FrameworkDefaults::register($test);
-        PublishForTestPass::publish($test, AdapterInterface::class);
+        PublishForTestPass::publish($test, 'cache.app');
         $test->compile();
-        self::assertInstanceOf(ArrayAdapter::class, $test->get(AdapterInterface::class));
+        self::assertInstanceOf(ArrayAdapter::class, $test->get('cache.app'));
 
         (new Filesystem())->remove($dir);
     }

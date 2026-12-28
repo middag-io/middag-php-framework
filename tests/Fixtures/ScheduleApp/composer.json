@@ -1,0 +1,8 @@
+{
+    "name": "example/schedule-app",
+    "autoload": {
+        "psr-4": {
+            "Middag\\Framework\\Tests\\Fixtures\\ScheduleApp\\src\\": "src/"
+        }
+    }
+}

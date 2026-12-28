@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Conformance;
 
+use Closure;
 use Middag\Framework\Filesystem\Conformance\FilesystemConformanceTestCase;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
@@ -41,5 +42,24 @@ final class FilesystemDefaultsTest extends FilesystemConformanceTestCase
         (new Filesystem())->mkdir($this->root . '/root');
 
         return new LocalFilesystem($this->root . '/root');
+    }
+
+    protected function createFilesystemThatAcceptsTheRisks(): FilesystemInterface
+    {
+        $this->createFilesystem();
+
+        return new LocalFilesystem($this->root . '/root', acceptNotWhole: true, acceptNotInOneStep: true);
+    }
+
+    protected function closeTheFolderOf(string $path): ?Closure
+    {
+        if (\function_exists('posix_getuid') && posix_getuid() === 0) {
+            return null; // root writes in every folder
+        }
+
+        $folder = \dirname($this->root . '/root/' . $path);
+        chmod($folder, 0o555);
+
+        return static fn (): bool => chmod($folder, 0o775);
     }
 }

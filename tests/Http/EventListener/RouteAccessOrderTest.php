@@ -32,6 +32,7 @@ use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -40,7 +41,8 @@ use Symfony\Component\Routing\RouteCollection;
  * (64) and before any argument: for a refused caller no middleware `before()`
  * runs, the service the action asks for is never built, and the action never
  * runs. Instrumented through a shared log. With an authenticated caller the
- * order is gate, middleware, argument service, action.
+ * order is gate, middleware, argument service, action. What was sent is read as
+ * an argument, so after the gate too; the `condition` of a route runs before it.
  *
  * @internal
  */
@@ -130,12 +132,80 @@ final class RouteAccessOrderTest extends TestCase
     }
 
     /**
-     * @param class-string $controller
+     * The body is what the caller controls, so a caller without the login or the
+     * capability does not make the application read it.
      */
-    private function dispatch(?AuthenticatorInterface $authenticator, string $controller = AccessOrderController::class): ResponseInterface
+    #[Test]
+    public function whatWasSentIsReadOnlyAfterTheGate(): void
+    {
+        $session = StandaloneSession::session();
+        $authenticator = StandaloneSession::authenticator($session);
+
+        self::assertSame(401, $this->send($authenticator)->getStatusCode());
+        self::assertSame([], self::$log, 'nobody is logged in');
+
+        $authenticator->login(1);
+
+        self::assertSame(403, $this->send($authenticator)->getStatusCode());
+        self::assertSame(['capability:admin:everything'], self::$log, 'the person has no permission');
+
+        self::$log = [];
+        CapabilityOrderController::$granted = ['admin:everything'];
+
+        try {
+            $response = $this->send($authenticator);
+        } finally {
+            CapabilityOrderController::$granted = [];
+        }
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+        self::assertSame(['capability:admin:everything', 'middleware:before', 'body:read', 'action:sent'], array_values(array_unique(self::$log)));
+    }
+
+    /**
+     * It chooses the route, so it runs for a caller that the gate refuses.
+     */
+    #[Test]
+    public function theConditionOfARouteRunsBeforeTheGate(): void
+    {
+        $condition = "request.headers.get('X-Flag') == '1'";
+
+        self::assertSame(404, $this->dispatch(StandaloneSession::authenticator(), condition: $condition)->getStatusCode());
+        self::assertSame(401, $this->dispatch(StandaloneSession::authenticator(), condition: $condition, headers: ['X-Flag' => '1'])->getStatusCode());
+    }
+
+    private function send(AuthenticatorInterface $authenticator): Response
     {
         $routes = new RouteCollection();
-        $routes->add('gated', new Route('/gated', ['_controller' => [$controller, 'show']]));
+        $routes->add('sent', new Route('/sent', ['_controller' => [SentBodyController::class, 'store']], methods: ['POST']));
+
+        $kernel = ContainerKernel::build(
+            $routes,
+            [SentBodyController::class],
+            services: [AccessOrderMiddleware::class],
+            instances: [AuthenticatorInterface::class => $authenticator, CapabilityCheckerInterface::class => new OrderCapabilityChecker()],
+        );
+
+        $server = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/sent', 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'];
+
+        return $kernel->kernel()->handle(new class([], [], [], [], [], $server, '{"title":"sent"}') extends Request {
+            public function getContent(bool $asResource = false): mixed
+            {
+                RouteAccessOrderTest::$log[] = 'body:read';
+
+                return parent::getContent($asResource);
+            }
+        });
+    }
+
+    /**
+     * @param class-string          $controller
+     * @param array<string, string> $headers
+     */
+    private function dispatch(?AuthenticatorInterface $authenticator, string $controller = AccessOrderController::class, string $condition = '', array $headers = []): ResponseInterface
+    {
+        $routes = new RouteCollection();
+        $routes->add('gated', new Route('/gated', ['_controller' => [$controller, 'show']], condition: $condition));
 
         $instances = $authenticator instanceof AuthenticatorInterface ? [AuthenticatorInterface::class => $authenticator] : [];
 
@@ -153,7 +223,7 @@ final class RouteAccessOrderTest extends TestCase
             accessBootCheck: $authenticator instanceof AuthenticatorInterface,
         );
 
-        return $kernel->handle(new ServerRequest('GET', '/gated', ['Accept' => 'application/json']));
+        return $kernel->handle(new ServerRequest('GET', '/gated', ['Accept' => 'application/json'] + $headers));
     }
 }
 
@@ -225,6 +295,29 @@ final class CapabilityOrderController extends AbstractController
     public function show(AccessOrderService $service): JsonResponse
     {
         RouteAccessOrderTest::$log[] = 'action';
+
+        return new JsonResponse(['ok' => true]);
+    }
+}
+
+/**
+ * @internal
+ */
+final readonly class SentBodyDto
+{
+    public function __construct(public string $title) {}
+}
+
+/**
+ * @internal
+ */
+#[Auth(capabilities: ['admin:everything'])]
+#[Middleware(AccessOrderMiddleware::class)]
+final class SentBodyController extends AbstractController
+{
+    public function store(#[MapRequestPayload] SentBodyDto $dto): JsonResponse
+    {
+        RouteAccessOrderTest::$log[] = 'action:' . $dto->title;
 
         return new JsonResponse(['ok' => true]);
     }

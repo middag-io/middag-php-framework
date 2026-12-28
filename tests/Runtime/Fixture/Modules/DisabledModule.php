@@ -29,6 +29,11 @@ final class DisabledModule extends AbstractModule
         return false;
     }
 
+    public function whyDisabled(): string
+    {
+        return 'set reports.enabled to turn it on';
+    }
+
     public function build(ContainerBuilder $container): void
     {
         $container->setParameter('built.disabled', true);

@@ -24,5 +24,6 @@ StandaloneApp::create(
     debug: true,
     authenticator: NoAuthenticator::None,
     accessDefault: AccessDefault::Public,
+    environment: 'dev',
     modules: [ReportsModule::class],
 )->run(Request::createFromGlobals());

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Security;
 
+use Closure;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
@@ -38,6 +39,7 @@ use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Security\Csrf\CsrfToken;
 
 /**
  * The token is shared after the gate accepted the request, once, for every
@@ -142,15 +144,55 @@ final class CsrfTokenShareListenerTest extends TestCase
     }
 
     #[Test]
-    public function anAnonymousGetOfAPublicRouteOpensASessionAndSharesTheToken(): void
+    public function aPublicPageOpensNoSessionForAVisitorWithoutOne(): void
     {
         $harness = new CsrfHarness();
-        $request = $harness->request('GET', CsrfHarness::ORIGIN . '/contact');
-        self::assertFalse($harness->session->isStarted());
+        $request = $this->withoutSession($harness);
 
         $this->dispatch($harness->verifier, $request, #[Auth(login: false)] static fn (): Response => new Response());
 
-        self::assertTrue($harness->session->isStarted(), 'the token needs the session');
+        $prop = InertiaManager::getShared()['csrfToken'];
+        self::assertInstanceOf(Closure::class, $prop);
+        self::assertNull($prop());
+        self::assertFalse($harness->session->isStarted());
+        self::assertFalse($request->attributes->has('_middag_csrf_token'), 'so no cookie either');
+    }
+
+    #[Test]
+    public function aPageWhoseActionOpenedTheSessionIsWrittenWithAToken(): void
+    {
+        $harness = new CsrfHarness();
+        $request = $this->withoutSession($harness);
+
+        $this->dispatch($harness->verifier, $request, #[Auth(login: false)] static fn (): Response => new Response());
+        $harness->session->set('language', 'pt');
+
+        $prop = InertiaManager::getShared()['csrfToken'];
+        self::assertInstanceOf(Closure::class, $prop);
+        self::assertTrue($harness->factory->manager($request)->isTokenValid(new CsrfToken('middag', (string) $prop())));
+    }
+
+    #[Test]
+    public function aPageThatAsksForLoginAndTheVerifierOfAHostKeepTheToken(): void
+    {
+        $harness = new CsrfHarness();
+        $this->dispatch($harness->verifier, $this->withoutSession($harness), static fn (): Response => new Response());
+        self::assertIsString(InertiaManager::getShared()['csrfToken']);
+
+        $host = $this->countingVerifier();
+        $this->dispatch($host, $this->withoutSession(new CsrfHarness()), #[Auth(login: false)] static fn (): Response => new Response());
+        self::assertSame(['middag'], $host->asked);
+        self::assertSame('token-1', InertiaManager::getShared()['csrfToken']);
+    }
+
+    #[Test]
+    public function aPublicPageSharesTheTokenWithAVisitorThatHasASession(): void
+    {
+        $harness = new CsrfHarness();
+        $request = $harness->request('GET', CsrfHarness::ORIGIN . '/contact');
+
+        $this->dispatch($harness->verifier, $request, #[Auth(login: false)] static fn (): Response => new Response());
+
         $shared = InertiaManager::getShared()['csrfToken'] ?? null;
         self::assertIsString($shared);
         self::assertNotSame('', $shared);
@@ -182,7 +224,16 @@ final class CsrfTokenShareListenerTest extends TestCase
         $kernel = $this->createStub(HttpKernelInterface::class);
         $event = new ControllerEvent($kernel, $controller, $request, $type);
 
-        (new CsrfTokenShareListener($verifier, new AccessRequirementReader()))($event);
+        $gate = new AccessGate(new StubAuthenticator(true), null, AccessDefault::RequireLogin, null, $verifier);
+        (new CsrfTokenShareListener($verifier, new AccessRequirementReader(), $gate))($event);
+    }
+
+    private function withoutSession(CsrfHarness $harness): Request
+    {
+        $request = $harness->request('GET', CsrfHarness::ORIGIN . '/contact');
+        $request->cookies->replace();
+
+        return $request;
     }
 
     private function countingVerifier(): StubCsrfVerifier

@@ -14,17 +14,25 @@ namespace Middag\Framework\Bus\DependencyInjection;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Contract\DeliveryTimeInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
 use Middag\Framework\Bus\Middleware\RejectLostDeliveryMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Bus\Worker\DeliveryListener;
+use Middag\Framework\Bus\Worker\FailedMessageKeeper;
+use Middag\Framework\Bus\Worker\FailedWork;
 use Middag\Framework\Bus\Worker\FailureDetailsListener;
 use Middag\Framework\Bus\Worker\FailureLogger;
+use Middag\Framework\Bus\Worker\RequestIdListener;
+use Middag\Framework\Bus\Worker\WorkerDeliveryTime;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Observability\RequestId;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
@@ -109,6 +117,9 @@ final class MessengerDefinitions
     public const string RETRY_LISTENER = 'messenger.retry.send_failed_message_for_retry_listener';
 
     public const string FAILURE_LISTENER = 'messenger.failure.send_failed_message_to_failure_transport_listener';
+
+    /** @internal */
+    public const string FAILURE_KEEPER = 'middag.bus.failed_message_keeper';
 
     public const string RESET_SERVICES_LISTENER = 'messenger.listener.reset_services';
 
@@ -208,7 +219,8 @@ final class MessengerDefinitions
         $container->register('messenger.middleware.dispatch_after_current_bus', DispatchAfterCurrentBusMiddleware::class);
         $container->register('messenger.middleware.validation', ValidationMiddleware::class)
             ->setArguments([new Reference(ValidatorInterface::class)]);
-        $container->register('messenger.middleware.reject_redelivered_message_middleware', RejectLostDeliveryMiddleware::class);
+        $container->register('messenger.middleware.reject_redelivered_message_middleware', RejectLostDeliveryMiddleware::class)
+            ->setArguments([new Reference(DeliveryPolicies::class), new Reference(SymfonyClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
         $container->register('messenger.middleware.failed_message_processing_middleware', FailedMessageProcessingMiddleware::class);
 
         if (self::hasDecodeFailedMiddleware()) {
@@ -310,11 +322,47 @@ final class MessengerDefinitions
             ->setArguments([$logger, $redactor])
             ->addTag(self::SUBSCRIBER_TAG);
 
+        // The framework's own: when the total time of a message starts, and the
+        // notice about a type that repeats without having declared it.
+        // MessengerConfigurator fills what the application declares.
+        $container->register(DeliveryPolicies::class, DeliveryPolicies::class)
+            ->setArguments([[]]);
+        $container->register('middag.bus.delivery_listener', DeliveryListener::class)
+            ->setArguments([new Reference(DeliveryPolicies::class), $logger, new Reference(SymfonyClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: the id of the request goes with the message.
+        if (!$container->has(RequestId::class)) {
+            $container->register(RequestId::class, RequestId::class);
+        }
+
+        $container->register('middag.bus.request_id_listener', RequestIdListener::class)
+            ->setArguments([new Reference(RequestId::class)])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: the lines of a failure say who acted.
+        $container->register(FailedWork::class, FailedWork::class)
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: more time for the message in hand.
+        $container->register(DeliveryTimeInterface::class, WorkerDeliveryTime::class)
+            ->setArguments([$logger, new Reference(self::RECEIVER_LOCATOR)])
+            ->addTag(self::SUBSCRIBER_TAG);
+
         $container->register(self::FAILURE_LISTENER, SendFailedMessageToFailureTransportListener::class)
             ->setArguments([
                 new AbstractArgument('failure transports'),
                 new Definition(FailureLogger::class, [$logger, $redactor]),
                 new AbstractArgument('failure transports by name'),
+            ])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: what is repeated and fails stays in the failure transport.
+        $container->register(self::FAILURE_KEEPER, FailedMessageKeeper::class)
+            ->setArguments([
+                new AbstractArgument('senders service locator'),
+                new Reference(self::RETRY_STRATEGY_LOCATOR),
+                new AbstractArgument('failure transports'),
             ])
             ->addTag(self::SUBSCRIBER_TAG);
 

@@ -22,6 +22,8 @@ use Middag\Ui\Shared\Enum\FieldType;
  */
 final class SelectField extends AbstractField
 {
+    use SavedChoice;
+
     /**
      * Set static options as key => label pairs.
      *
@@ -35,7 +37,8 @@ final class SelectField extends AbstractField
     }
 
     /**
-     * Defer option loading to a Closure evaluated at render time.
+     * Defer option loading to a Closure. It runs when the field is rendered, and
+     * again when the form is validated: a value outside what it gives is refused.
      */
     public function optionsFrom(Closure $loader): static
     {
@@ -47,6 +50,16 @@ final class SelectField extends AbstractField
     public function searchable(bool $value = true): static
     {
         $this->attributes['searchable'] = $value;
+
+        return $this;
+    }
+
+    /**
+     * The most items the list may have. Without it the limit is 1,000.
+     */
+    public function maxItems(int $value): static
+    {
+        $this->attributes['max_items'] = $value;
 
         return $this;
     }

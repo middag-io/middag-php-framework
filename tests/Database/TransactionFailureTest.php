@@ -13,17 +13,23 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Database;
 
 use Closure;
+use Doctrine\DBAL\ConnectionException;
 use Doctrine\DBAL\DriverManager;
+use DomainException;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
+use Middag\Framework\Database\Internal\DbalTransactionManager;
 use Middag\Framework\Database\Internal\TransactionGuard;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Throwable;
 
 /**
@@ -143,29 +149,106 @@ final class TransactionFailureTest extends TestCase
     }
 
     #[Test]
-    public function aNestedTransactionThatFailedIsUndoneAlone(): void
+    public function aNestedTransactionThatFailedEndsTheWholeOne(): void
     {
         $adapter = self::composed();
         $this->fill($adapter);
+        $received = null;
 
-        $adapter->transaction(function (ConnectionAdapterInterface $c): void {
-            $this->failureOf($c, static function (ConnectionAdapterInterface $c): void {
-                $c->execute('UPDATE t SET v = 1 WHERE id = 1');
-
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use (&$received): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            $received = $this->failureOf($c, static function (ConnectionAdapterInterface $c): void {
                 try {
                     $c->execute('INSERT INTO t (id, v) VALUES (1, 5)');
                 } catch (MiddagPersistenceException) {
                 }
             });
 
-            self::assertSame('inner', $c->transaction(static function (ConnectionAdapterInterface $c): string {
-                $c->execute('UPDATE t SET v = 1 WHERE id = 2');
-
-                return 'inner';
-            }));
+            $c->execute('UPDATE t SET v = 1 WHERE id = 2');
         });
 
-        self::assertSame([0, 1], $this->values($adapter));
+        self::assertInstanceOf(MiddagDuplicateRecordException::class, $thrown);
+        self::assertSame($received, $thrown);
+        self::assertSame([0, 0], $this->values($adapter));
+
+        $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 2 WHERE id = 2'));
+        self::assertSame([0, 2], $this->values($adapter));
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aRepeatedKeyThatTheStatementAcceptsIsNotAFailure(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+
+        $adapter->transaction(static function (ConnectionAdapterInterface $c): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            $c->execute('INSERT INTO t (id, v) VALUES (2, 9)' . $c->dialect()->upsertClause(['id'], []));
+            $c->execute('INSERT INTO t (id, v) VALUES (2, 7)' . $c->dialect()->upsertClause(['id'], ['v']));
+            $c->insert('t', ['id' => 3, 'v' => 3]);
+        });
+
+        self::assertSame([1, 7, 3], $this->values($adapter));
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function anExceptionThatTheWorkThrowsByItselfReachesTheCaller(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $own = new DomainException('The receipt is already there.');
+
+        $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($own): void {
+            try {
+                $c->insert('t', ['id' => 1, 'v' => 5]);
+            } catch (MiddagPersistenceException) {
+                throw $own;
+            }
+        });
+
+        self::assertSame($own, $thrown);
+        self::assertSame([0, 0], $this->values($adapter));
+    }
+
+    #[Test]
+    public function aFailureInsideATransactionOfTheApplicationRefusesItsCommit(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+        $this->fill($adapter);
+
+        $dbal->beginTransaction();
+        $adapter->execute('UPDATE t SET v = 1 WHERE id = 1');
+        $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->insert('t', ['id' => 1, 'v' => 5]));
+
+        try {
+            $dbal->commit();
+            self::fail('The commit was accepted.');
+        } catch (ConnectionException) {
+            $dbal->rollBack();
+        }
+
+        self::assertSame([0, 0], $this->values($adapter));
+
+        $dbal->transactional(static fn (): mixed => $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 2 WHERE id = 2')));
+        self::assertSame([0, 2], $this->values($adapter));
+    }
+
+    #[Test]
+    public function noWorkRunsBeforeTheEndOfATransactionOfTheApplication(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $queue = new AfterCommitQueue(new NullLogger());
+        $manager = new DbalTransactionManager($dbal, new DbalTransactionConnectionAdapter($dbal, $queue), $queue);
+        $ran = false;
+
+        $dbal->transactional(static fn (): mixed => $manager->executeAtomic(static fn (): mixed => $manager->executeAtomic(static function () use ($manager, &$ran): void {
+            $manager->afterCommit(static function () use (&$ran): void {
+                $ran = true;
+            });
+        })));
+
+        self::assertFalse($ran);
     }
 
     #[Test]
@@ -176,7 +259,7 @@ final class TransactionFailureTest extends TestCase
         $this->fill($adapter);
 
         $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($dbal): void {
-            // The whole transaction ends inside the nested one, and its savepoint is gone.
+            // The whole transaction ends inside the nested one.
             $this->failureOf($c, static fn (): int|string => $dbal->executeStatement('ROLLBACK'));
 
             $refused = $this->failureOf($c, static fn (): string => 'never runs');

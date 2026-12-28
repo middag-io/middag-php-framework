@@ -22,6 +22,7 @@ use Middag\Framework\Database\Schema\SqliteSchemaBuilderAdapter;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 /**
  * The abstract runner is exercised through a minimal concrete subclass wired to
@@ -245,6 +246,91 @@ final class MigrationRunnerTest extends TestCase
     /**
      * A plain concrete runner that keeps the base (no-op) onUpgrade() hook.
      */
+    public function testUpgradeToRecordsTheVersionAndRunsOnce(): void
+    {
+        $connection = $this->connection();
+        $adapter = new SqliteSchemaBuilderAdapter($connection);
+        $runner = $this->countingRunner((new SchemaBuilder())->register($this->indexedItemsDescriptor()), $adapter, $connection);
+
+        $runner->upgradeTo(7);
+
+        self::assertTrue($adapter->tableExists('items'));
+        self::assertSame(7, $runner->getInstalledVersion());
+        self::assertSame([0], $runner->ran);
+
+        $runner->upgradeTo(7);
+        $runner->upgradeTo(3);
+        self::assertSame([0], $runner->ran, 'This version, or a later one, is already recorded.');
+        self::assertSame(7, $runner->getInstalledVersion());
+
+        // An application that also records it writes the same value.
+        $runner->setInstalledVersion(7);
+        $runner->upgradeTo(8);
+        self::assertSame([0, 7], $runner->ran);
+        self::assertSame(8, $runner->getInstalledVersion());
+    }
+
+    public function testARunThatDiedHalfwayRecordsNothingAndTheNextOneFinishes(): void
+    {
+        $connection = $this->connection();
+        $adapter = new SqliteSchemaBuilderAdapter($connection);
+        $adapter->createTable($this->itemsDescriptor());
+        $connection->execute("INSERT INTO items (name) VALUES ('kept')");
+        $builder = (new SchemaBuilder())->register($this->indexedItemsDescriptor())->register($this->tagsDescriptor());
+        $runner = $this->countingRunner($builder, $adapter, $connection);
+        $runner->setInstalledVersion(1);
+        $runner->dies = true;
+
+        try {
+            $runner->upgradeTo(2);
+            self::fail('The run did not die.');
+        } catch (RuntimeException) {
+            self::assertTrue($adapter->tableExists('tags'), 'Part of the work was done.');
+            self::assertSame(1, $runner->getInstalledVersion(), 'It is not recorded as done.');
+        }
+
+        $runner->dies = false;
+        $runner->upgradeTo(2);
+
+        self::assertSame([1, 1], $runner->ran, 'The next run starts from the version that is recorded.');
+        self::assertSame(2, $runner->getInstalledVersion());
+        self::assertSame(['items_idx_items_name'], $this->indexNames($connection, 'items'));
+        self::assertSame([['name' => 'kept']], $connection->fetchAll('SELECT name FROM items'));
+    }
+
+    public function testInstallAndUpgradeAloneRecordNothing(): void
+    {
+        $connection = $this->connection();
+        $runner = $this->runner((new SchemaBuilder())->register($this->itemsDescriptor()), new SqliteSchemaBuilderAdapter($connection), $connection);
+
+        $runner->install();
+        $runner->upgrade(0);
+
+        self::assertSame(0, $runner->getInstalledVersion(), 'In a host, the host records it.');
+    }
+
+    /**
+     * @return MigrationRunner&object{ran: list<int>, dies: bool}
+     */
+    private function countingRunner(SchemaBuilder $builder, SchemaBuilderAdapterInterface $adapter, ConnectionInterface $connection): MigrationRunner
+    {
+        return new class($builder, $adapter, new MysqlVersionTracker($connection, 'counting')) extends MigrationRunner {
+            /** @var list<int> */
+            public array $ran = [];
+
+            public bool $dies = false;
+
+            protected function onUpgrade(int $oldVersion): void
+            {
+                $this->ran[] = $oldVersion;
+
+                if ($this->dies) {
+                    throw new RuntimeException('It died here.');
+                }
+            }
+        };
+    }
+
     private function runner(
         SchemaBuilder $builder,
         SchemaBuilderAdapterInterface $adapter,
