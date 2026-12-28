@@ -91,6 +91,7 @@ final class PrivateByDefaultTest extends TestCase
         'event_dispatcher',
         'http_kernel',
         'messenger.bus.default',
+        'middag.command.log_debug',
         'middag.command.routes_access',
         'middag.facade_swaps',
         'middag.hook_register_locator',

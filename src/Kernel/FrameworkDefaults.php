@@ -34,8 +34,10 @@ use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
 use Middag\Framework\Kernel\Manager\HookManager;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
+use Middag\Framework\Logging\DebugSwitch;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\NullActorResolver;
@@ -60,6 +62,8 @@ use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -440,6 +444,8 @@ final class FrameworkDefaults
             $container->setAlias(UserContextResolverInterface::class, NullUserContextResolver::class);
         }
 
+        self::registerDebugSwitch($container);
+
         if (!$container->has(LoggerFactory::class)) {
             $container->register(LoggerFactory::class, LoggerFactory::class)
                 ->setArguments([
@@ -449,7 +455,36 @@ final class FrameworkDefaults
                     false,
                 ])
                 ->setArgument('$trace', new Reference(LogTrace::class))
+                ->setArgument('$debug', new Reference(DebugSwitch::class))
                 // A host adapter reads the factory by id to open its channels.
+                ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+        }
+    }
+
+    /**
+     * The detailed log of one part, off until somebody turns it on, and always on
+     * with `kernel.debug`. The command that turns it on needs `symfony/console`.
+     */
+    private static function registerDebugSwitch(ContainerBuilder $container): void
+    {
+        if (!$container->hasParameter('kernel.debug')) {
+            $container->setParameter('kernel.debug', false);
+        }
+
+        if (!$container->has(DebugSwitch::class)) {
+            // A closure: the pool can itself need the logger.
+            $container->register(DebugSwitch::class, DebugSwitch::class)
+                ->setArguments([
+                    new ServiceClosureArgument(new Reference(CacheBindings::SERVICE_ID)),
+                    new Reference(ClockInterface::class),
+                    '%kernel.debug%',
+                ]);
+        }
+
+        if (class_exists(Command::class)) {
+            $container->register('middag.command.log_debug', DebugLogCommand::class)
+                ->setArguments([new Reference(DebugSwitch::class)])
+                ->addTag('console.command', ['command' => DebugLogCommand::NAME])
                 ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
     }

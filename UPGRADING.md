@@ -740,6 +740,20 @@ What to check: `FilesystemConformanceTestCase` runs in one process, so it cannot
 see an implementation that checks the path and then renames. Write a test of your
 own, with many processes that write to one path.
 
+**The detailed log is turned on for one part, for up to one hour.** It turns itself
+off. `bin/console middag:log:debug orders --minutes=30` turns on the module
+`orders`, and the service `Middag\Framework\Logging\DebugSwitch` does the same from
+code. The state is in `cache.app`, so a worker that is running sees it within five
+seconds. Without that cache the log goes on, at its normal level.
+
+What changes: a channel of `LoggerFactory` that receives a `DebugSwitch` writes its
+`debug` lines only while its module is on. Autowiring gives it one. With
+`kernel.debug` on, every part is on. The levels from `info` up do not change.
+
+What to check: an application that leaves the detailed log of a channel on for
+days. Raise to `info` the lines that you always want. A `LoggerFactory` that you
+build by hand, with no `debug` argument, writes everything, as before.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

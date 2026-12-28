@@ -446,6 +446,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Logging\Contract\ActorResolverInterface`
 - `Middag\Framework\Logging\Contract\OriginResolverInterface`
 - `Middag\Framework\Logging\Contract\SecretRedactorInterface`
+- `Middag\Framework\Logging\DebugSwitch`
 - `Middag\Framework\Logging\Enum\LogLevel`
 - `Middag\Framework\Logging\ErrorLogFallbackLogger`
 - `Middag\Framework\Logging\FailSafeLogger`
@@ -1313,6 +1314,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
 - The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; an application schedules it, because a filesystem pool deletes an expired entry only when it reads it.
+- `middag:log:debug <part> --minutes=30` turns on the detailed log of one part, for up to 60 minutes; `--off` turns it off. The state is in `cache.app`, so a running worker sees it within five seconds.
 
 ### Consumer breaks in `2.0.0`
 

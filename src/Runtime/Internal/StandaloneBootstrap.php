@@ -58,6 +58,8 @@ use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\DebugSwitch;
+use Middag\Framework\Logging\Handler\DebugSwitchHandler;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
@@ -333,7 +335,12 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->removeDefinition(LoggerInterface::class);
         } elseif (!$this->injectedLogger) {
             $builder->register(self::INNER_LOGGER_ID, Logger::class)
-                ->setArguments(['app', [new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, $this->debug ? Level::Debug : Level::Warning])]]);
+                ->setArguments(['app', [new Definition(DebugSwitchHandler::class, [
+                    new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, Level::Debug]),
+                    new Reference(DebugSwitch::class),
+                    DebugSwitch::APP,
+                    $this->debug ? Level::Debug : Level::Warning,
+                ])]]);
         }
 
         if (!$builder->has(SecretRedactorInterface::class)) {

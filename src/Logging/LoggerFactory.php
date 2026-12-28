@@ -16,6 +16,7 @@ use Middag\Framework\Logging\Contract\ActorResolverInterface;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\Formatter\MiddagLineFormatter;
+use Middag\Framework\Logging\Handler\DebugSwitchHandler;
 use Middag\Framework\Logging\Handler\RotatingStreamHandler;
 use Middag\Framework\Logging\Processor\ActorOriginProcessor;
 use Middag\Framework\Logging\Processor\RedactionProcessor;
@@ -43,6 +44,9 @@ use Psr\Log\NullLogger;
  * With a {@see LogTrace}, each line ends with the id of the request, the version,
  * the environment and the name of the event; its beginning does not change.
  *
+ * With a {@see DebugSwitch}, a channel writes its `debug` lines only while the
+ * detailed log of its module is on. Without one, it writes them always.
+ *
  * @api
  */
 final class LoggerFactory
@@ -59,6 +63,7 @@ final class LoggerFactory
         private readonly bool $enabled = true,
         ?SecretRedactorInterface $redactor = null,
         private readonly ?LogTrace $trace = null,
+        private readonly ?DebugSwitch $debug = null,
     ) {
         $this->redactor = $redactor ?? new DefaultSecretRedactor();
     }
@@ -97,7 +102,7 @@ final class LoggerFactory
             $logger->pushProcessor(new TraceProcessor($this->trace));
         }
 
-        $logger->pushHandler($handler);
+        $logger->pushHandler($this->debug instanceof DebugSwitch ? new DebugSwitchHandler($handler, $this->debug, $module) : $handler);
 
         return $this->cache[$key] = $logger;
     }

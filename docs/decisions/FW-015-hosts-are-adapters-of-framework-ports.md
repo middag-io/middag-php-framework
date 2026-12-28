@@ -62,6 +62,8 @@ Logging and observability are ports like any other. Each has an OSS default and 
 
 Each line also says the id of the request, the version and the environment of the application, and the name of the event (`Logging\LogTrace`, amendment of 2026-12-28). A host adapter says the version and the environment in the parameters `middag.version` and `middag.environment`; one that does not know leaves `unknown`, so a copy of a site is never taken for production. A host that binds its own logger adds them with `TraceLogger`, inside its `RedactingLogger`. The new data comes at the end of the line, and what is before it does not change, because tools read the line with a fixed pattern.
 
+The detailed log (the level `debug`) is turned on for one part, for up to one hour, and turns itself off (`Logging\DebugSwitch`, amendment of 2026-12-28). A part is the module of a channel. `LoggerFactory` with a `DebugSwitch` writes the `debug` lines of a channel only while its part is on; without one, it writes them always, as before. The state is in `cache.app`, because every process of the application reads it, and no new place has to be configured. When the pool cannot be read, or is cleared, every part is off: the log goes on at its normal level, which is the safe side.
+
 An adapter may override any of them (Moodle supplies its actor and origin resolvers). The framework never reads a log path, a channel name or a DSN from a host global.
 
 ### The portability gate

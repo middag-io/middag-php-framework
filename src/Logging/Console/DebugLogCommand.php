@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Logging\Console;
+
+use InvalidArgumentException;
+use Middag\Framework\Logging\DebugSwitch;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputArgument;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\OutputInterface;
+
+/**
+ * `middag:log:debug orders --minutes=30`: turns on the detailed log of one part,
+ * for up to 60 minutes ({@see DebugSwitch}); `--off` turns it off before that.
+ *
+ * Registered only when `symfony/console` is installed.
+ *
+ * @internal
+ */
+#[AsCommand(name: self::NAME, description: 'Turn on the detailed log of one part, for up to 60 minutes')]
+final class DebugLogCommand extends Command
+{
+    public const string NAME = 'middag:log:debug';
+
+    public function __construct(private readonly DebugSwitch $switch)
+    {
+        parent::__construct();
+    }
+
+    protected function configure(): void
+    {
+        $this
+            ->addArgument('part', InputArgument::REQUIRED, 'The module of the channel, or "app" for the default logger of a standalone application')
+            ->addOption('minutes', null, InputOption::VALUE_REQUIRED, 'For how long, from 1 to 60')
+            ->addOption('off', null, InputOption::VALUE_NONE, 'Turn it off now');
+    }
+
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        $part = $input->getArgument('part');
+        $part = is_string($part) ? $part : '';
+
+        if (true === $input->getOption('off')) {
+            $this->switch->turnOff($part);
+            $output->writeln(sprintf('The detailed log of "%s" is off.', $part));
+
+            return Command::SUCCESS;
+        }
+
+        $minutes = $input->getOption('minutes');
+
+        if (!is_string($minutes) || !ctype_digit($minutes) || strlen($minutes) > 4) {
+            $output->writeln('<error>Say for how long, from 1 to 60: --minutes=30.</error>');
+
+            return Command::INVALID;
+        }
+
+        try {
+            $until = $this->switch->turnOn($part, (int) $minutes * 60);
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            $output->writeln(sprintf('<error>%s</error>', $invalidArgumentException->getMessage()));
+
+            return Command::INVALID;
+        }
+
+        $output->writeln(sprintf('The detailed log of "%s" is on until %s.', $part, $until->format(DATE_ATOM)));
+
+        return Command::SUCCESS;
+    }
+}

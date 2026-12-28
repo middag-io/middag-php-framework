@@ -334,7 +334,7 @@ The listener sets, when the response does not already carry them:
 
 - `renderer` and `logger` are injected as synthetic services.
 - The composition wraps the logger in `Middag\Framework\Logging\RedactingLogger`, a PSR-3 decorator that runs `SecretRedactorInterface::redact()` on the context of every record, and masks secrets in the message. The wrapper covers the injected logger and the default one. No log call that comes from the composition (kernel, error layer, worker, listeners) reaches a handler unredacted.
-- The default logger is a Monolog logger with an error-log handler, at `Debug` level when `debug` is true and `Warning` otherwise.
+- The default logger is a Monolog logger with an error-log handler, at `Debug` level when `debug` is true and `Warning` otherwise. Its detailed log is the part `app` of `Logging\DebugSwitch` (FW-015, amendment of 2026-12-28): the command `middag:log:debug app --minutes=30` turns it on, for up to one hour. An injected logger keeps its own level.
 - The logger chain is fixed, from the inside out: the injected or default Monolog logger, then `Logging\TraceLogger` (amendment of 2026-12-28), then `RedactingLogger`, then `Logging\FailSafeLogger`, which the kernel `ErrorListener` uses (FW-010). FW-010 and FW-015 point here.
 - `TraceLogger` adds one field, `_trace`, as the last one of the context: `requestId`, `version`, `environment` and `event`. The version is the option `version`; the environment is the one of the option as it was written, so `staging` is not logged as `prod`. A field of the application is never replaced.
 - With `version`, the first request or worker of another version than the last one writes the line `version_started`, at the level `info`. The copies that share `cache.app` write it once.
@@ -470,6 +470,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest`, `tests/Runtime/ComposedLoggerRedactionTest` (`theKernelErrorPathReachesTheInjectedLoggerRedacted`), `tests/Logging/RedactingLoggerTest` (`theTraceOfTheExceptionAndOfEachPreviousLosesItsArguments`) | coded |
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | coded |
+| The detailed log of the default logger is on only while somebody turned it on, for up to one hour, and another process sees it | `tests/Runtime/StandaloneDebugLogTest`, `tests/Logging/DebugSwitchTest` | coded |
 | The answer and the lines of a request have one id; the version and the environment are the ones the application said; a new version leaves one mark | `tests/Runtime/StandaloneRequestIdTest`, `tests/Logging/LogTraceTest` | coded |
 | A value that throws while it is written becomes `[unreadable]`, the line is written once and the caller gets no exception, in the redacting logger, the fallback logger and the formatter of a channel; a failure of the logger itself still reaches the caller | `tests/Logging/UnreadableValueInALogTest` | coded |
 | Redaction of a Monolog record context (the processor the default logger can share) | `tests/Logging/RedactionProcessorTest` | coded |
