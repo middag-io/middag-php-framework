@@ -78,6 +78,31 @@ final class LeftTransactionMiddlewareTest extends TestCase
     }
 
     /**
+     * A statement that committed by itself, as `CREATE TABLE` on MySQL, leaves
+     * nothing to roll back: the failure of the handler is still the answer.
+     */
+    #[Test]
+    #[DataProvider('waysToBegin')]
+    public function aRollbackThatFailsDoesNotHideTheFailureOfTheHandler(Closure $begin): void
+    {
+        try {
+            $this->handle(function () use ($begin): never {
+                $begin($this->connection);
+                $pdo = $this->connection->getNativeConnection();
+                \assert($pdo instanceof PDO);
+                $pdo->exec('COMMIT');
+
+                throw new RuntimeException('the handler failed');
+            });
+            self::fail('The failure was swallowed.');
+        } catch (RuntimeException $failed) {
+            self::assertSame('the handler failed', $failed->getPrevious()?->getMessage() ?? $failed->getMessage());
+        }
+
+        self::assertSame(0, $this->connection->getTransactionNestingLevel());
+    }
+
+    /**
      * @return iterable<string, array{Closure(Connection): void}>
      */
     public static function waysToBegin(): iterable
@@ -94,6 +119,19 @@ final class LeftTransactionMiddlewareTest extends TestCase
             $pdo->beginTransaction();
             $pdo->exec('INSERT INTO notes VALUES (1)');
         }];
+    }
+
+    #[Test]
+    public function whatCannotBeUndoneIsSaidSo(): void
+    {
+        $this->expectExceptionMessage('may be saved');
+
+        $this->handle(function (): void {
+            $this->connection->beginTransaction();
+            $pdo = $this->connection->getNativeConnection();
+            \assert($pdo instanceof PDO);
+            $pdo->exec('COMMIT');
+        });
     }
 
     #[Test]

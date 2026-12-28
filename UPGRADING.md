@@ -1379,9 +1379,15 @@ table that does not exist does not count, because the queue creates its own that
 way. What to do: do not count on a failed statement, such as a duplicate key, to
 go on inside a transaction; look first.
 
+**On PostgreSQL, a commit of Doctrine that would save nothing fails.** After a
+statement that failed, `transactional()` and `commit()` of the DBAL connection
+answered as if they had saved, and the server had undone everything. They now
+throw `TransactionRolledBack`. What to do: nothing.
+
 **A handling that leaves a transaction open fails.** With no host and a database,
 what a handler wrote in a transaction that it did not end is undone, the message
-fails and the log has an error. Before, the next messages of the worker wrote
+fails and the log has an error. A statement that already committed, such as
+`CREATE TABLE` on MySQL, cannot be undone, and the log says so. Before, the next messages of the worker wrote
 inside it and looked saved. The message then runs again as any other that fails,
 up to three times, and each run repeats what the handler does outside the
 database: an e-mail or a call to another system goes out once more. What to do:

@@ -14,13 +14,20 @@ namespace Middag\Framework\Database\Internal;
 
 use Closure;
 use Doctrine\DBAL\Driver;
+use Doctrine\DBAL\Driver\API\ExceptionConverter;
 use Doctrine\DBAL\Driver\Connection;
+use Doctrine\DBAL\Driver\Exception;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractStatementMiddleware;
 use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Exception\TransactionRolledBack;
+use Doctrine\DBAL\Query;
+use PDO;
+use PDOException;
 use SensitiveParameter;
 use Throwable;
 use WeakMap;
@@ -83,6 +90,21 @@ final class FailureReportingMiddleware implements Middleware
                 parent::__construct($driver);
             }
 
+            public function getExceptionConverter(): ExceptionConverter
+            {
+                $converter = parent::getExceptionConverter();
+
+                return new readonly class($converter) implements ExceptionConverter {
+                    public function __construct(private ExceptionConverter $converter) {}
+
+                    public function convert(Exception $exception, ?Query $query): DriverException
+                    {
+                        // The one kind of failed commit after which DBAL does not roll back again.
+                        return $exception instanceof AbortedTransaction ? new TransactionRolledBack($exception, $query) : $this->converter->convert($exception, $query);
+                    }
+                };
+            }
+
             public function connect(
                 #[SensitiveParameter]
                 array $params,
@@ -109,6 +131,25 @@ final class FailureReportingMiddleware implements Middleware
                                 return $this->reporting->watch($this->native, fn (): Result => parent::execute());
                             }
                         };
+                    }
+
+                    public function commit(): void
+                    {
+                        $pdo = $this->getNativeConnection();
+
+                        // PostgreSQL answers the commit of a transaction that a
+                        // failed statement aborted by rolling it back, with no error.
+                        if ($pdo instanceof PDO && 'pgsql' === $pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) {
+                            try {
+                                $pdo->prepare('SELECT 1')->execute();
+                            } catch (PDOException $pdoException) {
+                                parent::rollBack();
+
+                                throw new AbortedTransaction('A statement failed inside the transaction, so nothing of it was committed: ' . $pdoException->getMessage(), 0, $pdoException);
+                            }
+                        }
+
+                        parent::commit();
                     }
 
                     public function query(string $sql): Result

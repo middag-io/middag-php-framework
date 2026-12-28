@@ -48,45 +48,81 @@ final readonly class LeftTransactionMiddleware implements MiddlewareInterface
             throw $throwable;
         }
 
-        if ($this->undo($envelope, $level, $native)) {
-            throw new MiddagPersistenceException(sprintf('The handling of %s left a transaction open. What it wrote there was undone.', $envelope->getMessage()::class));
+        $undone = $this->undo($envelope, $level, $native);
+
+        if (null !== $undone) {
+            throw new MiddagPersistenceException(sprintf(
+                'The handling of %s left a transaction open. %s',
+                $envelope->getMessage()::class,
+                $undone ? 'What it wrote there was undone.' : 'It could not be undone, so what it wrote may be saved.',
+            ));
         }
 
         return $handled;
     }
 
     /**
+     * Ends what the handling left open. It throws nothing: the failure of the
+     * handling is the one that answers for the message.
+     *
      * @param int  $level  the transactions of DBAL open before the handling
      * @param bool $native whether the connection itself had one then
+     *
+     * @return null|bool null when nothing was left; false when it could not be undone,
+     *                   as after a statement that committed it
      */
-    private function undo(Envelope $envelope, int $level, bool $native): bool
+    private function undo(Envelope $envelope, int $level, bool $native): ?bool
     {
         $left = false;
+        $failure = null;
 
         while (($open = $this->connection->getTransactionNestingLevel()) > $level) {
             $left = true;
-            $this->connection->rollBack();
 
-            if ($this->connection->getTransactionNestingLevel() >= $open) {
-                break;
+            // A savepoint that is gone does not roll back, and DBAL lowers its
+            // count on a commit that fails.
+            foreach (['rollBack', 'commit'] as $leave) {
+                try {
+                    $this->connection->{$leave}();
+                } catch (Throwable $throwable) {
+                    $failure ??= $throwable;
+                }
+
+                if ($this->connection->getTransactionNestingLevel() < $open) {
+                    continue 2;
+                }
             }
+
+            break;
         }
 
         // One begun on PDO itself, which DBAL does not count.
         if (!$native && $this->nativeIsOpen()) {
             $left = true;
-            $pdo = $this->connection->getNativeConnection();
 
-            if ($pdo instanceof PDO) {
-                $pdo->rollBack();
+            try {
+                $pdo = $this->connection->getNativeConnection();
+
+                if ($pdo instanceof PDO) {
+                    $pdo->rollBack();
+                }
+            } catch (Throwable $throwable) {
+                $failure ??= $throwable;
             }
         }
 
-        if ($left) {
-            $this->logger?->error('A transaction left open by the handling of {message} was undone.', ['message' => $envelope->getMessage()::class]);
+        if (!$left) {
+            return null;
         }
 
-        return $left;
+        $this->logger?->error(
+            $failure instanceof Throwable
+                ? 'A transaction left open by the handling of {message} could not be undone.'
+                : 'A transaction left open by the handling of {message} was undone.',
+            ['message' => $envelope->getMessage()::class, ...($failure instanceof Throwable ? ['exception' => $failure] : [])],
+        );
+
+        return !$failure instanceof Throwable;
     }
 
     private function nativeIsOpen(): bool
