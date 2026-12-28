@@ -92,11 +92,12 @@ Rules:
 - `null` reaches a nullable argument as `null`;
 - no type, a union type or an intersection type gets the raw value;
 - `string` accepts a scalar or a `Stringable`, `bool` uses `FILTER_VALIDATE_BOOL` with `FILTER_NULL_ON_FAILURE | FILTER_REQUIRE_SCALAR`, and `int` and `float` coerce as PHP does for a typed argument, so `06` becomes `6`;
-- a value that cannot be coerced (`abc` for an `int`, an overflowing integer, `maybe` for a `bool`) is a `NotFoundHttpException`.
+- a value that cannot be coerced (`abc` for an `int`, an overflowing integer, `maybe` for a `bool`) is a `NotFoundHttpException`;
+- **a fraction for an `int` is a `NotFoundHttpException` too (amendment of 2026-12-28).** Until then `1.9` was cut to `1`, as in Symfony 8.1, which answers for another record than the one asked. A form and a DTO already refused it. `1.0` is still `1`.
 
 Differences between the two lines, and what the framework does:
 
-- **Route scalars.** 7.4 returns the raw attribute and never answers 404 (`RequestAttributeValueResolver.php:25-28`). 8.1 coerces and answers 404 (`:26-76`). The framework registers its own resolver on both lines, so the behaviour is the 8.1 one. When the supported range excludes 7.4, Symfony's resolver is registered in place of the class.
+- **Route scalars.** 7.4 returns the raw attribute and never answers 404 (`RequestAttributeValueResolver.php:25-28`). 8.1 coerces and answers 404 (`:26-76`). The framework registers its own resolver on both lines, so the behaviour is the 8.1 one. When the supported range excludes 7.4, Symfony's resolver is registered in place of the class, if it also refuses a fraction for an `int`.
 - **Backed enums.** For a route attribute that is neither an int nor a string, 7.4 throws `LogicException` and 8.1 answers 404 (`BackedEnumValueResolver.php` 7.4 `:55-57`, 8.1 `:58-60`). A route value from the URL is always a string, so the difference needs a listener that sets an array or an object as a route attribute. The framework does not shim it.
 - **Pinned arguments.** `ArgumentResolver` appends `new RequestAttributeValueResolver()` after a pinned resolver (`ArgumentResolver.php:75-79`). On 7.4 that fallback gives a raw route value. The framework does not replace it, because it is not a service.
 
@@ -321,7 +322,7 @@ Two readings did not ask the bound input time zone and used the one of the serve
 | The kernel uses the Symfony `ArgumentResolver`; the list and priorities are the table above; no resolver reads a service by id from the full container | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` | coded |
 | A component resolver is added by interface or by tag, with priority | `tests/Http/ArgumentResolver/ArgumentResolverExtensionTest` | coded |
 | `#[ValueResolver]` pins and disables a resolver | `tests/Http/ArgumentResolver/ArgumentResolverWiringTest` (`valueResolverPinsAndDisablesAResolverPerArgument`) | coded |
-| Route scalars: `06` is `6`, `abc` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | coded |
+| Route scalars: `06` is `6`, `abc` for an `int` is 404, `1.9` for an `int` is 404, an overflow is 404, `null` for a nullable; same on 7.4 and 8.1; on 8.1 equal to Symfony's resolver, except the fraction | `tests/Http/ArgumentResolver/RouteScalarValueResolverTest` | coded |
 | `InertiaValueResolver` returns the entry point, also for a closure | `tests/Http/ArgumentResolver/InertiaValueResolverTest` | coded |
 | `FormValueResolver`: new instance per resolution, hydrate and validate on an unsafe method, empty form on a safe one, near miss for an unregistered form | `tests/Http/ArgumentResolver/FormValueResolverTest` | coded |
 | `FormRequestValueResolver`: service with dependencies, `initialize()`, `validate()`, near miss | `tests/Http/ArgumentResolver/FormRequestValueResolverTest` | coded |

@@ -775,6 +775,13 @@ constraint a normalizer: `#[Assert\NotBlank(normalizer: 'strval')]`. This holds
 for every object that the validator of the container checks, not only for a DTO of
 a request.
 
+**A fraction in the address is refused where the action takes an integer.**
+`/orders/1.9` with `int $id` answered for the order 1. It is now a 404, as any
+value that is not an integer. `1.0` is still 1. A form and a DTO already refused
+it.
+
+What to check: a program that writes integers of an address with decimals.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

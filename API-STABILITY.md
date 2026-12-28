@@ -2252,7 +2252,8 @@ argument, gets the same kind of error.
 
 When the argument is typed `int`, `float`, `bool` or `string`, the value is
 coerced as Symfony 8.1's `RequestAttributeValueResolver` coerces it, on 7.4
-too (`RouteScalarValueResolver`): `06` reaches an `int` as `6`. A value that
+too (`RouteScalarValueResolver`): `06` reaches an `int` as `6`. The exception is a fraction for an `int`, which
+Symfony cuts and this library refuses. A value that
 cannot be coerced (`abc`, a fraction such as `1.5` or an overflowing number for
 an `int`, `maybe` for a `bool`) is a `NotFoundHttpException`, so the response
 is a 404 and the action does not run. A `null` value reaches a nullable
