@@ -580,8 +580,7 @@ abstract class Model implements JsonSerializable
     }
 
     /**
-     * A query with `$with` eager-loaded and no global scope; what instance
-     * persistence reads through.
+     * A query with `$with` eager-loaded and no global scope.
      *
      * @return ModelQuery<static>
      */
@@ -1122,7 +1121,9 @@ abstract class Model implements JsonSerializable
 
     /**
      * Re-read this record from the database into a NEW instance, or null when
-     * it no longer exists (or was never persisted).
+     * it no longer exists (or was never persisted). The global scopes apply, as
+     * in a list: a row that they hide is null too. With no scope, the way is
+     * `withoutGlobalScopes()->find($key)`.
      */
     public function fresh(): ?static
     {
@@ -1132,11 +1133,14 @@ abstract class Model implements JsonSerializable
             return null;
         }
 
-        return $this->newQueryWithoutScopes()->find($key);
+        return $this->newQuery()->find($key);
     }
 
     /**
-     * Reload this instance's attributes from the database in place.
+     * Reload this instance's attributes from the database in place. The global
+     * scopes apply, as in {@see self::fresh()}.
+     *
+     * @throws MiddagNotFoundException when the row is gone, or a global scope hides it
      */
     public function refresh(): static
     {
@@ -1144,12 +1148,15 @@ abstract class Model implements JsonSerializable
             return $this;
         }
 
-        $fresh = $this->newQueryWithoutScopes()->find($this->requireKey());
+        $fresh = $this->newQuery()->find($this->requireKey());
 
-        if ($fresh instanceof Model) {
-            $this->attributes = $fresh->getAttributes();
-            $this->syncOriginal();
+        if (!$fresh instanceof Model) {
+            throw self::notFound();
         }
+
+        $this->attributes = $fresh->getAttributes();
+        $this->readFilter = $fresh->readFilter;
+        $this->syncOriginal();
 
         return $this;
     }

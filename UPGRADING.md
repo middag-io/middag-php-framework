@@ -421,6 +421,16 @@ next. Write each record while its customer is the current one, or read it with
 that its own change took out of a scope, such as a post that is no longer
 published, is still saved.
 
+**`fresh()` and `refresh()` of a `Model` read under the global scopes.** A row
+that a scope hides, such as the one of another customer, is `null` for `fresh()`,
+and `refresh()` throws `MiddagNotFoundException`. `refresh()` also throws when the
+row is gone. Before, both read with no scope, and `refresh()` kept the old values
+when there was no row.
+
+What to check: code that reloads a record that it read with
+`withoutGlobalScopes()`, or that its own change took out of a scope. Read it with
+`Post::query()->withoutGlobalScopes()->find($key)`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

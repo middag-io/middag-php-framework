@@ -27,9 +27,10 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * FW-013: a model that was read across the scope (an administrator reading
- * another tenant's row) saves, deletes and refreshes with one affected row. One
- * that was read under it is never written to a row that the scope hides, unless
- * the row left the scope by a change of its own.
+ * another tenant's row) saves and deletes with one affected row. One that was
+ * read under it is never written to a row that the scope hides, unless the row
+ * left the scope by a change of its own. fresh() and refresh() read under the
+ * scope, as a list does.
  *
  * @internal
  */
@@ -69,13 +70,47 @@ final class GlobalScopeInstanceTest extends TestCase
     }
 
     #[Test]
-    public function freshAndRefreshReadAcrossTheScope(): void
+    public function freshAndRefreshReadUnderTheScope(): void
+    {
+        $row = ScopedGadget::query()->where('name', 'a')->first();
+        self::assertInstanceOf(ScopedGadget::class, $row);
+        $row->newModelQuery()->where('name', 'a')->update(['name' => 'seen']);
+
+        self::assertSame('seen', $row->fresh()?->name);
+        self::assertSame('seen', $row->refresh()->name);
+    }
+
+    #[Test]
+    public function aRowThatTheScopeHidesIsNotReadAgain(): void
     {
         $row = $this->otherTenantRow();
         $row->newModelQuery()->where('name', 'c')->update(['name' => 'seen']);
 
-        self::assertSame('seen', $row->fresh()->name);
-        self::assertSame('seen', $row->refresh()->name);
+        self::assertNull($row->fresh());
+        self::assertSame('seen', ScopedGadget::query()->withoutGlobalScopes()->find($row->getKey())?->name, 'The way to read it with no filter.');
+
+        try {
+            $row->refresh();
+            self::fail('refresh() kept the old values in silence.');
+        } catch (MiddagNotFoundException $notFound) {
+            self::assertSame(ScopedGadget::class . ' not found for the given key.', $notFound->getMessage());
+            self::assertSame('c', $row->name);
+        }
+    }
+
+    #[Test]
+    public function refreshTakesTheFilterOfTheNewRead(): void
+    {
+        $tenant = 1;
+        $this->scopeBy($tenant);
+        $row = Gadget::query()->withoutGlobalScopes()->where('name', 'a')->first();
+        self::assertInstanceOf(Gadget::class, $row);
+        $row->refresh();
+        $tenant = 2;
+        $row->name = 'taken';
+
+        $this->expectException(MiddagNotFoundException::class);
+        $row->save();
     }
 
     #[Test]

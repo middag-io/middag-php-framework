@@ -960,7 +960,8 @@ The decisions and their tests are in
   that was read under a global scope does not reach a row that the scope now
   hides: it throws `MiddagNotFoundException`. A row that left the scope by its
   own change is still written, and an instance read with
-  `withoutGlobalScopes()` is written with none.
+  `withoutGlobalScopes()` is written with none. `fresh()` and `refresh()` read
+  under the scopes: a hidden row is `null`, or `MiddagNotFoundException`.
 - **Casts** implement Laravel's `CastsAttributes`; the native casts are `int`,
   `float`, `bool`, `string`, `array`, `json`, `datetime`,
   `immutable_datetime`, `date`, `timestamp` and backed enums.
