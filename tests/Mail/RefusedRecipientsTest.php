@@ -145,6 +145,7 @@ final class RefusedRecipientsTest extends TestCase
             self::fail('Two recipients are refused.');
         } catch (RefusedRecipientsException $refusedRecipientsException) {
             self::assertSame(['no-rui@example.org', 'leave-1@example.org'], self::addresses($refusedRecipientsException->refused));
+            self::assertSame(['leave-2@example.org', 'eva@example.org'], self::addresses($refusedRecipientsException->unknown));
         }
 
         $transport->send($this->email('eva@example.org'));

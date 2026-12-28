@@ -104,7 +104,7 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | `FormValidator` checks a chosen value against the source or the list of its field, in the scope the form declares; no source and no list accepts nothing; a saved value no longer allowed is refused, and the source was told it is saved | `tests/Form/FormChoiceTest`, `tests/Form/FormValidatorTest` | coded |
 | A select of a DTO accepts and refuses the same values in the form and on the hydrated object: an enum, a `Choice` inside another constraint, a `Choice` with a method that is not static | `tests/Form/DtoChoiceTest` | coded |
 | An undeclared key is left out, or refused under its name when the form asks; a text and a list with no declared limit stop at 10,000 characters and 1,000 items, and a declared limit wins | `tests/Form/FormLimitTest` | coded |
-| A file is measured on the server; an empty one, another type and a name that contradicts the content are refused | `tests/Form/FormServerConstraintsTest` | coded |
+| A file is measured on the server; an empty one, another type and a name that says another kind of file than the content are refused | `tests/Form/FormServerConstraintsTest` | coded |
 | The search of a field reads its scope from the form | `tests/Form/EntitySourceRegistryTest` (`theSearchOfAFieldReadsTheScopeFromTheForm`) | coded |
 | `FieldSchemaReader` builds the schema from `#[Field]` properties and the validator enforces their constraints | `tests/Form/FieldSchemaReaderTest` | coded |
 | `FieldSchemaReader` names a field by `#[SerializedName]`, then snake_case, and `#[MapRequestPayload]` reads the same name | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | coded |

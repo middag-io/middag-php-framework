@@ -1011,7 +1011,8 @@ messages. Its log grows by one line for each.
 `Middag\Framework\Mail\RefusedRecipientsException`, with three lists: `refused`, `delivered` and `unknown`. Its text has the numbers and no
 address. Over one SMTP server, all the ones refused for good are there, and not only the first;
 nothing was sent to the others, as before. One that the server only takes later is not
-in the list. A transport of a host refuses in the same
+in the list. When the server leaves before it says all, who it was not asked about is in
+`unknown`. A transport of a host refuses in the same
 way who is not in `acceptedRecipients()`.
 
 What to do, to send to who is left: take the ones of `refused` out of the message and
@@ -1041,7 +1042,8 @@ other questions keep their default.
 
 What to do: give the command an option that confirms, such as `--force`, and use it in
 the schedule. `messenger:failed:remove` of Symfony asks also with `--force` when it
-removes by `--class-filter`: in a schedule, give it the ids, or `--all`. A
+removes by `--class-filter`: in a schedule, use
+`--force` with the ids or with `--all`. A
 command that calls another one uses `$this->getApplication()->doRun($input, $output)`,
 because `run()` of the other command alone does not follow this rule.
 
@@ -1073,7 +1075,9 @@ return FileResponse::download($files->open($path), $row->name);
 **A form refuses an empty file, and one whose name says another type.** The first has
 the error `validation.file.empty`. The second is `validation.file.invalid_type`, in a
 field with `accept()`: a picture named `report.pdf` was accepted when the field took
-pictures. A photo with the extension of another type of photo is refused too.
+pictures. The kinds are compared, and not the types: a PNG named `photo.jpg` is accepted
+where pictures are. The name of a program, such as `.php` or `.exe`, needs the content of
+one.
 
 What to do: add the text of `validation.file.empty` to your catalogue. A field with no
 `accept()` or no `maxSize()` still has no limit of type or of size: say both.

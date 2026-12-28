@@ -147,6 +147,7 @@ final class RunRecurringCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->execute(['recurring' => 'NightlyCommand', '--by' => 'ana']));
         self::assertCount(1, $this->dispatched);
         self::assertSame(['ana', 'ana'], array_column($this->logged, 'by'), 'the record says who asked, and also when it did not run');
+        self::assertSame(['warning', 'warning'], array_column($this->logged, 'level'), 'the log of production starts at the warning');
     }
 
     #[Test]
@@ -212,7 +213,7 @@ final class RunRecurringCommandTest extends TestCase
 
             public function log($level, string|Stringable $message, array $context = []): void
             {
-                $this->logged[] = $context;
+                $this->logged[] = $context + ['level' => $level];
             }
         };
 

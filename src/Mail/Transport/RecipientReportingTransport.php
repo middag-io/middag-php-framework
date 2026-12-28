@@ -47,13 +47,13 @@ final readonly class RecipientReportingTransport implements TransportInterface
         try {
             return $this->transport->send($message, $envelope);
         } catch (UnexpectedResponseException $refusal) {
-            $refused = $this->refused($refusal, $envelope ?? Envelope::create($message));
+            [$refused, $unknown] = $this->refused($refusal, $envelope ?? Envelope::create($message));
 
             if ([] === $refused) {
                 throw $refusal;
             }
 
-            $exception = new RefusedRecipientsException($refused, reason: \sprintf('Nothing was sent to the others. The server answered %d.', $refusal->getCode()), code: $refusal->getCode());
+            $exception = new RefusedRecipientsException($refused, unknown: $unknown, reason: \sprintf('Nothing was sent to the others. The server answered %d.', $refusal->getCode()), code: $refusal->getCode());
             $exception->appendDebug($refusal->getDebug());
 
             throw $exception;
@@ -62,9 +62,10 @@ final readonly class RecipientReportingTransport implements TransportInterface
 
     /**
      * The recipients that the server refuses, or none when the refusal was not
-     * of a recipient of this envelope or the server does not say it again.
+     * of a recipient of this envelope or the server does not say it again. Then
+     * the ones it was not asked about, because it left.
      *
-     * @return list<Address>
+     * @return array{list<Address>, list<Address>}
      */
     private function refused(UnexpectedResponseException $refusal, Envelope $envelope): array
     {
@@ -73,24 +74,28 @@ final readonly class RecipientReportingTransport implements TransportInterface
         $last = end($commands[1]);
 
         if (!\in_array($last, array_map(self::command(...), $recipients), true)) {
-            return [];
+            return [[], []];
         }
 
         // The same line as before: a listener may have given the sender, and the
         // server may have been told of addresses that are not ASCII.
         preg_match_all('/> (MAIL FROM:<.*>.*?)\r?$/m', $refusal->getDebug(), $senders);
         $refused = [];
+        $unknown = $recipients;
 
         try {
             $this->transport->executeCommand(end($senders[1]) . "\r\n", [250]);
 
-            foreach ($recipients as $recipient) {
+            foreach ($recipients as $index => $recipient) {
                 try {
                     $this->transport->executeCommand(self::command($recipient) . "\r\n", [250, 251, 252]);
+                    unset($unknown[$index]);
                 } catch (UnexpectedResponseException $answer) {
                     if (\in_array($answer->getCode(), [0, 421], true)) {
                         throw $answer;
                     }
+
+                    unset($unknown[$index]);
 
                     if ($answer->getCode() >= 500) {
                         $refused[] = $recipient;
@@ -104,7 +109,7 @@ final readonly class RecipientReportingTransport implements TransportInterface
             $this->transport->stop();
         }
 
-        return $refused;
+        return [$refused, array_values($unknown)];
     }
 
     private static function command(Address $recipient): string

@@ -216,6 +216,16 @@ final class FormServerConstraintsTest extends TestCase
 
         yield 'a picture that the server cannot read' => ['0001020300ff', 'photo.heic', 'application/octet-stream', true];
 
+        foreach (['qt  ' => 'video/*', '3gp4' => 'video/*', 'M4A ' => 'audio/*'] as $brand => $accept) {
+            yield 'an MP4 of the brand ' . $brand => ['0000001866747970' . bin2hex($brand) . '00000000' . bin2hex($brand . 'isom'), 'clip.mp4', $accept, true];
+        }
+
+        foreach (['shell.php', 'shell.phtml', 'shell.phar', 'setup.exe', 'page.xhtml'] as $name) {
+            yield 'a PDF with the name of a program, ' . $name => [$pdf, $name, 'application/pdf', false];
+        }
+
+        yield 'a text with the name of a program' => [bin2hex('hello'), 'shell.php', 'text/plain', false];
+
         yield 'a PDF with the name of a page' => [$pdf, 'report.html', 'application/pdf', false];
 
         yield 'a PDF with the name of a picture' => [$pdf, 'photo.png', 'application/pdf', false];

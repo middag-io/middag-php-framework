@@ -74,6 +74,20 @@ final class CatalogueComparisonTest extends TestCase
 
         yield 'an ICU choice inside another' => ['{g, select, other {{n, plural, other {# files}}}}', '{g, select, other {{n, plural, other {# arquivos}}}}', true];
 
+        yield 'a value inside a case, another name' => ['{n, plural, one {{name} has a file} other {{name} has # files}}', '{n, plural, one {{nome} tem um arquivo} other {{nome} tem # arquivos}}', false];
+
+        yield 'a value inside a case, left out' => ['{n, plural, one {{name} sent it} other {{name} sent #}}', '{n, plural, one {enviou} other {enviou #}}', false];
+
+        yield 'a language with no plural, with the value of the case' => ['{n, plural, one {{name} sent a file} other {{name} sent # files}}', '{name} 送信 {n}', true];
+
+        yield 'a quoted brace is text' => ["{n, plural, one {a '{' b} other {file}}", '{n, plural, one {a b} other {arquivo}}', true];
+
+        yield 'a brace that nobody closes' => ['{n, plural, one {a', '{n', false];
+
+        yield 'an apostrophe before a value' => ['The {name}', "L'{name}", true];
+
+        yield 'a value after a number' => ['H2%name%', 'H2%nome%', false];
+
         yield 'Moodle' => ['Hello, {$a->name}', 'Olá, {$a->nome}', false];
 
         yield 'Moodle, one value' => ['Hello, {$a}', 'Olá, {$a}', true];

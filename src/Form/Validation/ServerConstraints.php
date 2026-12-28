@@ -69,6 +69,12 @@ final class ServerConstraints
         'application/gzip', 'application/ogg',
     ];
 
+    /** The names that a server or a computer runs: one is accepted only when the content says the same. */
+    private const array PROGRAMS = [
+        'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'pht', 'phtml', 'phar', 'asp', 'aspx', 'jsp', 'cgi',
+        'shtml', 'xhtml', 'hta', 'swf', 'exe',
+    ];
+
     private function __construct() {}
 
     /**
@@ -491,19 +497,30 @@ final class ServerConstraints
      * Kinds are compared, and not types: one format has several names, such as a
      * raw photo that is read as TIFF and a sound that is read as a video. Only a
      * content that is told with no doubt counts: a CSV is read as plain text, and
-     * a document of an office as a compressed file.
+     * a document of an office as a compressed file. The name of a program is not
+     * given that doubt.
      */
     private static function contradicts(?string $mime, string $extension): bool
     {
         $types = MimeTypes::getDefault();
         $named = $types->getMimeTypes($extension);
 
-        if ($mime === null || $named === [] || in_array($mime, $named, true) || in_array($mime, self::DOUBTFUL_TYPES, true) || str_starts_with($mime, 'text/') || $types->getExtensions($mime) === []) {
+        if ($mime === null || in_array($mime, $named, true)) {
             return false;
         }
 
-        // The first type is the usual one: a PDF is also `image/pdf` to some.
-        return in_array('text', array_map(self::kind(...), $named), true) || self::kind($mime) !== self::kind($named[0]);
+        if (in_array($extension, self::PROGRAMS, true)) {
+            return true;
+        }
+
+        if ($named === [] || in_array($mime, self::DOUBTFUL_TYPES, true) || str_starts_with($mime, 'text/') || $types->getExtensions($mime) === []) {
+            return false;
+        }
+
+        // An old name of the type of a PDF, which would make it a picture.
+        $kinds = array_map(self::kind(...), array_diff($named, ['image/pdf']));
+
+        return in_array('text', $kinds, true) || !in_array(self::kind($mime), $kinds, true);
     }
 
     private static function kind(string $mime): string
