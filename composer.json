@@ -104,6 +104,8 @@
   },
   "conflict": {
     "doctrine/dbal": "<4.4.5",
+    "middag-io/moodle": "<2.0.0-rc.33",
+    "middag-io/wordpress": "<2.0.0-rc.20",
     "sentry/sentry": "<4.0",
     "symfony/amqp-messenger": "<7.4 || >=8.0,<8.1",
     "symfony/doctrine-messenger": "<7.4 || >=8.0,<8.1",

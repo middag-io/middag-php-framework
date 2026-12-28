@@ -11,6 +11,13 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**The libraries of the family go up together.** This version changes contracts
+that the adapters implement, so Composer refuses it beside `middag-io/moodle`
+before 2.0.0-rc.33 or `middag-io/wordpress` before 2.0.0-rc.20.
+
+What to do: update them in the same command, such as
+`composer update "middag-io/*"`.
+
 **A setting says where its value came from, and a blank one goes back to the default.**
 `ConfigResolverInterface` has a new method, `origin()`, and `get()` has a new
 last argument, `bool $allowEmpty = false`. In every source, a blank value is no
