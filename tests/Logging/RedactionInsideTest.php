@@ -12,6 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Logging;
 
+use FilesystemIterator;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
+use Middag\Framework\Logging\LoggerFactory;
+use Middag\Framework\Logging\NullActorResolver;
+use Middag\Framework\Logging\NullOriginResolver;
+use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\Redactor\SecretTextRedactor;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
@@ -20,8 +26,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\StreamInterface;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use stdClass;
 use Stringable;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * What is inside an object or an encoded address is hidden too.
@@ -55,15 +65,43 @@ final class RedactionInsideTest extends TestCase
     }
 
     #[Test]
-    public function aStreamIsNotReadOnTheWay(): void
+    public function noWriterReadsABody(): void
     {
-        $body = (new Psr17Factory())->createStream('token=abc123');
+        $factory = new Psr17Factory();
+        $body = $factory->createStream('password=hunter2&x=1');
         $body->rewind();
 
-        $context = (new ThrowableTextRedactor(new DefaultSecretRedactor()))->redactContext(['body' => $body]);
+        $message = new class($body) implements Stringable {
+            public function __construct(public StreamInterface $body) {}
 
-        self::assertSame($body, $context['body']);
-        self::assertSame('token=abc123', $body->getContents());
+            public function __toString(): string
+            {
+                return 'request';
+            }
+        };
+        $context = ['body' => $body, 'nested' => ['deep' => $body], 'holder' => $message];
+        $directory = sys_get_temp_dir() . '/middag-stream-' . bin2hex(random_bytes(6));
+        $logged = (string) tempnam(sys_get_temp_dir(), 'middag-log');
+        $previous = (string) ini_set('error_log', $logged);
+
+        try {
+            (new LoggerFactory($directory, new NullActorResolver(), new NullOriginResolver()))->forChannel()->error('sent {body}', $context);
+            (new RedactingLogger(new ErrorLogFallbackLogger(), new DefaultSecretRedactor()))->error('sent {body}', $context);
+
+            $written = (string) file_get_contents($logged);
+
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)) as $file) {
+                $written .= (string) file_get_contents($file->getPathname());
+            }
+        } finally {
+            ini_set('error_log', $previous);
+            unlink($logged);
+            (new Filesystem())->remove($directory);
+        }
+
+        self::assertStringContainsString('[stream]', $written);
+        self::assertStringNotContainsString('hunter2', $written);
+        self::assertSame('password=hunter2&x=1', $body->getContents(), 'its owner still reads all of it');
     }
 
     #[Test]
@@ -83,6 +121,14 @@ final class RedactionInsideTest extends TestCase
         yield 'nested name in double quotes' => ['user["password"]=hunter2', 'user["password"]=[REDACTED]'];
 
         yield 'nested name in single quotes' => ["user['password']=hunter2", "user['password']=[REDACTED]"];
+
+        yield 'nested name in escaped quotes' => ['user[\"password\"]=hunter2', 'user[\"password\"]=[REDACTED]'];
+
+        yield 'nested name with spaces' => ['user[ "password" ]=hunter2', 'user[ "password" ]=[REDACTED]'];
+
+        yield 'value in escaped quotes' => ['password=\"hunter2 x\"', 'password=[REDACTED]'];
+
+        yield 'escaped nested name in a JSON text' => ['{\"user[password]\":\"hunter2\"}', '{\"user[password]\":\"[REDACTED]\"}'];
 
         yield 'encoded nested name' => ['GET /a?user%5Bpassword%5D=hunter2', 'GET /a?user%5Bpassword%5D=[REDACTED]'];
 

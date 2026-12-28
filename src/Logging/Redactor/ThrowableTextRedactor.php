@@ -16,6 +16,7 @@ use Error;
 use Exception;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\UnreadableValue;
+use Psr\Http\Message\MessageInterface;
 use Psr\Http\Message\StreamInterface;
 use ReflectionClass;
 use ReflectionProperty;
@@ -35,6 +36,8 @@ use Throwable;
  */
 final readonly class ThrowableTextRedactor
 {
+    private const string STREAM = '[stream]';
+
     private SecretTextRedactor $text;
 
     public function __construct(private SecretRedactorInterface $redactor)
@@ -92,9 +95,11 @@ final readonly class ThrowableTextRedactor
      */
     private function redactObject(object $value): mixed
     {
-        // Reading a stream moves it, and its owner would find nothing left.
-        if ($value instanceof StreamInterface) {
-            return $value;
+        // What carries a body is never read, here or by the writer: reading it
+        // moves it, its owner would find nothing left, and the whole body would
+        // be in the log.
+        if ($value instanceof StreamInterface || ($value instanceof MessageInterface && $value instanceof Stringable)) {
+            return self::STREAM;
         }
 
         try {

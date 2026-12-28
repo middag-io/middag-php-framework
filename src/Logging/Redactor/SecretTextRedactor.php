@@ -52,16 +52,16 @@ final readonly class SecretTextRedactor
     ];
 
     /** A pair of a JSON text that is itself inside a JSON string. */
-    private const string ESCAPED_PAIR = '/\\\+"(?<key>[\w.-]+)\\\+"\s*:\s*\\\+"(?<value>[^"\\\]*)/';
+    private const string ESCAPED_PAIR = '/\\\+"(?<key>[\w.-]+(?:\[[\w.-]*\])*)\\\+"\s*:\s*\\\+"(?<value>[^"\\\]*)/';
 
     /** A key and its `=`, `:` or `=>`. The place of a line (`Auth.php:42`) and a call (`Auth::run()`) are not pairs. */
-    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+(?:\[["\']?[\w.-]*+["\']?\])*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
+    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+(?:\[[\h"\'\\\]*+[\w.-]*+[\h"\'\\\]*+\])*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
 
     /** A run of an address, up to the next parameter, that has something percent-encoded. */
     private const string ENCODED = '/(?<run>[^\s"\'<>&;,]*%[0-9A-Fa-f]{2}[^\s"\'<>&;,]*+)/';
 
     /** A quote that never closes takes the rest: the text can be cut inside it. */
-    private const string VALUE = '/\G(?:"(?:[^"\\\]++|\\\.)*+(?:"|\\\?\z)|\'(?:[^\'\\\]++|\\\.)*+(?:\'|\\\?\z)|[^\s,;&"\'<>(){}\[\]]+)/s';
+    private const string VALUE = '/\G(?:\\\++(?<quote>["\'])(?:(?!\\\++\k<quote>)[^\r\n])*+(?:\\\++\k<quote>)?|"(?:[^"\\\]++|\\\.)*+(?:"|\\\?\z)|\'(?:[^\'\\\]++|\\\.)*+(?:\'|\\\?\z)|[^\s,;&"\'<>(){}\[\]]+)/s';
 
     /** A number written in groups, such as a phone or a card: the value of a pair ends at the first space, and the rest is part of it. */
     private const string NUMBER = '/\G\+?\(?\d(?:[\h().-]*\d)*/';
