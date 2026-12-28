@@ -19,6 +19,7 @@ use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Translation\Console\CompareTranslationsCommand;
+use Middag\Framework\Translation\TextFolder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -33,6 +34,7 @@ use Symfony\Component\Translation\MessageCatalogue;
  * @internal
  */
 #[CoversClass(CompareTranslationsCommand::class)]
+#[CoversClass(TextFolder::class)]
 final class CompareTranslationsCommandTest extends TestCase
 {
     private const string XLF = '<?xml version="1.0" encoding="utf-8"?><xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2"><file source-language="en" datatype="plaintext" original="f"><body><trans-unit id="1" resname="pay"><source>pay</source><target>%s</target></trans-unit></body></file></xliff>';
