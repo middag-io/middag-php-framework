@@ -27,11 +27,19 @@ use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
 use Middag\Framework\Tests\Bus\Worker\Fixture\ProgrammedHandler;
+use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Messenger\Event\WorkerStartedEvent;
+use Symfony\Component\Messenger\Exception\RuntimeException;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+use Symfony\Component\Messenger\Worker;
 
 /**
  * A handler that asks for more time for the message it has.
@@ -97,14 +105,64 @@ final class WorkerDeliveryTimeTest extends TestCase
     {
         $container = $this->container('in-memory://');
         $time = $container->get(DeliveryTimeInterface::class);
-        ProgrammedHandler::$program = static fn () => $time->extend(300);
+        self::assertNotInstanceOf(KeepaliveReceiverInterface::class, $container->get('messenger.transport.async'));
+        $ended = false;
+        ProgrammedHandler::$program = static function () use ($time, &$ended): void {
+            $time->extend(300);
+            $ended = true;
+        };
 
         $time->extend(300);
         $container->get('messenger.bus.default')->dispatch(new RecordCommand('x'));
         $this->work($container);
 
+        self::assertTrue($ended, 'the call stopped the handler');
         self::assertSame(1, ProgrammedHandler::$calls);
         self::assertSame([], $container->get('messenger.transport.failed')->getSent());
+    }
+
+    /**
+     * What `Worker::keepalive()` throws depends on the version of Symfony: for a
+     * receiver with no keepalive, or for a transport that refused. The handler
+     * goes on in every one.
+     */
+    #[Test]
+    #[DataProvider('refusals')]
+    public function aWorkerThatRefusesDoesNotStopTheHandler(RuntimeException $refusal, int $warnings): void
+    {
+        $worker = new class($refusal) extends Worker {
+            public int $asked = 0;
+
+            public function __construct(private readonly RuntimeException $refusal)
+            {
+                parent::__construct([], new MessageBus());
+            }
+
+            public function keepalive(?int $seconds): void
+            {
+                ++$this->asked;
+
+                throw $this->refusal;
+            }
+        };
+        $logger = new ArrayLogger();
+        $time = new WorkerDeliveryTime($logger);
+        $time->onStarted(new WorkerStartedEvent($worker));
+
+        $time->extend(300);
+
+        self::assertSame(1, $worker->asked);
+        self::assertCount($warnings, $logger->messages('warning'));
+    }
+
+    /**
+     * @return iterable<string, array{RuntimeException, int}>
+     */
+    public static function refusals(): iterable
+    {
+        yield 'a receiver with no keepalive has nothing to extend' => [new RuntimeException('no keepalive'), 0];
+
+        yield 'a transport that refused is told to the log' => [new TransportException('too late'), 1];
     }
 
     #[Test]

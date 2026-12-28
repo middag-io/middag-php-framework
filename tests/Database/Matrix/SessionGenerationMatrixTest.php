@@ -19,6 +19,7 @@ use Middag\Framework\Database\Schema\SchemaAttributeReader;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\Framework\Http\Session\DatabaseSessionGenerationStore;
 use Middag\Framework\Tests\Http\Support\SessionGenerationStoreCases;
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -69,7 +70,9 @@ final class SessionGenerationMatrixTest extends TestCase
             });
         } catch (MiddagPersistenceException) {
             // MariaDB refuses a write over a row that changed since the
-            // transaction read it (innodb_snapshot_isolation).
+            // transaction read it (innodb_snapshot_isolation). The others have
+            // to find the number.
+            self::assertStringContainsString('MariaDB', (string) MatrixConnection::pdo()->getAttribute(PDO::ATTR_SERVER_VERSION));
             self::assertSame(3, $elsewhere->current(7), 'the call that threw advanced nothing');
 
             return;

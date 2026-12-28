@@ -79,6 +79,16 @@ final class DeliveryPolicyTest extends TestCase
     }
 
     #[Test]
+    public function whatTheApplicationSaysAboutALostDeliveryWinsOverTheAttribute(): void
+    {
+        $policy = DeliveryPolicy::of(HeldWork::class, [HeldWork::class => new Delivery(OnLost::Repeat)]);
+
+        $this->assertSame(OnLost::Repeat, $policy->onLost, 'the type says to hold');
+        $this->assertSame(3600, $policy->deadlineSeconds, 'the part the application left null');
+        $this->assertTrue($policy->onLostDeclared);
+    }
+
+    #[Test]
     public function theApplicationDeclaresForATypeItCannotAnnotate(): void
     {
         $policy = DeliveryPolicy::of(new stdClass(), [stdClass::class => new Delivery(OnLost::Hold)]);
