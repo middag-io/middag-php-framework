@@ -67,6 +67,9 @@ final class ModuleLoader implements ModuleLoaderInterface
     /** @var null|list<AbstractModule> modules in dependency order, once loaded */
     private ?array $ordered = null;
 
+    /** @var array<string, string> */
+    private array $off = [];
+
     /**
      * @param list<class-string<AbstractModule>> $modules
      */
@@ -181,20 +184,21 @@ final class ModuleLoader implements ModuleLoaderInterface
      */
     public function enabled(): array
     {
-        $this->load();
-        $enabled = [];
-        $names = [];
+        return $this->separate()[0];
+    }
 
-        foreach ($this->ordered ?? [] as $module) {
-            if (!$module->isEnabled() || array_diff($module->getDependencies(), array_keys($names)) !== []) {
-                continue;
-            }
-
-            $names[self::nameOf($module)] = true;
-            $enabled[] = $module;
-        }
-
-        return $enabled;
+    /**
+     * The modules that {@see self::applyTo()} did not compose, by name, each with
+     * the reason: the one that the module gives ({@see AbstractModule::whyDisabled()}),
+     * or the module that it needs and that is off too. Empty before `applyTo()`, and
+     * so in a start from the dumped container: who writes it to the log writes it
+     * once for each compile.
+     *
+     * @return array<string, string>
+     */
+    public function off(): array
+    {
+        return $this->off;
     }
 
     /**
@@ -214,8 +218,9 @@ final class ModuleLoader implements ModuleLoaderInterface
      */
     public function applyTo(ContainerBuilder $container): array
     {
-        $enabled = $this->enabled();
+        [$enabled, $off] = $this->separate();
         $this->assertUniqueHooks($enabled);
+        $this->off = array_map(static fn (array $one): string => $one[1] === [] ? $one[0]->whyDisabled() : sprintf('it needs "%s", which is off', implode('", "', $one[1])), $off);
 
         foreach ($enabled as $module) {
             $extension = $module->getContainerExtension();
@@ -288,6 +293,29 @@ final class ModuleLoader implements ModuleLoaderInterface
         $short = (new ReflectionClass($module))->getShortName();
 
         return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $short));
+    }
+
+    /**
+     * @return array{list<AbstractModule>, array<string, array{AbstractModule, list<string>}>} the enabled modules in dependency order;
+     *                                                                                         and by name each other one, with the modules it needs that are off
+     */
+    private function separate(): array
+    {
+        $this->load();
+        $enabled = [];
+        $off = [];
+
+        foreach ($this->ordered ?? [] as $module) {
+            $missing = array_values(array_intersect($module->getDependencies(), array_keys($off)));
+
+            if ($missing === [] && $module->isEnabled()) {
+                $enabled[] = $module;
+            } else {
+                $off[self::nameOf($module)] = [$module, $missing];
+            }
+        }
+
+        return [$enabled, $off];
     }
 
     /**

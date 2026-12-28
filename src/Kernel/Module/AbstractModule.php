@@ -131,6 +131,17 @@ abstract class AbstractModule implements ModuleInterface
         return true;
     }
 
+    /**
+     * Why the module is off, for who reads the log: what is missing, or which
+     * setting turns it on. Asked only when {@see self::isEnabled()} is false, once,
+     * when the container is compiled. It never holds a secret, or the value of a
+     * setting.
+     */
+    public function whyDisabled(): string
+    {
+        return 'its isEnabled() answers false';
+    }
+
     public function isAvailable(): bool
     {
         return $this->isEnabled();

@@ -327,6 +327,7 @@ final class StandaloneApp
         $enabledClasses = $container->getParameter(ModuleLoader::ENABLED_PARAMETER);
         $enabled = $moduleLoader->modulesOf(\is_array($enabledClasses) ? $enabledClasses : []);
 
+        self::tellModulesOff($container, $moduleLoader->off());
         $factory->bootModules($factory->registerModules($enabled, $container));
 
         $kernel = $container->get(HttpKernelFactory::KERNEL_ID);
@@ -668,6 +669,21 @@ final class StandaloneApp
     {
         if ('' === trim($mailerDsn)) {
             throw new InvalidArgumentException('The "mailerDsn" option is empty: pass the DSN, or "null://null" to send nothing.');
+        }
+    }
+
+    /**
+     * One line, at the start that compiled the container. A warning, the lowest
+     * level that a production log keeps by default.
+     *
+     * @param array<string, string> $off the reason of each module
+     */
+    private static function tellModulesOff(ContainerInterface $container, array $off): void
+    {
+        $logger = $off === [] ? null : $container->get(LoggerInterface::class);
+
+        if ($logger instanceof LoggerInterface) {
+            $logger->warning('[boot] Modules that are off: {modules}', ['modules' => implode('; ', array_map(static fn (string $name, string $why): string => $name . ' (' . $why . ')', array_keys($off), $off))]);
         }
     }
 

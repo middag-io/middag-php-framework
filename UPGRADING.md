@@ -827,6 +827,13 @@ starts that read it from the cache.
 What to check: an alert of yours that counts the warnings of the log receives one
 more after each publication, when the code has such a class.
 
+**The log says which modules are off, and why.** With no host, the start that
+compiles the container writes one line, at the level `warning`, with the name and
+the reason of each one. A module that needs another one that is off is named too.
+
+What to do: nothing, or say the reason in the module, with
+`whyDisabled(): string`. Do not put a secret or the value of a setting there.
+
 **Every text and every list of a form has a limit: 10,000 characters and 1,000
 items.** It holds for a field that says no limit of its own, and it is the same for
 a short text, a text area and a rich text. A field that says its own keeps it, also

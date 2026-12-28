@@ -34,6 +34,9 @@ use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Off\OffController;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Off\OffModule;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Twin\TwinAModule;
 use Middag\Framework\Tests\Fixtures\ModularApp\Modules\Twin\TwinBModule;
+use Monolog\Handler\TestHandler;
+use Monolog\Logger;
+use Monolog\LogRecord;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -82,6 +85,24 @@ final class StandaloneModuleOwnershipTest extends TestCase
         self::assertFalse($app->console()->has('off:run'), 'the command of a disabled module does not exist');
         self::assertFalse($app->container()->has(OffController::class));
         self::assertSame(200, $this->statusOf($app, '/ping'), 'the project source still answers');
+    }
+
+    #[Test]
+    public function theStartThatCompilesSaysWhichModulesAreOffAndTheNextOneDoesNot(): void
+    {
+        foreach ([1, 0] as $expected) {
+            $log = new TestHandler();
+            $this->create([OffModule::class], logger: new Logger('app', [$log]));
+
+            $lines = array_values(array_filter($log->getRecords(), static fn (LogRecord $line): bool => str_contains($line->message, 'Modules that are off')));
+            self::assertCount($expected, $lines);
+
+            if ($lines !== []) {
+                self::assertSame('off (its isEnabled() answers false)', $lines[0]->context['modules']);
+            }
+
+            $this->release();
+        }
     }
 
     #[Test]
