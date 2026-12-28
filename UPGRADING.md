@@ -452,6 +452,20 @@ application runs.
   assign it. Pass a `DateTimeImmutable`, or a text with its zone.
 - Convert to the zone of the person where you show it: `->setTimezone($zone)`.
 
+**With no host, the library records the version of the tables.**
+`MigrationRunner` has a new method, `upgradeTo(int $version)`. It installs,
+upgrades from the version that is recorded, and records the new one only when
+everything ended well. A run that died halfway records nothing, so the next one
+does it again.
+
+What to do: in an application with no host, call `$runner->upgradeTo($version)` in
+the place of `install()`, `upgrade()` and `setInstalledVersion()`. The three still
+work as before, and to record the same version again changes nothing. Do not call
+it in Moodle, where the host records the version.
+
+What to check: a class of yours that extends `MigrationRunner` and already has a
+method with this name.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
