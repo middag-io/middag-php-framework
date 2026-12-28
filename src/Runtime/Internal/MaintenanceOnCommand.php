@@ -41,13 +41,13 @@ final class MaintenanceOnCommand extends Command
     {
         $this->addOption('reason', null, InputOption::VALUE_REQUIRED, 'Why the application stops');
         $this->addOption('until', null, InputOption::VALUE_REQUIRED, 'When it should be back, as "+30 minutes" or "2026-12-31T23:00:00-03:00"');
-        $this->addOption('by', null, InputOption::VALUE_REQUIRED, 'Who asks, for the log; the system account when it is not given');
+        $this->addOption('by', null, InputOption::VALUE_REQUIRED, 'Who asks, for the log; the account that runs the command when it is not given');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $by = $input->getOption('by');
-        $by = \is_string($by) && '' !== $by ? $by : get_current_user();
+        $by = \is_string($by) && '' !== $by ? $by : SystemAccount::name();
 
         $reason = $input->getOption('reason');
         $text = $input->getOption('until');

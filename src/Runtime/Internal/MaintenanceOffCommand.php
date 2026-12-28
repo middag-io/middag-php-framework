@@ -37,13 +37,13 @@ final class MaintenanceOffCommand extends Command
 
     protected function configure(): void
     {
-        $this->addOption('by', null, InputOption::VALUE_REQUIRED, 'Who asks, for the log; the system account when it is not given');
+        $this->addOption('by', null, InputOption::VALUE_REQUIRED, 'Who asks, for the log; the account that runs the command when it is not given');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $by = $input->getOption('by');
-        $by = \is_string($by) && '' !== $by ? $by : get_current_user();
+        $by = \is_string($by) && '' !== $by ? $by : SystemAccount::name();
 
         $this->gate->lift();
         $this->logger?->warning('Maintenance lifted by {by}.', ['by' => $by]);

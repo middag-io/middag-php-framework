@@ -17,6 +17,7 @@ use Middag\Framework\Http\EventListener\HttpsRedirectListener;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\SecurityHeaders;
 use Middag\Framework\Runtime\StandaloneApp;
@@ -39,6 +40,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 #[CoversClass(SecurityHeaders::class)]
 #[CoversClass(HttpsRedirectListener::class)]
+#[CoversClass(StandaloneApp::class)]
+#[CoversClass(StandaloneBootstrap::class)]
 final class SecurityHeadersTest extends TestCase
 {
     private const string APP = __DIR__ . '/../Fixtures/App';

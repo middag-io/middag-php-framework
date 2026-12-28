@@ -25,6 +25,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use RuntimeException;
 
 /**
  * A write by id never reaches a row that is of another customer.
@@ -205,6 +206,40 @@ final class WriteReachesAnotherCustomerTest extends TestCase
     public function serializedAndSavedUnderAnother(): void
     {
         $this->assertRefused(unserialize(serialize(CustomerNote::find(1))), 'save');
+    }
+
+    #[Test]
+    public function aModelThatKnowsNothingOfItsRowAsksForEveryScope(): void
+    {
+        $this->memoOf('1');
+        $memo = (new Memo())->newFromBuilder(['id' => 1, 'owner' => '1', 'body' => 'before']);
+        $memo->body = 'after';
+
+        self::assertTrue($memo->save());
+        Memo::$owner = '2';
+        $memo->body = 'other';
+        $this->expectException(MiddagNotFoundException::class);
+        $memo->save();
+    }
+
+    #[Test]
+    public function aScopeThatCannotSayAtTheInsertIsAskedAtTheWrite(): void
+    {
+        $this->memoOf('1');
+        $fails = true;
+        Memo::addGlobalScope('now', static function (ModelQuery $q) use (&$fails): ModelQuery {
+            if ($fails) {
+                throw new RuntimeException('not yet');
+            }
+
+            return $q->where(static fn ($group) => $group->where('owner', Memo::$owner)->orWhere('owner', 'shared'));
+        });
+        $memo = new Memo(['owner' => '1', 'body' => 'before']);
+        self::assertTrue($memo->save());
+        $fails = false;
+        $memo->body = 'after';
+
+        self::assertTrue($memo->save());
     }
 
     private function memoOf(string $owner): void

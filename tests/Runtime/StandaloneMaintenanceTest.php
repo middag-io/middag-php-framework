@@ -13,7 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Runtime;
 
 use DateTimeImmutable;
+use InvalidArgumentException;
 use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
+use Middag\Framework\Bus\Worker\StopWorkerOnMaintenanceListener;
+use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Http\EventListener\MaintenanceListener;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Bootstrap\FileMaintenanceGate;
@@ -21,6 +24,10 @@ use Middag\Framework\Kernel\Bootstrap\MaintenanceStop;
 use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Runtime\Internal\MaintenanceOffCommand;
+use Middag\Framework\Runtime\Internal\MaintenanceOnCommand;
+use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
+use Middag\Framework\Runtime\Internal\SystemAccount;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
@@ -51,6 +58,12 @@ use Symfony\Component\HttpFoundation\Response;
 #[CoversClass(MaintenanceStop::class)]
 #[CoversClass(FileMaintenanceGate::class)]
 #[CoversClass(ConsumeMessagesCommand::class)]
+#[CoversClass(StopWorkerOnMaintenanceListener::class)]
+#[CoversClass(MaintenanceOffCommand::class)]
+#[CoversClass(MaintenanceOnCommand::class)]
+#[CoversClass(StandaloneBootstrap::class)]
+#[CoversClass(SystemAccount::class)]
+#[CoversClass(StandaloneApp::class)]
 final class StandaloneMaintenanceTest extends TestCase
 {
     private const string APP = __DIR__ . '/../Fixtures/MaintenanceApp';
@@ -165,6 +178,12 @@ final class StandaloneMaintenanceTest extends TestCase
         self::assertSame([1], NoteHandler::$handled);
         self::assertSame($left, $this->queued(), 'the message was not even touched');
 
+        // One that runs only until the queue is empty does not wait.
+        $started = time();
+        self::assertSame(0, $this->console($app, ['command' => 'messenger:consume', 'receivers' => ['async'], '--stop-when-empty' => true, '--time-limit' => 30]));
+        self::assertLessThan(10, time() - $started);
+        self::assertSame($left, $this->queued());
+
         NoteHandler::$while = null;
         $this->gate->lift();
         $this->console($app, ['command' => 'messenger:consume', 'receivers' => ['async'], '--stop-when-empty' => true]);
@@ -208,6 +227,12 @@ final class StandaloneMaintenanceTest extends TestCase
         self::assertSame(0, $this->console($app, ['command' => 'maintenance:off']));
         self::assertFalse($this->gate->isUnderMaintenance());
         self::assertStringContainsString('Maintenance lifted', $this->logged());
+
+        // Without --by, the log names the account that ran the command.
+        $account = posix_getpwuid(posix_geteuid())['name'] ?? '';
+        $this->console($app, ['command' => 'maintenance:on', '--reason' => 'again', '--until' => '+5 minutes']);
+        self::assertStringContainsString('"by": "' . $account . '"', (string) file_get_contents($this->gate->path));
+        self::assertSame(2, $this->console($app, ['command' => 'maintenance:on', '--reason' => 'again', '--until' => 'no time at all']));
     }
 
     #[Test]
@@ -220,6 +245,36 @@ final class StandaloneMaintenanceTest extends TestCase
         self::assertSame(503, $answer->getStatusCode());
         self::assertSame('300', $answer->headers->get('Retry-After'));
         self::assertStringContainsString('past its declared end', $this->logged());
+    }
+
+    #[Test]
+    public function aPathThatIsNotAbsoluteAndAFileThatCannotBeChangedAreRefused(): void
+    {
+        try {
+            new FileMaintenanceGate('maintenance');
+            self::fail('A relative path was accepted.');
+        } catch (InvalidArgumentException $invalid) {
+            self::assertStringContainsString('absolute', $invalid->getMessage());
+        }
+
+        try {
+            (new FileMaintenanceGate($this->directory . '/no/such/place'))->declare('new version', 'ada', new DateTimeImmutable('+1 minute'));
+            self::fail('A file that cannot be written was declared.');
+        } catch (MiddagInfrastructureException $unwritten) {
+            self::assertStringContainsString('could not be written', $unwritten->getMessage());
+        }
+
+        // A directory is there and is not removed as a file is.
+        $this->expectException(MiddagInfrastructureException::class);
+        (new FileMaintenanceGate($this->directory))->lift();
+    }
+
+    #[Test]
+    public function theCapabilityNeedsTheMaintenance(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        StandaloneApp::create(projectDir: self::APP, debug: false, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', trustedHosts: ['^localhost$'], maintenanceCapability: 'app:maintain');
     }
 
     private function app(MaintenanceGateInterface $gate, ?StubAuthenticator $authenticator = null, ?string $capability = null): StandaloneApp

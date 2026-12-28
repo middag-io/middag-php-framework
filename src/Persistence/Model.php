@@ -1042,8 +1042,9 @@ abstract class Model implements JsonSerializable
      * customer, or the id is not the one that was read, the row is looked for
      * under the scopes first, and a row that they hide is not found. While they
      * give the same conditions, a row that its own change took out of a scope,
-     * such as a post that is no longer published, is still saved. This holds for
-     * a record that was created or serialized too. A record that was read with
+     * such as a post that is no longer published, is still saved; one that somebody
+     * else changed in a column that a scope compares by value is not. This holds
+     * for a record that was created or serialized too. A record that was read with
      * `withoutGlobalScopes()` is saved with none.
      *
      * @throws MiddagNotFoundException when a global scope hides the row

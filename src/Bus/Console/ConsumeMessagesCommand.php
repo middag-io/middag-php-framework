@@ -119,11 +119,14 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
     {
         $this->asked = false;
 
-        // Started during a maintenance: it waits and takes nothing. When the
-        // maintenance ends it leaves with 0, so that who supervises it starts it
-        // again with the code of now. Leaving at once would look like a crash.
+        // Started during a maintenance: it takes nothing. One that stays on waits
+        // and leaves with 0 when the maintenance ends, so that who supervises it
+        // starts it again with the code of now; leaving at once would look like a
+        // crash. One that runs only until the queue is empty leaves at once.
         if ($this->maintenance?->active()) {
-            $this->wait($input, $output);
+            if (true !== $input->getOption(self::STOP_WHEN_EMPTY)) {
+                $this->wait($input, $output);
+            }
 
             return self::SUCCESS;
         }
