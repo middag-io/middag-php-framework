@@ -27,6 +27,7 @@ use Middag\Framework\Http\Serializer\FieldDateInputLoader;
 use Middag\Framework\Http\Serializer\IsoDateTimeNormalizer;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
+use Middag\Framework\Shared\Date\InputZoneClock;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\FieldDateDto;
 use Middag\Framework\Tests\Http\ArgumentResolver\Fixture\InheritedFieldDateDto;
@@ -61,6 +62,7 @@ use Symfony\Component\Validator\Validation;
  */
 #[CoversClass(IsoDateTimeNormalizer::class)]
 #[CoversClass(FieldDateInputLoader::class)]
+#[CoversClass(InputZoneClock::class)]
 final class DateInputRuleTest extends TestCase
 {
     #[Test]
@@ -263,6 +265,78 @@ final class DateInputRuleTest extends TestCase
 
         self::assertInstanceOf(DateTimeImmutable::class, $dto->legacyAt);
         self::assertSame('2026-12-11 10:00', $dto->legacyAt->format('Y-m-d H:i'));
+        self::assertSame('2026-12-11T13:00:00Z', $this->utc($dto->legacyAt));
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    #[Test]
+    #[DataProvider('declaredFormats')]
+    public function aDeclaredFormatWithoutAnOffsetIsReadInTheInputTimeZone(string $value, array $context, ?string $zone, string $utc): void
+    {
+        $server = date_default_timezone_get();
+        date_default_timezone_set('Asia/Tokyo');
+
+        try {
+            $normalizer = new IsoDateTimeNormalizer(timeZones: $zone === null ? null : new FixedInputTimeZone($zone));
+            $date = $normalizer->denormalize($value, DateTimeImmutable::class, null, $context);
+        } finally {
+            date_default_timezone_set($server);
+        }
+
+        self::assertSame($utc, $this->utc(DateTimeImmutable::createFromInterface($date)));
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, mixed>, null|string, string}>
+     */
+    public static function declaredFormats(): iterable
+    {
+        $local = [DateTimeNormalizer::FORMAT_KEY => 'Y-m-d\TH:i'];
+
+        yield 'the bound zone' => ['2026-12-11T10:00', $local, 'America/Sao_Paulo', '2026-12-11T13:00:00Z'];
+
+        yield 'UTC when none is bound, not the server' => ['2026-12-11T10:00', $local, null, '2026-12-11T10:00:00Z'];
+
+        yield 'the zone of the property wins' => ['2026-07-11T10:00', $local + [DateTimeNormalizer::TIMEZONE_KEY => 'Europe/Lisbon'], 'America/Sao_Paulo', '2026-07-11T09:00:00Z'];
+
+        yield 'the offset of the value wins' => ['2026-12-11T10:00+02:00', [DateTimeNormalizer::FORMAT_KEY => 'Y-m-d\TH:iP'], 'America/Sao_Paulo', '2026-12-11T08:00:00Z'];
+    }
+
+    #[Test]
+    #[DataProvider('addresses')]
+    public function aDateOfAnAddressIsReadInTheInputTimeZone(string $value, string $action, ?string $zone, string $utc): void
+    {
+        $server = date_default_timezone_get();
+        date_default_timezone_set('Asia/Tokyo');
+
+        try {
+            $date = $this->dispatch(Request::create('/'), $action, $zone, ['at' => $value])->received[0] ?? null;
+        } finally {
+            date_default_timezone_set($server);
+        }
+
+        self::assertInstanceOf(DateTimeImmutable::class, $date);
+        self::assertSame($utc, $this->utc($date));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, null|string, string}>
+     */
+    public static function addresses(): iterable
+    {
+        yield 'the bound zone' => ['2026-12-11T10:00', 'routeDate', 'America/Sao_Paulo', '2026-12-11T13:00:00Z'];
+
+        yield 'UTC when none is bound, not the server' => ['2026-12-11T10:00', 'routeDate', null, '2026-12-11T10:00:00Z'];
+
+        yield 'the offset of the value wins' => ['2026-12-11T10:00+02:00', 'routeDate', 'America/Sao_Paulo', '2026-12-11T08:00:00Z'];
+
+        yield 'a day' => ['2026-12-11', 'routeDate', 'America/Sao_Paulo', '2026-12-11T03:00:00Z'];
+
+        yield 'a timestamp' => ['86400', 'routeDate', 'America/Sao_Paulo', '1970-01-02T00:00:00Z'];
+
+        yield 'a declared format' => ['2026-12-11 10:00', 'routeDateFormat', 'America/Sao_Paulo', '2026-12-11T13:00:00Z'];
     }
 
     #[Test]
@@ -336,7 +410,10 @@ final class DateInputRuleTest extends TestCase
         }
     }
 
-    private function dispatch(Request $request, string $action, ?string $zone): ProbeController
+    /**
+     * @param array<string, mixed> $attributes the values of the route
+     */
+    private function dispatch(Request $request, string $action, ?string $zone, array $attributes = []): ProbeController
     {
         $harness = ResolverHarness::build(static function (ContainerBuilder $container) use ($zone): void {
             $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
@@ -346,7 +423,7 @@ final class DateInputRuleTest extends TestCase
             }
         });
 
-        $harness->handle($request, ProbeController::class . '::' . $action);
+        $harness->handle($request, ProbeController::class . '::' . $action, $attributes);
 
         $probe = $harness->container->get(ProbeController::class);
         self::assertInstanceOf(ProbeController::class, $probe);

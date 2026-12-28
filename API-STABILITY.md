@@ -796,14 +796,19 @@ The decisions and their tests are in
   - Two exceptions keep another parser, on purpose:
     1. A DTO date property with an explicit `#[Context]` that declares a
        `datetime_format` keeps Symfony's parsing of that format (with or
-       without `#[Field]`), in the server time zone unless the context sets
-       `datetime_timezone`; an impossible calendar date is still refused.
+       without `#[Field]`). A value without an offset is read in the input time
+       zone, unless the context sets `datetime_timezone`; an impossible
+       calendar date is still refused.
     2. The `min_date` and `max_date` bounds a developer writes on a form field
        keep PHP's date parser for a value outside the ISO grammar (`'today'`,
        `'+1 week'`), read in the input time zone: they are configuration, not
        input. An ISO bound is read as a posted value is.
   - A **calendar date** (`YYYY-MM-DD`) has no time zone; where an instant is
     needed it is 00:00 in the input time zone.
+  - The **date of an address** that a controller receives as an argument
+    (`DateTimeInterface $at`) is read by Symfony's resolver, with or without
+    `#[MapDateTime]`. A value without an offset is read in the input time zone,
+    and not in the one of the server.
   - The **input time zone** comes only from the bound
     `Shared\Contract\InputTimeZoneProviderInterface`, UTC by default
     (`UtcInputTimeZoneProvider`). The plugin or the adapter binds it at that

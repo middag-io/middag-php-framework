@@ -641,6 +641,26 @@ What to do, only where you want it: override `refusesUnknownFields()` to return
 ones that begin with an underscore, are of the page and are not counted. If your
 host sends its token in the body under another name, send it in a header instead.
 
+**A typed hour is read in the bound time zone everywhere.** Two places used the
+zone of the server: a date of a DTO that declares its format, such as
+`#[Context([DateTimeNormalizer::FORMAT_KEY => 'Y-m-d\TH:i'])]`, and the date of an
+address that a controller receives, such as `DateTimeInterface $at`. Both now read
+a value without an offset in the zone of `InputTimeZoneProviderInterface`, as forms
+already did, and in UTC when nothing is bound. A value with its own offset keeps
+it. What is already saved does not change.
+
+What to do: bind the provider when people type hours in your application, and
+inside a host use the version of the adapter that binds the zone of the host. To
+choose another zone, bind your own class to the interface.
+
+What to check:
+
+- An application with nothing bound, on a server that is not in UTC: these two
+  readings change from the zone of the server to UTC.
+- The date that a form gives you is still the text that was typed. Read it with
+  `IsoDateParser::parseFormInput()`, which uses the same zone, and not with
+  `new DateTimeImmutable()`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
