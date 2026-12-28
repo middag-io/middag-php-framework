@@ -2,7 +2,7 @@
 title: 'Infrastructure services over Symfony contracts: hasher, mail, HTTP client, cache, translation, HMAC'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-24
+last-updated: 2026-12-28
 lang: en
 domains: [framework, security, infrastructure, ports]
 deciders: [leadership]
@@ -101,8 +101,14 @@ Own classes that mirror these components do not exist: no hasher interface or ha
 ### Cache
 
 - The port is `Psr\SimpleCache\CacheInterface` (PSR-16) and `Symfony\Contracts\Cache\CacheInterface` (`get($key, $callback)` with stampede protection), both served from one bound `Symfony\Component\Cache\Adapter\AdapterInterface`, service id `cache.app`.
-  - `cache.app` is the adapter the plugin or host binds. When it already implements the Contracts `CacheInterface` (every `AbstractAdapter` does), it is aliased to both interfaces directly. Otherwise it is wrapped in `ProxyAdapter`, which implements both.
-  - PSR-16 is `new Psr16Cache($pool)` over `cache.app`.
+  - `cache.app` is the adapter the plugin or host binds. Both contracts, and `AdapterInterface`, are served by a guard of the framework over it (amendment of 2026-12-28; `cache.app` was aliased to them directly). A pool that is not an `AdapterInterface` or does not implement the Contracts `CacheInterface` is wrapped in `ProxyAdapter` inside the guard. The service `cache.app` itself stays the adapter as it was bound, of its own class.
+  - PSR-16 is `new Psr16Cache($pool)` over that guard.
+- **A pool that failed is not asked for a while (amendment of 2026-12-28).** After a failure the pool is not asked for 30 seconds, and counts as empty meanwhile: nothing is found, nothing is kept, and the callback of `get()` runs. The number is the container parameter `middag.cache.failure_pause`, which the application may change, and 0 turns the pause off. What was cleared during the pause is cleared when the pool comes back, before anything is read from it. The pause and that list live in the process: another process finds the failure on its own, and there the lifetime of the entry is what ends an old value.
+  - A failure is an exception that the pool tells to its logger, as `AbstractAdapter` does with the ones of its backend. A value that was refused, as by a pool that is full, begins no pause, and neither does an entry that cannot be read back. An exception that the pool throws, such as the one of a wrong configuration, reaches the caller as before.
+  - The failure of a pool inside another one, as in a `ChainAdapter`, is told to the inner logger and is not seen.
+- **The cache stays out of a transaction (amendment of 2026-12-28).** Inside a transaction the guard neither reads nor writes the pool, because what is there may be undone and the code has to see what it just wrote. An entry that is cleared, or stored again, inside a transaction leaves the pool after the outermost commit, and stays when the transaction is undone. The lifetime of the entry ends what was not cleared.
+  - The guard reads the `AfterCommitQueue` of the transaction manager (FW-024), found in the container under its class name. The standalone composition binds it. A host that binds its own turns the rule on; without it the cache knows of no transaction and does as before.
+  - The standalone composition also sees a transaction opened by hand on the DBAL connection or on its PDO. Its end is not told to anybody, so the pool is not read or written inside it, and an entry is cleared at once. In a host, such a transaction is not seen.
 - **Default pool:** `FilesystemAdapter` whose namespace is the component's id (FW-015, Component state: the host component name, or the application id of the standalone composition), directory `<cache directory>/pools/app` when the kernel has a cache directory and `sys_get_temp_dir().'/<id>-cache'` otherwise; `middag` only for a container that knows no component. The standalone composition names its pools `<application id>-<hash of the project directory and environment>`. Binding `cache.app` overrides it. The `test` environment binds `ArrayAdapter` so tests never write to disk. `ArrayAdapter` is never the dev or prod default, because it cannot hit across requests.
 - **Host adapters.** A host binds its own adapter before the framework default (`$container->has('cache.app')`). It extends `Symfony\Component\Cache\Adapter\AbstractAdapter` and implements `doFetch`, `doHave`, `doDelete`, `doClear` and `doSave(array $values, int $lifetime)` (`AbstractAdapterTrait.php:56-87`). The constructor is `protected`, so the host class declares its own public one. Rules for every host adapter:
   - **TTL is honoured per item.** `doSave` receives `$lifetime` and the adapter stores the expiry with the value and checks it in `doFetch`/`doHave`. An adapter that ignores TTL fails the conformance test.
@@ -273,8 +279,10 @@ Every row runs on the 7.4 and 8.1 CI jobs. The kit classes live in `src/` `Confo
 | A retry after a redirect gets only what is left of `max_duration`, whether the request or the client sets it | tests/Http/Client/RetryAfterARedirectTest (`theTimeOfTheRedirectIsNotGivenBackToTheRetry`) | coded |
 | With retries on, a refused redirect and a refused connected address are asked once; a network failure after a redirect is still retried | tests/Http/Client/RetryThroughGuardTest (`aRefusedRedirectIsNotAskedAgain`, `aRefusedConnectedAddressIsNotAskedAgain`, `aNetworkFailureAfterARedirectIsRetried`) | coded |
 | Every retry attempt passes the guard again; `Retry-After` wins over the strategy delay | tests/Http/Client/RetryThroughGuardTest | coded |
-| `cache.app` serves PSR-16 and Contracts `CacheInterface`; a pool without Contracts support is wrapped in `ProxyAdapter`; `test` binds `ArrayAdapter`, other environments `FilesystemAdapter` | tests/Cache/CacheBindingTest | coded |
+| `cache.app` serves PSR-16 and Contracts `CacheInterface` through the guard; a pool without Contracts support serves them too; `test` binds `ArrayAdapter`, other environments `FilesystemAdapter` | tests/Cache/CacheBindingTest | coded |
 | Host cache adapter conformance (TTL per item, clear by `enableVersioning()`, Contracts `get()` callback runs once) | `Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase`, run by tests/Conformance/CacheAdapterDefaultsTest | coded |
+| A pool that failed is not asked during the pause, counts as empty, and is cleared of what was cleared meanwhile; a full pool begins no pause | tests/Cache/Internal/GuardedPoolTest; tests/Conformance/CacheAdapterOfAServerTest | coded |
+| Inside a transaction the pool is neither read nor written, and an entry is cleared after the commit | tests/Cache/Internal/GuardedPoolTest; tests/Runtime/StandaloneTransactionTest; tests/Conformance/CacheAdapterDefaultsTest | coded |
 | An adapter built with no area, where an area is required, throws and does not fall back to memory (the `createMisconfigured()` clause of `CacheAdapterConformanceTestCase`) | tests/Conformance/CacheAdapterDefaultsTest | coded |
 | The bound translator is the Contracts interface and the Validator uses it | tests/Translation/TranslatorBindingTest | coded |
 | The standalone `Translator` loads the Validator catalogues and falls back to `en` | tests/Translation/StandaloneTranslatorTest | coded |

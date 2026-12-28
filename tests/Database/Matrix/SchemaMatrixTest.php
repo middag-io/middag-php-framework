@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Database\Matrix;
 
 use Middag\Framework\Database\Contract\VersionTrackerInterface;
+use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
 use Middag\Framework\Database\Schema\MigrationRunner;
+use Middag\Framework\Database\Schema\MysqlVersionTracker;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -93,6 +95,23 @@ final class SchemaMatrixTest extends TestCase
         self::assertSame(0, $runner->getInstalledVersion());
         $runner->setInstalledVersion(3);
         self::assertSame(3, $runner->getInstalledVersion());
+    }
+
+    #[Test]
+    public function upgradeToRecordsTheVersionInTheTableOfTheLibrary(): void
+    {
+        $connection = new PdoConnectionAdapter(MatrixConnection::pdo());
+        $make = fn (bool $withNote): MigrationRunner => new class((new SchemaBuilder())->register($this->descriptor($withNote)), $this->adapter, new MysqlVersionTracker($connection, 'matrix')) extends MigrationRunner {};
+
+        try {
+            $make(false)->upgradeTo(1);
+            self::assertSame(1, $make(false)->getInstalledVersion());
+
+            $make(true)->upgradeTo(2);
+            self::assertSame(2, $make(true)->getInstalledVersion());
+        } finally {
+            $connection->execute("DELETE FROM _middag_schema_versions WHERE lib_key = 'matrix'");
+        }
     }
 
     /**

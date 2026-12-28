@@ -92,20 +92,22 @@ final class ModelTimestampCastsTest extends TestCase
         $model->setAttribute('created_at', '2026-03-04 05:06:07');
         $model->setAttribute('updated_at', new DateTimeImmutable('2026-03-04 05:06:07'));
 
-        // 05:06:07 in America/Sao_Paulo (UTC-3) is 08:06:07 UTC.
-        self::assertSame('2026-03-04T08:06:07.000000Z', $model->toArray()['created_at']);
+        // A text that names no zone is in UTC, as the database keeps it. An
+        // object says its own: 05:06:07 in America/Sao_Paulo (UTC-3) is 08:06:07 UTC.
+        self::assertSame('2026-03-04T05:06:07.000000Z', $model->toArray()['created_at']);
         self::assertSame('2026-03-04T08:06:07.000000Z', $model->jsonSerialize()['updated_at']);
     }
 
     #[Test]
-    public function timestampsAreStoredAsYMdHis(): void
+    public function timestampsAreStoredAsYMdHisInUtc(): void
     {
         $model = new Stamped(['name' => 'a']);
         $model->setAttribute('created_at', new DateTimeImmutable('2026-03-04 05:06:07'));
         $model->save();
 
         $found = Stamped::query()->find($model->getKey());
-        self::assertSame('2026-03-04 05:06:07', $found->getAttribute('created_at')->format('Y-m-d H:i:s'));
+        self::assertSame('2026-03-04 08:06:07', $found->getAttributes()['created_at']);
+        self::assertSame('2026-03-04 08:06:07', $found->getAttribute('created_at')->format('Y-m-d H:i:s'));
     }
 
     #[Test]

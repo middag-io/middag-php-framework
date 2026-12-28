@@ -111,19 +111,17 @@ final class InfrastructureBindingsTest extends TestCase
         PublishForTestPass::publish($prod, AdapterInterface::class, 'cache.app', CacheContract::class, Psr16CacheInterface::class);
         $prod->compile();
 
-        $pool = $prod->get(AdapterInterface::class);
-        self::assertInstanceOf(FilesystemAdapter::class, $pool);
-        self::assertSame($pool, $prod->get('cache.app'));
-        self::assertSame($pool, $prod->get(CacheContract::class));
+        self::assertInstanceOf(FilesystemAdapter::class, $prod->get('cache.app'));
+        self::assertSame($prod->get(AdapterInterface::class), $prod->get(CacheContract::class));
         $prod->get(Psr16CacheInterface::class)->set('k', 'v');
         self::assertDirectoryExists($dir . '/pools/app');
 
         $test = new ContainerBuilder();
         $test->setParameter('kernel.environment', 'test');
         FrameworkDefaults::register($test);
-        PublishForTestPass::publish($test, AdapterInterface::class);
+        PublishForTestPass::publish($test, 'cache.app');
         $test->compile();
-        self::assertInstanceOf(ArrayAdapter::class, $test->get(AdapterInterface::class));
+        self::assertInstanceOf(ArrayAdapter::class, $test->get('cache.app'));
 
         (new Filesystem())->remove($dir);
     }

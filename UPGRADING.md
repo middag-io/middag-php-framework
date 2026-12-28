@@ -370,6 +370,167 @@ What to do, in a checker of yours: implement the method when you know which
 permissions exist. It is asked with no request and no user. A permission can
 belong to another plugin: in doubt, answer true.
 
+> **IMPORTANT for every application with no host that passed `capabilities` to
+> `login()`: that list gives no permission any more.** The permissions of a person
+> are now read on each request, from a source that your application binds. One that
+> was taken away stops at the next request, and not when the session ends.
+
+With a route that requires a permission, and neither a source nor a checker of
+your own, the application does not start, and the error says what to bind. An
+application with no such route changes nothing, and Moodle and WordPress neither.
+
+What to do:
+
+1. Write a class that implements
+   `Middag\Framework\Http\Contract\CapabilitySourceInterface`:
+   `capabilitiesOf(int|string $userId): array` returns the keys that the person has
+   now, from the place where you read them before calling `login()`. Do not read
+   them from the session.
+2. Bind it to that interface in `config/services.php`.
+   [The standalone guide](docs/standalone.md#say-who-has-a-capability) has the code.
+3. Code that builds `SessionCapabilityChecker` by hand passes the source as the
+   second argument.
+
+What to check: the source runs once in each request that needs a permission, so it
+has to answer fast. When it throws, the request is refused with a 403 and the error
+goes to the log. `user()['attributes']['capabilities']` is still there for a menu
+or a screen, with the values of the sign-in.
+
+**With no host, the limit of requests comes before the shared props of Inertia.**
+A request that the limit refuses no longer calls the services that implement
+`SharedPropsProviderInterface`. They now run at 251 on `kernel.request`, after
+the limit (252); the settings of `InertiaConfiguration` are still written at 384.
+Inside Moodle and WordPress nothing changes.
+
+What to check:
+
+- A provider that counted or recorded every request: it does not see the refused
+  ones.
+- A listener of yours on `kernel.request` above 251 that reads the shared props:
+  they are not there yet. Give it a priority of 250 or below.
+- An error page of yours that is built with Inertia: on a 429 it has no props of
+  the providers.
+
+**With no host, everybody signs in again once, at the update.** The server now
+keeps each session under the hash of the value of the cookie, and never under
+the value, so the sessions that were open are not found. What was in them, such
+as a cart of a visitor, is not found either. Inside Moodle and WordPress nothing
+changes.
+
+What to do: nothing. The handler that your PHP configuration names in
+`session.save_handler`, such as `files` or `redis`, goes on keeping the sessions
+in the same place. The records of before are erased by its sweep.
+
+What to check:
+
+- A script outside the application that opens the same session with
+  `session_start()`, or a tool that looks for a record by the value of the
+  cookie: the record is now under `hash('sha256', $id)`.
+- `session.upload_progress` of PHP: its data is no longer in the session of the
+  application, because PHP writes it before the application starts.
+- Servers that run the two versions at the same time during the update: a person
+  who passes from one to the other signs in again.
+
+**`save()` and `delete()` of a `Model` do not reach a row that a global scope
+hides.** A record that was read under a global scope, such as the one of the
+customer, is written under it too. When the customer changed between the read and
+the write, or the id of the record was changed to one that the scope hides,
+`MiddagNotFoundException` is thrown and nothing is written. Before, the write went
+by the id alone.
+
+What to check: a worker that keeps records while it goes from one customer to the
+next. Write each record while its customer is the current one, or read it with
+`withoutGlobalScopes()` when the write across customers is on purpose. A record
+that its own change took out of a scope, such as a post that is no longer
+published, is still saved.
+
+**`fresh()` and `refresh()` of a `Model` read under the global scopes.** A row
+that a scope hides, such as the one of another customer, is `null` for `fresh()`,
+and `refresh()` throws `MiddagNotFoundException`. `refresh()` also throws when the
+row is gone. Before, both read with no scope, and `refresh()` kept the old values
+when there was no row.
+
+What to check: code that reloads a record that it read with
+`withoutGlobalScopes()`, or that its own change took out of a scope. Read it with
+`Post::query()->withoutGlobalScopes()->find($key)`.
+
+**A `Model` keeps an instant in UTC.** The casts `datetime` and
+`immutable_datetime`, and `created_at` and `updated_at` of `$timestamps`, are
+converted to UTC when they are written, and what is read is in UTC. Before, an
+instant was written with the hour of its own zone and read in the zone of the
+server, so one that came from another zone came back hours away. A `date` is
+never converted. The value that you read is a `DateTimeImmutable` in UTC.
+
+What to check: the zone of PHP (`date_default_timezone_get()`) where the
+application runs.
+
+- In UTC, which is the default of PHP, the rows that you have keep their meaning.
+  Only an instant that was recorded from another zone was already wrong, and it
+  stays as it is.
+- In another zone, the instants that you have were recorded with the hour of the
+  server, and are now read as UTC, hours away. The update does not change them.
+  Convert those columns once, when you update, and only the rows that you know
+  were recorded that way.
+- A text that names no zone, such as `2026-03-04 05:06:07`, is now in UTC when you
+  assign it. Pass a `DateTimeImmutable`, or a text with its zone.
+- Convert to the zone of the person where you show it: `->setTimezone($zone)`.
+
+**With no host, the library records the version of the tables.**
+`MigrationRunner` has a new method, `upgradeTo(int $version)`. It installs,
+upgrades from the version that is recorded, and records the new one only when
+everything ended well. A run that died halfway records nothing, so the next one
+does it again.
+
+What to do: in an application with no host, call `$runner->upgradeTo($version)` in
+the place of `install()`, `upgrade()` and `setInstalledVersion()`. The three still
+work as before, and to record the same version again changes nothing. Do not call
+it in Moodle, where the host records the version.
+
+What to check: a class of yours that extends `MigrationRunner` and already has a
+method with this name.
+
+**A cache that failed is not asked again for 30 seconds.** Meanwhile it counts as
+empty: the application reads its source, and nothing is kept. What was cleared
+in that time is cleared when the cache comes back. It holds for who receives the
+cache by a contract: `Psr\SimpleCache\CacheInterface`,
+`Symfony\Contracts\Cache\CacheInterface` or `AdapterInterface`. The three are
+now a guard of the library around the pool. The service `cache.app` is still the
+pool that was bound, of its own class, and has no pause.
+
+What to do: nothing, in most applications. To use another number, set the
+container parameter `middag.cache.failure_pause`, in seconds; 0 turns the pause
+off.
+
+What to check:
+
+- Code that receives `AdapterInterface` or the cache of the Contracts and tests
+  its class, such as `instanceof RedisAdapter`: inject the service `cache.app`.
+- A connection to a cache server that is opened when the pool is built. If it
+  fails there, the pool does not exist and nothing can pause it. Open it lazily,
+  as with `RedisAdapter::createConnection($dsn, ['lazy' => true])`.
+- An adapter of yours: let the exception of the backend leave the `do*()` methods.
+  `AbstractAdapter` catches it and tells it to the logger, and that is how the
+  failure is seen. In the cache kit, override `breakBackend()` to prove it.
+
+**Inside a transaction the cache is neither read nor written.** Before, a value
+stored inside a transaction stayed in the cache after a rollback. Now a read
+inside one goes to the source, a value stored there is not kept, and an entry
+that was cleared or stored again leaves the cache after the commit. When the
+transaction is undone, the cache stays as it was. It holds in a standalone
+application with a database, for who receives the cache by a contract. The
+service `cache.app` is the pool that was bound, and knows of no transaction.
+
+What to check: code that stores a value inside a transaction and reads it back
+from the cache there, or that counts on finding it right after the commit. It
+reads the source. Inside a transaction opened by hand, on Doctrine or on PDO, an
+entry is cleared at once, because the end of that transaction is not seen.
+
+What to do, in an adapter of a host, or in an application that brings its own
+connection: bind the `AfterCommitQueue` of your transaction manager as a service,
+under the name of its class. Without it the cache works as before. The cache kit
+has two clauses about this, and an adapter that passed the kit has nothing to
+write for them.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

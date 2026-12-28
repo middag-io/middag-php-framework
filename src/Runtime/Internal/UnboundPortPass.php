@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Runtime\Internal;
 
 use Middag\Framework\Form\EntitySourceRegistry;
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -46,6 +47,7 @@ final class UnboundPortPass implements CompilerPassInterface
     public const array PORTS = [
         HostComponentContextInterface::class => 'the component identity the consumer injects (FW-015)',
         EntitySourceRegistry::class => 'the entity sources of autocomplete and picker fields',
+        CapabilitySourceInterface::class => 'the capabilities of a person, which the session capability checker reads',
     ];
 
     public function process(ContainerBuilder $container): void

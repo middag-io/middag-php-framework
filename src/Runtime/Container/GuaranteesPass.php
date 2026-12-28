@@ -153,6 +153,7 @@ final readonly class GuaranteesPass implements CompilerPassInterface
 
         if ($this->inertia) {
             $guaranteed[] = [KernelEvents::REQUEST, 384, InertiaRequestListener::class];
+            $guaranteed[] = [KernelEvents::REQUEST, 251, InertiaRequestListener::class];
             $guaranteed[] = [KernelEvents::VIEW, 8, InertiaRequestListener::class];
         }
 

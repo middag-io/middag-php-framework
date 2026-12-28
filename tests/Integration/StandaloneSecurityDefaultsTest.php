@@ -24,10 +24,12 @@ use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Http\Session\SessionTarget;
 use Middag\Framework\Kernel\Container\KernelPasses;
 use Middag\Framework\Tests\Http\Fixture\RoutedGuardedController;
+use Middag\Framework\Tests\Http\Support\ArrayCapabilitySource;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
@@ -103,7 +105,7 @@ final class StandaloneSecurityDefaultsTest extends TestCase
 
         $this->logIn($kernel);
 
-        self::assertSame(200, $this->send($kernel, 'GET', '/reports')->getStatusCode(), 'the capability is in the session record');
+        self::assertSame(200, $this->send($kernel, 'GET', '/reports')->getStatusCode(), 'the source gives the capability');
 
         $refused = $this->send($kernel, 'GET', '/admin', ['Accept' => 'application/json']);
         self::assertSame(403, $refused->getStatusCode());
@@ -253,7 +255,7 @@ final class StandaloneSecurityDefaultsTest extends TestCase
 
         if ($withChecker) {
             $container->register(SessionCapabilityChecker::class, SessionCapabilityChecker::class)
-                ->setArguments([new Reference(AuthenticatorInterface::class)])
+                ->setArguments([new Reference(AuthenticatorInterface::class), new Definition(ArrayCapabilitySource::class, [[7 => ['reports.view']]])])
                 ->setPublic(true);
             $container->setAlias(CapabilityCheckerInterface::class, SessionCapabilityChecker::class)->setPublic(true);
         }
@@ -288,7 +290,7 @@ final class StandaloneSecurityDefaultsTest extends TestCase
 
         $add('login_form', '/login', #[Auth(login: false)] fn (): Response => $this->action('login-form'), 'GET');
         $add('login', '/login', #[Auth(login: false)] function (): Response {
-            $this->container->get(AuthenticatorInterface::class)->login(7, ['capabilities' => ['reports.view']]);
+            $this->container->get(AuthenticatorInterface::class)->login(7);
 
             return new Response('', 303, ['Location' => '/dashboard']);
         }, 'POST');

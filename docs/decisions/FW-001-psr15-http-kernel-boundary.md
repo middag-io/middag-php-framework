@@ -2,7 +2,7 @@
 title: 'HTTP kernel on Symfony HttpKernel with kernel.* events; PSR-15 as an optional edge'
 status: accepted
 date: 2026-05-20
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, http]
 deciders: [leadership]
@@ -68,6 +68,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.request` | 384 | `Middag\Framework\Http\Inertia\InertiaRequestListener` (FW-016) | every composition that renders Inertia pages (the standalone one with its `inertia` option, FW-025), main request only (on a host, the serving plugin's), from the `InertiaConfiguration` service: resets the Inertia configuration, flushes the shared props, binds the request stack and writes the plugin's configuration and the props of its `SharedPropsProviderInterface` services, before any listener that can answer |
 | `kernel.request` | 256 | `ValidateRequestListener` (FW-025) | trusted hosts and trusted proxies |
 | `kernel.request` | 252 | `Middag\Framework\Http\EventListener\RateLimitListener` (FW-025) | throttling before CORS, session, router and access |
+| `kernel.request` | 251 | `Middag\Framework\Http\Inertia\InertiaRequestListener::onSharedProps` (FW-025) | the standalone composition with its `inertia` option only: the props of the `SharedPropsProviderInterface` services, after the limit of requests, so a refused request runs none; there the listener at 384 writes the settings alone, and an error page built with Inertia still has them. A host has no limit here and does both steps at 384 (amendment of 2026-12-28) |
 | `kernel.request` | 250 | `Middag\Framework\Http\EventListener\CorsListener::onRequest` | answers a CORS preflight with the route's `#[Cors]` policy, before authentication |
 | `kernel.request` | 128 | `Middag\Framework\Http\Session\RequestSessionListener` (FW-021) | starts the session before anything reads it |
 | `kernel.request` | 120 | `Middag\Framework\Http\Session\FlashShareListener` (FW-021) | shares flash messages |

@@ -15,10 +15,14 @@ namespace Middag\Framework\Tests\Http\Auth;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Auth\DeclarationScope;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
+use Middag\Framework\Tests\Http\Support\ArrayCapabilitySource;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * @internal
@@ -36,11 +40,13 @@ final class SessionCapabilityCheckerTest extends TestCase
     }
 
     #[Test]
-    public function deniesAnAnonymousCaller(): void
+    public function deniesAnAnonymousCallerAndDoesNotAskTheSource(): void
     {
-        $checker = new SessionCapabilityChecker(StandaloneSession::authenticator());
+        $source = new ArrayCapabilitySource([1 => ['reports.view']]);
+        $checker = new SessionCapabilityChecker(StandaloneSession::authenticator(), $source);
 
         $this->assertFalse($checker->isGranted(CapabilityRequirement::from('reports.view')));
+        $this->assertSame([], $source->asked);
     }
 
     #[Test]
@@ -65,16 +71,94 @@ final class SessionCapabilityCheckerTest extends TestCase
     }
 
     #[Test]
-    public function deniesWhenTheSessionListsNoCapabilities(): void
+    public function theListGivenToLoginGrantsNothingAndStaysReadable(): void
     {
-        $auth = StandaloneSession::authenticator();
-        $auth->login(1);
+        $authenticator = StandaloneSession::authenticator();
+        $authenticator->login(1, ['capabilities' => ['reports.view']]);
 
-        $this->assertFalse((new SessionCapabilityChecker($auth))->isGranted(CapabilityRequirement::from('reports.view')));
+        $checker = new SessionCapabilityChecker($authenticator, new ArrayCapabilitySource());
 
-        $auth->login(1, ['capabilities' => 'reports.view']);
+        $this->assertFalse($checker->isGranted(CapabilityRequirement::from('reports.view')));
+        $this->assertSame(['reports.view'], $authenticator->user()['attributes']['capabilities'] ?? null);
+    }
 
-        $this->assertFalse((new SessionCapabilityChecker($auth))->isGranted(CapabilityRequirement::from('reports.view')));
+    #[Test]
+    public function theSourceIsReadOnceInAMainRequestAndAgainInTheNext(): void
+    {
+        $source = new ArrayCapabilitySource([1 => ['reports.view']]);
+        $stack = new RequestStack();
+        $authenticator = StandaloneSession::authenticator();
+        $authenticator->login(1);
+        $checker = new SessionCapabilityChecker($authenticator, $source, $stack);
+        $view = CapabilityRequirement::from('reports.view');
+
+        $stack->push(new Request());
+        $this->assertTrue($checker->isGranted($view));
+        $this->assertFalse($checker->isGranted(CapabilityRequirement::from('reports.edit')));
+
+        // A sub-request belongs to the same main request.
+        $stack->push(new Request());
+        $this->assertTrue($checker->isGranted($view));
+        $stack->pop();
+        $this->assertSame([1], $source->asked);
+
+        $source->capabilities = [1 => []];
+        $stack->pop();
+        $stack->push(new Request());
+
+        $this->assertFalse($checker->isGranted($view));
+        $this->assertSame([1, 1], $source->asked);
+    }
+
+    #[Test]
+    public function eachPersonOfOneRequestIsReadApart(): void
+    {
+        $source = new ArrayCapabilitySource([1 => ['reports.view'], 2 => []]);
+        $stack = new RequestStack();
+        $stack->push(new Request());
+
+        $authenticator = StandaloneSession::authenticator();
+        $checker = new SessionCapabilityChecker($authenticator, $source, $stack);
+        $view = CapabilityRequirement::from('reports.view');
+
+        $authenticator->login(1);
+        $this->assertTrue($checker->isGranted($view));
+
+        $authenticator->login(2);
+        $this->assertFalse($checker->isGranted($view));
+    }
+
+    #[Test]
+    public function withNoRequestTheSourceIsReadAtEachCall(): void
+    {
+        $source = new ArrayCapabilitySource([1 => ['reports.view']]);
+        $authenticator = StandaloneSession::authenticator();
+        $authenticator->login(1);
+        $checker = new SessionCapabilityChecker($authenticator, $source, new RequestStack());
+
+        $this->assertTrue($checker->isGranted(CapabilityRequirement::from('reports.view')));
+        $source->capabilities = [];
+        $this->assertFalse($checker->isGranted(CapabilityRequirement::from('reports.view')));
+    }
+
+    #[Test]
+    public function anErrorOfTheSourcePropagatesAndNothingOldIsUsed(): void
+    {
+        $source = new ArrayCapabilitySource([1 => ['reports.view']]);
+        $authenticator = StandaloneSession::authenticator();
+        $authenticator->login(1, ['capabilities' => ['reports.view']]);
+        $stack = new RequestStack();
+        $stack->push(new Request());
+        $checker = new SessionCapabilityChecker($authenticator, $source, $stack);
+        $this->assertTrue($checker->isGranted(CapabilityRequirement::from('reports.view')));
+
+        $source->down = true;
+        $stack->pop();
+        $stack->push(new Request());
+
+        $this->expectException(RuntimeException::class);
+
+        $checker->isGranted(CapabilityRequirement::from('reports.view'));
     }
 
     /**
@@ -82,9 +166,9 @@ final class SessionCapabilityCheckerTest extends TestCase
      */
     private function checkerFor(array $keys): SessionCapabilityChecker
     {
-        $auth = StandaloneSession::authenticator();
-        $auth->login(1, ['capabilities' => $keys]);
+        $authenticator = StandaloneSession::authenticator();
+        $authenticator->login(1);
 
-        return new SessionCapabilityChecker($auth);
+        return new SessionCapabilityChecker($authenticator, new ArrayCapabilitySource([1 => $keys]));
     }
 }

@@ -143,7 +143,35 @@ public function check(Request $request, AuthenticatorInterface $authenticator, U
 }
 ```
 
-The application checks the credentials; `login()` only records the id. After it, a token read before the login no longer validates: the response carries a fresh `XSRF-TOKEN` cookie. With one, the composition also binds the session capability checker, which reads the capabilities the authenticator stores for the user. Without one (`NoAuthenticator::None`), a route that declares `#[Auth]` or a capability makes the boot fail, naming the class and the action.
+The application checks the credentials; `login()` only records the id. After it, a token read before the login no longer validates: the response carries a fresh `XSRF-TOKEN` cookie. Without an authenticator (`NoAuthenticator::None`), a route that declares `#[Auth]` or a capability makes the boot fail, naming the class and the action.
+
+### Say who has a capability
+
+A route with `#[Auth(capabilities: ['reports.view'])]` needs to know which capabilities a person has. Only your application knows, so it writes the source:
+
+```php
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
+
+final readonly class RoleCapabilities implements CapabilitySourceInterface
+{
+    public function __construct(private Roles $roles) {}
+
+    public function capabilitiesOf(int|string $userId): array
+    {
+        return $this->roles->capabilitiesOf($userId);   // ['reports.view', ...], as they are now
+    }
+}
+```
+
+Then bind it in `config/services.php`:
+
+```php
+$container->services()
+    ->set(CapabilitySourceInterface::class, App\Security\RoleCapabilities::class)
+    ->autowire();
+```
+
+It is read once in each request that needs a capability, so one that was taken away stops at the next request. When the source throws, the request is refused with a 403 and the error goes to the log. A list given to `login()` is data for your screens, and grants nothing. An application that checks in another way binds its own `CapabilityCheckerInterface`, and needs no source. With a route that requires a capability and neither of the two, the application does not start, and the error says what to bind.
 
 ### When a session ends
 
@@ -158,6 +186,8 @@ StandaloneApp::create(
 ```
 
 The option reaches `SessionAuthenticator`, also when an authenticator of your own wraps it as a service. An authenticator that keeps the session by itself checks its own time.
+
+The server keeps each session under the hash of the value of the cookie, over the save handler of your PHP configuration (`session.save_handler` and `session.save_path`), so reading the store opens no session.
 
 The record of a session that nobody closed is erased by the sweep of PHP, one day after its last use (or after `sessionLifetime`, when that is longer): the composition raises `session.gc_maxlifetime` to that value, and leaves a larger one as it is. Two things of the server count here:
 

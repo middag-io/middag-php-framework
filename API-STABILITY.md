@@ -281,6 +281,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`
+- `Middag\Framework\Http\Contract\CapabilitySourceInterface`
 - `Middag\Framework\Http\Contract\ContainerAwareInterface`
 - `Middag\Framework\Http\Contract\ControllerInterface`
 - `Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface`
@@ -679,6 +680,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Database\Contract\RecordConnectionInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Form\Contract\EntitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Filesystem\Contract\OpenFileInterface` | - | `@api` or `@internal` by its own tag | not a host port: the object a `FilesystemInterface` hands out |
+| `Middag\Framework\Http\Contract\CapabilitySourceInterface` | - | `@api` or `@internal` by its own tag | not a host port: a host checks its own capabilities. None: the application binds one for `Http\Auth\SessionCapabilityChecker` |
 | `Middag\Framework\Http\Contract\SessionGenerationStoreInterface` | - | `@api` or `@internal` by its own tag | not a host port: a host ends the sessions of a person by its own means. `Http\Session\DatabaseSessionGenerationStore`, bound by the application, which creates its table |
 | `Middag\Framework\Form\Contract\FormValidatorInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Http\Contract\ContainerAwareInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -955,11 +957,17 @@ The decisions and their tests are in
   `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`); an `-ing`
   event can be cancelled. `saveQuietly()` and `withoutEvents()` fire nothing,
   and mass updates and deletes fire no event. There is no after-commit event.
-- **Scopes:** global and local, as in Laravel. Saving, updating or deleting an
-  instance by its key never applies a scope.
+- **Scopes:** global and local, as in Laravel. Saving or deleting an instance
+  that was read under a global scope does not reach a row that the scope now
+  hides: it throws `MiddagNotFoundException`. A row that left the scope by its
+  own change is still written, and an instance read with
+  `withoutGlobalScopes()` is written with none. `fresh()` and `refresh()` read
+  under the scopes: a hidden row is `null`, or `MiddagNotFoundException`.
 - **Casts** implement Laravel's `CastsAttributes`; the native casts are `int`,
   `float`, `bool`, `string`, `array`, `json`, `datetime`,
-  `immutable_datetime`, `date`, `timestamp` and backed enums.
+  `immutable_datetime`, `date`, `timestamp` and backed enums. An instant is
+  written and read in UTC, whatever the zone of the server, and a `date` is
+  never converted.
 - **`Persistence\Collection`** is returned by `all()`, `get()` and to-many
   relations; methods with Laravel's names behave like Laravel's. A model
   serializes the same in `toArray()`, JSON, `jsonResponse()` and an Inertia
@@ -1234,8 +1242,10 @@ StandaloneApp::create(
 
 | Event | Priority | Listener |
 |---|---|---|
+| `kernel.request` | 384 | `InertiaRequestListener`, the settings (only with `inertia`) |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (an untrusted `Host` is a 400) |
 | `kernel.request` | 252 | `RateLimitListener` (429 with `Retry-After`) |
+| `kernel.request` | 251 | `InertiaRequestListener`, the shared props of the providers (only with `inertia`) |
 | `kernel.request` | 250 | `CorsListener::onRequest` (preflight of a route with `#[Cors]`) |
 | `kernel.request` | 128 | `RequestSessionListener` |
 | `kernel.request` | 120 | `FlashShareListener` |
@@ -1257,7 +1267,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 
 **Infrastructure.** The only `HttpClientInterface` is the guarded stack of `HttpClientFactory::create()` (no private networks); the mailer runs on `mailerDsn`; `cache.app` is a `FilesystemAdapter` in `<projectDir>/var/cache/<environment>/pools/app`, with a namespace seeded by the project directory, and an `ArrayAdapter` in `test`. The rate limiter counts in its own filesystem pool in every environment. `Symfony\Component\Routing\Generator\UrlGeneratorInterface` is Symfony's `UrlGenerator` over the compiled `RouteCollection` and the `RequestContext` that `RouterListener` fills from the current request, so `AbstractController::generateUrl()` and `redirectToRoute()` work. The console (`console()`) reads Symfony's Messenger and Scheduler commands (`messenger:consume`, `messenger:failed:*`, `messenger:setup-transports`, `messenger:stats`, `messenger:stop-workers`, `debug:scheduler`) and every `#[AsCommand]` service through the container command loader.
 
-**Ports.** The composition binds the standalone default of the ports the matrix ("Ports") gives one, each only when the project or a module has not bound it: `ConfigResolverInterface` to `EnvConfigResolver`, `MaintenanceGateInterface` to `NullMaintenanceGate`, `FilesystemInterface` to `LocalFilesystem` rooted at the `storageDirectory` option (default `<projectDir>/var/storage`), and `SignatureVerifierInterface` to `HmacSignatureVerifier` (SHA-256, hex, on the container's clock). `HookManagerInterface` is bound to `HookManager` by `FrameworkDefaults` for every host (FW-007), so the standalone and the adapters get it without a binding of their own; it is the accessor of `HookFacade`. A port without a standalone default, `HostComponentContextInterface` (the composition root injects it, FW-015) and `EntitySourceRegistry`, is left unbound: when a service that stays in the container needs it, the compile fails with `The standalone composition has no default <port>, <what needs it>. Bind <port> in config/services.php or in a module, or disable the service that needs it.`; when nothing needs it, nothing fails. A controller action argument typed on such a port fails the same way when the action is resolved.
+**Ports.** The composition binds the standalone default of the ports the matrix ("Ports") gives one, each only when the project or a module has not bound it: `ConfigResolverInterface` to `EnvConfigResolver`, `MaintenanceGateInterface` to `NullMaintenanceGate`, `FilesystemInterface` to `LocalFilesystem` rooted at the `storageDirectory` option (default `<projectDir>/var/storage`), and `SignatureVerifierInterface` to `HmacSignatureVerifier` (SHA-256, hex, on the container's clock). `HookManagerInterface` is bound to `HookManager` by `FrameworkDefaults` for every host (FW-007), so the standalone and the adapters get it without a binding of their own; it is the accessor of `HookFacade`. A port without a standalone default, `HostComponentContextInterface` (the composition root injects it, FW-015), `EntitySourceRegistry` and `CapabilitySourceInterface`, is left unbound: when a service that stays in the container needs it, the compile fails with `The standalone composition has no default <port>, <what needs it>. Bind <port> in config/services.php or in a module, or disable the service that needs it.`; when nothing needs it, nothing fails. A controller action argument typed on such a port fails the same way when the action is resolved.
 
 **Project configuration wins.** The composition registers its replaceable defaults after discovery and the project's `config/services.php`, and only for an id the project has not defined, as an application's configuration wins over a bundle's in Symfony: `cache.app`, `Psr\Log\LoggerInterface`, `HttpClientInterface`, the mailer `TransportInterface`, the DBAL `Connection`, `ConnectionAdapterInterface` and `UrlGeneratorInterface`. A `LoggerInterface` the project defines becomes the inner logger, still wrapped in `RedactingLogger`; defining it in `config/services.php` and passing the `logger` option fails with a `LogicException`. The listeners of the fixed order are not replaceable this way.
 
@@ -1658,6 +1668,11 @@ that reaches the kernel carries the session, so `$request->getSession()` works.
   exceptions extend `MiddagException`. When `supportsSave()` is false, `save()`
   does nothing. `Http\Session\Conformance\HostSessionStorageConformanceTestCase`
   is the kit an adapter extends.
+- **The server keeps the hash of the session id.** With no host, the record of a
+  session is kept under the SHA-256 of the id, over the save handler that the PHP
+  configuration names (`session.save_handler`, `session.save_path`), so what is in
+  the store opens no session. The storage of a host is not wrapped. Test:
+  `tests/Http/Session/HashedIdSessionHandlerTest`.
 - **Limit.** The native storage is the PHP request model, one request per
   process. A long-running worker builds the kernel per request or uses another
   storage; the framework does not reset the `Session` between requests.
@@ -1824,7 +1839,9 @@ when there is one; `--format=json` is stable for a diff in CI.
 runtime.** `AccessConfigurationPass` throws a `LogicException` that names the
 route (when its `#[Route]` can be read), the class and the action, and the
 missing port, for `#[Auth]` with no `AuthenticatorInterface` and for a
-capability with no `CapabilityCheckerInterface`. What the boot cannot see (a
+capability with no `CapabilityCheckerInterface`. A capability also fails the
+boot when the checker is the `SessionCapabilityChecker` and no
+`CapabilitySourceInterface` is bound. What the boot cannot see (a
 closure, a gate assembled by hand) is refused at runtime: a missing
 authenticator is a 401 for every client and never a redirect, a missing or
 throwing checker is a 403, a throwing authenticator refuses. A checker that also
@@ -1973,6 +1990,7 @@ removed, or when this table stops pointing to it.
 | The XSRF-TOKEN cookie is Secure on a secure request | `tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme` |
 | Login regenerates the session id and the CSRF tokens | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens` |
 | Logout invalidates the session | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens` |
+| With no host, the server keeps the hash of the session id and never the id | `tests/Http/Session/HashedIdSessionHandlerTest::theRecordIsUnderTheHashAndTheSessionGoesOnWorking` |
 | A session ends at a fixed time after the login, even in use | `tests/Integration/StandaloneEndSessionsTest::aSessionEndsTwelveHoursAfterTheLoginEvenInUse` |
 | Ending the sessions of a person refuses each one and nobody else's, with a store of generations bound | `tests/Integration/StandaloneEndSessionsTest::everySessionOfOnePersonEndsAndOnlyOfThatPerson` |
 | A response that used the session is Cache-Control private | `tests/Http/Session/SessionCacheControlListenerTest::aUsedSessionIsPrivateMustRevalidateMaxAgeZero` |
@@ -2101,7 +2119,9 @@ it does not decode.
 
 The standalone
 `SessionCapabilityChecker` grants only the system scope, from the capability
-keys that `login()` stored under `attributes['capabilities']`.
+keys that the `CapabilitySourceInterface` of the application gives, read once in
+each main request. The keys that `login()` received under
+`attributes['capabilities']` are data for the screen and grant nothing.
 
 ### Route env
 
@@ -2798,8 +2818,14 @@ Each port is a Symfony contract; the decisions and their tests are in
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
   default. A host transport extends `AbstractHostTransport`.
 - **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound
-  `AdapterInterface`, a filesystem pool by default (in memory only in the
-  `test` environment).
+  pool, a filesystem one by default (in memory only in the `test`
+  environment). After a failure the pool is not asked for 30 seconds
+  (`CacheBindings::DEFAULT_FAILURE_PAUSE`, or the container parameter
+  `CacheBindings::FAILURE_PAUSE_PARAMETER`) and counts as empty. Inside a
+  transaction the pool is neither read nor written, and an entry is cleared
+  after the commit; a host turns that on by binding `AfterCommitQueue` as a
+  service under its class name. The service `cache.app` is the pool as it was
+  bound, with neither.
 - **Translation:** Symfony's `TranslatorInterface`, plus
   `TranslationProbeInterface::has()`.
 - **HMAC:** `SignatureVerifierInterface::verify()` and `verifyFresh()`, whose

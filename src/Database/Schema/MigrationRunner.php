@@ -29,6 +29,10 @@ use Middag\Framework\Exception\MiddagPersistenceException;
  *   3. install() creates all tables not yet present.
  *   4. upgrade(oldVersion) detects and applies schema changes since oldVersion.
  *
+ * An application with no host calls upgradeTo(version), which runs the two and
+ * records the version at the end. In Moodle the host records it, and nothing
+ * here does.
+ *
  * @api
  */
 abstract class MigrationRunner
@@ -95,6 +99,32 @@ abstract class MigrationRunner
     }
 
     /**
+     * Bring the schema to a version and record it, for an application with no
+     * host: install(), then upgrade() from the version that is recorded.
+     *
+     * The version is recorded only after everything ended well. A run that died
+     * halfway leaves the old one, so the next run does it again: both steps skip
+     * what is already there, and the code of onUpgrade() has to be safe to
+     * repeat. With this version, or a later one, already recorded, nothing runs.
+     *
+     * @param int $version the version that the descriptors describe
+     *
+     * @throws MiddagPersistenceException on DDL failure
+     */
+    public function upgradeTo(int $version): void
+    {
+        $installed = $this->getInstalledVersion();
+
+        if ($installed >= $version) {
+            return;
+        }
+
+        $this->install();
+        $this->upgrade($installed);
+        $this->setInstalledVersion($version);
+    }
+
+    /**
      * Return the current schema version managed by this runner.
      */
     public function getInstalledVersion(): int
@@ -104,6 +134,8 @@ abstract class MigrationRunner
 
     /**
      * Persist the newly applied version so future runs know the current state.
+     * After {@see self::upgradeTo()} it is already recorded, and to record the
+     * same one again changes nothing.
      *
      * @param int $version the version that was just applied
      */

@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\DependencyInjection;
 
 use LogicException;
+use Middag\Framework\Http\Auth\SessionCapabilityChecker;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
 use Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Http\HttpKernelFactory;
@@ -47,7 +49,9 @@ use Throwable;
  * - an action declares login (`#[Auth]`) and no {@see AuthenticatorInterface}
  *   definition or alias exists;
  * - an action declares a capability requirement and no
- *   {@see CapabilityCheckerInterface} exists;
+ *   {@see CapabilityCheckerInterface} exists, or the checker is the
+ *   {@see SessionCapabilityChecker} and no {@see CapabilitySourceInterface}
+ *   exists;
  * - the {@see AccessDefault} disagrees with the authenticator: `Public` with
  *   one bound, or `RequireLogin` without one. The default is the
  *   `middag.access_default` parameter when the composition set it (an
@@ -101,6 +105,7 @@ final class AccessConfigurationPass implements CompilerPassInterface
 
         $reader = new AccessRequirementReader();
         $required = [];
+        $source = !$checker || $this->hasCapabilitySource($container);
 
         foreach (array_keys($container->findTaggedServiceIds(self::CONTROLLER_TAG)) as $id) {
             $definition = $container->findDefinition($id);
@@ -132,6 +137,15 @@ final class AccessConfigurationPass implements CompilerPassInterface
                     throw new LogicException($this->message($reflection, $method, 'declares a capability requirement', CapabilityCheckerInterface::class));
                 }
 
+                if ([] !== $requirements->requirements && !$source) {
+                    throw new LogicException(sprintf(
+                        'The %s declares a capability requirement, but nothing says which capabilities a person has. Bind %s in config/services.php, over the store where the application keeps them, or bind a %s of your own. A capability given to login() grants nothing.',
+                        $this->actionName($reflection, $method),
+                        CapabilitySourceInterface::class,
+                        CapabilityCheckerInterface::class,
+                    ));
+                }
+
                 // A requirement that names only a definition class has no key
                 // here: the checker of the host builds the definition.
                 foreach (array_unique($requirements->capabilityKeys()) as $key) {
@@ -143,6 +157,31 @@ final class AccessConfigurationPass implements CompilerPassInterface
         if ([] !== $required && $this->outsideProduction($container)) {
             $this->checkDeclaredCapabilities($container, $required);
         }
+
+        // No action needs the checker, and it cannot be built: the gate goes
+        // without one, and refuses a requirement that this pass cannot see.
+        if (!$source && $container->hasDefinition(HttpKernelFactory::ACCESS_GATE_ID)) {
+            $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->setArgument('$capabilities', null);
+        }
+    }
+
+    /**
+     * Whether the bound checker has where to read from. Only the session
+     * checker of the library needs a source: the one its definition names, or
+     * the one bound to the interface.
+     */
+    private function hasCapabilitySource(ContainerBuilder $container): bool
+    {
+        $definition = $container->findDefinition(CapabilityCheckerInterface::class);
+
+        if (SessionCapabilityChecker::class !== $container->getParameterBag()->resolveValue($definition->getClass()) || null !== $definition->getFactory() || $definition->isSynthetic()) {
+            return true;
+        }
+
+        $arguments = $definition->getArguments();
+        $source = $arguments['$source'] ?? $arguments[1] ?? new Reference(CapabilitySourceInterface::class);
+
+        return !$source instanceof Reference || $container->has((string) $source);
     }
 
     /**

@@ -14,8 +14,10 @@ namespace Middag\Framework\Tests\Http\DependencyInjection;
 
 use LogicException;
 use Middag\Framework\Http\Attribute\Auth;
+use Middag\Framework\Http\Auth\SessionCapabilityChecker;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\DependencyInjection\CsrfServices;
 use Middag\Framework\Http\HttpKernelFactory;
@@ -26,6 +28,7 @@ use Middag\Framework\Tests\Http\Fixture\AccessMatrixController;
 use Middag\Framework\Tests\Http\Fixture\AuthResolution\InterfaceGuardedController;
 use Middag\Framework\Tests\Http\Fixture\GatedController;
 use Middag\Framework\Tests\Http\Fixture\PlainActionController;
+use Middag\Framework\Tests\Http\Support\ArrayCapabilitySource;
 use Middag\Framework\Tests\Http\Support\StubAuthenticator;
 use Middag\Framework\Tests\Http\Support\StubCapabilityChecker;
 use Middag\Framework\Tests\Http\Support\StubCsrfVerifier;
@@ -67,6 +70,43 @@ final class AccessConfigurationPassTest extends TestCase
         $this->expectExceptionMessageMatches('/' . preg_quote(AccessMatrixController::class . '::capability()', '/') . '.*' . preg_quote(CapabilityCheckerInterface::class, '/') . '/');
 
         (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    public function failsWhenTheSessionCheckerHasNoSource(): void
+    {
+        $container = $this->container(AccessMatrixController::class, authenticator: true);
+        $container->register(CapabilityCheckerInterface::class, SessionCapabilityChecker::class)->setAutowired(true);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('/' . preg_quote(AccessMatrixController::class . '::capability()', '/') . '.*' . preg_quote(CapabilitySourceInterface::class, '/') . '/');
+
+        (new AccessConfigurationPass())->process($container);
+    }
+
+    #[Test]
+    #[DoesNotPerformAssertions]
+    public function aSourceNamedInTheDefinitionOfTheSessionCheckerIsEnough(): void
+    {
+        foreach ([['$source' => new Reference('app.source')], [1 => new Definition(ArrayCapabilitySource::class)]] as $arguments) {
+            $container = $this->container(AccessMatrixController::class, authenticator: true);
+            $container->register('app.source', ArrayCapabilitySource::class);
+            $container->register(CapabilityCheckerInterface::class, SessionCapabilityChecker::class)->setAutowired(true)->setArguments($arguments);
+
+            (new AccessConfigurationPass())->process($container);
+        }
+    }
+
+    #[Test]
+    public function withNoRouteThatNeedsACapabilityTheGateGoesWithoutTheCheckerThatHasNoSource(): void
+    {
+        $container = $this->container(PlainActionController::class, authenticator: true);
+        $container->register(CapabilityCheckerInterface::class, SessionCapabilityChecker::class)->setAutowired(true);
+        $container->setDefinition(HttpKernelFactory::ACCESS_GATE_ID, (new Definition('stdClass', ['$capabilities' => new Reference(CapabilityCheckerInterface::class)]))->addTag(AccessConfigurationPass::DERIVED_DEFAULT_TAG));
+
+        (new AccessConfigurationPass())->process($container);
+
+        self::assertNull($container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->getArgument('$capabilities'));
     }
 
     #[Test]

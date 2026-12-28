@@ -16,6 +16,7 @@ use Doctrine\DBAL\Connection;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Http\Attribute\Auth;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -30,7 +31,7 @@ final class ProbeController
 {
     #[Route('/probe', name: 'probe', methods: ['GET'])]
     #[Auth(login: false)]
-    public function probe(AdapterInterface $cache, HttpClientInterface $client, Connection $connection, ConnectionAdapterInterface $adapter, UrlGeneratorInterface $urls): JsonResponse
+    public function probe(#[Autowire(service: 'cache.app')] AdapterInterface $cache, HttpClientInterface $client, Connection $connection, ConnectionAdapterInterface $adapter, UrlGeneratorInterface $urls): JsonResponse
     {
         $marker = $adapter->fetch('SELECT name FROM sqlite_master WHERE name = ?', [ProjectDatabase::MARKER_TABLE]);
 

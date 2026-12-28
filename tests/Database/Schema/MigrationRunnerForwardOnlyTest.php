@@ -45,7 +45,7 @@ final class MigrationRunnerForwardOnlyTest extends TestCase
     #[Test]
     public function upgradeAndItsHelpersNeverCallADestructiveDdlMethod(): void
     {
-        foreach (['upgrade', 'install', 'addMissingIndexes', 'onUpgrade'] as $name) {
+        foreach (['upgradeTo', 'upgrade', 'install', 'addMissingIndexes', 'onUpgrade'] as $name) {
             $source = $this->source(new ReflectionMethod(MigrationRunner::class, $name));
 
             foreach (self::DESTRUCTIVE as $destructive) {

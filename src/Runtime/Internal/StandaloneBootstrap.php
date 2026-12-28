@@ -24,6 +24,7 @@ use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Middag\Framework\Bus\Transport\ScheduleTransportFactory;
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Cache\Internal\OpenTransaction;
 use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
@@ -36,6 +37,7 @@ use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\CapabilitySourceInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
@@ -81,6 +83,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface as MailerTransportInterface;
 use Symfony\Component\Messenger\Command\SetupTransportsCommand;
 use Symfony\Component\Messenger\Command\StatsCommand;
@@ -201,7 +204,34 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                     $container->removeDefinition(HttpKernelFactory::INERTIA_RESETTER_ID);
                 }
             }, PassConfig::TYPE_BEFORE_OPTIMIZATION, 1024);
+
+            return;
         }
+
+        // The settings first, and the providers of shared props, which may read
+        // the database, only after the limit of requests (252).
+        $builder->addCompilerPass(new class implements CompilerPassInterface {
+            public function process(ContainerBuilder $container): void
+            {
+                // Removed by the project: the guarantees pass names it.
+                if (!$container->hasDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID)) {
+                    return;
+                }
+
+                $definition = $container->getDefinition(HttpKernelFactory::INERTIA_REQUEST_LISTENER_ID);
+                $tags = array_filter(
+                    $definition->getTag('kernel.event_listener'),
+                    static fn (array $tag): bool => KernelEvents::REQUEST !== ($tag['event'] ?? null),
+                );
+                $tags[] = ['event' => KernelEvents::REQUEST, 'method' => 'onSettings', 'priority' => 384];
+                $tags[] = ['event' => KernelEvents::REQUEST, 'method' => 'onSharedProps', 'priority' => 251];
+                $definition->clearTag('kernel.event_listener');
+
+                foreach ($tags as $tag) {
+                    $definition->addTag('kernel.event_listener', $tag);
+                }
+            }
+        }, PassConfig::TYPE_BEFORE_OPTIMIZATION, 1024);
     }
 
     public function platform(): string
@@ -364,11 +394,20 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         }
     }
 
+    /**
+     * The checker reads the capabilities from the source the application binds.
+     * {@see AccessConfigurationPass} stops the compile when a route needs it
+     * and there is none.
+     */
     private function registerAccess(ContainerBuilder $builder): void
     {
         if ($this->authenticated && !$builder->has(CapabilityCheckerInterface::class)) {
             $builder->register(SessionCapabilityChecker::class, SessionCapabilityChecker::class)
-                ->setArguments([new Reference(AuthenticatorInterface::class)]);
+                ->setArguments([
+                    new Reference(AuthenticatorInterface::class),
+                    new Reference(CapabilitySourceInterface::class),
+                    new Reference(RequestStack::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                ]);
             $builder->setAlias(CapabilityCheckerInterface::class, SessionCapabilityChecker::class);
         }
     }
@@ -443,6 +482,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->setAlias(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class);
             $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
                 ->setArguments([new Reference(LoggerInterface::class)]);
+
+            // How the cache knows that a transaction is open, also one opened by hand.
+            $builder->register(OpenTransaction::class, OpenTransaction::class)
+                ->setArguments([new ServiceClosureArgument(new Reference(AfterCommitQueue::class)), new ServiceClosureArgument(new Reference(DbalConnection::class))]);
 
             // Over this adapter only: a connection of the application brings its own manager.
             if (!$builder->has(TransactionManagerInterface::class)) {

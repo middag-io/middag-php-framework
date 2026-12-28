@@ -35,7 +35,9 @@ use Symfony\Component\HttpFoundation\Session\Storage\SessionStorageInterface;
  *   `PhpBridgeSessionStorage`, so `regenerate()` is never open on a host
  *   session by accident.
  * - {@see SessionTarget::Standalone}: {@see RequestAwareNativeSessionStorage} over the options
- *   of {@see SessionOptionsResolver}, `Secure` resolved when the session starts. It throws a `LogicException` where the
+ *   of {@see SessionOptionsResolver}, `Secure` resolved when the session starts.
+ *   The save handler is the one of the PHP configuration, and each record is
+ *   kept under the hash of the session id. It throws a `LogicException` where the
  *   hardened options would be dropped without a message (a session already
  *   active, headers already sent) and on a CLI SAPI, where one `Session` would
  *   be shared between users by a long-running worker. `cli-server` is a web

@@ -25,6 +25,7 @@ use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -34,6 +35,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
+use Symfony\Contracts\Cache\CacheInterface;
 
 /**
  * The advice of `docs/worker.md` in the standalone composition: a `doctrine://`
@@ -55,6 +57,8 @@ final class StandaloneTransactionTest extends TestCase
     private TransportInterface $transport;
 
     private TransactionManagerInterface $manager;
+
+    private CacheInterface $cache;
 
     protected function setUp(): void
     {
@@ -80,6 +84,9 @@ final class StandaloneTransactionTest extends TestCase
         $manager = $app->container()->get('test.transactions');
         self::assertInstanceOf(TransactionManagerInterface::class, $manager);
         $this->manager = $manager;
+        $cache = $app->container()->get('test.cache');
+        self::assertInstanceOf(CacheInterface::class, $cache);
+        $this->cache = $cache;
         self::assertInstanceOf(ConnectionAdapterInterface::class, $database);
         self::assertInstanceOf(Connection::class, $dbal);
         self::assertInstanceOf(TransportInterface::class, $transport);
@@ -119,6 +126,58 @@ final class StandaloneTransactionTest extends TestCase
         });
 
         self::assertSame([2], $facts);
+    }
+
+    #[Test]
+    public function theCacheStaysOutOfTheTransactionAndIsClearedAfterTheCommit(): void
+    {
+        $count = fn (): int => (int) $this->dbal->fetchOne('SELECT COUNT(*) FROM fact');
+        self::assertSame(0, $this->cache->get('facts', $count));
+
+        try {
+            $this->manager->executeAtomic(function () use ($count): never {
+                $this->database->insert('fact', ['name' => 'undone']);
+                $this->cache->delete('facts');
+                self::assertSame(1, $this->cache->get('facts', $count));
+
+                throw new RuntimeException('undone');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(0, $this->cache->get('facts', static fn (): int => 99), 'What was undone changed the cache.');
+
+        $this->database->transaction(function (ConnectionAdapterInterface $database) use ($count): void {
+            $database->insert('fact', ['name' => 'saved']);
+            $this->cache->delete('facts');
+            self::assertSame(1, $this->cache->get('facts', $count));
+        });
+
+        self::assertSame(1, $this->cache->get('facts', $count));
+        self::assertSame(1, $this->cache->get('facts', static fn (): int => 99));
+    }
+
+    #[Test]
+    public function theCacheStaysOutOfATransactionOpenedByHandAndClearsAtOnce(): void
+    {
+        $pdo = $this->dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+
+        foreach ([$this->dbal, $pdo] as $connection) {
+            $this->cache->delete('facts');
+            self::assertSame('old', $this->cache->get('facts', static fn (): string => 'old'));
+
+            $connection->beginTransaction();
+            self::assertSame('new', $this->cache->get('facts', static fn (): string => 'new'));
+            $connection->rollBack();
+            self::assertSame('old', $this->cache->get('facts', static fn (): string => 'again'));
+
+            // Nobody tells the end of this one, so waiting for it would never clear.
+            $connection->beginTransaction();
+            $this->cache->delete('facts');
+            $connection->commit();
+            self::assertSame('again', $this->cache->get('facts', static fn (): string => 'again'));
+        }
     }
 
     #[Test]
