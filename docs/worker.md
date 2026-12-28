@@ -146,6 +146,8 @@ public function __invoke(ImportOrders $command): void
 }
 ```
 
+Ask before a transaction, and not inside it: the other workers see the new time only after the commit, and a transaction that is undone takes it back.
+
 In a queue without that limit, or in a request, the call does nothing. It does not promise that only one process has the work.
 
 ## Extending the transport layer

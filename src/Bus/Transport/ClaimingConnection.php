@@ -28,7 +28,8 @@ use Symfony\Component\Messenger\Exception\TransportException;
  * `redeliver_timeout` then removes the row that another worker is handling, and
  * the message is lost when that one stops. Here the removal and the keepalive
  * also ask for the time the row was delivered at, which the second delivery
- * changed. A row read by its id, as `messenger:failed:remove` does, has no
+ * changed. Every time of one delivery counts, so a keepalive that a transaction
+ * undoes does not take the row from its worker. A row read by its id, as `messenger:failed:remove` does, has no
  * delivery and is removed as the bridge does.
  *
  * Reading the queue stays with the connection it is given, because the bridge's
@@ -108,7 +109,13 @@ final class ClaimingConnection extends Connection
         $deliveredAt = (new DateTimeImmutable('UTC'))->modify(sprintf('+%d seconds', $beyond));
 
         $renewed = $this->guarded(function () use ($claim, $deliveredAt): bool {
-            $current = $this->driverConnection->convertToPHPValue($claim->criteria()['delivered_at'], Types::DATETIME_IMMUTABLE);
+            $held = $this->deliveredAt($claim);
+
+            if (!$claim->has($held)) {
+                return false;
+            }
+
+            $current = $this->driverConnection->convertToPHPValue($held, Types::DATETIME_IMMUTABLE);
 
             if ($current instanceof DateTimeImmutable && $current->format('Y-m-d H:i:s') >= $deliveredAt->format('Y-m-d H:i:s')) {
                 // Already held for longer than this asks for.
@@ -118,11 +125,12 @@ final class ClaimingConnection extends Connection
             $value = $this->driverConnection->convertToDatabaseValue($deliveredAt, Types::DATETIME_IMMUTABLE);
 
             // No transaction, as in the bridge: this runs from a signal.
-            if ($this->driverConnection->update($claim->table, ['delivered_at' => $value], $claim->criteria()) < 1) {
+            if ($this->driverConnection->update($claim->table, ['delivered_at' => $value], ['id' => $claim->id, 'delivered_at' => $held]) < 1) {
                 return false;
             }
 
-            $claim->renew((string) $value);
+            // As the database writes it, as the first one was read.
+            $claim->renew($this->deliveredAt($claim) ?? (string) $value);
 
             return true;
         });
@@ -145,15 +153,17 @@ final class ClaimingConnection extends Connection
      */
     public function holds(DeliveryClaim $claim): bool
     {
-        return $this->guarded(function () use ($claim): bool {
-            do {
-                $criteria = $claim->criteria();
-                $held = $this->driverConnection->fetchOne(sprintf('SELECT 1 FROM %s WHERE id = :id AND delivered_at = :delivered_at', $claim->table), $criteria) !== false;
-                // A keepalive runs from a signal, so it can renew the claim meanwhile.
-            } while (!$held && $criteria !== $claim->criteria());
+        return $this->guarded(fn (): bool => $claim->has($this->deliveredAt($claim)));
+    }
 
-            return $held;
-        });
+    /**
+     * The time in the row now, or null when there is no row or nobody has it.
+     */
+    private function deliveredAt(DeliveryClaim $claim): ?string
+    {
+        $deliveredAt = $this->driverConnection->fetchOne(sprintf('SELECT delivered_at FROM %s WHERE id = ?', $claim->table), [$claim->id]);
+
+        return is_string($deliveredAt) ? $deliveredAt : null;
     }
 
     private function claim(string $id, bool $redelivered): void
@@ -178,7 +188,21 @@ final class ClaimingConnection extends Connection
             return null;
         }
 
-        $removed = $this->guarded(fn (): bool => $this->driverConnection->delete($claim->table, $claim->criteria()) > 0);
+        $removed = $this->guarded(function () use ($claim): bool {
+            // A keepalive runs from a signal, so it can renew the time between
+            // the reading and the removal: then it is read again.
+            $before = null;
+
+            while ($claim->has($held = $this->deliveredAt($claim)) && $held !== $before) {
+                if ($this->driverConnection->delete($claim->table, ['id' => $claim->id, 'delivered_at' => $held]) > 0) {
+                    return true;
+                }
+
+                $before = $held;
+            }
+
+            return false;
+        });
         unset($this->claims[$id]);
 
         return $removed;
