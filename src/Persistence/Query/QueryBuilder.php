@@ -472,8 +472,9 @@ final class QueryBuilder implements QueryBuilderInterface
      * Acquire an exclusive row lock (SELECT ... FOR UPDATE) on the matched rows.
      *
      * Only meaningful inside a transaction(): the lock is held until the
-     * surrounding transaction commits or rolls back. On engines without
-     * row-lock syntax the dialect emits nothing, so gate on
+     * surrounding transaction commits or rolls back. An engine without row
+     * locks, such as SQLite, runs the query without it: there the first write of
+     * a transaction locks the whole database, and a read locks nothing. Ask
      * supports(Capability::RowLock) before relying on it.
      */
     public function lockForUpdate(): static
@@ -1678,7 +1679,12 @@ final class QueryBuilder implements QueryBuilderInterface
 
     private function compileLock(SqlDialectInterface $dialect): string
     {
-        return $this->lockMode === null ? '' : $dialect->lockClause($this->lockMode);
+        // Without a connection the text is the one of the dialect, for reading.
+        if ($this->lockMode === null || $this->connection?->supports(Capability::RowLock) === false) {
+            return '';
+        }
+
+        return $dialect->lockClause($this->lockMode);
     }
 
     private function compileGroups(SqlDialectInterface $dialect): string

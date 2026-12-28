@@ -303,12 +303,8 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
-    public function aSharedAndAnExclusiveRowLockRunOnEveryServerEngine(): void
+    public function aSharedAndAnExclusiveRowLockRunOnEveryEngine(): void
     {
-        if (MatrixConnection::driver() === 'sqlite') {
-            self::markTestSkipped('SQLite has no row-lock syntax.');
-        }
-
         $this->seed(1);
 
         $names = $this->connection->transaction(fn (): array => [
