@@ -57,8 +57,13 @@ final class HttpClientFactory
      * `$baseUri` argument) apply at the guard level too: a relative URL is
      * resolved against the base URI before the destination check, and the
      * guard's own redirect loop honours `max_redirects` (0 returns the 3xx). It
-     * gets the default `headers` too, to keep them from another origin. Every
-     * other option goes to the transport only.
+     * gets the default `headers` too, to keep them from another origin, and the
+     * limits of time and size. Every other option goes to the transport only.
+     *
+     * Every call has a limit of time and of size: 30 seconds in total, with
+     * redirects, retries and waits, and 10 MB. A call, or a client in `$options`,
+     * says its own: `max_duration` for the total, `timeout` for the silence it
+     * accepts (and then no total cuts it), and `extra.max_bytes` for the size.
      *
      * Nothing is repeated unless a `$retry` strategy is given. With one, retry is
      * Symfony's `RetryableHttpClient`, with three limits. A request is sent at
@@ -181,9 +186,9 @@ final class HttpClientFactory
     /**
      * Wraps the transport in the guard and gives the guard the options it needs
      * itself: the proxy (or that there is none) to tell the proxy's address from
-     * a destination's, and `base_uri`, `max_redirects` and `headers`, which the
-     * guard's request and redirect loop apply (the transport gets
-     * `max_redirects` 0).
+     * a destination's, and `base_uri`, `max_redirects`, `headers` and the limits
+     * of time and size, which the guard's request and redirect loop apply (the
+     * transport gets `max_redirects` 0).
      *
      * @param array<string, mixed> $options
      */
@@ -194,10 +199,14 @@ final class HttpClientFactory
             ? ['no_proxy' => '*']
             : ['proxy' => $proxy] + (isset($options['no_proxy']) ? ['no_proxy' => $options['no_proxy']] : []);
 
-        foreach (['base_uri', 'max_redirects', 'headers'] as $key) {
+        foreach (['base_uri', 'max_redirects', 'headers', 'timeout', 'max_duration'] as $key) {
             if (isset($options[$key])) {
                 $guardOptions[$key] = $options[$key];
             }
+        }
+
+        if (isset($options['extra']['max_bytes'])) {
+            $guardOptions['extra']['max_bytes'] = $options['extra']['max_bytes'];
         }
 
         return (new GuardedHttpClient($client, $guard))->withOptions($guardOptions);

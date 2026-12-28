@@ -36,7 +36,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * private host throws; an address that is not HTTPS throws, on the first
  * request and on a redirect, and the inner client is never called with it; a
  * percent-encoded host is checked decoded; `Authorization`, `Cookie` and a key
- * in a header of its own do not follow a redirect to another origin.
+ * in a header of its own do not follow a redirect to another origin; a call that
+ * says no limit leaves with one of time, and an answer of more than 10 MB throws.
  *
  * A host whose client can sit behind a proxy supplies
  * {@see self::createProxiedClient()} too; the kit then asserts the proxy rule
@@ -229,6 +230,26 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
         $this->assertNotContains('cookie', $second);
         $this->assertNotContains('x-api-key', $second);
         $this->assertContains('accept-language', $second);
+    }
+
+    #[Test]
+    final public function aCallThatSaysNoLimitHasOneOfTime(): void
+    {
+        $client = $this->decorated(['first.example' => self::PUBLIC_IP]);
+
+        $client->request('GET', 'https://first.example/')->getStatusCode();
+
+        $this->assertGreaterThan(0.0, (float) ($this->reached[0][1]['max_duration'] ?? $this->reached[0][1]['timeout'] ?? 0.0));
+    }
+
+    #[Test]
+    final public function anAnswerOfMoreThanTenMegabytesThrows(): void
+    {
+        $this->reset();
+        $answer = str_split(str_repeat('a', 10 * 1024 * 1024 + 1), 1024 * 1024);
+        $client = $this->createDecoratedClient(new MockHttpClient(new MockResponse($answer)), static fn (string $host): string => self::PUBLIC_IP);
+
+        $this->assertRefused(static fn (): string => $client->request('GET', 'https://first.example/')->getContent(), 'an answer of more than 10 MB');
     }
 
     #[Test]

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\Client;
 
+use Closure;
 use Generator;
 use InvalidArgumentException;
 use Symfony\Component\HttpClient\AsyncDecoratorTrait;
@@ -46,6 +47,14 @@ use Symfony\Contracts\Service\ResetInterface;
  * client certificate stays behind too. Give default headers with
  * {@see self::withOptions()}, and not to the decorated client: this decorator
  * cannot hold back the ones that it does not know.
+ *
+ * Every call has a limit of time and of size. One that says neither `timeout`
+ * nor `max_duration` has {@see self::DEFAULT_MAX_DURATION} seconds in total, with
+ * its redirects. One that says its `timeout`, which is of silence, keeps it, and
+ * no total cuts it. An answer larger than {@see self::DEFAULT_MAX_BYTES} is
+ * refused while it is read, and a call that expects more says it in the option
+ * `extra.max_bytes`. This decorator does not see the defaults of the decorated
+ * client: give both with {@see self::withOptions()}.
  *
  * Only HTTPS leaves. An `http://` destination is refused with a
  * `TransportException`, on the first request and on a redirect, even to the
@@ -112,6 +121,12 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
      */
     public const array REVIEWED_MAJORS = [7, 8];
 
+    /** The whole time of a call that says no time of its own, in seconds. */
+    public const float DEFAULT_MAX_DURATION = 30.0;
+
+    /** The largest answer of a call that says no `extra.max_bytes`: 10 MB. */
+    public const int DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+
     /** The headers that follow a redirect to another origin: none of them says who calls. */
     private const array FOLLOWING_HEADERS = [
         'accept', 'accept-encoding', 'accept-language', 'cache-control',
@@ -158,6 +173,18 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         [$url] = self::normalizeUrlHost($url);
 
         [$url, $options] = self::prepareRequest($method, $url, $options, $this->defaultOptions, true);
+
+        $maxBytes = $options['extra']['max_bytes'] ?? self::DEFAULT_MAX_BYTES;
+
+        if (!\is_int($maxBytes) || $maxBytes < 1) {
+            throw new InvalidArgumentException('The option "extra.max_bytes" must be a number of bytes above 0.');
+        }
+
+        unset($options['extra']['max_bytes']);
+
+        if (!isset($givenOptions['timeout']) && !isset($givenOptions['max_duration']) && !isset($this->configuredOptions['timeout']) && !isset($this->configuredOptions['max_duration'])) {
+            $givenOptions['max_duration'] = $options['max_duration'] = self::DEFAULT_MAX_DURATION;
+        }
 
         // Pass only what the caller gave and what this decorator needs, so the inner client applies its own defaults to the rest.
         $options = array_intersect_key($options, $givenOptions + $this->configuredOptions + ['headers' => true, 'normalized_headers' => true, 'body' => true, 'resolve' => true, 'max_redirects' => true]);
@@ -225,8 +252,10 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         };
 
         if (0 >= $maxRedirects = $options['max_redirects']) {
-            return new AsyncResponse($this->client, $method, $url, $options);
+            return new AsyncResponse($this->client, $method, $url, $options, self::limitedTo($maxBytes));
         }
+
+        $limited = self::limitedTo($maxBytes);
 
         // $url already contains the query: it must not be added again to redirect targets.
         unset($options['query']);
@@ -241,9 +270,9 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $noAuthOptions = $this->noAuthOptions;
         $redirectCount = 0;
 
-        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
+        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, $limited, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
             if (null !== $chunk->getError() || $chunk->isTimeout() || !$chunk->isFirst()) {
-                yield $chunk;
+                yield from $limited($chunk, $context);
 
                 return;
             }
@@ -251,7 +280,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             $statusCode = $context->getStatusCode();
 
             if ($statusCode < 300 || 400 <= $statusCode || null === $url = $context->getInfo('redirect_url')) {
-                $context->passthru();
+                $context->passthru($limited);
 
                 yield $chunk;
 
@@ -312,7 +341,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             }
 
             if ($redirectCount >= $maxRedirects) {
-                $context->passthru();
+                $context->passthru($limited);
             }
         });
     }
@@ -628,6 +657,25 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $offset = false === $at ? (false === $start ? 0 : $start + 2) : $at + 1;
 
         return [substr($url, 0, $offset) . $normalized . substr($url, $offset + \strlen($host)), $normalized];
+    }
+
+    /**
+     * Counts what the caller receives, already decompressed, and stops the
+     * answer that passes the limit.
+     *
+     * @return Closure(ChunkInterface, AsyncContext): Generator<int, ChunkInterface>
+     */
+    private static function limitedTo(int $maxBytes): Closure
+    {
+        $received = 0;
+
+        return static function (ChunkInterface $chunk, AsyncContext $context) use ($maxBytes, &$received): Generator {
+            if (null === $chunk->getError() && $maxBytes < $received += \strlen($chunk->getContent())) {
+                throw new AnswerTooLargeException(\sprintf('The answer of "%s" is larger than %d bytes. A call that expects a larger one says it in the option "extra.max_bytes".', self::origin((string) $context->getInfo('url')), $maxBytes));
+            }
+
+            yield $chunk;
+        };
     }
 
     private static function isHttps(string $url): bool

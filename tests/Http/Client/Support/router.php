@@ -30,6 +30,18 @@ if ('/echo' === $path) {
     return true;
 }
 
+if ('/drip' === $path) {
+    header('Content-Length: 1000');
+
+    for ($i = 0; $i < 60; ++$i) {
+        echo '.';
+        flush();
+        usleep(200_000);
+    }
+
+    return true;
+}
+
 if ('/redirect' === $path) {
     http_response_code((int) ($query['code'] ?? 302));
     header('Location: ' . $query['to']);

@@ -20,9 +20,9 @@ use Throwable;
 /**
  * The caller's retry strategy, with two limits that it cannot lift.
  *
- * A destination the guard refused is never asked again: the answer would be the
- * same, and the server that sent the redirect would get the request once per
- * attempt.
+ * A destination the guard refused is never asked again, nor is an answer that was
+ * too large: the outcome would be the same, and the other system would get the
+ * request once per attempt.
  *
  * The wait before an attempt has an end. A wait that does not fit in what is
  * left of the call (`max_duration`), or that is longer than
@@ -42,7 +42,7 @@ final readonly class FinalRefusalRetryStrategy implements RetryStrategyInterface
     public function shouldRetry(AsyncContext $context, ?string $responseContent, ?TransportExceptionInterface $exception): ?bool
     {
         for ($cause = $exception; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
-            if ($cause instanceof RefusedDestinationException) {
+            if ($cause instanceof RefusedDestinationException || $cause instanceof AnswerTooLargeException) {
                 return false;
             }
         }

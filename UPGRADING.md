@@ -900,6 +900,22 @@ a 500 or a lost answer too, give the codes to the strategy:
 `new GenericRetryStrategy([0, 423, 425, 429, 500, 502, 503, 504])`. A
 `RetryableHttpClient` that you build yourself keeps the rules of Symfony.
 
+**Every call to another system has a limit of time and of size.** With nothing
+said, it ends after 30 seconds in total, with its redirects and repetitions, and
+an answer of more than 10 MB is refused with a `TransportException`. Before, the
+only limit was of silence, and an answer had no largest size.
+
+What to check: a call that takes longer, or that brings a file or a large list.
+It says its own limits, in the request or in the options of the client:
+`['timeout' => 70]` for the silence it accepts, `['max_duration' => 300]` for the
+total, and `['extra' => ['max_bytes' => 50 * 1024 * 1024]]` for the size. A call
+that already says its `timeout` or its `max_duration` keeps it, and no other limit
+of time is put on top.
+
+What to do, if you build `GuardedHttpClient` yourself over a client that has a
+default `timeout` above 30 seconds: give it with `withOptions()` on the guarded
+client too, which does not see the options of the client it decorates.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

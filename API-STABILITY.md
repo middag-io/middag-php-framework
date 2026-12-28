@@ -2920,7 +2920,10 @@ Each port is a Symfony contract; the decisions and their tests are in
   a write only with the header `Idempotency-Key` of its own, and a wait that does
   not fit in what is left of the call, or in 30 seconds, gives the answer that
   arrived.
-  `max_duration` limits the whole call, with its redirects and retries.
+  Every call has a limit of time and of size: 30 seconds in total, with its
+  redirects and retries, and 10 MB. A call or a client says its own with
+  `max_duration` (the total), `timeout` (the silence it accepts, and then no total
+  cuts it) and `extra.max_bytes`.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
   default. A host transport extends `AbstractHostTransport`.
 - **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound
