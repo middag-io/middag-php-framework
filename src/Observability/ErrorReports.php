@@ -124,12 +124,17 @@ final class ErrorReports implements EventSubscriberInterface
 
     public function ofWork(WorkerMessageFailedEvent $event): void
     {
-        if ($event->willRetry()) {
-            return;
+        if (!$event->willRetry()) {
+            $this->ofWorkWithNoWorker($event->getThrowable());
         }
+    }
 
-        $error = $event->getThrowable();
-
+    /**
+     * The one of a work that no worker runs, such as a recurring command in the tick
+     * of a host. Who runs it calls this, since no event says that it failed.
+     */
+    public function ofWorkWithNoWorker(Throwable $error): void
+    {
         // The wrapper has the same class for every failure, and a tool groups by class.
         $this->report($error instanceof HandlerFailedException ? $error->getPrevious() ?? $error : $error, self::WORK_FAILED, $this->trace());
     }
