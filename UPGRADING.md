@@ -11,6 +11,15 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+**The label, the help and the placeholder of a field are translated on the
+server.** With a domain (`->label('form.name', 'app')`), the page received the code.
+It now receives the text in the language of the person. A text with no translation
+shows in the reference language, and as its code when no language has it; the log
+has one line for each one.
+
+What to do: nothing. A page that translated the code by itself receives the text
+ready.
+
 **Breaks: `#[Cors]` without `origins` no longer opens the answer to every site.**
 The default of `Cors::$origins` was `['*']` and is now an empty list, so no other
 site reads the answer until the route names them. It also holds for the `cors`

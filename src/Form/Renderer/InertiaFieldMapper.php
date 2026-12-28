@@ -16,6 +16,7 @@ use Closure;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\EntitySourceRegistry;
 use Middag\Framework\Form\Schema\ChoiceDeclaration;
+use Middag\Framework\Translation\ScreenText;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
 use Middag\Ui\Shared\Enum\FieldType;
@@ -44,8 +45,9 @@ final readonly class InertiaFieldMapper
 {
     /**
      * @param null|EntitySourceRegistry $sources the registry that the application binds, when it has a picker
+     * @param ScreenText                $texts   translates the label, the help and the placeholder
      */
-    public function __construct(private ?EntitySourceRegistry $sources = null) {}
+    public function __construct(private ?EntitySourceRegistry $sources = null, private ScreenText $texts = new ScreenText()) {}
 
     /**
      * Map a FieldDefinition to a FormFieldNode body `{key, component, props}`.
@@ -126,41 +128,22 @@ final readonly class InertiaFieldMapper
     }
 
     /**
-     * Resolve a label/help value to a wire string.
-     *
-     * Form field labels in the React contract are pre-resolved strings. A literal
-     * label (`->label('Title')`, an empty-domain {@see Translatable}) yields its
-     * key verbatim, which IS the literal. A field-label carrying a real i18n
-     * domain cannot be resolved here (the mapper has no translator) and falls
-     * back to the key; hosts needing translated form labels resolve them
-     * server-side before the field reaches this mapper.
+     * The text of a label or of the help: the text itself when it has no domain,
+     * and the translation for the person otherwise.
      */
     private function resolveText(string|Translatable|null $value): ?string
     {
-        if ($value === null) {
-            return null;
-        }
-
-        if (is_string($value)) {
-            return $value;
-        }
-
-        return $value->key;
+        return $value instanceof Translatable ? $this->texts->of($value) : $value;
     }
 
     /**
-     * Resolve a `{key, component}` i18n intent (e.g. placeholder) to a string.
-     * Same literal-vs-intent rule as {@see self::resolveText()}.
+     * The text of a `{key, component}` intent, such as the placeholder.
      *
      * @param null|array{key?: string, component?: string} $intent
      */
     private function resolveIntent(?array $intent): ?string
     {
-        if ($intent === null) {
-            return null;
-        }
-
-        return isset($intent['key']) ? (string) $intent['key'] : null;
+        return isset($intent['key']) ? $this->resolveText(Translatable::of($intent['key'], $intent['component'] ?? '')) : null;
     }
 
     /**

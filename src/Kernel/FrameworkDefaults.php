@@ -57,7 +57,9 @@ use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
 use Middag\Framework\Translation\Console\CompareTranslationsCommand;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
+use Middag\Framework\Translation\ScreenText;
 use Middag\Framework\Translation\StandaloneTranslator;
+use Middag\Framework\Translation\TranslationProbeInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Client\ClientInterface as Psr18ClientInterface;
 use Psr\Log\LoggerInterface;
@@ -334,9 +336,18 @@ final class FrameworkDefaults
             $container->setAlias(FormValidatorInterface::class, FormValidator::class);
         }
 
+        if (!$container->has(ScreenText::class)) {
+            $container->register(ScreenText::class, ScreenText::class)->setArguments([
+                new Reference(TranslatorInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new Reference(TranslationProbeInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ]);
+        }
+
         if (!$container->has(InertiaFieldMapper::class)) {
             $container->register(InertiaFieldMapper::class, InertiaFieldMapper::class)
-                ->setArgument('$sources', new Reference(EntitySourceRegistry::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
+                ->setArgument('$sources', new Reference(EntitySourceRegistry::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->setArgument('$texts', new Reference(ScreenText::class));
         }
 
         if (!$container->has(InertiaRenderer::class)) {
