@@ -283,6 +283,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Contract\CapabilityDefinitionInterface`
 - `Middag\Framework\Http\Contract\ContainerAwareInterface`
 - `Middag\Framework\Http\Contract\ControllerInterface`
+- `Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface`
 - `Middag\Framework\Http\Contract\DeferrableInterface`
 - `Middag\Framework\Http\Contract\ExceptionRendererInterface`
 - `Middag\Framework\Http\Contract\FormRequestInterface`
@@ -668,6 +669,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface` | C | `@api`, full promise | `Shared\Date\UtcInputTimeZoneProvider` (bound by the framework defaults) |
 | `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
+| `Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface` | E | `@api`, full promise | none: optional, for a `CapabilityCheckerInterface` that knows which capabilities exist |
 | `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@api`, full promise; the five row keys are the required minimum and the row shape is open | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
 | `Middag\Framework\Kernel\Contract\ServiceLoaderInterface` | E | `@api`, full promise | none: the host ships its discovery loader (`Kernel\Conformance\ServiceLoaderConformanceTestCase`) |
 | `Middag\Framework\Bus\Contract\CommandInterface` | - | `@api` or `@internal` by its own tag | not a host port |
@@ -1823,7 +1825,12 @@ missing port, for `#[Auth]` with no `AuthenticatorInterface` and for a
 capability with no `CapabilityCheckerInterface`. What the boot cannot see (a
 closure, a gate assembled by hand) is refused at runtime: a missing
 authenticator is a 401 for every client and never a redirect, a missing or
-throwing checker is a 403, a throwing authenticator refuses. Tests:
+throwing checker is a 403, a throwing authenticator refuses. A checker that also
+implements `DeclaresCapabilitiesInterface` says which capabilities exist: in
+`dev` and in `test`, a route that requires one that is not declared stops the
+start, with an error that names every such route and its key; in production only
+that page is refused, with a warning in the log. Tests:
+`tests/Http/DependencyInjection/UndeclaredCapabilityTest`,
 `tests/Http/DependencyInjection/BootFailsOnUnverifiedAuthTest::theBootThrowsAndNamesTheRouteAndTheClass`,
 `tests/Http/DependencyInjection/AccessConfigurationPassTest` and
 `tests/Http/EventListener/RouteAccessListenerTest::aMissingAuthenticatorAnswers401AndNeverGrants`.

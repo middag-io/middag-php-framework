@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
@@ -29,7 +30,9 @@ use Throwable;
  *    default is {@see AccessDefault::RequireLogin}. A missing authenticator,
  *    or one that throws, never grants.
  * 2. Capability: every requirement must be granted (AND). A missing checker,
- *    or one that throws, denies.
+ *    or one that throws, denies. A checker that also declares capabilities
+ *    ({@see DeclaresCapabilitiesInterface}) is asked about the key first: one
+ *    that is not declared denies, with a warning in the log.
  * 3. CSRF (FW-021), when an authenticator or a session is bound
  *    ({@see self::csrfApplies()}) and the route did not opt out with
  *    `#[Csrf(disabled: true)]`: the verifier checks the token of the route's
@@ -218,6 +221,17 @@ final readonly class AccessGate
         }
 
         try {
+            $key = $requirement->key();
+
+            if (null !== $key && $this->capabilities instanceof DeclaresCapabilitiesInterface && !$this->capabilities->declares($key)) {
+                $this->logger?->warning('The capability {capability} that {path} requires is not declared; the request is refused.', [
+                    'capability' => $key,
+                    'path' => $request->getPathInfo(),
+                ]);
+
+                return false;
+            }
+
             return $this->capabilities->isGranted($requirement);
         } catch (Throwable $throwable) {
             $this->logger?->error('The capability checker failed for {capability} on {path}; the request is refused.', [

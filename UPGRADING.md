@@ -332,6 +332,21 @@ One rule decides three things, so they change together: the 401 in place of the
 303 to the login page, the body of an error in JSON, and a validation that
 answers 422 with the errors in place of the 303 back.
 
+**A route whose permission nobody declares can stop the tests.** A checker of
+permissions may now also implement `DeclaresCapabilitiesInterface`, with
+`declares(string $capability): bool`. With it, in the `dev` and `test`
+environments, a route that requires a key that is not declared stops the start,
+and the error names every such route and its key. In production only that page is
+refused, as before, with a warning in the log. A checker that does not implement
+it changes nothing.
+
+What to check: after an update of the adapter of your host, run the tests. When
+the start stops, declare the permission, or correct the key in `#[Auth]`.
+
+What to do, in a checker of yours: implement the method when you know which
+permissions exist. It is asked with no request and no user. A permission can
+belong to another plugin: in doubt, answer true.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
