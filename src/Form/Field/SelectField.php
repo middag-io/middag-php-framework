@@ -35,7 +35,8 @@ final class SelectField extends AbstractField
     }
 
     /**
-     * Defer option loading to a Closure evaluated at render time.
+     * Defer option loading to a Closure. It runs when the field is rendered, and
+     * again when the form is validated: a value outside what it gives is refused.
      */
     public function optionsFrom(Closure $loader): static
     {

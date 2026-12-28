@@ -2,7 +2,7 @@
 title: 'Validation declared as data'
 status: accepted
 date: 2026-04-13
-last-updated: 2026-12-04
+last-updated: 2026-12-28
 lang: en
 domains: [framework, forms]
 deciders: [leadership]
@@ -38,6 +38,12 @@ Three ways to declare input exist in the framework, and a developer needs to kno
   - `FormValidator` enforces the constraints that validate the bare value, on the value converted to the field type (`'42'` becomes `42` for an int field);
   - constraints that need the object (`Callback` naming a method, `Expression`, a `propertyPath` comparison) run when the validator validates the mapped DTO. They do not run for a form built from the same class.
 - A field is optional unless it says otherwise. `#[Field(required: true)]` or a `NotBlank` constraint makes it required, and a custom `NotBlank` replaces the default one with its own message.
+- **The option that was chosen is checked on the server (amendment of 2026-12-28).** Until then only a static list was checked, and a value of an entity picker or of a loaded list passed whatever it was.
+  - A field of choice is a select, a native select, a multiselect, a radio, an autocomplete or an entity picker. `FormValidator` asks the registered source of the field (`EntitySourceInterface::choosable()`), or reads its list, static or loaded. A field with neither accepts no value. An `Assert\Choice` rule counts as a list, because it is the only one a DTO property can declare.
+  - The field carries the scope of its list, such as the school of the page (`EntityPickerField::scope()`). The form sets it on the server, it is never sent to the browser, and the search endpoint reads it from the form again (`EntitySourceRegistry::searchField()`). A source refuses a scope key it does not know.
+  - A value of another scope or of another customer gets the message of one that does not exist.
+  - A value that may not be chosen any more is refused also when the record already holds it. The picker tells the source what the record holds (`saved()`), and the source answers that value with `allowed: false`, so a screen can show its name, marked.
+  - Tags are typed by the person, so they are not a choice.
 - Conditional field behaviour (visible, hidden, required, disabled and loading conditions) is schema data read by every renderer and by `ConditionEvaluator`. It is never a callback that a renderer evaluates.
 
 ### The form lifecycle
@@ -87,6 +93,8 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 |---|---|---|
 | A form hydrates, validates and exposes only its declared fields | `tests/Form/AbstractFormTest` | coded |
 | `FormValidator` enforces required, length, pattern and custom constraints; a field is optional by default; `NotBlank` makes it required | `tests/Form/FormValidatorTest` | coded |
+| `FormValidator` checks a chosen value against the source or the list of its field, in the scope the form declares; no source and no list accepts nothing; a saved value no longer allowed is refused, and the source was told it is saved | `tests/Form/FormChoiceTest`, `tests/Form/FormValidatorTest` | coded |
+| The search of a field reads its scope from the form | `tests/Form/EntitySourceRegistryTest` (`theSearchOfAFieldReadsTheScopeFromTheForm`) | coded |
 | `FieldSchemaReader` builds the schema from `#[Field]` properties and the validator enforces their constraints | `tests/Form/FieldSchemaReaderTest` | coded |
 | `FieldSchemaReader` names a field by `#[SerializedName]`, then snake_case, and `#[MapRequestPayload]` reads the same name | `tests/Form/FieldSchemaReaderTest` (`testSerializedNameWinsThenSnakeCaseAndMapRequestPayloadReadsTheSameName`) | coded |
 | A constraint that needs the object runs for a mapped DTO and is left out of the form | `tests/Form/FieldSchemaReaderTest` | coded |

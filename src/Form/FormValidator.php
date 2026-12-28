@@ -15,6 +15,7 @@ namespace Middag\Framework\Form;
 use DateTimeImmutable;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\Input\InputNormalizer;
+use Middag\Framework\Form\Schema\ChoiceDeclaration;
 use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Framework\Form\Validation\ServerConstraints;
 use Middag\Framework\Form\Validation\ViolationMessages;
@@ -51,9 +52,13 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   is read in the input time zone of the bound
  *   {@see InputTimeZoneProviderInterface} (UTC without one);
  * - the custom Symfony constraints attached with `AbstractField::rule()`;
- * - a select, native select, radio or multiselect with static options only
- *   accepts their values (`Choice`, compared as strings). Options from a loader
- *   are not checked here.
+ * - a field of choice (select, native select, multiselect, radio, autocomplete
+ *   and entity picker) accepts only what may be chosen (`Choice`, compared as
+ *   strings): what its source answers for the scope of the field, or what is in
+ *   its list, static or loaded. A field that has none of these accepts no
+ *   value, unless it carries a `Choice` rule of its own, which is then its
+ *   list. A value that is not allowed any more is refused also when the record
+ *   already holds it. Tags are typed by the person and are not checked.
  *
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
  * own treatment of null/empty for length and regex constraints and keeping
@@ -75,6 +80,7 @@ final readonly class FormValidator implements FormValidatorInterface
         private ViolationMessages $messages,
         private InputNormalizer $normalizer = new InputNormalizer(),
         private ?InputTimeZoneProviderInterface $timeZones = null,
+        private ?EntitySourceRegistry $sources = null,
     ) {}
 
     /**
@@ -127,8 +133,7 @@ final readonly class FormValidator implements FormValidatorInterface
      *
      * A value of the wrong type is reported alone (the typed constraint of the
      * field type), so length, pattern and choice checks never see a value
-     * they cannot read. A select, native select, radio or multiselect with
-     * static options also refuses a value outside them (Symfony's `Choice`).
+     * they cannot read.
      *
      * @return list<ConstraintViolationInterface>
      */
@@ -165,47 +170,110 @@ final readonly class FormValidator implements FormValidatorInterface
             }
         }
 
-        $choices = $this->allowedChoices($def);
-
-        if ($choices === null || $value === null || $value === '') {
-            return $violations;
-        }
-
-        $choice = $def->type === FieldType::Multiselect
-            ? $this->validator->validate(array_map($this->choiceValue(...), (array) $value), [new Assert\Choice(choices: $choices, multiple: true)])
-            : $this->validator->validate($this->choiceValue($value), [new Assert\Choice(choices: $choices)]);
-
-        array_push($violations, ...$choice);
+        array_push($violations, ...$this->choiceViolations($def, $value));
 
         return $violations;
     }
 
     /**
-     * The values a choice field accepts, as the strings the renderer sends
-     * them as, or null when the field is not a choice field or its options
-     * are not static (an options loader is resolved at render time only).
+     * The violation of a value that may not be chosen. It is the same one for a
+     * value that does not exist and for one of another scope or person.
+     *
+     * @return list<ConstraintViolationInterface>
+     */
+    private function choiceViolations(FieldDefinition $def, mixed $value): array
+    {
+        if (!ChoiceDeclaration::isChoice($def->type)) {
+            return [];
+        }
+
+        // There is nothing to check in an entry that came empty.
+        $chosen = array_values(array_filter(
+            is_array($value) ? $value : [$value],
+            static fn (mixed $entry): bool => $entry !== null && $entry !== '',
+        ));
+
+        if ($chosen === []) {
+            return [];
+        }
+
+        $choices = $this->allowedChoices($def, $chosen);
+
+        if ($choices === null) {
+            return [];
+        }
+
+        $chosen = array_map($this->choiceValue(...), $chosen);
+
+        return [...(is_array($value)
+            ? $this->validator->validate($chosen, [new Assert\Choice(choices: $choices, multiple: true)])
+            : $this->validator->validate($chosen[0], [new Assert\Choice(choices: $choices)]))];
+    }
+
+    /**
+     * What a field of choice accepts, as the strings the renderer sends: of
+     * the chosen values, the ones its source allows, or else its list. A field
+     * with no source and no list accepts nothing. Null when a `Choice` rule of
+     * the field is its list: the rule has already run.
+     *
+     * @param non-empty-list<mixed> $chosen
      *
      * @return null|list<string>
      */
-    private function allowedChoices(FieldDefinition $def): ?array
+    private function allowedChoices(FieldDefinition $def, array $chosen): ?array
     {
-        if (!in_array($def->type, [FieldType::Select, FieldType::NativeSelect, FieldType::Radio, FieldType::Multiselect], true)) {
-            return null;
+        $source = ChoiceDeclaration::sourceKey($def);
+
+        if ($source !== null) {
+            return $this->allowedBySource($source, ChoiceDeclaration::context($def), $chosen);
         }
 
-        if (isset($def->attributes['options_loader']) || $def->options === []) {
-            return null;
+        return ChoiceDeclaration::listedValues($def) ?? ($this->hasChoiceRule($this->customConstraints($def->attributes)) ? null : []);
+    }
+
+    /**
+     * @param non-empty-list<mixed> $chosen
+     *
+     * @return list<string>
+     */
+    private function allowedBySource(string $source, ChoiceContext $context, array $chosen): array
+    {
+        $ids = array_values(array_filter($chosen, static fn (mixed $entry): bool => is_int($entry) || is_string($entry)));
+
+        if ($ids === [] || !$this->sources instanceof EntitySourceRegistry || !$this->sources->has($source)) {
+            return [];
         }
 
-        $choices = [];
+        $allowed = [];
 
-        foreach ($def->options as $key => $option) {
-            $choices[] = is_array($option) && isset($option['value'], $option['label']) && is_scalar($option['value'])
-                ? (string) $option['value']
-                : (string) $key;
+        foreach ($this->sources->choosable($source, $context, $ids) as $option) {
+            if ($option['allowed'] && is_scalar($option['value'])) {
+                $allowed[] = (string) $option['value'];
+            }
         }
 
-        return $choices;
+        return $allowed;
+    }
+
+    /**
+     * Whether the rules hold a `Choice`, alone or for each value of a list: a
+     * DTO field has no other way to declare its options.
+     *
+     * @param array<Constraint> $rules
+     */
+    private function hasChoiceRule(array $rules): bool
+    {
+        foreach ($rules as $rule) {
+            if ($rule instanceof Assert\Choice) {
+                return true;
+            }
+
+            if (($rule instanceof Assert\All || $rule instanceof Assert\Sequentially) && $this->hasChoiceRule($rule->getNestedConstraints())) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

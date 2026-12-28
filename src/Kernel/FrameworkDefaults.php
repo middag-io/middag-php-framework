@@ -18,6 +18,7 @@ use Middag\Framework\Bus\NullUserContextResolver;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Form\ConditionEvaluator;
 use Middag\Framework\Form\Contract\FormValidatorInterface;
+use Middag\Framework\Form\EntitySourceRegistry;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Renderer\InertiaRenderer;
@@ -308,6 +309,8 @@ final class FrameworkDefaults
             $container->register(FormValidator::class, FormValidator::class)
                 ->setArguments([new Reference(ConditionEvaluator::class), new Reference(ValidatorInterface::class)])
                 ->setArgument('$timeZones', new Reference(InputTimeZoneProviderInterface::class))
+                // The application binds the registry, when it has a picker.
+                ->setArgument('$sources', new Reference(EntitySourceRegistry::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
                 // Messages re-rendered without a private value keep the locale.
                 ->setArgument('$messages', (new Definition(ViolationMessages::class))
                     ->setArgument('$keyMap', new Reference(ViolationKeyMap::class))

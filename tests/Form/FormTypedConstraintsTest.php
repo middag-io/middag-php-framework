@@ -13,10 +13,14 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Form;
 
 use Middag\Framework\Form\ConditionEvaluator;
+use Middag\Framework\Form\EntitySourceRegistry;
+use Middag\Framework\Form\Field\EntityPickerField;
 use Middag\Framework\Form\Field\GenericField;
 use Middag\Framework\Form\FormValidator;
+use Middag\Framework\Form\Schema\ChoiceDeclaration;
 use Middag\Framework\Form\Validation\ServerConstraints;
 use Middag\Framework\Form\Validation\ViolationMessages;
+use Middag\Framework\Tests\Form\Fixture\AllowsAnythingSource;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Ui\Shared\Enum\FieldType;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -44,8 +48,14 @@ final class FormTypedConstraintsTest extends TestCase
     #[DataProvider('types')]
     public function theTypedConstraintAcceptsItsTypeAndRefusesAnother(FieldType $type, array $valid, array $invalid): void
     {
-        $field = new GenericField('f', $type);
-        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()));
+        // The source allows everything, so a field of choice shows its typed
+        // constraint alone.
+        $field = ChoiceDeclaration::isChoice($type)
+            ? (new EntityPickerField('f', $type))->source('anything')
+            : new GenericField('f', $type);
+        $sources = new EntitySourceRegistry();
+        $sources->register('anything', new AllowsAnythingSource());
+        $validator = new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()), sources: $sources);
 
         foreach ($valid as $value) {
             self::assertSame([], $validator->validate([$field], ['f' => $value]), $type->value . ' accepts ' . json_encode($value));

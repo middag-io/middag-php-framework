@@ -16,13 +16,17 @@ use Middag\Framework\Form\EntitySourceRegistry;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Defines each port the standalone composition has no default for, and that
  * neither the project nor a module bound, as a service that carries an
  * error. Symfony's `DefinitionErrorExceptionPass` fails the compile with that
  * error only when a service that stays in the container uses it, so an
- * unused port costs nothing and a used one names itself and the way out.
+ * unused port costs nothing and a used one names itself and the way out. A
+ * service that takes the port only when it is bound (a null-on-invalid
+ * reference) gets null, and is not a use.
  *
  * It runs after the modules' passes, so a binding made by a module's
  * `build()` or pass wins.
@@ -51,6 +55,7 @@ final class UnboundPortPass implements CompilerPassInterface
                 continue;
             }
 
+            $this->dropOptionalReferences($container, $port);
             $container->register($port, $port)->addError(self::message($port, $feature));
         }
     }
@@ -62,5 +67,20 @@ final class UnboundPortPass implements CompilerPassInterface
             $port,
             $feature,
         );
+    }
+
+    /**
+     * Symfony counts a null-on-invalid reference to a definition with an error
+     * as a use of it, because the definition exists.
+     */
+    private function dropOptionalReferences(ContainerBuilder $container, string $port): void
+    {
+        foreach ($container->getDefinitions() as $definition) {
+            foreach ($definition->getArguments() as $index => $argument) {
+                if ($argument instanceof Reference && (string) $argument === $port && $argument->getInvalidBehavior() === ContainerInterface::NULL_ON_INVALID_REFERENCE) {
+                    $definition->setArgument($index, null);
+                }
+            }
+        }
     }
 }

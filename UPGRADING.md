@@ -176,6 +176,37 @@ What to do: where the whole table is meant, call `updateAll($values)` or
 `deleteAll()`. The global scopes still apply to both. An `orderBy()` with a
 `limit()` is not a condition: write one, or call `updateAll()`.
 
+**A source of options has two methods, and both receive who asks.**
+`EntitySourceInterface::resolve()` takes a `ChoiceContext` first, and the new
+`choosable()` says which of the values received may be chosen.
+`EntitySourceRegistry::resolve()` takes the context after the key.
+
+What to do: change each source of yours, or PHP stops when it loads the class.
+Filter by the permission of the person, by the scope and by the values received,
+and throw an `InvalidArgumentException` for a scope key that the source does not
+know. `Form\Conformance\EntitySourceConformanceTestCase` tests a source. In the
+address of the search, call
+`$sources->searchField($form->schema(), 'student_id', $q)`: it reads the scope
+from the form, and only the search term comes from the browser.
+
+**The server checks every option that was chosen.** Before, only a static list
+was checked. Now the value of an entity picker is checked against its source, the
+one of `optionsFrom()` against the loaded list, and an autocomplete against its
+options. A field of choice with no registered source and no list accepts no value.
+
+What to do:
+
+- Register a source for every `entityPicker()`, and name it with `source()`. The
+  container gives the bound `EntitySourceRegistry` to the validator. Who builds
+  `FormValidator` by hand passes it as `sources`.
+- Declare what the list is limited to with `scope(['school' => $schoolId])`.
+- Check the forms that change a record: a value that may not be chosen any more is
+  refused also when the person did not change it, and another one has to be
+  chosen. `saved($record->ownerId)` on the picker tells the source what the record
+  holds, so that it can still give the name.
+- Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
+  field where any text is right.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

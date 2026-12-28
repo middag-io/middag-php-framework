@@ -231,6 +231,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Form\AbstractForm`
 - `Middag\Framework\Form\Attribute\Field`
 - `Middag\Framework\Form\ChoiceContext`
+- `Middag\Framework\Form\Conformance\EntitySourceConformanceTestCase`
 - `Middag\Framework\Form\Contract\EntitySourceInterface`
 - `Middag\Framework\Form\Contract\FormValidatorInterface`
 - `Middag\Framework\Form\EntitySourceRegistry`
@@ -851,13 +852,21 @@ The decisions and their tests are in
   or to a group inside a repeated group (`(a)*\1`: ECMAScript clears the
   capture on every iteration, PCRE keeps it). A checkbox or switch absent from
   the input is `false`.
-- **Choices are checked only when the options are static.** A `select`,
-  native select, `radio` or `multiselect` that declares its options with
-  `options()` also refuses a value outside them, with Symfony's `Choice`. A
-  field whose options come from a loader (`optionsFrom()`) is **not** checked
-  against them: the loader runs to render the field, not to validate the
-  submission, so a posted value outside the loaded options passes the form
-  engine. Check it in the handler, or declare the options statically.
+- **The option that was chosen is checked again.** A `select`, native select,
+  `multiselect`, `radio`, `autocomplete` or `entity_picker` accepts only what may
+  be chosen, with Symfony's `Choice`:
+  - a field that names a source (`source()`) asks it, through
+    `EntitySourceInterface::choosable()`, with the scope that the form declared
+    (`scope()`);
+  - any other accepts what is in its list, static (`options()`) or loaded
+    (`optionsFrom()`, which runs again to validate the submission);
+  - a field with no registered source and no list accepts no value, unless it
+    carries an `Assert\Choice` rule of its own, which is then its list.
+  A value that may not be chosen any more is refused also when the record
+  already holds it. A picker tells its source what the record holds with
+  `saved()`, so that the source can still give its name. A value of another
+  scope gets the same message as one that does not exist. `tags` are typed by
+  the person and are not checked.
 - **A required checkbox or switch must be checked.** `required` puts
   Symfony's `NotBlank` on the field, and `NotBlank` refuses `false`, so a
   required checkbox is the "you must accept the terms" field, never "send

@@ -283,16 +283,17 @@ final class FormValidatorTest extends TestCase
         self::assertSame([], $this->validator()->validate([$radio], ['level' => 1]));
         self::assertArrayHasKey('level', $this->validator()->validate([$radio], ['level' => '3']));
         self::assertArrayHasKey('plan', $this->validator()->validate([$structured], ['plan' => 'free']));
-        // No static options: nothing to check the value against.
-        self::assertSame([], $this->validator()->validate([$native], ['kind' => 'anything']));
+        // No list at all: no value may be chosen.
+        self::assertArrayHasKey('kind', $this->validator()->validate([$native], ['kind' => 'anything']));
     }
 
     #[Test]
-    public function optionsFromALoaderAreNotChecked(): void
+    public function optionsFromALoaderAreChecked(): void
     {
         $field = FieldFactory::select('owner')->optionsFrom(static fn (): array => ['1' => 'Ada']);
 
-        self::assertSame([], $this->validator()->validate([$field], ['owner' => '99']));
+        self::assertSame([], $this->validator()->validate([$field], ['owner' => '1']));
+        self::assertArrayHasKey('owner', $this->validator()->validate([$field], ['owner' => '99']));
     }
 
     #[Test]
