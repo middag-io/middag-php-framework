@@ -1047,7 +1047,7 @@ abstract class Model implements JsonSerializable
      * for a record that was created or serialized too. A record that was read with
      * `withoutGlobalScopes()` is saved with none.
      *
-     * @throws MiddagNotFoundException when a global scope hides the row
+     * @throws MiddagNotFoundException when a global scope hides the row, or when it is not there any more
      */
     public function save(): bool
     {
@@ -1475,7 +1475,8 @@ abstract class Model implements JsonSerializable
         $written = $this->queryOfTheRow($key)->update($this->attributesForUpdate());
 
         // MySQL answers zero also when nothing changed, so the row says which it was.
-        if (0 === $written && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow, true)) {
+        // Locked, so a transaction does not answer with the row of before.
+        if (0 === $written && !$this->queryOfTheRow($key)->toBuilder()->lockForUpdate()->exists()) {
             throw self::notFound();
         }
 

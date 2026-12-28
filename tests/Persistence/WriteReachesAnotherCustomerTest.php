@@ -108,6 +108,39 @@ final class WriteReachesAnotherCustomerTest extends TestCase
         }
     }
 
+    /**
+     * What the person wrote would be lost, and the answer would say that it was saved.
+     */
+    #[Test]
+    public function aRowThatIsGoneIsNotSaved(): void
+    {
+        $filtered = CustomerNote::find(1);
+        $free = CustomerNote::query()->withoutGlobalScopes()->find(1);
+        self::assertInstanceOf(CustomerNote::class, $free);
+        $this->db->execute('DELETE FROM notes WHERE id = 1');
+
+        foreach ([$filtered, $free] as $note) {
+            $note->body = 'after';
+
+            try {
+                $note->save();
+                self::fail('A row that is gone was saved.');
+            } catch (MiddagNotFoundException) {
+                self::assertSame('after', $note->body);
+            }
+        }
+    }
+
+    #[Test]
+    public function aSaveThatWritesTheValueThatIsAlreadyThereIsASave(): void
+    {
+        $note = CustomerNote::query()->withoutGlobalScopes()->find(1);
+        $this->db->execute("UPDATE notes SET body = 'after' WHERE id = 1");
+        $note->body = 'after';
+
+        self::assertTrue($note->save(), 'MySQL counts no row here');
+    }
+
     #[Test]
     public function theSameCustomerArchivesAndSavesAgain(): void
     {

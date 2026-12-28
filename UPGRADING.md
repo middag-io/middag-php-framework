@@ -626,6 +626,14 @@ What to check: a worker that keeps records while it goes from one customer to th
 next. Write each record while its customer is the current one. To write across
 scopes on purpose, read the record with `withoutGlobalScopes()->find($id)`.
 
+**Breaks: `save()` of a `Model` whose row is gone is an error.** When somebody else
+deleted the row after it was read, `save()` throws `MiddagNotFoundException`, and the
+events `Updated` and `Saved` do not fire. Before, it answered `true`, and what was
+written was lost.
+
+What to do: nothing where a 404 is the right answer. A job that saves a record that
+another one may have deleted catches the exception.
+
 **`fresh()` and `refresh()` of a `Model` read under the global scopes.** A row
 that a scope hides, such as the one of another customer, is `null` for `fresh()`,
 and `refresh()` throws `MiddagNotFoundException`. `refresh()` also throws when the
