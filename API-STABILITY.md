@@ -2007,6 +2007,7 @@ removed, or when this table stops pointing to it.
 | Logged errors are redacted and carry no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest::aServerErrorReachesTheHostLoggerRedactedAndWithoutArgumentValues` |
 | The redacting logger redacts the context | `tests/Logging/RedactingLoggerTest::theContextIsRedacted` |
 | The logger of a channel and the redacting logger hide the known secrets in the text of the message and of the fields | `tests/Logging/LoggedSecretsTest` |
+| The e-mail and the phone of a person are hidden by the name of the field, and a document by what the application says | `tests/Logging/LoggedPersonalDataTest` |
 | A path outside the filesystem root is refused | `tests/Filesystem/LocalFilesystemTest::testTraversalOutsideRootIsBlockedOnRead` |
 | The HTTP client refuses private destinations | `tests/Http/Client/HttpClientSsrfTest::aRefusedDestinationNeverReachesTheServer` |
 | A replayed HMAC signature under a fresh timestamp fails | `tests/Security/HmacVerifyFreshTest::replayingAnOldSignatureUnderAFreshHeaderTimestampFails` |

@@ -347,6 +347,12 @@ StandaloneApp::create(
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
 - `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
 - The injected logger is wrapped in the redacting logger: a `password`, a `token` or another secret in a record's context or message never reaches it.
+- The e-mail and the phone of a person are hidden by the name of the field (`email`, `e-mail`, `phone_number`). A national document is hidden only when you say which: bind the redactor in `config/services.php` with the names of the fields and, for the number inside a text, with how it is written:
+
+  ```php
+  $container->services()->set(SecretRedactorInterface::class, DefaultSecretRedactor::class)
+      ->args([['member_card'], ['/\b\d{3}-\d{4}\b/']]);
+  ```
 - A field that throws while it is written (`JsonSerializable`, `__toString()`) is `[unreadable]` in the line. The rest of the line is written, and the code that logged goes on.
 - The compiled container is dumped under `var/cache/prod/container/`. Clear `var/cache/prod` on every deploy; any change of an option already selects a new dump.
 - `rateLimit: new RateLimitPolicy(limit: 600)` changes the limit, `rateLimit: null` turns it off.

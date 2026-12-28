@@ -561,6 +561,23 @@ What to do, only in a form where the old value must go: override
 `$form->clearedFields()` names. The value is lost: tell the person on the page
 before the form is sent.
 
+**The e-mail and the phone of a person are hidden in the log.** A field whose name
+holds `email`, `e-mail` or `phone` is written as `[REDACTED]`, at any depth, and so
+is the value beside such a name in a text, as in `email=ana@example.org`. An
+address in the middle of a sentence, with no such name, is still written. In a
+text, a hidden number that is written in groups, such as a phone or a card, is now
+hidden whole, and not only up to the first space.
+
+What to check: who looks in the log for the e-mail of a person finds nothing any
+more: write the id of the person, and look for it. A harmless field with such a
+name, as `email_sent`, is hidden too: give it another name.
+
+What to do, when your application keeps a national document: the library knows no
+country, so say the name of the field and how the number is written, in
+`new DefaultSecretRedactor(['member_card'], ['/\b\d{3}-\d{4}\b/'])`, bound to
+`SecretRedactorInterface`. [The standalone guide](docs/standalone.md#9-production)
+has the code.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

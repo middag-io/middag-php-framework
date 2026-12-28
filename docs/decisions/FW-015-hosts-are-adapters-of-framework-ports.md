@@ -2,7 +2,7 @@
 title: 'Hosts are ADAPTERS of framework ports'
 status: accepted
 date: 2026-11-04
-last-updated: 2026-12-06
+last-updated: 2026-12-28
 lang: en
 domains: [framework, adapters, portability]
 deciders: [leadership]
@@ -57,6 +57,8 @@ Logging and observability are ports like any other. Each has an OSS default and 
 | `ErrorReporterInterface` | `NullErrorReporter` (`SentryErrorReporter` when the consumer installs `sentry/sentry`) |
 | `ProfileCollectorInterface` | `ProfileCollector` |
 | PSR-3 `LoggerInterface` | in `StandaloneApp`, the logger chain of FW-025 (Monolog error-log logger, then `RedactingLogger`, then `FailSafeLogger` for the kernel `ErrorListener`, FW-010); outside `StandaloneApp`, `LoggerFactory` (a rotating file per module and channel) and `ErrorLogFallbackLogger` when nothing is bound |
+
+`DefaultSecretRedactor` also hides the e-mail and the phone of a person, by the name of the field (amendment of 2026-12-28). It names no national document, because the framework knows no country: the application or the adapter gives the names, and the patterns of the numbers inside a text, to its constructor.
 
 An adapter may override any of them (Moodle supplies its actor and origin resolvers). The framework never reads a log path, a channel name or a DSN from a host global.
 
