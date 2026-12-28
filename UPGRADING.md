@@ -259,7 +259,13 @@ What to do:
   chosen. `saved($record->ownerId)` on the picker tells the source what the record
   holds, so that it can still give the name.
 - Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
-  field where any text is right.
+  field where any text is right. The `Choice` may be inside another constraint.
+  When only the object can read it, such as a `callback` that names a method that
+  is not static, the form accepts the value and the object checks it.
+- A `select` typed as a backed enum needs nothing: its list is the cases, sent by
+  their values. To accept only some, write the cases and not their texts:
+  `#[Assert\Choice([Status::Open])]`. The rules of such a property receive the
+  case, in the form as on the object.
 
 **With no host, a public page opens no session.** A visitor who has no session
 gets no session cookie, no `XSRF-TOKEN` cookie and `csrfToken: null` on a route

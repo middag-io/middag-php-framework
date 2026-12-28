@@ -869,7 +869,12 @@ The decisions and their tests are in
   - any other accepts what is in its list, static (`options()`) or loaded
     (`optionsFrom()`, which runs again to validate the submission);
   - a field with no registered source and no list accepts no value, unless it
-    carries an `Assert\Choice` rule of its own, which is then its list.
+    carries an `Assert\Choice` rule of its own, alone or inside another
+    constraint, which is then its list;
+  - a field of a DTO whose property is a backed enum accepts the values of its
+    cases, and its rules receive the case. A `Choice` that only the object can
+    read (a `callback` naming a method that is not static) is checked on the
+    hydrated object, and not by the form.
   A value that may not be chosen any more is refused also when the record
   already holds it. A picker tells its source what the record holds with
   `saved()`, so that the source can still give its name. A value of another

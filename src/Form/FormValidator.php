@@ -56,8 +56,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   and entity picker) accepts only what may be chosen (`Choice`, compared as
  *   strings): what its source answers for the scope of the field, or what is in
  *   its list, static or loaded. A field that has none of these accepts no
- *   value, unless it carries a `Choice` rule of its own, which is then its
- *   list. A value that is not allowed any more is refused also when the record
+ *   value, unless it carries a `Choice` rule of its own, alone or inside
+ *   another rule, which is then its list. The list of an enum property of a DTO
+ *   is its cases. A value that is not allowed any more is refused also when the record
  *   already holds it. Tags are typed by the person and are not checked.
  *
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
@@ -167,7 +168,8 @@ final readonly class FormValidator implements FormValidatorInterface
         $custom = $this->customConstraints($def->attributes);
 
         if ($custom !== []) {
-            array_push($violations, ...$this->validator->validate($value, $custom));
+            // The rules of an enum property are written for its cases.
+            array_push($violations, ...$this->validator->validate(ChoiceDeclaration::enumCase($def, $value) ?? $value, $custom));
         }
 
         if ($violations === [] && in_array($def->type, [FieldType::Date, FieldType::DateTime], true)) {
@@ -224,7 +226,8 @@ final readonly class FormValidator implements FormValidatorInterface
      * What a field of choice accepts, as the strings the renderer sends: of
      * the chosen values, the ones its source allows, or else its list. A field
      * with no source and no list accepts nothing. Null when a `Choice` rule of
-     * the field is its list: the rule has already run.
+     * the field is its list: the rule has already run, or runs on the object of
+     * the DTO when only the object can read the list.
      *
      * @param non-empty-list<mixed> $chosen
      *
@@ -238,7 +241,16 @@ final readonly class FormValidator implements FormValidatorInterface
             return $this->allowedBySource($source, ChoiceDeclaration::context($def), $chosen);
         }
 
-        return ChoiceDeclaration::listedValues($def) ?? ($this->hasChoiceRule($this->customConstraints($def->attributes)) ? null : []);
+        $listed = ChoiceDeclaration::listedValues($def);
+
+        if ($listed !== null) {
+            return $listed;
+        }
+
+        $checkedByARule = ($def->attributes['choice_of_the_object'] ?? false) === true
+            || ChoiceDeclaration::hasRule($this->customConstraints($def->attributes));
+
+        return $checkedByARule ? null : [];
     }
 
     /**
@@ -263,27 +275,6 @@ final readonly class FormValidator implements FormValidatorInterface
         }
 
         return $allowed;
-    }
-
-    /**
-     * Whether the rules hold a `Choice`, alone or for each value of a list: a
-     * DTO field has no other way to declare its options.
-     *
-     * @param array<Constraint> $rules
-     */
-    private function hasChoiceRule(array $rules): bool
-    {
-        foreach ($rules as $rule) {
-            if ($rule instanceof Assert\Choice) {
-                return true;
-            }
-
-            if (($rule instanceof Assert\All || $rule instanceof Assert\Sequentially) && $this->hasChoiceRule($rule->getNestedConstraints())) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
