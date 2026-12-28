@@ -16,6 +16,7 @@ use LogicException;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Session\FlashShareListener;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -29,9 +30,12 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * for the token of the route's id once, shares it as the Inertia prop
  * `csrfToken` and puts it in the request attribute
  * {@see self::REQUEST_ATTRIBUTE}, which the `XSRF-TOKEN` cookie listener reads.
- * An anonymous GET of a public route therefore opens a session. A route that
- * opted out never touches the session through CSRF, and neither does one whose
- * controller cannot be read: both share `csrfToken` as `null`, so the prop is
+ * A visitor with no session on a public page of an application with no host gets
+ * no token: the origin of the request protects its form
+ * ({@see AccessGate::checksTheOriginAlone()}), so the page opens no session; if
+ * the action opened one, the page is written with a token. A
+ * route that opted out never touches the session through CSRF, and neither does one whose
+ * controller cannot be read: all three share `csrfToken` as `null`, so the prop is
  * always present on a main request, like `flash` and `errors`
  * ({@see FlashShareListener}). A sub-request is
  * left alone, as that listener leaves it.
@@ -41,7 +45,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * `kernel.response` (priority -90, before the cookie listener at -100) and, only
  * when the session id changed during the request, asks the verifier again so the
  * attribute, and with it the cookie, carries a token that validates in the
- * migrated session. Without a rotation the attribute is left untouched.
+ * migrated session. Without a rotation the attribute is left untouched. When
+ * the action opened the first session of the visitor, such as a login, the
+ * attribute carries its first token.
  *
  * It decides nothing: a request that reaches it was already accepted. The
  * composition registers it only when {@see AccessGate::csrfApplies()} is true.
@@ -64,6 +70,7 @@ final readonly class CsrfTokenShareListener
     public function __construct(
         private CsrfTokenVerifierInterface $verifier,
         private AccessRequirementReader $reader,
+        private ?AccessGate $gate = null,
     ) {}
 
     #[AsEventListener(event: KernelEvents::CONTROLLER, priority: 118)]
@@ -88,6 +95,16 @@ final readonly class CsrfTokenShareListener
         }
 
         $request = $event->getRequest();
+
+        if ($this->gate?->checksTheOriginAlone($requirements, $request) === true && !$request->getSession()->isStarted()) {
+            // Asked when the page is written: the action may have opened the session.
+            InertiaManager::share(self::PROP, fn (): ?string => $this->tokenOfAnOpenSession($request, $requirements->csrfTokenId));
+            $request->attributes->set(self::TOKEN_ID_ATTRIBUTE, $requirements->csrfTokenId);
+            $request->attributes->set(self::SESSION_ID_ATTRIBUTE, '');
+
+            return;
+        }
+
         $token = $this->verifier->getToken($request, $requirements->csrfTokenId);
 
         InertiaManager::share(self::PROP, $token);
@@ -114,11 +131,17 @@ final readonly class CsrfTokenShareListener
             return;
         }
 
-        if ($request->getSession()->getId() === $sessionId) {
+        // Asking a session that never started for its id is not a reason to start one.
+        if (!$request->getSession()->isStarted() || $request->getSession()->getId() === $sessionId) {
             return;
         }
 
         $request->attributes->set(self::REQUEST_ATTRIBUTE, $this->verifier->getToken($request, $tokenId));
         $request->attributes->set(self::SESSION_ID_ATTRIBUTE, $request->getSession()->getId());
+    }
+
+    private function tokenOfAnOpenSession(Request $request, string $tokenId): ?string
+    {
+        return $request->getSession()->isStarted() ? $this->verifier->getToken($request, $tokenId) : null;
     }
 }

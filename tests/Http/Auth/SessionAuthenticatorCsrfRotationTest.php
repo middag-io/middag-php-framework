@@ -205,6 +205,8 @@ final class SessionAuthenticatorCsrfRotationTest extends TestCase
     {
         $request = Request::create('https://app.example.test' . $path, $method);
         $request->setSession($session);
+        // A visitor that already has a session.
+        $request->cookies->set($session->getName(), 'known');
         $request->headers->set('Accept', 'application/json');
 
         if (null !== $token) {

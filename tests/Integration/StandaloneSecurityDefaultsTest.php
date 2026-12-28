@@ -331,6 +331,9 @@ final class StandaloneSecurityDefaultsTest extends TestCase
     private function send(HttpKernelInterface $kernel, string $method, string $path, array $headers = [], string $origin = self::ORIGIN): Response
     {
         $request = Request::create($origin . $path, $method);
+        // A visitor that already has a session.
+        $session = $this->container->get(SessionInterface::class);
+        $request->cookies->set($session->getName(), '' === $session->getId() ? 'known' : $session->getId());
 
         foreach ($headers as $name => $value) {
             $request->headers->set($name, $value);

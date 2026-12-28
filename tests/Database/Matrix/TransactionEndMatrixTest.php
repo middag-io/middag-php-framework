@@ -13,11 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Database\Matrix;
 
 use Closure;
+use Doctrine\DBAL\ConnectionException;
 use DomainException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
 use Middag\Framework\Database\Internal\TransactionGuard;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -94,17 +96,29 @@ final class TransactionEndMatrixTest extends TestCase
     #[DataProvider('adapters')]
     public function nothingRunsAfterTheFailure(Closure $open): void
     {
-        $thrown = $this->failureOf($open(), static function (ConnectionAdapterInterface $c): void {
+        $caught = null;
+        $refused = null;
+
+        $thrown = $this->failureOf($open(), static function (ConnectionAdapterInterface $c) use (&$caught, &$refused): void {
             try {
                 $c->insert('middag_end', ['id' => 1, 'v' => 5]);
-            } catch (MiddagPersistenceException) {
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                $caught = $middagPersistenceException;
             }
 
-            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+            try {
+                $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                $refused = $middagPersistenceException;
+
+                throw $middagPersistenceException;
+            }
         });
 
-        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
-        self::assertStringStartsWith('The transaction has already failed', $thrown->getMessage());
+        self::assertInstanceOf(MiddagPersistenceException::class, $refused);
+        self::assertStringStartsWith('The transaction has already failed', $refused->getMessage());
+        self::assertNotNull($caught);
+        self::assertSame($caught, $thrown, 'The caller gets the first failure, and not the refusal that came from it.');
         self::assertSame([0, 0, 0], $this->values());
     }
 
@@ -235,16 +249,6 @@ final class TransactionEndMatrixTest extends TestCase
         }
     }
 
-    /**
-     * @return iterable<string, array{Closure(): ConnectionAdapterInterface}>
-     */
-    public static function adapters(): iterable
-    {
-        yield 'over PDO' => [static fn (): ConnectionAdapterInterface => new PdoConnectionAdapter(MatrixConnection::pdo())];
-
-        yield 'standalone composition' => [static fn (): ConnectionAdapterInterface => new DbalTransactionConnectionAdapter(MatrixConnection::dbal())];
-    }
-
     #[Test]
     public function aDeadlockInsideATransactionOfDbalLeavesTheConnectionUsable(): void
     {
@@ -294,12 +298,12 @@ final class TransactionEndMatrixTest extends TestCase
         self::assertSame(0, $dbal->getTransactionNestingLevel());
         self::assertSame([0, 0, 0], $this->values());
 
-        $adapter->transaction(function (ConnectionAdapterInterface $c) use ($leavesOpen): void {
+        $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($leavesOpen): void {
             $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
             $this->failureOf($c, $leavesOpen);
         });
         self::assertSame(0, $dbal->getTransactionNestingLevel());
-        self::assertSame([0, 0, 1], $this->values());
+        self::assertSame([0, 0, 0], $this->values());
     }
 
     #[Test]
@@ -328,26 +332,73 @@ final class TransactionEndMatrixTest extends TestCase
     }
 
     #[Test]
-    public function aNestedTransactionThatFailedIsUndoneAlone(): void
+    public function aNestedTransactionThatFailedEndsTheWholeOne(): void
     {
         $adapter = new DbalTransactionConnectionAdapter(MatrixConnection::dbal());
+        $received = null;
 
-        $adapter->transaction(function (ConnectionAdapterInterface $c): void {
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use (&$received): void {
             $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
-
-            self::assertInstanceOf(MiddagPersistenceException::class, $this->failureOf($c, static function (ConnectionAdapterInterface $c): void {
+            $received = $this->failureOf($c, static function (ConnectionAdapterInterface $c): void {
                 $c->execute('UPDATE middag_end SET v = 1 WHERE id = 2');
-
-                try {
-                    $c->execute('INSERT INTO middag_end (id, v) VALUES (1, 5)');
-                } catch (MiddagPersistenceException) {
-                }
-            }));
+                $c->execute('INSERT INTO middag_end (id, v) VALUES (1, 5)');
+            });
 
             $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
         });
 
+        self::assertInstanceOf(MiddagDuplicateRecordException::class, $thrown);
+        self::assertSame($received, $thrown);
+        self::assertSame([0, 0, 0], $this->values());
+
+        $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE middag_end SET v = 2 WHERE id = 2'));
+        self::assertSame([0, 2, 0], $this->values());
+    }
+
+    /**
+     * @param Closure(): ConnectionAdapterInterface $open
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aRepeatedKeyThatTheStatementAcceptsIsNotAFailure(Closure $open): void
+    {
+        $open()->transaction(static function (ConnectionAdapterInterface $c): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+            $c->execute('INSERT INTO middag_end (id, v) VALUES (2, 9)' . $c->dialect()->upsertClause(['id'], []));
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 3');
+        });
+
         self::assertSame([1, 0, 1], $this->values());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(): ConnectionAdapterInterface}>
+     */
+    public static function adapters(): iterable
+    {
+        yield 'over PDO' => [static fn (): ConnectionAdapterInterface => new PdoConnectionAdapter(MatrixConnection::pdo())];
+
+        yield 'standalone composition' => [static fn (): ConnectionAdapterInterface => new DbalTransactionConnectionAdapter(MatrixConnection::dbal())];
+    }
+
+    #[Test]
+    public function aFailureInsideATransactionOfTheApplicationRefusesItsCommit(): void
+    {
+        $dbal = MatrixConnection::dbal();
+        $adapter = new DbalTransactionConnectionAdapter($dbal);
+
+        $dbal->beginTransaction();
+        $dbal->executeStatement('UPDATE middag_end SET v = 1 WHERE id = 1');
+        $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->insert('middag_end', ['id' => 1, 'v' => 5]));
+
+        try {
+            $dbal->commit();
+            self::fail('The commit was accepted.');
+        } catch (ConnectionException) {
+            $dbal->rollBack();
+        }
+
+        self::assertSame([0, 0, 0], $this->values());
     }
 
     #[Test]

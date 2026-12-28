@@ -35,11 +35,13 @@ use Throwable;
  * DBAL counts the transactions it opens. One opened on the PDO behind its back
  * made DBAL try to open a second one as soon as something else used it, such
  * as a dispatch to `doctrine://`, and PDO refused it. Opened here, that second
- * one is a savepoint of the first, and so is a nested {@see self::transaction()}.
+ * one is a savepoint of the first. A nested {@see self::transaction()} joins the
+ * first one.
  *
- * The first statement that fails ends the transaction, or the nested one it is
- * in, also when the work catches the exception ({@see TransactionGuard}). A
- * nested one that failed is undone alone, and the outer one goes on.
+ * The first failure, of a statement or of a nested one, ends the whole
+ * transaction, also when the work catches the exception
+ * ({@see TransactionGuard}). In a transaction that the application began on the
+ * DBAL connection, the failure marks it to be undone, so its commit fails.
  *
  * @internal
  */
@@ -261,28 +263,27 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
                 // The caller needs the first failure, not the one of the rollback.
             }
 
-            throw $throwable;
+            throw $this->guard->reasonOf($throwable);
         } finally {
             $this->guard->close();
         }
     }
 
     /**
-     * A savepoint of the open transaction. It is made here and not by a nested
-     * `beginTransaction()` of DBAL, whose count stays wrong when the server has
-     * ended the transaction and the savepoint is gone.
+     * A part of the open transaction: it commits with it, and its failure ends it.
+     *
+     * The transaction may be one that the application began on the DBAL
+     * connection. Its end is not seen from here, so it has no list of work after
+     * the commit, and the mark of DBAL is what refuses its commit.
      */
     private function nested(callable $work): mixed
     {
         $this->guard->refuseAfterAFailure();
 
-        $savepoint = 'nested_' . bin2hex(random_bytes(6));
-        $this->connection->createSavepoint($savepoint);
         $level = $this->connection->getTransactionNestingLevel();
-        $this->guard->open();
-
-        // Inside a transaction of others there is no list: its end is not seen.
         $listed = $this->afterCommit->isOpen();
+        $ours = $this->guard->isOpen();
+        $this->guard->open();
 
         if ($listed) {
             $this->afterCommit->open();
@@ -292,26 +293,26 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             $result = $work($this);
             $this->guard->assertCanCommit();
             $this->assertLevel($level);
-            $this->connection->releaseSavepoint($savepoint);
         } catch (Throwable $throwable) {
+            $failure = $this->guard->reasonOf($throwable);
+            $this->guard->fail($failure);
+
             if ($listed) {
                 $this->afterCommit->rollback();
             }
 
-            $this->guard->close();
             $this->unwind($level);
 
-            try {
-                $this->connection->rollbackSavepoint($savepoint);
-            } catch (Throwable) {
-                // The savepoint is gone, and the outer transaction with it.
-                $this->guard->fail($throwable);
+            if (!$ours && $this->connection->isTransactionActive()) {
+                $this->connection->setRollbackOnly();
             }
 
-            throw $throwable;
+            throw $failure;
+        } finally {
+            if (!$ours) {
+                $this->guard->close();
+            }
         }
-
-        $this->guard->close();
 
         if ($listed) {
             $this->afterCommit->commit();

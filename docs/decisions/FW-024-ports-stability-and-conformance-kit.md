@@ -211,7 +211,17 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 
 ## Amendment of 2026-12-28: the transaction manager is a class A port
 
-`TransactionManagerInterface` gains `afterCommit()`, and the standalone composition binds a manager over its own connection. The port moves from class B to class A, with a conformance kit. The composition binds it only together with its own connection adapter: an application that brings another connection brings its manager too, because one list serves both. Whether an inner failure dooms the outer transaction stays host-defined; in the standalone manager the inner part is a savepoint.
+`TransactionManagerInterface` gains `afterCommit()`, and the standalone composition binds a manager over its own connection. The port moves from class B to class A, with a conformance kit. The composition binds it only together with its own connection adapter: an application that brings another connection brings its manager too, because one list serves both. Whether an inner failure dooms the outer transaction stays host-defined; in the standalone manager the inner part is a savepoint. (Replaced on the same day, by the amendment below.)
+
+## Amendment of 2026-12-28: the first failure ends the whole transaction
+
+**Decision.** On every host, the first failure of any boundary ends the whole transaction, also when the code caught the exception. Nothing that was written before it stays, nothing more is written, and the outer call throws that first failure, or returns it from the outermost `executeGraceful()`. An exception that the outer operation throws by itself reaches the caller as it is. A repeated key that the statement itself accepts (`upsertClause()`) is not a failure, and the rest goes on.
+
+**Why.** With an outcome that each host defined, the same code saved half of the work with no host and nothing in Moodle, and no test of the application showed it. Moodle has no savepoint, so the rule that every host can keep is this one.
+
+**What changes.** The inner part of the standalone composition is no longer a savepoint: it joins the outer transaction. Inside a transaction that the application began on the DBAL connection, a failure marks that transaction, and DBAL refuses its commit. The clause of the kit about the inner part is strict: the outer call answers with the same Throwable, nothing is saved, and no work after the commit runs. The kit also covers a write after the caught failure, and an inner part that ended well inside an outer one that failed.
+
+**What stays out.** There is no operation for "an inner part that may fail alone". Moodle cannot offer it and no caller asks for it. It can be added later without a break.
 
 ## Amendment of 2026-12-06: the experimental tier is retired
 
@@ -229,7 +239,7 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
   - Two different classes with the same key are refused with a `LogicException` that names both. The same class found twice is not a collision.
   - The check runs when `getDefinitions()` runs, before `KernelPasses::register()`.
 - **`TransactionManagerInterface`.**
-  - Inside an open boundary (depth > 0), a failure in either method rethrows the same Throwable. Whether the inner work is undone on its own (a savepoint) or the enclosing transaction is doomed and can no longer commit is host-defined, and each adapter documents it. A portable caller treats an inner failure as fatal to the enclosing transaction and does not catch it to continue. On success the inner work commits with the outermost boundary.
+  - Inside an open boundary (depth > 0), a failure in either method rethrows the same Throwable. Whether the inner work is undone on its own (a savepoint) or the enclosing transaction is doomed and can no longer commit is host-defined, and each adapter documents it (until the amendment of 2026-12-28: the whole transaction ends, on every host). A portable caller treats an inner failure as fatal to the enclosing transaction and does not catch it to continue. On success the inner work commits with the outermost boundary.
   - Only the outermost `executeGraceful()` returns the Throwable, after the rollback.
   - An operation must not return a Throwable: the boundary would commit and return it, and the caller could not tell it from a failure.
 - **`ModuleLoaderInterface::getDefinitions()`.**

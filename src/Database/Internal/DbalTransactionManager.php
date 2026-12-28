@@ -21,9 +21,9 @@ use Throwable;
  * The transaction manager of the standalone composition, over the one
  * connection that the adapter, the queue and the application share.
  *
- * An inner boundary is a savepoint: a failure in it undoes the inner work
- * alone, and the outer one may still commit. A failed statement ends the
- * boundary that it ran in, also when the operation caught the exception.
+ * An inner boundary joins the outer one. The first failure, of a statement or
+ * of an inner boundary, ends the whole transaction, also when the operation
+ * caught the exception.
  *
  * @internal
  */

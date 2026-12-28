@@ -989,12 +989,12 @@ fallback for the old form.
   `afterCommit()` is a new required method: a work runs after the outermost
   commit, or never when its part was undone. An implementer uses
   `Database\AfterCommitQueue` and extends the kit
-  `Database\Conformance\TransactionManagerConformanceTestCase`. The nesting rule is now written down: inside an
-  open boundary a failure rethrows the same Throwable; whether the inner work
-  is undone on its own (a savepoint) or the enclosing transaction is doomed
-  is host-defined, so a portable caller treats an inner failure as fatal to
-  the enclosing transaction. Only the outermost `executeGraceful()` returns
-  the Throwable, after the rollback. An operation must not return a Throwable. The Moodle and
+  `Database\Conformance\TransactionManagerConformanceTestCase`. The nesting rule is the same on
+  every host: the first failure ends the whole transaction, also when the code
+  caught it. Inside an open boundary a failure rethrows the same Throwable, and
+  the outermost call saves nothing and throws that first failure. The kit checks
+  it. `ConnectionInterface::transaction()` follows the same rule. Only the
+  outermost `executeGraceful()` returns the Throwable, after the rollback. An operation must not return a Throwable. The Moodle and
   WordPress adapters implement it.
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
   Through `RecordConnectionInterface` it now states that the table and every
@@ -1727,8 +1727,10 @@ verification port. The framework does not use Symfony's security firewall.
   after the gate accepted the request) asks the verifier for the token of the
   route's id, shares it as the Inertia prop `csrfToken` and sets the request
   attribute `_middag_csrf_token`. It runs for every route that did not opt out,
-  so an anonymous GET of a public route opens a session and gets the token (the
-  response is `private`). `XsrfCookieListener` (`kernel.response`, -100) writes
+  except for a visitor with no session on a public page of an application with
+  no host: the origin of the request protects its form
+  (`AccessGate::checksTheOriginAlone()`), and the page opens no session.
+  `XsrfCookieListener` (`kernel.response`, -100) writes
   the `XSRF-TOKEN` cookie from that attribute: the masked value of the prop,
   readable by script (the Inertia client reads it), `Secure` when
   `isSecure()`, with the `SameSite` and `Path` of the session cookie. It sets one

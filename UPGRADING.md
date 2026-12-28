@@ -261,6 +261,46 @@ What to do:
 - Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
   field where any text is right.
 
+**With no host, a public page opens no session.** A visitor who has no session
+gets no session cookie, no `XSRF-TOKEN` cookie and `csrfToken: null` on a route
+with `#[Auth(login: false)]`, or on any route of an application with no
+authenticator. The form of such a page is protected by the origin of the
+request. The session begins with the first thing that has to be kept, such as the
+login or a flash message, and from there the token is asked as before. Inside
+Moodle and WordPress nothing changes.
+
+What to check:
+
+- A program or a test that read the token of a public page to post its form. It
+  sends `Origin` with the address of the application instead. With no `Origin`, no
+  `Referer` and no `Sec-Fetch-Site`, the answer is 403.
+- An application behind a proxy: the address that it sees must be the one of the
+  browser. Set the trusted proxies, or an older browser is refused.
+
+**The first failure ends the whole transaction, on every host.** An inner
+`transaction()` or `executeAtomic()` that fails undoes everything, also when your
+code catches the exception. What was written before and after it is not saved, and
+the outer call throws that first failure; the outermost `executeGraceful()`
+returns it. Before, with no host, the inner part was undone alone, and the rest
+could be saved.
+
+What to do: look for a `try` around an inner `transaction()` or `executeAtomic()`.
+
+- Put what may fail alone in a transaction of its own, before or after the other
+  one.
+- A repeated key that may happen is not a failure when the statement accepts it:
+  write it with `SqlDialectInterface::upsertClause()`, and the rest goes on.
+- An adapter of yours that implements `TransactionManagerInterface` has three
+  new clauses to pass in `TransactionManagerConformanceTestCase`, in the place
+  of `theWorkOfAnInnerPartThatFailedNeverRuns`. It throws the first failure, and
+  not the error that the host gives at the commit.
+
+What to check: a transaction that your code begins on the connection of Doctrine.
+When a `transaction()` of the library fails inside it, its `commit()` is refused
+by Doctrine, and `rollBack()` ends it. Also, code that catches the failure of a
+statement and then runs another one: the outer call now throws the first failure,
+and not "The transaction has already failed".
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
@@ -337,7 +377,8 @@ What to do: look for a `try` around a statement inside `transaction()`.
 - A repeated key that may happen is not a failure: write the statement so that
   it accepts it, with `SqlDialectInterface::upsertClause()`, or read before.
 - In the standalone composition, put what may fail in a `transaction()` of its
-  own inside the first one. It is undone alone, and the outer one goes on.
+  own inside the first one. It is undone alone, and the outer one goes on. This
+  ended in 2.0.0-rc.41: put it before or after the first one.
 - Otherwise, catch the exception outside `transaction()`.
 
 **MySQL and MariaDB: a change of table is refused inside `transaction()`.**

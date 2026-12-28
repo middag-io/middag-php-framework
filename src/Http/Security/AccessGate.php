@@ -34,7 +34,9 @@ use Throwable;
  *    ({@see self::csrfApplies()}) and the route did not opt out with
  *    `#[Csrf(disabled: true)]`: the verifier checks the token of the route's
  *    id. A safe request passes. A missing verifier refuses an unsafe request,
- *    and a verifier that throws refuses.
+ *    and a verifier that throws refuses. On a public page of an application
+ *    with no host, a visitor with no session is checked by the origin of the
+ *    request alone ({@see self::checksTheOriginAlone()}).
  *
  * A route that is public by opt-out is checked for neither login nor
  * capability; CSRF still applies to it.
@@ -77,10 +79,7 @@ final readonly class AccessGate
             return $this->csrfAccepted($requirements, $request) ? AccessOutcome::Granted : AccessOutcome::CsrfRejected;
         }
 
-        $loginNeeded = $requirements->login
-            || (AccessSource::Undeclared === $requirements->source && AccessDefault::RequireLogin === $this->default);
-
-        if ($loginNeeded && !$this->authenticated($request)) {
+        if ($this->requiresLogin($requirements) && !$this->authenticated($request)) {
             return AccessOutcome::LoginRequired;
         }
 
@@ -111,6 +110,25 @@ final readonly class AccessGate
     public function appliesCsrf(): bool
     {
         return self::csrfApplies($this->authenticator instanceof AuthenticatorInterface, $this->sessionBound);
+    }
+
+    /**
+     * Whether the origin of the request is the whole CSRF check (FW-021): the
+     * action is public, the visitor has no session, and the verifier is the one
+     * of the framework, over its own session. Then no token is made, so the page
+     * opens no session. A host binds its own verifier, and nothing changes there.
+     *
+     * The gate and the listener that shares the token both ask here.
+     */
+    public function checksTheOriginAlone(AccessRequirements $requirements, Request $request): bool
+    {
+        $public = AccessSource::OptOut === $requirements->source
+            || (!$this->requiresLogin($requirements) && [] === $requirements->requirements);
+
+        return $public
+            && !$requirements->csrfExempt
+            && $this->csrf instanceof SymfonyCsrfTokenVerifier
+            && !$request->hasPreviousSession();
     }
 
     /**
@@ -145,6 +163,10 @@ final readonly class AccessGate
             return false;
         }
 
+        if ($this->checksTheOriginAlone($requirements, $request)) {
+            return SafeRequest::check($request) || true === RequestOriginChecker::check($request);
+        }
+
         try {
             return $this->csrf->isRequestValid($request, $requirements->csrfTokenId);
         } catch (Throwable $throwable) {
@@ -155,6 +177,12 @@ final readonly class AccessGate
 
             return false;
         }
+    }
+
+    private function requiresLogin(AccessRequirements $requirements): bool
+    {
+        return $requirements->login
+            || (AccessSource::Undeclared === $requirements->source && AccessDefault::RequireLogin === $this->default);
     }
 
     private function authenticated(Request $request): bool

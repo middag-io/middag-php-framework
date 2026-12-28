@@ -33,7 +33,9 @@ final class TransactionManagerViolation extends TransactionManagerConformanceTes
         return [
             'theWorkRunsAfterTheOutermostCommitInTheOrderOfRegistration',
             'whatWasUndoneNeverRuns',
-            'theWorkOfAnInnerPartThatFailedNeverRuns',
+            'anInnerPartThatFailedEndsTheWholeTransactionAlsoWhenCaught',
+            'whatIsWrittenAfterACaughtFailureIsNotSavedEither',
+            'anInnerPartThatEndedWellIsUndoneWithTheOuterOne',
             'workAskedByAWorkGoesToTheEnd',
             'aWorkThatFailsStopsNoOtherAndUndoesNothing',
             'theTransactionOfTheConnectionKeepsTheSameList',

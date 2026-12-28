@@ -20,10 +20,15 @@ use Throwable;
  *
  * The atomic boundary is the classic "run inside a transaction; roll back and
  * re-throw on failure". The graceful boundary instead returns the caught
- * Throwable when the platform's outermost transaction can be rolled back
- * cleanly, and re-throws for nested/doomed transactions the platform cannot
- * neutralize. This lets domain code run inside a transaction without every
+ * Throwable at the outermost boundary, after the rollback, and re-throws inside
+ * another one. This lets domain code run inside a transaction without every
  * failure tearing down the host request cycle.
+ *
+ * On every host the first failure ends the whole transaction, also when the
+ * code catches the exception: nothing that was written before it stays, and
+ * nothing that is written after it does. No part of a transaction fails alone.
+ * A repeated key that the statement itself accepts, such as one with
+ * {@see SqlDialectInterface::upsertClause()}, is not a failure.
  *
  * Host adapters (e.g. Moodle's delegated transactions, WordPress) implement
  * this against their own transaction API.
@@ -40,12 +45,12 @@ interface TransactionManagerInterface
      * The transaction rolls back and the exception propagates on any failure.
      *
      * Nesting: inside an open boundary (depth > 0) the call opens an inner
-     * boundary. On a failure it rethrows the same Throwable. Whether the inner
-     * work is undone on its own (a savepoint) or the enclosing transaction is
-     * doomed and can no longer commit is host-defined, and each adapter
-     * documents it. A portable caller treats an inner failure as fatal to the
-     * enclosing transaction and does not catch it to continue. On success the
-     * inner work commits with the outermost boundary, never before it.
+     * boundary. On success the inner work commits with the outermost boundary,
+     * never before it. On a failure it rethrows the same Throwable, and the
+     * whole transaction has ended. When the outer operation catches it and goes
+     * on, the outermost call saves nothing and throws that first failure at the
+     * end. An exception that the outer operation throws by itself reaches the
+     * caller as it is.
      *
      * @template T
      *
@@ -64,8 +69,8 @@ interface TransactionManagerInterface
      * transaction back, and only after the rollback returns the Throwable
      * instead of propagating it. Inside an open boundary (depth > 0) the call
      * behaves as {@see executeAtomic()}: it rethrows the same Throwable, and
-     * whether the inner work is undone on its own or the enclosing transaction
-     * is doomed is host-defined.
+     * the whole transaction has ended. When the outer operation caught it, the
+     * outermost call returns that first failure.
      *
      * The operation must not return a Throwable. The boundary cannot tell a
      * returned Throwable from a caught one: it commits the transaction and

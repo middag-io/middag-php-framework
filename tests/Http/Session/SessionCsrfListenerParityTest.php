@@ -296,7 +296,7 @@ final class SessionCsrfListenerParityTest extends TestCase
         $fresh = Request::create(self::ORIGIN . '/resource', $request->getMethod(), $request->request->all());
         $fresh->headers->replace($request->headers->all());
 
-        return $fresh;
+        return $this->withSessionCookie($fresh);
     }
 
     /**
@@ -304,7 +304,7 @@ final class SessionCsrfListenerParityTest extends TestCase
      */
     private function request(string $method, array $headers = [], string $path = '/resource'): Request
     {
-        $request = Request::create(self::ORIGIN . $path, $method);
+        $request = $this->withSessionCookie(Request::create(self::ORIGIN . $path, $method));
         $request->headers->set('Accept', 'application/json');
 
         foreach ($headers as $name => $value) {
@@ -322,10 +322,11 @@ final class SessionCsrfListenerParityTest extends TestCase
         return $request;
     }
 
+    /** A visitor that already has a session. */
     private function withSessionCookie(Request $request): Request
     {
         $session = $this->container->get(SessionInterface::class);
-        $request->cookies->set($session->getName(), $session->getId());
+        $request->cookies->set($session->getName(), '' === $session->getId() ? 'known' : $session->getId());
 
         return $request;
     }

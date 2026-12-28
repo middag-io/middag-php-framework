@@ -16,6 +16,7 @@ use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PDOException;
 use Throwable;
+use WeakMap;
 
 /**
  * What is left of the transaction of one PDO connection.
@@ -24,8 +25,9 @@ use Throwable;
  * caught. PostgreSQL refuses the rest and turns the commit into a rollback with
  * no error, MySQL goes on after a repeated key and undoes everything after a
  * deadlock, and what runs next is saved alone. A change of table commits what
- * came before it in MySQL. So here the first failure ends the transaction:
- * nothing else runs in it, and it never commits.
+ * came before it in MySQL. So here the first failure, of a statement or of an
+ * inner part, ends the whole transaction: nothing else runs in it, and it never
+ * commits.
  *
  * The adapter that opens the transaction holds the guard and asks it before and
  * after each statement. A guard with no open transaction accepts everything.
@@ -45,31 +47,52 @@ final class TransactionGuard
         . '|(?:ALTER|RENAME|TRUNCATE|GRANT|REVOKE|ANALYZE|OPTIMIZE|REPAIR|CHECK|FLUSH|RESET|INSTALL|UNINSTALL)\b|LOCK' . self::GAP . '+TABLES?\b'
         . '|SET' . self::GAP . '+(?:(?:SESSION|LOCAL)' . self::GAP . '+|@@(?:SESSION\.|LOCAL\.)?)?AUTOCOMMIT\b)';
 
-    /** @var list<null|Throwable> the first failure of each open boundary, the outermost first */
-    private array $boundaries = [];
+    private bool $open = false;
 
-    public function __construct(private readonly PDO $pdo) {}
+    private ?Throwable $failure = null;
+
+    /** @var WeakMap<Throwable, true> what was thrown only because the transaction had already failed */
+    private WeakMap $refusals;
+
+    public function __construct(private readonly PDO $pdo)
+    {
+        $this->refusals = new WeakMap();
+    }
+
+    public function isOpen(): bool
+    {
+        return $this->open;
+    }
 
     public function open(): void
     {
-        $this->boundaries[] = null;
+        $this->open = true;
     }
 
     public function close(): void
     {
-        array_pop($this->boundaries);
+        $this->open = false;
+        $this->failure = null;
     }
 
     /**
-     * The transaction, or the innermost boundary of it, can no longer commit.
+     * The transaction can no longer commit. Only the first failure is kept.
      */
     public function fail(Throwable $failure): void
     {
-        $innermost = array_key_last($this->boundaries);
-
-        if ($innermost !== null) {
-            $this->boundaries[$innermost] ??= $failure;
+        if ($this->open) {
+            $this->failure ??= $failure;
         }
+    }
+
+    /**
+     * What the caller of a boundary receives when its work threw: the exception
+     * itself, or the first failure when the work only ran into the end of the
+     * transaction.
+     */
+    public function reasonOf(Throwable $thrown): Throwable
+    {
+        return isset($this->refusals[$thrown]) ? $this->failure ?? $thrown : $thrown;
     }
 
     /**
@@ -79,7 +102,7 @@ final class TransactionGuard
      */
     public function before(string $sql = ''): void
     {
-        if ($this->boundaries === []) {
+        if (!$this->open) {
             return;
         }
 
@@ -108,7 +131,7 @@ final class TransactionGuard
      */
     public function after(): void
     {
-        if ($this->boundaries !== [] && !$this->pdo->inTransaction()) {
+        if ($this->open && !$this->pdo->inTransaction()) {
             $ended = new MiddagPersistenceException('The database ended the transaction before its commit.');
             $this->fail($ended);
 
@@ -121,10 +144,11 @@ final class TransactionGuard
      */
     public function refuseAfterAFailure(): void
     {
-        $failure = $this->failure();
+        if ($this->failure instanceof Throwable) {
+            $refusal = new MiddagPersistenceException('The transaction has already failed, and nothing else runs in it: ' . $this->failure->getMessage(), 0, $this->failure);
+            $this->refusals[$refusal] = true;
 
-        if ($failure instanceof Throwable) {
-            throw new MiddagPersistenceException('The transaction has already failed, and nothing else runs in it: ' . $failure->getMessage(), 0, $failure);
+            throw $refusal;
         }
     }
 
@@ -135,10 +159,8 @@ final class TransactionGuard
      */
     public function assertCanCommit(): void
     {
-        $failure = $this->failure();
-
-        if ($failure instanceof Throwable) {
-            throw $failure;
+        if ($this->failure instanceof Throwable) {
+            throw $this->failure;
         }
 
         // A statement that ran outside the adapter, such as the one of a queue
@@ -153,10 +175,5 @@ final class TransactionGuard
         }
 
         $this->after();
-    }
-
-    private function failure(): ?Throwable
-    {
-        return $this->boundaries === [] ? null : $this->boundaries[array_key_last($this->boundaries)];
     }
 }

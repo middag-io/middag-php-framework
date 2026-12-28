@@ -64,11 +64,12 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
         $short = $this->key('short');
         $long = $this->key('long');
 
-        $adapter->save($adapter->getItem($short)->set('a')->expiresAfter(1));
+        // Long enough for a loaded machine to ask for the item before its end.
+        $adapter->save($adapter->getItem($short)->set('a')->expiresAfter(5));
         $adapter->save($adapter->getItem($long)->set('b')->expiresAfter(3600));
         $this->assertTrue($adapter->hasItem($short));
 
-        sleep(2);
+        sleep(6);
 
         $reader = $this->createAdapter();
         $this->assertFalse($reader->hasItem($short), 'An expired item is still served.');
