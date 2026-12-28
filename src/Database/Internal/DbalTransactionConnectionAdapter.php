@@ -40,7 +40,8 @@ use Throwable;
  *
  * The first failure, of a statement or of a nested one, ends the whole
  * transaction, also when the work catches the exception
- * ({@see TransactionGuard}). In a transaction that the application began on the
+ * ({@see TransactionGuard}), and also a failure on the DBAL connection itself
+ * ({@see FailureReportingMiddleware}). In a transaction that the application began on the
  * DBAL connection, the failure marks it to be undone, so its commit fails.
  *
  * @internal
@@ -65,6 +66,13 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
 
         $this->pdo = $pdo;
         $this->guard = new TransactionGuard($pdo);
+
+        foreach ($connection->getConfiguration()->getMiddlewares() as $middleware) {
+            if ($middleware instanceof FailureReportingMiddleware) {
+                $middleware->listen($pdo, $this->guard->fail(...));
+            }
+        }
+
         $this->adapter = new PdoConnectionAdapter($pdo);
         $this->afterCommit = $afterCommit ?? new AfterCommitQueue(new ErrorLogFallbackLogger());
     }
