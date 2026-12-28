@@ -372,6 +372,11 @@ final class QueryBuilder implements QueryBuilderInterface
 
     public function joinRef(RelationRef $ref, ?string $alias = null): static
     {
+        // A join without them would answer rows that the relation leaves out.
+        if ($ref->additionalPredicates !== []) {
+            throw new InvalidArgumentException(sprintf('The relation with "%s" has predicates of its own, which joinRef() cannot apply.', $ref->targetTable));
+        }
+
         $targetAlias = $ref->alias($alias);
         $type = strtolower($ref->normalizedJoinType());
 

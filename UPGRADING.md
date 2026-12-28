@@ -94,6 +94,9 @@ counts on the lock in a test with SQLite only. `PdoConnectionAdapter` now
 answers true to `supports(Capability::RowLock)` on MySQL, MariaDB and PostgreSQL,
 where the lock always worked.
 
+**`joinRef()` refuses a relation with predicates of its own.** Before, it joined
+without them. What to do: write that join with the predicates in the query.
+
 **A form validates the files that were uploaded.** A required file field accepts
 what was sent, and the limits hold in an optional one too. `validated()` gives the
 uploaded file under the name of the field.
