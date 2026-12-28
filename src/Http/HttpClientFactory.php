@@ -47,7 +47,7 @@ final class HttpClientFactory
      * decorator, so every retry attempt passes it again.
      *
      * `$internalHost` names the one host of an internal network that this client
-     * reaches: `HttpClientFactory::create(internalHost: 'erp.internal')`. Every
+     * reaches: `HttpClientFactory::create(internalHost: 'erp.test')`. Every
      * other private address stays refused, on a redirect too, and the check of
      * public addresses does not change. It exists on this call only: no option
      * array and no environment variable opens a private address. Two internal

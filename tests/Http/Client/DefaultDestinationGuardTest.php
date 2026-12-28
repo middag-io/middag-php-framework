@@ -170,13 +170,13 @@ final class DefaultDestinationGuardTest extends TestCase
     #[Test]
     public function theInternalHostThatIsNamedIsAcceptedAtItsPrivateAddress(): void
     {
-        $guard = new DefaultDestinationGuard(static fn (): array => ['10.0.0.5'], 'ERP.internal.');
+        $guard = new DefaultDestinationGuard(static fn (): array => ['10.0.0.5'], 'ERP.test.');
 
-        self::assertSame('10.0.0.5', $guard->pin('erp.internal', 'https://erp.internal/'));
-        $guard->assertConnected('10.0.0.5', 'https://erp.internal/');
+        self::assertSame('10.0.0.5', $guard->pin('erp.test', 'https://erp.test/'));
+        $guard->assertConnected('10.0.0.5', 'https://erp.test/');
         self::assertSame('fd12::5', (new DefaultDestinationGuard(internalHost: '[fd12::5]'))->pin('fd12::5', 'https://[fd12::5]/'));
 
-        foreach (['other.internal', 'sub.erp.internal', '10.0.0.5', '167772165'] as $host) {
+        foreach (['other.test', 'sub.erp.test', '10.0.0.5', '167772165'] as $host) {
             try {
                 $guard->pin($host, 'https://' . $host . '/');
                 self::fail($host . ' was not named.');
@@ -186,7 +186,7 @@ final class DefaultDestinationGuardTest extends TestCase
         }
 
         $this->expectException(TransportExceptionInterface::class);
-        $guard->assertConnected('10.0.0.5', 'https://other.internal/');
+        $guard->assertConnected('10.0.0.5', 'https://other.test/');
     }
 
     #[Test]
@@ -205,11 +205,11 @@ final class DefaultDestinationGuardTest extends TestCase
     {
         yield 'nothing' => [''];
 
-        yield 'an address' => ['https://erp.internal'];
+        yield 'an address' => ['https://erp.test'];
 
-        yield 'a port' => ['erp.internal:8443'];
+        yield 'a port' => ['erp.test:8443'];
 
-        yield 'a wildcard' => ['*.internal'];
+        yield 'a wildcard' => ['*.test'];
 
         yield 'a network' => ['10.0.0.0/8'];
     }

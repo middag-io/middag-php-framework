@@ -952,7 +952,7 @@ systems builds two clients.
 // Before
 $client = HttpClientFactory::create(allowPrivateNetwork: true);
 // Now
-$client = HttpClientFactory::create(internalHost: 'erp.internal');
+$client = HttpClientFactory::create(internalHost: 'erp.test');
 ```
 
 **The line of the log says who acted.** Its end, the part that already has the id of

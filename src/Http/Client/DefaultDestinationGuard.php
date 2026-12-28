@@ -79,7 +79,7 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
         $this->internalHost = null === $internalHost ? null : self::normalized($internalHost);
 
         if (null !== $this->internalHost && false === filter_var($this->internalHost, \FILTER_VALIDATE_IP) && 1 !== preg_match('/^[a-z0-9_]([a-z0-9._-]*[a-z0-9_])?$/', $this->internalHost)) {
-            throw new InvalidArgumentException(\sprintf('"%s" is not one host: name it as in "erp.internal" or "10.0.0.5", with no scheme, no port and no wildcard.', $internalHost));
+            throw new InvalidArgumentException(\sprintf('"%s" is not one host: name it as in "erp.test" or "10.0.0.5", with no scheme, no port and no wildcard.', $internalHost));
         }
     }
 
