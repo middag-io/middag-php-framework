@@ -76,12 +76,12 @@ final class StandaloneConsole extends Application
      *
      * Symfony reports a missing argument or an unknown option with the same
      * class a command may use for any failure, so that one counts only when
-     * the input itself threw it.
+     * the input itself threw it. Newer versions throw a class below it.
      */
     private static function isWrongCall(Throwable $error): bool
     {
         return ($error instanceof InvalidArgumentException && $error instanceof ExceptionInterface)
-            || (RuntimeException::class === $error::class && is_a($error->getTrace()[0]['class'] ?? '', InputInterface::class, true));
+            || ($error instanceof RuntimeException && is_a($error->getTrace()[0]['class'] ?? '', InputInterface::class, true));
     }
 
     /**
