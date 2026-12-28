@@ -37,6 +37,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface as SymfonyContainerInterface;
 use Throwable;
@@ -338,6 +339,27 @@ final class ContainerFactoryLifecycleTest extends TestCase
         $factory->bootModules([$ok, $bad]);
 
         self::assertSame(['bad'], $policy->failed, 'the failing module is routed to the policy, the healthy one boots');
+    }
+
+    #[Test]
+    public function registerModulesAnswersTheModulesThatRegisteredAndRoutesFailuresToThePolicy(): void
+    {
+        $policy = $this->createMock(BootFailurePolicyInterface::class);
+        $policy->expects(self::once())->method('handle');
+        $container = new Container();
+
+        $ok = $this->createMock(ModuleInterface::class);
+        $ok->method('getName')->willReturn('ok');
+        $ok->expects(self::once())->method('register')->with($container);
+
+        $bad = $this->createMock(ModuleInterface::class);
+        $bad->method('getName')->willReturn('bad');
+        $bad->method('register')->willThrowException(new RuntimeException('boom'));
+
+        self::assertSame([$ok], (new ContainerFactory(failurePolicy: $policy))->registerModules([$ok, $bad], $container));
+
+        $this->expectExceptionMessage('boom');
+        (new ContainerFactory())->registerModules([$bad], $container);
     }
 
     private function hookBuilder(): ContainerBuilder

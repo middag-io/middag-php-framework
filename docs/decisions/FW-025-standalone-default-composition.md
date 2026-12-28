@@ -69,6 +69,7 @@ final class StandaloneApp
         ?ScheduleOptions $schedule = null,           // the turn and the state of the schedules (FW-008)
         int $sessionLifetime = 43200,                // seconds from the login to the end of a session (amendment of 2026-12-28)
         ?string $version = null,                     // the version of the application, in each line of the log (amendment of 2026-12-28)
+        ?BootFailurePolicyInterface $failurePolicy = null, // a module that fails; null stops the start (amendment of 2026-12-28)
     ): self;
 
     public function handle(Request $request): Response;       // kernel handle, catch on
@@ -116,6 +117,7 @@ Option table:
 | `storageDirectory` | `?string` | Absolute path, the root of the default `FilesystemInterface` (`LocalFilesystem`). It need not exist; the filesystem creates it on the first write. A relative or empty path fails `create()` naming the option. Null means `<projectDir>/var/storage`, beside the cache under `var/` as in Symfony. A project that binds its own `FilesystemInterface` ignores it. The default accepts none of the two risks of a write (amendment of 2026-12-28); a project on a disk that needs one binds `LocalFilesystem` with the declaration in `config/services.php`. |
 | `sessionLifetime` | `int` | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use (FW-020). Default 43200, 12 hours. Below 1 fails `create()`. See "The end of a session". Amendment of 2026-12-28. |
 | `version` | `?string` | The version of the application, which each line of the log says. Null writes `unknown`. Amendment of 2026-12-28. |
+| `failurePolicy` | `?BootFailurePolicyInterface` | What happens when a module fails in `register()` or `boot()` (FW-012). Null stops the start. `BootIsolateFailurePolicy` isolates the modules the application lists as of a third party. Amendment of 2026-12-28. |
 
 `StandaloneApp::create()` fails early, with a message that names the option, in these cases:
 
@@ -143,7 +145,7 @@ A reflection test fixes the parameter list of `create()` to the table above. Add
 5. Apply the modules: `ModuleLoader::applyTo($container)` registers each extension, loads it with no config, and calls `build()` (FW-022, Component composition).
 6. Call `KernelPasses::register($container, $facadeClasses)`, with `$facadeClasses` the list `ServiceDiscovery` recorded (FW-022), last before the compile, as FW-012 orders. `KernelPasses::register()` calls the idempotent `EventDispatcherRegistrar::register()` (FW-007), so the composition makes one call for both. The facade class list exists only after step 4. `KernelPasses` runs after the modules, so a module's tags and definitions are in the builder when the framework's passes read them.
 7. Compile once, and dump with `PhpDumper` into `<projectDir>/var/cache/<environment>`. The cache class name includes the environment and the debug flag, as FW-022 keys it, and adds a hash of every option except the objects `authenticator`, `renderer`, `logger` and `flashBag` (the class of the authenticator, and whether it was given as a class, are in the hash): the module list, the value objects and the DSNs are all covered, so a changed option never loads a stale dump. Only the hash enters the key, never a DSN.
-8. Set the synthetic services, `middag.standalone.options` included. Set the facade container in the default slot. Call `register()` then `boot()` of each module in dependency order, with the rethrow failure policy: a module that fails to boot stops the application.
+8. Set the synthetic services, `middag.standalone.options` included. Set the facade container in the default slot. Call `register()` then `boot()` of each module in dependency order, both under the `failurePolicy` option: with none, a module that fails stops the application (amendment of 2026-12-28; before, the policy was fixed and `register()` ran outside it).
 9. Get `http_kernel` from the compiled container (public through `middag.host_entry`, FW-001) and build the console application.
 
 `StandaloneApp::handle()`, `run()`, `console()` and `container()` read these ids by id: `http_kernel`, `console.command_loader` and the worker factory. Each carries the tag `middag.host_entry` or is injected into a class that does, so `HostVisibilityPass` is the only caller of `setPublic(true)` (FW-022). `container()` exposes only host entries and facade accessors.

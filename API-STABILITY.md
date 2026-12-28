@@ -1267,6 +1267,7 @@ StandaloneApp::create(
 | `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
 | `sessionLifetime` | `43200` (12 hours) | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use, checked on the server; below 1 fails. |
 | `version` | none | The version of the application, written in each line of the log; without it the line says `unknown`. |
+| `failurePolicy` | stop the start | A `BootFailurePolicyInterface`: what happens when a module fails in `register()` or `boot()`. |
 
 **Fixed order.** No step is replaceable. Higher priority runs first.
 
@@ -2632,6 +2633,13 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   on 8.4 and later native lazy objects are used and no ghost class exists.
 - Do not call builder-only methods (definitions, tags, compiler passes) on the
   returned container: with a cache directory it is the dumped class.
+- `registerModules($modules, $container)` runs `register()` of each module and
+  returns the ones to hand to `bootModules()`. Both run under the
+  `BootFailurePolicyInterface` of the constructor: with none, a failure stops
+  the start. A module that depends on an isolated one is not booted.
+- `new BootIsolateFailurePolicy($logger, thirdParty: [...], isolateOurs: false)`
+  isolates the modules listed, by class, as of a third party, and stops the
+  start for any other one. `isolateOurs: true` isolates every module.
 - The graph is configured in `BootstrapInterface::configure()`, which receives
   the `ContainerBuilder` before compilation.
 - `build()` runs, in this order: the synthetic placeholders;

@@ -280,7 +280,19 @@ final class ReportsHooks implements HookRegisterInterface
 StandaloneApp::create(/* ... */, modules: [AccountsModule::class, ReportsModule::class]);
 ```
 
-The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails to boot stops the application. Hooks are the hook registers a module lists in `protected const HOOKS`; each runs once per boot and receives the hook manager, and a module never runs a register it does not list. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
+The module's directory is discovered once, like `src/`, so its controllers answer and its services autowire. Modules are ordered by `REQUIRES`; a missing dependency, a duplicate or a cycle fails the boot. A compiler pass that tags services for the framework (controllers, message handlers, recurring commands) uses a priority from 11 to 99. After the compile, each module's `register()` and `boot()` run in order, and a module that fails there stops the application. Hooks are the hook registers a module lists in `protected const HOOKS`; each runs once per boot and receives the hook manager, and a module never runs a register it does not list. A disabled module, a module whose dependency is disabled and a module class that is not listed bring no route, command, service or hook. Two module classes in one namespace fail the boot.
+
+A module that somebody else wrote does not have to stop your application. Say which ones they are, and one that fails is left off, with the modules that need it, and a `critical` line in the log says whose it was. A module of yours still stops the start. Add `isolateOurs: true` to leave off yours too.
+
+```php
+use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
+
+StandaloneApp::create(
+    /* ... */,
+    modules: [AccountsModule::class, ReportsModule::class],
+    failurePolicy: new BootIsolateFailurePolicy($logger, thirdParty: [ReportsModule::class]),
+);
+```
 
 ## 7. The console
 

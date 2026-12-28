@@ -33,6 +33,7 @@ use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Container\EventDispatcherRegistrar;
 use Middag\Framework\Kernel\ContainerFactory;
+use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
@@ -133,6 +134,7 @@ final class StandaloneApp
      * @param null|string                                                                 $storageDirectory absolute root of the default filesystem; null is `<projectDir>/var/storage`
      * @param int                                                                         $sessionLifetime  seconds from the login to the end of a session of `SessionAuthenticator`, even in use; 12 hours by default
      * @param null|string                                                                 $version          the version of the application, which each line of the log says; null writes `unknown`
+     * @param null|BootFailurePolicyInterface                                             $failurePolicy    what happens when a module fails in `register()` or `boot()`; null stops the start
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
@@ -166,6 +168,7 @@ final class StandaloneApp
         ?ScheduleOptions $schedule = null,
         int $sessionLifetime = SessionAuthenticator::DEFAULT_LIFETIME,
         ?string $version = null,
+        ?BootFailurePolicyInterface $failurePolicy = null,
     ): self {
         $projectDir = self::projectDir($projectDir);
         $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
@@ -240,7 +243,7 @@ final class StandaloneApp
             $trustedProxies, $trustedHeaders, $trustedHosts,
         ])), 0, 16);
 
-        $factory = new ContainerFactory(cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
+        $factory = new ContainerFactory($failurePolicy, cacheDirectory: StandaloneBootstrap::cacheDirectory($projectDir, $resolved) . '/container/' . $key, debug: $debug);
 
         $synthetics = [
             StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn, array_map(
@@ -280,16 +283,13 @@ final class StandaloneApp
         $container = $factory->build($bootstrap, $definitions, $projectDir);
 
         // Modules register and boot after the compile, in dependency order;
-        // a module that fails to boot stops the application. The enabled list
+        // under one policy for a module that fails: by default it stops the
+        // application. The enabled list
         // comes from the container, so a boot from the dump builds nothing.
         $enabledClasses = $container->getParameter(ModuleLoader::ENABLED_PARAMETER);
         $enabled = $moduleLoader->modulesOf(\is_array($enabledClasses) ? $enabledClasses : []);
 
-        foreach ($enabled as $module) {
-            $module->register($container);
-        }
-
-        $factory->bootModules($enabled);
+        $factory->bootModules($factory->registerModules($enabled, $container));
 
         $kernel = $container->get(HttpKernelFactory::KERNEL_ID);
 

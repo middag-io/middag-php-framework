@@ -15,39 +15,60 @@ namespace Middag\Framework\Kernel\Bootstrap;
 use Middag\Framework\Http\FatalErrorHandler;
 use Middag\Framework\Kernel\Contract\BootFailurePolicyInterface;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
+use Middag\Framework\Logging\FailSafeLogger;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
 
 /**
- * Isolation failure policy: log the boot failure at `critical` and continue,
- * so one broken module does not abort the whole platform boot (and does not
- * surface a fatal to the host CMS).
+ * The policy that says whose the module that failed is, in one `critical` line,
+ * and isolates the one that somebody else wrote: the start goes on without it.
+ * A module of the application stops the start, as with
+ * {@see BootRethrowFailurePolicy}, so a defect of ours is seen at the
+ * publication.
  *
- * Production-leaning counterpart to {@see BootRethrowFailurePolicy} (the
- * dev/test default that rethrows so failures are loud). A consumer binds this
- * in DI for resilient production boot; pair it with
- * {@see FatalErrorHandler} to also catch fatals raised
- * outside the module-boot try/catch.
+ * The code that loads the modules knows whose each one is, by the place where
+ * it found it, and says so with `$thirdParty`. A module that is not in the list
+ * is of the application, so with no list every failure stops the start. A
+ * product that prefers to stay up also without a module of its own passes
+ * `isolateOurs: true`: then every failure is isolated.
+ *
+ * Pair it with {@see FatalErrorHandler} to also catch fatals raised outside the
+ * start of the modules.
  *
  * @api
  */
 final readonly class BootIsolateFailurePolicy implements BootFailurePolicyInterface
 {
+    /**
+     * @param list<class-string<ModuleInterface>> $thirdParty  the modules that somebody else wrote, by class
+     * @param bool                                $isolateOurs isolate a module of the application too
+     */
     public function __construct(
         private LoggerInterface $logger = new NullLogger(),
+        private array $thirdParty = [],
+        private bool $isolateOurs = false,
     ) {}
 
     public function handle(ModuleInterface $module, Throwable $e): void
     {
-        // Swallow on purpose: log and let the remaining modules boot.
-        $this->logger->critical(
-            '[boot] Module "{module}" failed to boot and was isolated: {message}',
+        $ours = !\in_array($module::class, $this->thirdParty, true);
+        $stops = $ours && !$this->isolateOurs;
+
+        (new FailSafeLogger($this->logger))->critical(
+            $stops
+                ? '[boot] Module "{module}" ({owner}) failed to boot and stopped the start: {message}'
+                : '[boot] Module "{module}" ({owner}) failed to boot and was isolated: {message}',
             [
                 'module' => $module->getName(),
+                'owner' => $ours ? 'application' : 'third party',
                 'message' => $e->getMessage(),
                 'exception' => $e,
             ],
         );
+
+        if ($stops) {
+            throw $e;
+        }
     }
 }

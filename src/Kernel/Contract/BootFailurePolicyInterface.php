@@ -12,20 +12,24 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Kernel\Contract;
 
+use Middag\Framework\Kernel\Bootstrap\BootIsolateFailurePolicy;
 use Throwable;
 
 /**
- * Decides how to handle a module boot failure.
+ * Decides what happens when a module fails to start, in `register()` or in
+ * `boot()`: to throw stops the start, and to return isolates the module.
  *
  * The default implementation (BootRethrowFailurePolicy) re-throws unconditionally.
- * A distribution-tier policy can be bound by the consumer in its place.
+ * {@see BootIsolateFailurePolicy} stops for a module of the application and
+ * isolates the one of a third party. Another policy can be bound by the consumer
+ * in its place.
  *
  * @api
  */
 interface BootFailurePolicyInterface
 {
     /**
-     * Handle a boot failure for the given module.
+     * Handle the failure of the given module, in `register()` or in `boot()`.
      *
      * Implementations may rethrow, log-and-continue, or apply tier-based logic.
      *

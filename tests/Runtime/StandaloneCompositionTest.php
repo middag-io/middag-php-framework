@@ -135,6 +135,7 @@ final class StandaloneCompositionTest extends TestCase
         'schedule' => false,
         'sessionLifetime' => false,
         'version' => false,
+        'failurePolicy' => false,
     ];
 
     public static function setUpBeforeClass(): void

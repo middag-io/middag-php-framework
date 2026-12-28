@@ -695,6 +695,29 @@ What to check:
 - The id that arrives with a request is ignored. To keep the one of a system of
   yours beside ours, see [the standalone guide](docs/standalone.md#9-production).
 
+**`BootIsolateFailurePolicy` no longer isolates a module of your application.** It
+now says in the log whose the module that failed is, and only the module of a
+third party is isolated. With no list of third parties, every module counts as
+yours, and a failure stops the start. Before, it isolated every module.
+
+What to do, when you build `new BootIsolateFailurePolicy($logger)`:
+
+- pass the classes of the modules that somebody else wrote:
+  `new BootIsolateFailurePolicy($logger, thirdParty: [ShopModule::class])`; or
+- keep what you had, and isolate every module:
+  `new BootIsolateFailurePolicy($logger, isolateOurs: true)`.
+
+**The policy for a module that fails also decides for `register()`, with no
+host.** An application of `StandaloneApp` passes its policy in the new option
+`failurePolicy`. With none, a failure stops the start, as before.
+
+What to do, when you build your own `ContainerFactory`: replace your loop that
+calls `register()` by `$factory->bootModules($factory->registerModules($modules, $container))`.
+Your own loop still works, outside the policy.
+
+What to check: a module that depends on an isolated one is no longer booted.
+Before, it was booted without what it needed. A line of the log names the two.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
