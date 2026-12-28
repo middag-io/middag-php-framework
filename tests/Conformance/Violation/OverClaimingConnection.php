@@ -16,10 +16,12 @@ use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 
 /**
- * A connection that claims every capability, and reports a failed transaction as done.
+ * A connection that claims every capability, reports a failed transaction as done,
+ * and calls every broken constraint a repeated key.
  *
  * @internal
  */
@@ -29,7 +31,15 @@ final readonly class OverClaimingConnection implements ConnectionAdapterInterfac
 
     public function execute(string $sql, array $params = []): int
     {
-        return $this->inner->execute($sql, $params);
+        try {
+            return $this->inner->execute($sql, $params);
+        } catch (MiddagPersistenceException $middagPersistenceException) {
+            if ('23000' === (string) $middagPersistenceException->getPrevious()?->getCode()) {
+                throw new MiddagDuplicateRecordException('A record with this key is already there.', 0, $middagPersistenceException);
+            }
+
+            throw $middagPersistenceException;
+        }
     }
 
     public function fetch(string $sql, array $params = []): ?array

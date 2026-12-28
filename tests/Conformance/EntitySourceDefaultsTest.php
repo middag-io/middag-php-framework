@@ -58,4 +58,9 @@ final class EntitySourceDefaultsTest extends EntitySourceConformanceTestCase
     {
         return 11;
     }
+
+    protected function moreThanTwentyAllowedValues(): ?array
+    {
+        return null;
+    }
 }

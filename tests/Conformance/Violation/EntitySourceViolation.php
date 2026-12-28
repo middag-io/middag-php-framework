@@ -16,7 +16,8 @@ use Middag\Framework\Form\Conformance\EntitySourceConformanceTestCase;
 use Middag\Framework\Form\Contract\EntitySourceInterface;
 
 /**
- * A source that ignores the scope and answers for every customer.
+ * A source that ignores the scope, answers for every customer, and checks only
+ * the first values of a list.
  *
  * @internal
  */
@@ -31,6 +32,7 @@ final class EntitySourceViolation extends EntitySourceConformanceTestCase implem
             'aSavedValueNoLongerAllowedComesBackMarkedAndOnlyWhenItIsSaved',
             'aScopeKeyTheSourceDoesNotKnowIsRefusedInTheCheck',
             'aScopeKeyTheSourceDoesNotKnowIsRefusedInTheSearch',
+            'theCheckHasNoLimitOfValues',
         ];
     }
 
@@ -67,5 +69,10 @@ final class EntitySourceViolation extends EntitySourceConformanceTestCase implem
     protected function savedValueNoLongerAllowed(): int
     {
         return 11;
+    }
+
+    protected function moreThanTwentyAllowedValues(): ?array
+    {
+        return null;
     }
 }

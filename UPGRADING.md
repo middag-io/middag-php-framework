@@ -718,6 +718,28 @@ Your own loop still works, outside the policy.
 What to check: a module that depends on an isolated one is no longer booted.
 Before, it was booted without what it needed. A line of the log names the two.
 
+**Five conformance kits ask for more.** Three have a new abstract method, and one
+has an abstract method that had a default. The rest is new clauses.
+
+What to do, in a test of yours that extends one of them:
+
+- `TransactionManagerConformanceTestCase`: add `loggedFailures(): int`, the number
+  of failures that the log of the last manager was told. Work that fails with no
+  transaction open is not thrown either.
+- `UserContextResolverConformanceTestCase`: add `supportsImpersonation(): bool`.
+  Answer true when a person can act as another one in the host.
+- `EntitySourceConformanceTestCase`: add `moreThanTwentyAllowedValues(): ?array`,
+  or null when the source never has so many. A source that answers nothing to an
+  empty search overrides `searchTerm()`.
+- `ConfigResolverConformanceTestCase`: add `createResolverWithTwoSources()`, a
+  resolver where two sources hold the key, or null for a host with one source.
+- `ConnectionDialectConformanceTestCase`: nothing to add. A `NULL` in a column that
+  is `NOT NULL` is not a repeated key.
+
+What to check: `FilesystemConformanceTestCase` runs in one process, so it cannot
+see an implementation that checks the path and then renames. Write a test of your
+own, with many processes that write to one path.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

@@ -25,7 +25,8 @@ use Throwable;
  *
  * `createManager()` returns the manager of a connection with no open
  * transaction; `save()` writes one name through that connection and `saved()`
- * reads back the names written since `createManager()`. An implementation over
+ * reads back the names written since `createManager()`. `loggedFailures()` counts
+ * what the log of that manager says about work that failed. An implementation over
  * a host that ends the transaction in its own way still answers with the first
  * failure, and not with the error of the host.
  *
@@ -177,6 +178,42 @@ abstract class TransactionManagerConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function aWorkThatFailsIsToldToTheLog(): void
+    {
+        $manager = $this->createManager();
+
+        $manager->executeAtomic(static function () use ($manager): void {
+            $manager->afterCommit(static function (): void {});
+        });
+        $this->assertSame(0, $this->loggedFailures(), 'Work that ends well is no failure.');
+
+        $manager->executeAtomic(static function () use ($manager): void {
+            $manager->afterCommit(static fn (): never => throw new RuntimeException('a work'));
+        });
+        $this->assertSame(1, $this->loggedFailures(), 'Nothing is thrown, so the log is the only place that says it.');
+    }
+
+    #[Test]
+    final public function aWorkThatFailsOutsideATransactionIsToldToTheLogAndNotThrown(): void
+    {
+        $manager = $this->createManager();
+        $steps = [];
+        $thrown = null;
+
+        try {
+            $manager->afterCommit(static fn (): never => throw new RuntimeException('a work'));
+        } catch (Throwable $throwable) {
+            $thrown = $throwable;
+        }
+
+        $this->assertNull($thrown, 'The caller does not depend on whether a transaction is open.');
+        $this->assertSame(1, $this->loggedFailures());
+
+        $manager->afterCommit($this->step($steps, 'next'));
+        $this->assertSame(['next'], $steps);
+    }
+
+    #[Test]
     final public function theTransactionOfTheConnectionKeepsTheSameList(): void
     {
         $manager = $this->createManager();
@@ -232,6 +269,13 @@ abstract class TransactionManagerConformanceTestCase extends TestCase
      * @return list<string>
      */
     abstract protected function saved(): array;
+
+    /**
+     * How many failures of work the log of the last manager created was told.
+     * Give the manager a logger that keeps what it receives, and count the
+     * records of an error.
+     */
+    abstract protected function loggedFailures(): int;
 
     /**
      * Run the operation in `transaction()` of the connection of the last

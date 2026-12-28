@@ -31,7 +31,9 @@ use PHPUnit\Framework\TestCase;
  * `supportsStringIds()` answers for the host: false for a host whose user ids
  * are integers, which then proves the integer path with a large id instead of
  * a string one. `supportsImpersonation()` does the same for a person who acts as
- * another. Neither skips a clause.
+ * another, and every host has to answer it: a resolver that always names nobody
+ * would pass if the kit supposed that the host has no such entry. Neither skips
+ * a clause.
  *
  * @api
  */
@@ -160,13 +162,10 @@ abstract class UserContextResolverConformanceTestCase extends TestCase
     abstract protected function actAsSystemWork(): void;
 
     /**
-     * True when a person can act as another one in this host. Then the host
-     * also overrides {@see actAsAnother()}.
+     * True when a person can act as another one in this host ("log in as").
+     * Then the host also overrides {@see actAsAnother()}.
      */
-    protected function supportsImpersonation(): bool
-    {
-        return false;
-    }
+    abstract protected function supportsImpersonation(): bool;
 
     /**
      * Make one user act as another, with the limit the host gives to that entry.

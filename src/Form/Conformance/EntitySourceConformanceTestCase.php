@@ -33,6 +33,11 @@ use PHPUnit\Framework\TestCase;
  * - `savedValueNoLongerAllowed()` is an id that may not be chosen any more and
  *   whose name the person may still read, or null when the source has no such
  *   case.
+ * - `moreThanTwentyAllowedValues()` are ids the person may choose in that scope,
+ *   more than a page of the search holds. It is null only for a source that
+ *   never has so many.
+ * - `searchTerm()` is the text that finds a value that may be chosen. Override it
+ *   for a source that answers nothing to an empty search.
  *
  * @api
  */
@@ -134,13 +139,36 @@ abstract class EntitySourceConformanceTestCase extends TestCase
     #[Test]
     final public function theSearchGivesOnlyWhatMayBeChosenAndFollowsTheLimit(): void
     {
-        $options = $this->createSource()->resolve($this->context(), '', 20);
+        $term = $this->searchTerm();
+        $options = $this->createSource()->resolve($this->context(), $term, 20);
         $values = array_values(array_map(fn (array $option): string => $this->text($option['value']), $options));
 
-        $this->assertNotSame([], $values, 'An empty search gives options: at least one value may be chosen.');
+        $this->assertNotSame([], $values, 'The search gives options: at least one value may be chosen. A source that answers nothing to an empty search overrides searchTerm().');
         $this->assertLessThanOrEqual(20, count($values));
         $this->assertEqualsCanonicalizing($values, $this->allowed($values));
-        $this->assertCount(1, $this->createSource()->resolve($this->context(), '', 1));
+        $this->assertCount(1, $this->createSource()->resolve($this->context(), $term, 1));
+    }
+
+    /**
+     * The limit of 20 is of the search. A check that stops there tells the person
+     * that what they chose may not be chosen.
+     */
+    #[Test]
+    final public function theCheckHasNoLimitOfValues(): void
+    {
+        $values = [...array_fill(0, 25, $this->missingValue()), $this->allowedValue()];
+
+        $this->assertSame([(string) $this->allowedValue()], $this->allowed($values), 'The last value of a long list is checked too.');
+
+        $many = $this->moreThanTwentyAllowedValues();
+
+        if ($many === null) {
+            return;
+        }
+
+        $many = array_map(strval(...), $many);
+        $this->assertGreaterThan(20, count(array_unique($many)), 'moreThanTwentyAllowedValues() gives at least 21 different ids.');
+        $this->assertEqualsCanonicalizing($many, $this->allowed($many), 'Every value of a long list comes back.');
     }
 
     /**
@@ -181,6 +209,22 @@ abstract class EntitySourceConformanceTestCase extends TestCase
      * read; null when the source has no such case.
      */
     abstract protected function savedValueNoLongerAllowed(): int|string|null;
+
+    /**
+     * At least 21 different ids the person may choose in the scope; null only
+     * for a source that never has so many.
+     *
+     * @return null|list<int|string>
+     */
+    abstract protected function moreThanTwentyAllowedValues(): ?array;
+
+    /**
+     * The text of a search that finds a value that may be chosen.
+     */
+    protected function searchTerm(): string
+    {
+        return '';
+    }
 
     /**
      * @param list<int|string> $saved

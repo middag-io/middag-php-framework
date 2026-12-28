@@ -17,7 +17,8 @@ use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Contract\ConfigResolverInterface;
 
 /**
- * A resolver that drops the entity scope and answers every entity with the global value.
+ * A resolver that drops the entity scope and answers every entity with
+ * the global value. Its origin does not say which sources lost.
  *
  * @internal
  */
@@ -32,7 +33,9 @@ final readonly class IgnoresEntityScopeResolver implements ConfigResolverInterfa
 
     public function origin(string $key, ?string $entitySlug = null, bool $allowEmpty = false): ConfigOrigin
     {
-        return $this->inner->origin($key, null, $allowEmpty);
+        $origin = $this->inner->origin($key, null, $allowEmpty);
+
+        return new ConfigOrigin($origin->source, $origin->name);
     }
 
     public function has(string $key, ?string $entitySlug = null): bool

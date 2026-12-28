@@ -47,6 +47,13 @@ use Throwable;
  * - {@see self::readsAnOpenFileAgain()}: false for a store whose open file
  *   cannot go back.
  *
+ * **What this kit cannot see.** It runs in one process, so an implementation that
+ * first asks whether the path is taken and then writes or renames passes every
+ * clause, and two processes still write over each other between the two steps. A
+ * host that answers true to {@see self::refusesATakenPathInOneStep()} needs a test
+ * of its own: many processes that write to one path at the same time, where one
+ * succeeds and each of the others gets the refusal.
+ *
  * @api
  */
 abstract class FilesystemConformanceTestCase extends TestCase

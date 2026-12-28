@@ -18,7 +18,8 @@ use Middag\Framework\Database\PdoConnectionAdapter;
 use PDO;
 
 /**
- * A host connection that over-claims its capabilities.
+ * A host connection that over-claims its capabilities, and calls every broken
+ * constraint a repeated key.
  *
  * @internal
  */
@@ -26,7 +27,7 @@ final class ConnectionDialectViolation extends ConnectionDialectConformanceTestC
 {
     public static function brokenClauses(): array
     {
-        return ['theDialectBuildsRowLocksThatRunInATransaction', 'transactionNeverReportsAsSavedWhatAFailedStatementUndid'];
+        return ['theDialectBuildsRowLocksThatRunInATransaction', 'transactionNeverReportsAsSavedWhatAFailedStatementUndid', 'aMissingRequiredValueIsNotARepeatedKey'];
     }
 
     protected function createConnection(): ConnectionAdapterInterface
