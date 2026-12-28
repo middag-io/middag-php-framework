@@ -373,6 +373,21 @@ has to answer fast. When it throws, the request is refused with a 403 and the er
 goes to the log. `user()['attributes']['capabilities']` is still there for a menu
 or a screen, with the values of the sign-in.
 
+**With no host, the limit of requests comes before the shared props of Inertia.**
+A request that the limit refuses no longer calls the services that implement
+`SharedPropsProviderInterface`. They now run at 251 on `kernel.request`, after
+the limit (252); the settings of `InertiaConfiguration` are still written at 384.
+Inside Moodle and WordPress nothing changes.
+
+What to check:
+
+- A provider that counted or recorded every request: it does not see the refused
+  ones.
+- A listener of yours on `kernel.request` above 251 that reads the shared props:
+  they are not there yet. Give it a priority of 250 or below.
+- An error page of yours that is built with Inertia: on a 429 it has no props of
+  the providers.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

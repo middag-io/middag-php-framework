@@ -1234,8 +1234,10 @@ StandaloneApp::create(
 
 | Event | Priority | Listener |
 |---|---|---|
+| `kernel.request` | 384 | `InertiaRequestListener`, the settings (only with `inertia`) |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (an untrusted `Host` is a 400) |
 | `kernel.request` | 252 | `RateLimitListener` (429 with `Retry-After`) |
+| `kernel.request` | 251 | `InertiaRequestListener`, the shared props of the providers (only with `inertia`) |
 | `kernel.request` | 250 | `CorsListener::onRequest` (preflight of a route with `#[Cors]`) |
 | `kernel.request` | 128 | `RequestSessionListener` |
 | `kernel.request` | 120 | `FlashShareListener` |

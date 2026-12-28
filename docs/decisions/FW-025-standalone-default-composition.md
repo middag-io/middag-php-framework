@@ -151,9 +151,10 @@ The composition registers its listeners through the official tags (`kernel.event
 
 | Event | Priority | Listener | Defined in |
 |---|---|---|---|
-| `kernel.request` | 384 | `Http\Inertia\InertiaRequestListener` (only with the `inertia` option): resets and writes the Inertia configuration and the props of the shared props providers | FW-016, FW-001 |
+| `kernel.request` | 384 | `Http\Inertia\InertiaRequestListener::onSettings` (only with the `inertia` option): resets and writes the Inertia configuration; no provider runs (amendment of 2026-12-28) | FW-016, FW-001 |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (trusted hosts, trusted proxies) | Symfony |
 | `kernel.request` | 252 | `Http\EventListener\RateLimitListener` | this ADR |
+| `kernel.request` | 251 | `Http\Inertia\InertiaRequestListener::onSharedProps` (only with the `inertia` option): the props of the shared props providers | this ADR (amendment of 2026-12-28) |
 | `kernel.request` | 250 | `Http\EventListener\CorsListener::onRequest` (preflight, only for a route with `#[Cors]`) | this ADR |
 | `kernel.request` | 128 | `RequestSessionListener` (`setSession()`) | FW-021, the priority of Symfony's `AbstractSessionListener` |
 | `kernel.request` | 120 | `Http\Session\FlashShareListener` (reads the flash bag when `hasPreviousSession()`) | FW-021 |
@@ -307,7 +308,7 @@ The listener sets, when the response does not already carry them:
 ### Rate limiter
 
 - `RateLimitPolicy` is a final readonly value object: `int $limit = 120`, `string $interval = '1 minute'`. It builds a `symfony/rate-limiter` factory with the `sliding_window` policy.
-- The listener runs on `kernel.request` (252), for the main request only. The key is `Request::getClientIp()`, or `unknown` when it is null, so it follows the trusted proxies. An IPv6 address is reduced to its /64 prefix (`IpUtils::anonymize($ip, 0, 8)`), so rotating the host part of an address does not create a new entry.
+- The listener runs on `kernel.request` (252), for the main request only. It comes before the work that costs: since the amendment of 2026-12-28 the providers of Inertia shared props, which may read the database, run after it (251), and a refused request runs none. The Inertia settings stay at 384, because a renderer may answer the 429 with an Inertia page. The key is `Request::getClientIp()`, or `unknown` when it is null, so it follows the trusted proxies. An IPv6 address is reduced to its /64 prefix (`IpUtils::anonymize($ip, 0, 8)`), so rotating the host part of an address does not create a new entry.
 - Storage is `CacheStorage` over a `FilesystemAdapter` pool in `<projectDir>/var/cache/<environment>/pools/rate_limiter`, in every environment, tests included. A per-process adapter would forget the count between requests. All PHP workers on one machine share the pool. `FilesystemAdapter` deletes an expired entry only when it reads it, so the command `middag:rate-limiter:prune` calls `prune()` on the pool (`PruneableInterface`). The standalone tutorial documents it as a command to schedule.
 - A refused request throws `TooManyRequestsHttpException` with the whole seconds until `RateLimit::getRetryAfter()` (a `DateTimeImmutable`), never less than 1. The error layer then returns 429 with `Retry-After`, in the same envelope as any other error, and the CORS listener adds its headers.
 - The limit is global and per client. An application that needs a per-route limit builds its own factory from `symfony/rate-limiter` in a module.

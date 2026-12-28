@@ -37,6 +37,13 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * the same key throw a `LogicException` naming both. It records that request
  * in an instance field, compared by identity, never in a request attribute.
  *
+ * The providers may read the database, so the standalone composition, which has
+ * a limit of requests, splits the two steps: {@see self::onSettings()} at 384
+ * and {@see self::onSharedProps()} at 251, right after the limit (252). A
+ * refused request then runs no provider, and an error page built with Inertia
+ * still has the settings. Every other composition does both in
+ * {@see self::onRequest()}.
+ *
  * On `kernel.view` (priority 8) it turns an {@see InertiaResponse} returned by
  * the controller into the HTTP response, but only for the request it recorded.
  * Any other request (a sub-request, a request of another plugin, a kernel
@@ -89,46 +96,36 @@ final class InertiaRequestListener
             return;
         }
 
-        $configuration = $this->configuration;
-
-        InertiaAdapter::reset();
-        InertiaFactory::reset();
-        InertiaVersionManager::reset();
-        InertiaManager::flush();
-
-        InertiaFactory::bindRequestStack($this->requestStack);
-        InertiaFactory::setAppId($configuration->appId);
-
-        if (null !== $configuration->version) {
-            InertiaVersionManager::setVersion($configuration->version);
-        }
-
-        if (null !== $configuration->bundlePath) {
-            InertiaVersionManager::setBundlePath($configuration->bundlePath);
-        }
-
         $request = $event->getRequest();
+        $this->write($this->configuration, $request);
+        $this->share($request);
+        $this->record($request);
+    }
 
-        // Each closure of the configuration receives the request it serves as
-        // its last argument, as a controller argument receives it in Symfony.
-        if ($configuration->urlGenerator instanceof Closure) {
-            $urlGenerator = $configuration->urlGenerator;
-            InertiaAdapter::setUrlGenerator(static fn (string $route, array $parameters): string => $urlGenerator($route, $parameters, $request));
+    /**
+     * The first step alone: the settings, with no provider called.
+     *
+     * @internal the listener of the standalone composition
+     */
+    public function onSettings(RequestEvent $event): void
+    {
+        if (!$event->isMainRequest() || !$this->configuration instanceof InertiaConfiguration) {
+            return;
         }
 
-        if ($configuration->htmlBootstrap instanceof Closure) {
-            $htmlBootstrap = $configuration->htmlBootstrap;
-            InertiaFactory::setHtmlBootstrap(static fn (array $page, string $json, string $attribute): Response => $htmlBootstrap($page, $json, $attribute, $request));
-        }
+        $this->write($this->configuration, $event->getRequest());
+        $this->record($event->getRequest());
+    }
 
-        foreach ($this->collectSharedProps($request) as $key => $value) {
-            InertiaManager::share($key, $value);
-        }
-
-        $this->recorded = $request;
-
-        if ($this->afterWrite instanceof Closure) {
-            ($this->afterWrite)();
+    /**
+     * The second step alone: the props of the providers.
+     *
+     * @internal the listener of the standalone composition
+     */
+    public function onSharedProps(RequestEvent $event): void
+    {
+        if ($this->isRecorded($event->getRequest())) {
+            $this->share($event->getRequest());
         }
     }
 
@@ -178,6 +175,53 @@ final class InertiaRequestListener
     public function forget(): void
     {
         $this->recorded = null;
+    }
+
+    private function write(InertiaConfiguration $configuration, Request $request): void
+    {
+        InertiaAdapter::reset();
+        InertiaFactory::reset();
+        InertiaVersionManager::reset();
+        InertiaManager::flush();
+
+        InertiaFactory::bindRequestStack($this->requestStack);
+        InertiaFactory::setAppId($configuration->appId);
+
+        if (null !== $configuration->version) {
+            InertiaVersionManager::setVersion($configuration->version);
+        }
+
+        if (null !== $configuration->bundlePath) {
+            InertiaVersionManager::setBundlePath($configuration->bundlePath);
+        }
+
+        // Each closure of the configuration receives the request it serves as
+        // its last argument, as a controller argument receives it in Symfony.
+        if ($configuration->urlGenerator instanceof Closure) {
+            $urlGenerator = $configuration->urlGenerator;
+            InertiaAdapter::setUrlGenerator(static fn (string $route, array $parameters): string => $urlGenerator($route, $parameters, $request));
+        }
+
+        if ($configuration->htmlBootstrap instanceof Closure) {
+            $htmlBootstrap = $configuration->htmlBootstrap;
+            InertiaFactory::setHtmlBootstrap(static fn (array $page, string $json, string $attribute): Response => $htmlBootstrap($page, $json, $attribute, $request));
+        }
+    }
+
+    private function share(Request $request): void
+    {
+        foreach ($this->collectSharedProps($request) as $key => $value) {
+            InertiaManager::share($key, $value);
+        }
+    }
+
+    private function record(Request $request): void
+    {
+        $this->recorded = $request;
+
+        if ($this->afterWrite instanceof Closure) {
+            ($this->afterWrite)();
+        }
     }
 
     /**

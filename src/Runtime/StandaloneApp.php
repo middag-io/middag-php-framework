@@ -67,8 +67,8 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  *
  * Listener order, fixed by the composition (higher runs first):
  *
- * - `kernel.request`: trusted hosts and proxies (256), rate limit (252), CORS
- *   preflight (250), session (128), flash (120), router (32);
+ * - `kernel.request`: Inertia settings (384), trusted hosts and proxies (256),
+ *   rate limit (252), Inertia shared props (251), CORS preflight (250), session (128), flash (120), router (32);
  * - `kernel.controller`: access gate with login, capability and CSRF (128),
  *   token share (118), route middleware (64);
  * - `kernel.response`: CORS headers, `XSRF-TOKEN` cookie (-100), security
