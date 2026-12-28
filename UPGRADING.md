@@ -1396,8 +1396,8 @@ that the route allows. What to do: nothing.
 **`update()` and `delete()` of a query with `limit()` do not reach more than the
 limit.** A delete left the limit out, and every matching row went; an update did
 the same on PostgreSQL and SQLite when the query had no `orderBy()`. On MySQL and
-MariaDB the limit holds, with the `orderBy()` before it. On PostgreSQL and SQLite
-both calls throw a `LogicException`. `updateOrInsert()` goes on as before. What to
+MariaDB the limit holds, with the `orderBy()` before it. On PostgreSQL and SQLite,
+and on Moodle with any database, both calls throw a `LogicException`. `updateOrInsert()` goes on as before. What to
 do there: read the ids first and write them with `whereIn()`.
 
 ### To 2.0.0-rc.40
