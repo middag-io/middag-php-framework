@@ -27,6 +27,8 @@ use Middag\Ui\Shared\Enum\FieldType;
  */
 final class EntityPickerField extends AbstractField
 {
+    use SavedChoice;
+
     /**
      * Registered source identifier (e.g. 'mycomponent/users'), the key it has in
      * the {@see EntitySourceRegistry}.
@@ -61,23 +63,6 @@ final class EntityPickerField extends AbstractField
         }
 
         $this->attributes['scope'] = $scope;
-
-        return $this;
-    }
-
-    /**
-     * What the record already holds in this field. The form reads it from the
-     * record, never from the request, and the source receives it in
-     * `ChoiceContext::$saved`, so it can still give the name of a value that may
-     * not be chosen any more, marked as not allowed.
-     *
-     * It does not make the value acceptable: the form refuses one that is not
-     * allowed any more, also when the person did not change it. A null is left
-     * out.
-     */
-    public function saved(int|string|null ...$values): static
-    {
-        $this->attributes['saved'] = array_values(array_filter($values, static fn (int|string|null $value): bool => $value !== null));
 
         return $this;
     }

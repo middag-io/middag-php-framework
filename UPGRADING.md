@@ -299,10 +299,13 @@ What to do:
   container gives the bound `EntitySourceRegistry` to the validator. Who builds
   `FormValidator` by hand passes it as `sources`.
 - Declare what the list is limited to with `scope(['school' => $schoolId])`.
-- Check the forms that change a record: a value that may not be chosen any more is
-  refused also when the person did not change it, and another one has to be
-  chosen. `saved($record->ownerId)` on the picker tells the source what the record
-  holds, so that it can still give the name.
+- Say what the record holds in each field of choice of a form that changes a
+  record: `saved($record->ownerId)`, or `saved(...$record->tagIds)` in a list, on a
+  select, a radio or a picker. A value that may not be chosen any more is then
+  accepted when it comes back as it was, so the person can change another field and
+  save. In a list, what was there stays and what is new is checked. Read it from
+  the record, never from the request. Without `saved()` such a value is refused.
+- To make the person choose another one, add `mustChooseAgain()` to the field.
 - Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
   field where any text is right. The `Choice` may be inside another constraint.
   When only the object can read it, such as a `callback` that names a method that

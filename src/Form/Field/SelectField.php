@@ -22,6 +22,8 @@ use Middag\Ui\Shared\Enum\FieldType;
  */
 final class SelectField extends AbstractField
 {
+    use SavedChoice;
+
     /**
      * Set static options as key => label pairs.
      *

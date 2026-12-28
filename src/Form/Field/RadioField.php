@@ -21,6 +21,8 @@ use Middag\Ui\Shared\Enum\FieldType;
  */
 final class RadioField extends AbstractField
 {
+    use SavedChoice;
+
     /**
      * Set options as key => label pairs.
      *

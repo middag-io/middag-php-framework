@@ -20,6 +20,7 @@ use Middag\Ui\Shared\Enum\FieldType;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints\Choice;
 use Symfony\Component\Validator\Constraints\Composite;
+use Symfony\Component\Validator\ConstraintViolationInterface;
 
 /**
  * What a field of choice declares: its source, its list and the context of the
@@ -106,6 +107,77 @@ final class ChoiceDeclaration
             is_array($scope) ? $scope : [],
             is_array($saved) ? array_values($saved) : [],
         );
+    }
+
+    /**
+     * Of the values received, the ones that the record already holds, which the
+     * form accepts as they are. None when the field asks for another choice.
+     *
+     * @return list<int|string>
+     */
+    public static function kept(FieldDefinition $definition, mixed $value): array
+    {
+        if (!self::isChoice($definition->type) || ($definition->attributes['must_choose_again'] ?? false) === true) {
+            return [];
+        }
+
+        $saved = array_map(strval(...), self::context($definition)->saved);
+
+        return array_values(array_filter(
+            is_array($value) ? $value : [$value],
+            static fn (mixed $entry): bool => (is_int($entry) || is_string($entry)) && in_array((string) $entry, $saved, true),
+        ));
+    }
+
+    /**
+     * The rules of a field, whose `Choice` also takes the values to keep. Only
+     * the values are added, so the limits of the rule still count them.
+     *
+     * @param list<Constraint> $rules
+     * @param list<mixed>      $kept
+     *
+     * @return list<Constraint>
+     */
+    public static function keeping(array $rules, array $kept): array
+    {
+        if ($kept === []) {
+            return $rules;
+        }
+
+        return array_map(static function (Constraint $rule) use ($kept): Constraint {
+            if (!$rule instanceof Choice || !$rule->match) {
+                return $rule;
+            }
+
+            $choices = is_callable($rule->callback) ? ($rule->callback)() : $rule->choices;
+
+            if (!is_array($choices)) {
+                return $rule;
+            }
+
+            $wider = clone $rule;
+            $wider->callback = null;
+            $wider->choices = [...array_values($choices), ...$kept];
+
+            return $wider;
+        }, $rules);
+    }
+
+    /**
+     * Whether a violation only says that a value to keep is not in the list of
+     * a `Choice` that is inside another rule, such as `All`.
+     *
+     * @param list<mixed> $kept
+     */
+    public static function refusesOnlyAKeptValue(ConstraintViolationInterface $violation, array $kept): bool
+    {
+        $rule = $violation->getConstraint();
+
+        // A `Choice` of a whole list stops at the first value, so what comes after
+        // it was not read.
+        return $rule instanceof Choice && $rule->match && !$rule->multiple
+            && $violation->getCode() === Choice::NO_SUCH_CHOICE_ERROR
+            && in_array($violation->getInvalidValue(), $kept, true);
     }
 
     /**

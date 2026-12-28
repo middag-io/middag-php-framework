@@ -61,8 +61,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   its list, static or loaded. A field that has none of these accepts no
  *   value, unless it carries a `Choice` rule of its own, alone or inside
  *   another rule, which is then its list. The list of an enum property of a DTO
- *   is its cases. A value that is not allowed any more is refused also when the record
- *   already holds it. Tags are typed by the person and are not checked.
+ *   is its cases. What the form says that the record already holds (`saved()`) is
+ *   accepted as it is, unless the field asks for another choice
+ *   (`mustChooseAgain()`). Tags are typed by the person and are not checked.
  *
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
  * own treatment of null/empty for length and regex constraints and keeping
@@ -177,9 +178,17 @@ final readonly class FormValidator implements FormValidatorInterface
             array_push($violations, ...$this->validator->validate($value, $constraints));
         }
 
+        $kept = ChoiceDeclaration::kept($def, $value);
+
         if ($custom !== []) {
             // The rules of an enum property are written for its cases.
-            array_push($violations, ...$this->validator->validate(ChoiceDeclaration::enumCase($def, $value) ?? $value, $custom));
+            $keptByTheRules = array_map(static fn (int|string $entry): mixed => ChoiceDeclaration::enumCase($def, $entry) ?? $entry, $kept);
+
+            foreach ($this->validator->validate(ChoiceDeclaration::enumCase($def, $value) ?? $value, ChoiceDeclaration::keeping($custom, $keptByTheRules)) as $violation) {
+                if (!ChoiceDeclaration::refusesOnlyAKeptValue($violation, $keptByTheRules)) {
+                    $violations[] = $violation;
+                }
+            }
         }
 
         if ($violations === [] && in_array($def->type, [FieldType::Date, FieldType::DateTime], true)) {
@@ -192,7 +201,7 @@ final readonly class FormValidator implements FormValidatorInterface
             }
         }
 
-        array_push($violations, ...$this->choiceViolations($def, $value));
+        array_push($violations, ...$this->choiceViolations($def, $value, $kept));
 
         return $violations;
     }
@@ -201,18 +210,20 @@ final readonly class FormValidator implements FormValidatorInterface
      * The violation of a value that may not be chosen. It is the same one for a
      * value that does not exist and for one of another scope or person.
      *
+     * @param list<int|string> $kept what the record already holds, which is not checked
+     *
      * @return list<ConstraintViolationInterface>
      */
-    private function choiceViolations(FieldDefinition $def, mixed $value): array
+    private function choiceViolations(FieldDefinition $def, mixed $value, array $kept): array
     {
         if (!ChoiceDeclaration::isChoice($def->type)) {
             return [];
         }
 
-        // There is nothing to check in an entry that came empty.
+        // There is nothing to check in an entry that came empty, or as it was.
         $chosen = array_values(array_filter(
             is_array($value) ? $value : [$value],
-            static fn (mixed $entry): bool => $entry !== null && $entry !== '',
+            static fn (mixed $entry): bool => $entry !== null && $entry !== '' && !in_array($entry, $kept, true),
         ));
 
         if ($chosen === []) {

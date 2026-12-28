@@ -92,15 +92,86 @@ final class FormChoiceTest extends TestCase
     }
 
     #[Test]
-    public function aSavedValueThatIsNotAllowedAnyMoreIsRefusedAlsoWhenItDidNotChange(): void
+    public function whatTheRecordHoldsIsAcceptedAsItWasAndAnythingElseIsChecked(): void
     {
-        $field = $this->picker()->scope(['school' => 1])->saved(11, null);
+        $fields = [
+            'source' => $this->picker()->scope(['school' => 1]),
+            'list' => FieldFactory::select('choice')->options(['10' => 'Ana']),
+            'loaded list' => FieldFactory::select('choice')->optionsFrom(static fn (): array => ['10' => 'Ana']),
+            'radio' => FieldFactory::radio('choice')->options(['10' => 'Ana']),
+            'rule' => FieldFactory::select('choice')->rule(new Assert\Choice(choices: ['10'])),
+            'rule with a callback' => FieldFactory::select('choice')->rule(new Assert\Choice(callback: static fn (): array => ['10'])),
+            'rule inside another' => FieldFactory::select('choice')->rule(new Assert\Sequentially([new Assert\Choice(choices: ['10'])])),
+        ];
 
-        self::assertEquals($this->errors($field, '99'), $this->errors($field, '11'), 'the same answer as one that does not exist');
-        self::assertArrayHasKey('choice', $this->errors($field, '11'));
-        self::assertSame([11], $this->students->asked?->saved, 'The source was told that the value is saved.');
-        self::assertArrayHasKey('choice', $this->errors($field, ['10', '11']));
-        self::assertSame([], $this->errors($field, '10'));
+        foreach ($fields as $case => $field) {
+            self::assertArrayHasKey('choice', $this->errors($field, '11'), $case . ': the form says nothing of the record');
+
+            $field->saved(11, null);
+
+            foreach (['11', 11, '10'] as $accepted) {
+                self::assertSame([], $this->errors($field, $accepted), $case);
+            }
+
+            foreach (['20', '30', '99', '011', '11.0', true, ['11', '20']] as $refused) {
+                self::assertArrayHasKey('choice', $this->errors($field, $refused), $case . ': ' . json_encode($refused));
+            }
+
+            self::assertArrayHasKey('choice', $this->errors($field->mustChooseAgain(), '11'), $case . ': the field asks for another choice');
+            self::assertSame([], $this->errors($field, '10'), $case);
+            self::assertSame([], $this->errors($field->mustChooseAgain(false), '11'), $case);
+        }
+    }
+
+    #[Test]
+    public function inAListWhatWasThereStaysAndWhatIsNewIsChecked(): void
+    {
+        $fields = [
+            'source' => $this->picker()->scope(['school' => 1]),
+            'list' => FieldFactory::multiselect('choice')->options(['10' => 'Ana', '12' => 'Eva']),
+            'rule of the list' => FieldFactory::multiselect('choice')->rule(new Assert\Choice(choices: ['10', '12'], multiple: true)),
+            'rule of each value' => FieldFactory::multiselect('choice')->rule(new Assert\All([new Assert\Choice(choices: ['10', '12'])])),
+        ];
+
+        foreach ($fields as $case => $field) {
+            $field->saved(11, 99);
+
+            self::assertSame([], $this->errors($field, ['11', '99']), $case);
+            self::assertSame([], $this->errors($field, ['99', '10']), $case . ': one was taken out and one was added');
+
+            foreach ([['11', '20'], ['20', '11'], ['11', '99', '10', '30'], ['11', ['11']]] as $refused) {
+                self::assertArrayHasKey('choice', $this->errors($field, $refused), $case . ': ' . json_encode($refused));
+            }
+
+            self::assertArrayHasKey('choice', $this->errors($field->mustChooseAgain(), ['10', '11']), $case);
+        }
+    }
+
+    #[Test]
+    public function whatIsKeptStillCountsInTheLimitsOfTheField(): void
+    {
+        $rule = FieldFactory::multiselect('choice')->rule(new Assert\Choice(choices: ['10', '12'], multiple: true, max: 2))->saved(11);
+        $list = FieldFactory::multiselect('choice')->options(['10' => 'Ana', '12' => 'Eva'])->maxItems(2)->saved(11);
+
+        foreach ([$rule, $list] as $field) {
+            self::assertSame([], $this->errors($field, ['11', '10']));
+            self::assertArrayHasKey('choice', $this->errors($field, ['11', '10', '12']));
+        }
+    }
+
+    #[Test]
+    public function theSourceIsAskedOnlyWhatIsNewAndIsToldWhatTheRecordHolds(): void
+    {
+        $field = $this->picker()->scope(['school' => 1])->saved(11);
+
+        self::assertSame([], $this->errors($field, ['11']));
+        self::assertSame(0, $this->students->lookups);
+
+        self::assertSame([], $this->errors($field, ['11', '10']));
+        self::assertSame(1, $this->students->lookups);
+        self::assertSame([11], $this->students->asked?->saved);
+
+        self::assertEquals($this->errors($field, ['99']), $this->errors($field, ['20']), 'the same answer as one that does not exist');
     }
 
     #[Test]
@@ -201,7 +272,7 @@ final class FormChoiceTest extends TestCase
     #[Test]
     public function theScopeAndTheSavedValueDoNotGoToTheBrowser(): void
     {
-        $field = $this->picker()->scope(['school' => 4242])->saved(4343);
+        $field = $this->picker()->scope(['school' => 4242])->saved(4343)->mustChooseAgain();
         $node = json_encode((new InertiaFieldMapper())->map($field->toDefinition()), JSON_THROW_ON_ERROR);
 
         self::assertStringNotContainsString('4242', $node);
