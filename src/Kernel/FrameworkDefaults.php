@@ -335,7 +335,8 @@ final class FrameworkDefaults
         }
 
         if (!$container->has(InertiaFieldMapper::class)) {
-            $container->register(InertiaFieldMapper::class, InertiaFieldMapper::class);
+            $container->register(InertiaFieldMapper::class, InertiaFieldMapper::class)
+                ->setArgument('$sources', new Reference(EntitySourceRegistry::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
         }
 
         if (!$container->has(InertiaRenderer::class)) {

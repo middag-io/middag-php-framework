@@ -305,6 +305,11 @@ What to do:
   accepted when it comes back as it was, so the person can change another field and
   save. In a list, what was there stays and what is new is checked. Read it from
   the record, never from the request. Without `saved()` such a value is refused.
+- What the record holds goes to the page with its name, and with `allowed: false`
+  when it may not be chosen any more: the source says it for a picker, and in a
+  list the value itself is the name. To give an old option a name, list it as
+  `['value' => 'paused', 'label' => 'Paused', 'allowed' => false]`: it is shown and
+  not accepted. A client that does not read `allowed` yet shows it as any other.
 - To make the person choose another one, add `mustChooseAgain()` to the field.
 - Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
   field where any text is right. The `Choice` may be inside another constraint.

@@ -14,6 +14,8 @@ namespace Middag\Framework\Form\Renderer;
 
 use Closure;
 use Middag\Framework\Form\ConditionEvaluator;
+use Middag\Framework\Form\EntitySourceRegistry;
+use Middag\Framework\Form\Schema\ChoiceDeclaration;
 use Middag\Ui\Form\FieldDefinition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
 use Middag\Ui\Shared\Enum\FieldType;
@@ -28,7 +30,9 @@ use Middag\Ui\Shared\ValueObject\Translatable;
  *   - identity is the node-level `key` (lib reads `field.key`), NOT `props.name`;
  *   - `label`/`helpText`/`placeholder` are pre-resolved strings (the form field
  *     layer does not resolve {@see Translatable} intents — see {@see self::resolveText()});
- *   - `options` is `[{value,label}]`, never an assoc map;
+ *   - `options` is `[{value,label}]`, never an assoc map. What the record holds
+ *     (`saved()`) is there too, with its name, and with `allowed: false` when it
+ *     may not be chosen any more, so that the screen shows it marked;
  *   - conditions become discrete `visibleWhen`/`hiddenWhen`/`requiredWhen`/
  *     `disabledWhen` `Middag\Ui\Condition\Condition` props shaped as the lib's FormCondition
  *     `{field, operator, value}` (operator passed as its wire value);
@@ -36,8 +40,13 @@ use Middag\Ui\Shared\ValueObject\Translatable;
  *
  * @internal
  */
-final class InertiaFieldMapper
+final readonly class InertiaFieldMapper
 {
+    /**
+     * @param null|EntitySourceRegistry $sources the registry that the application binds, when it has a picker
+     */
+    public function __construct(private ?EntitySourceRegistry $sources = null) {}
+
     /**
      * Map a FieldDefinition to a FormFieldNode body `{key, component, props}`.
      * The caller ({@see InertiaRenderer}) prepends `kind: "field"`.
@@ -94,7 +103,7 @@ final class InertiaFieldMapper
             $props['readOnly'] = true;
         }
 
-        $optionList = $this->normalizeOptions($options);
+        $optionList = $this->withSaved($def, $this->normalizeOptions($options));
         if ($optionList !== []) {
             $props['options'] = $optionList;
         }
@@ -192,6 +201,56 @@ final class InertiaFieldMapper
     }
 
     /**
+     * The options and what the record holds, when it is not one of them.
+     *
+     * The source of a picker gives its name and says whether it may still be
+     * chosen; a value that the source does not answer is one that the person may
+     * not read, and is left out. A list has no name for a value that left it, so
+     * the value itself is shown.
+     *
+     * @param list<array{value: string, label: string, allowed?: false}> $options
+     *
+     * @return list<array{value: string, label: string, allowed?: false}>
+     */
+    private function withSaved(FieldDefinition $def, array $options): array
+    {
+        $context = ChoiceDeclaration::context($def);
+        $listed = array_column($options, 'value');
+        $missing = array_values(array_filter($context->saved, static fn (int|string $value): bool => !in_array((string) $value, $listed, true)));
+
+        if ($missing === [] || !ChoiceDeclaration::isChoice($def->type)) {
+            return $options;
+        }
+
+        $source = ChoiceDeclaration::sourceKey($def);
+
+        if ($source === null) {
+            // With no list at all the screen has another way to fill it.
+            return $options === [] ? [] : [...$options, ...array_map(static fn (int|string $value): array => self::option($value, $value, false), $missing)];
+        }
+
+        if ($this->sources?->has($source) !== true) {
+            return $options;
+        }
+
+        foreach ($this->sources->choosable($source, $context, $missing) as $found) {
+            $options[] = self::option($found['value'], $found['label'], $found['allowed']);
+        }
+
+        return $options;
+    }
+
+    /**
+     * @return array{value: string, label: string, allowed?: false}
+     */
+    private static function option(mixed $value, mixed $label, bool $allowed = true): array
+    {
+        $option = ['value' => (string) $value, 'label' => (string) $label];
+
+        return $allowed ? $option : [...$option, 'allowed' => false];
+    }
+
+    /**
      * Convert options to the lib's `[{value, label}]` list.
      *
      * Accepts the fluent DSL's assoc map (`value => label`) and passes through an
@@ -200,7 +259,9 @@ final class InertiaFieldMapper
      *
      * @param array<int|string, mixed> $options
      *
-     * @return list<array{value: string, label: string}>
+     * An option with `allowed: false` keeps it
+     *
+     * @return list<array{value: string, label: string, allowed?: false}>
      */
     private function normalizeOptions(array $options): array
     {
@@ -211,12 +272,12 @@ final class InertiaFieldMapper
         $out = [];
         foreach ($options as $key => $value) {
             if (is_array($value) && isset($value['value'], $value['label'])) {
-                $out[] = ['value' => (string) $value['value'], 'label' => (string) $value['label']];
+                $out[] = self::option($value['value'], $value['label'], ($value['allowed'] ?? true) !== false);
 
                 continue;
             }
 
-            $out[] = ['value' => (string) $key, 'label' => (string) $value];
+            $out[] = self::option($key, $value);
         }
 
         return $out;

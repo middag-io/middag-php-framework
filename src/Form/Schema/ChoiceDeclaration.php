@@ -183,7 +183,8 @@ final class ChoiceDeclaration
     /**
      * The values of the list, as the strings the renderer sends them as; null
      * when the field declares no list. A loader (`optionsFrom()`) is run, and
-     * wins over the static options, as when the field is rendered.
+     * wins over the static options, as when the field is rendered. An option that
+     * the form marks with `allowed: false` is only shown, so it is not here.
      *
      * @return null|list<string>
      */
@@ -200,6 +201,10 @@ final class ChoiceDeclaration
         $values = [];
 
         foreach ($options as $key => $option) {
+            if (is_array($option) && ($option['allowed'] ?? true) === false) {
+                continue;
+            }
+
             $values[] = is_array($option) && isset($option['value'], $option['label']) && is_scalar($option['value'])
                 ? (string) $option['value']
                 : (string) $key;

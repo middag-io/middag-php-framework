@@ -44,7 +44,7 @@ Three ways to declare input exist in the framework, and a developer needs to kno
   - A value of another scope or of another customer gets the message of one that does not exist.
   - **What the record already holds is accepted as it was (second amendment of 2026-12-28).** The first text refused it, so a person could not correct a telephone in a record whose school had closed. The form says what the record holds (`saved()`, on a select, a radio or a picker), and a value that comes back equal is accepted with no question to the source or the list. In a list, what was there stays and what is new is checked. The value comes from the record, never from the request, so nobody chooses a value that is not allowed, or sends one that the record does not hold. A form that does not call `saved()` refuses it, because the framework does not know the record.
   - A field may ask for another choice: with `mustChooseAgain()`, off by default, the value that is not allowed any more is refused also when it did not change. The alternative of always refusing was rejected by the maintainers: a simple correction would wait for a decision about another field.
-  - The source receives what the record holds, and answers a value that is not allowed any more with `allowed: false`, so a screen can show its name, marked.
+  - The source receives what the record holds, and answers a value that is not allowed any more with `allowed: false`. The page receives its name with the same mark, so the screen can show it. A value that the source does not answer is one that the person may not read, and it gets no name. In a list, the value itself is shown.
   - Tags are typed by the person, so they are not a choice.
 - Conditional field behaviour (visible, hidden, required, disabled and loading conditions) is schema data read by every renderer and by `ConditionEvaluator`. It is never a callback that a renderer evaluates.
 - **The server applies the conditions again (amendment of 2026-12-28).** Until then it evaluated only the condition that makes a field required, so a hidden field that was required stopped the form, and a value sent for it was accepted.
@@ -118,6 +118,7 @@ Versions: `symfony/http-kernel` and `symfony/validator` v7.4.25 and v8.1.13; `la
 | A form request validates through `rules()` and throws the validation exception | `tests/Http/Request/AbstractFormRequestTest` | coded |
 | A form request is never required for a form or a mapped DTO | `tests/Http/ArgumentResolver/FormValueResolverTest` | coded |
 | Conditional behaviour is schema data | `tests/Form/ConditionEvaluatorTest` | coded |
+| What the record holds reaches the page with its name, marked when it is not allowed any more | `tests/Form/SavedChoiceOnThePageTest` | coded |
 | The server and the screen give the same answer for a condition, and what the person saw and filled arrives | `tests/Form/FormConditionParityTest` | coded |
 | A hidden field is not required, and a value sent for it does not arrive, also through a chain of hidden fields | `tests/Form/FormHiddenFieldTest` | coded |
 | The record keeps what it had in a hidden field, unless the form asks for the list of the fields to empty | `tests/Form/FormHiddenFieldTest` | coded |
