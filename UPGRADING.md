@@ -1053,10 +1053,17 @@ the options of `StandaloneApp`, and, on every host, for the services that are mi
 What to check: a script or a test that compares the text or the class of the error. The
 first error is the previous exception (`getPrevious()`).
 
-**With no host, a route that cannot work stops the start.** Such as one with a static
-action, with a middleware that does not exist, or with the same name twice in the
-address. The start names all of them. Before, the application started, and every
-request answered 500. What to do: nothing, when the pages of yours answer today.
+**With no host, a route that cannot work stops the start,** of the pages, of the
+commands and of the worker of the queue. The error names each such route.
+
+- **An application that answers today can stop starting.** With the same name twice in
+  an address (`/a/{id}/b/{id}`), or a variable of more than 32 letters, the pages that
+  are matched before that route answered 200, and only the others answered 500.
+- With a static action, or a middleware that does not exist, every page already
+  answered 500.
+
+What to do: before you publish, start the application in your CI, as in
+`bin/console list`, and correct each route that the message names.
 
 **With no host, an empty option counts as one not given.** `databaseUrl: ''` and
 `failureTransport: ''` are read as null, and an empty entry of `trustedHosts` or
@@ -1274,7 +1281,10 @@ the library called it nowhere. It is told once, with what looks like a secret hi
 The context has one entry, `error`, with `code` (`server_error`, `command_failed` or
 `work_failed`), `requestId`, `version` and `environment`. It has no id of a person.
 What to check: when your own listener also reports to the tool, each error arrives
-twice, so remove yours. With no reporter bound, nothing changes. With no host, the
+twice, so remove yours. What the library sends has no address and no header, but the
+tool can add them by itself, such as the full address of the request, with what is in
+it, and the headers. Filter them in the configuration of the tool, before you turn it
+on (in Sentry, `before_send` and `send_default_pii`). With no reporter bound, nothing changes. With no host, the
 start writes a warning when `SentryErrorReporter` is bound and Sentry has no DSN.
 
 **With no host, the console hides what looks like a secret in the error of a command.**

@@ -54,9 +54,10 @@ final class StandaloneRouteTableTest extends TestCase
             );
             self::fail('The application started.');
         } catch (InvalidArgumentException $error) {
-            self::assertStringContainsString('has 2 errors', $error->getMessage());
+            self::assertStringContainsString('has 3 errors', $error->getMessage());
             self::assertStringContainsString('Route "static": the action', $error->getMessage());
             self::assertStringContainsString('Route "repeated" of', $error->getMessage());
+            self::assertStringContainsString('Route "long" of', $error->getMessage());
             self::assertInstanceOf(LogicException::class, $error->getPrevious());
         }
     }
