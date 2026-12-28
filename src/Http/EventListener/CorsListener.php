@@ -249,18 +249,18 @@ final readonly class CorsListener
     }
 
     /**
-     * The `#[Cors]` of an action: the method's, else the class's (the class's
-     * only for an action answered by `__call`).
+     * The `#[Cors]` of an action: the method's, else the class's, else the one of
+     * the nearest parent class that has it. An action answered by `__call` has no
+     * method to carry one.
      */
     private function resolve(object|string $controller, string $method): ?Cors
     {
-        // An action answered by __call has no method to carry attributes.
         $attributes = method_exists($controller, $method)
             ? (new ReflectionMethod($controller, $method))->getAttributes(Cors::class)
             : [];
 
-        if ($attributes === []) {
-            $attributes = ControllerReflection::of($controller)->getAttributes(Cors::class);
+        for ($class = ControllerReflection::of($controller); $attributes === [] && $class !== false; $class = $class->getParentClass()) {
+            $attributes = $class->getAttributes(Cors::class);
         }
 
         return $attributes === [] ? null : $attributes[0]->newInstance();

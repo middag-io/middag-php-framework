@@ -122,6 +122,20 @@ final class CorsHeaderApplierTest extends TestCase
     }
 
     /**
+     * A controller that extends another one keeps its policy, and one of its own
+     * takes the place of it.
+     */
+    public function testAControllerKeepsThePolicyOfItsParentClass(): void
+    {
+        $child = CorsPolicyOfTheParent::class;
+        self::assertSame('https://app.example', $this->actual($child, 'action', 'https://app.example')->headers->get('Access-Control-Allow-Origin'));
+        self::assertFalse($this->actual($child, 'action', 'https://other.example')->headers->has('Access-Control-Allow-Origin'));
+        self::assertSame('https://app.example', $this->preflight($child, 'https://app.example', 'GET')->headers->get('Access-Control-Allow-Origin'));
+
+        self::assertFalse($this->actual(CorsPolicyOfItsOwn::class, 'action', 'https://app.example')->headers->has('Access-Control-Allow-Origin'));
+    }
+
+    /**
      * A policy that forgets the list opens the answer to nobody.
      */
     public function testAPolicyWithoutAListOfOriginsLetsNoSiteRead(): void
@@ -235,3 +249,32 @@ final class CorsPreflightGetOnly
         return new Response('ok');
     }
 }
+
+/**
+ * @internal
+ */
+#[Cors(origins: ['https://app.example'])]
+abstract class CorsPolicyOfTheApplication
+{
+    public function action(): Response
+    {
+        return new Response('ok');
+    }
+}
+
+/**
+ * @internal
+ */
+class CorsPolicyOfTheParent extends CorsPolicyOfTheApplication
+{
+    public function action(): Response
+    {
+        return new Response('of the child');
+    }
+}
+
+/**
+ * @internal
+ */
+#[Cors]
+final class CorsPolicyOfItsOwn extends CorsPolicyOfTheParent {}

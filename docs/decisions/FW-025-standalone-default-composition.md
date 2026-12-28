@@ -265,7 +265,7 @@ Amendment of 2026-12-28. `SessionCookieOptions::$lifetime` says how long the bro
 CORS has one implementation, the listener `Middag\Framework\Http\EventListener\CorsListener` (`onRequest` at `kernel.request` 250, `onResponse` at `kernel.response` -15, below the cache attribute listener at -10, as in the FW-001 event map); the header rules are its private `apply()`. The listener is part of the kernel factory of FW-001, so every host gets it; the composition only supplies the global policy.
 
 - The optional PSR-15 edge of FW-001 gets CORS through the same kernel.
-- Policy resolution for response headers: the `#[Cors]` of the action (method, then class) wins; otherwise the `cors` option; otherwise there is no policy.
+- Policy resolution for response headers: the `#[Cors]` of the action (method, then class, then the nearest parent class) wins; otherwise the `cors` option; otherwise there is no policy.
 - A preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) is answered with 204 on `kernel.request` (250). The route is matched by path and requested method, before authentication, so a preflight never needs a login. It is answered only when the matched route carries `#[Cors]`. Any other preflight is matched like any other method, usually a 405 with `Allow`, even when the `cors` option is set: the option only adds headers.
 - Response headers are added on `kernel.response`, for every response, including 401, 403, 422, 429 and 500.
 - A policy names the sites that may read the answer (`origins`). Without the list no other site reads it, and the wildcard is written on purpose (amendment of 2026-12-28: the default was the wildcard).
