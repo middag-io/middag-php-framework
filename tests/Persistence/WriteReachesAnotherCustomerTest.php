@@ -36,6 +36,8 @@ final class WriteReachesAnotherCustomerTest extends TestCase
 {
     private DbalTransactionConnectionAdapter $db;
 
+    private string $generatedKey;
+
     protected function setUp(): void
     {
         Model::resetSlot();
@@ -45,12 +47,12 @@ final class WriteReachesAnotherCustomerTest extends TestCase
         $dbal->executeStatement('DROP TABLE IF EXISTS memos');
         $this->db = new DbalTransactionConnectionAdapter($dbal, new AfterCommitQueue(new NullLogger()));
         $platform = $dbal->getDatabasePlatform();
-        $id = match (true) {
+        $this->generatedKey = match (true) {
             $platform instanceof SQLitePlatform => 'INTEGER PRIMARY KEY',
             $platform instanceof PostgreSQLPlatform => 'SERIAL PRIMARY KEY',
             default => 'INT AUTO_INCREMENT PRIMARY KEY',
         };
-        $this->db->execute('CREATE TABLE notes (id ' . $id . ', tenant_id INT, active INT, body VARCHAR(20))');
+        $this->db->execute('CREATE TABLE notes (id ' . $this->generatedKey . ', tenant_id INT, active INT, body VARCHAR(20))');
         $this->db->execute("INSERT INTO notes (tenant_id, active, body) VALUES (1, 1, 'before')");
         Model::setConnection($this->db);
         CustomerNote::$tenant = 1;
@@ -244,8 +246,8 @@ final class WriteReachesAnotherCustomerTest extends TestCase
 
     private function memoOf(string $owner): void
     {
-        $this->db->execute('CREATE TABLE memos (id INTEGER PRIMARY KEY, owner VARCHAR(10), body VARCHAR(20))');
-        $this->db->execute("INSERT INTO memos (id, owner, body) VALUES (1, '" . $owner . "', 'before')");
+        $this->db->execute('CREATE TABLE memos (id ' . $this->generatedKey . ', owner VARCHAR(10), body VARCHAR(20))');
+        $this->db->execute("INSERT INTO memos (owner, body) VALUES ('" . $owner . "', 'before')");
         Memo::$owner = $owner;
         Memo::$beforeQuery = null;
         Memo::addGlobalScope('owner', static fn (ModelQuery $q): ModelQuery => $q->where('owner', Memo::$owner));
