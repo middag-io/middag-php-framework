@@ -332,6 +332,9 @@ private static function summary(): CacheArea
 $cache->remember(self::summary(), [$courseId, $locale], fn () => $this->read($courseId, $locale), owner: $customerId);
 ```
 
+An owner that is empty or 0 is refused: it is what a customer that nobody found
+becomes, and then many would share one entry.
+
 A host that extends `CacheAdapterConformanceTestCase` has one more clause, which
 needs nothing of the adapter.
 
@@ -961,8 +964,8 @@ without it.
   write is any method but `GET`, `HEAD`, `OPTIONS` and `TRACE`. Before, a POST was
   sent again after a 429, a 502, a 503 or a refused connection.
 - A wait that does not fit in what is left of `max_duration`, or longer than 30
-  seconds without it, is not made. You get the answer that arrived, with its
-  `retry-after` header.
+  seconds without it, is not made. The waits before it count. You get the answer
+  that arrived, with its `retry-after` header.
 
 What to do: when the other system accepts a key against repetition, send it with
 each write: `'headers' => ['Idempotency-Key' => $orderId]`. To repeat a POST after

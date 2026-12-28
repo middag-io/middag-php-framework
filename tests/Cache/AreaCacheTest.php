@@ -87,7 +87,7 @@ final class AreaCacheTest extends TestCase
         self::assertSame('Real', $cache->remember($currency, 'BRL', static fn (): string => 'Real'));
         self::assertSame('Real', $cache->remember($currency, 'BRL', static fn (): string => 'again'));
 
-        foreach ([[$this->course(), null], [$this->course(), ''], [$this->course(), ' '], [$currency, 'a']] as [$area, $owner]) {
+        foreach ([[$this->course(), null], [$this->course(), ''], [$this->course(), ' '], [$this->course(), 0], [$this->course(), '0'], [$currency, 'a']] as [$area, $owner]) {
             foreach (['remember', 'forget'] as $method) {
                 try {
                     $method === 'forget' ? $cache->forget($area, 'c1', $owner) : $cache->remember($area, 'c1', static fn (): string => 'never', $owner);

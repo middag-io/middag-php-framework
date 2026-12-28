@@ -53,7 +53,7 @@ final readonly class AreaCache
      *
      * @param int|list<int|string>|string $id    everything that changes the answer, such as the record and the language. It is not readable in the key
      * @param Closure(): T                $load  reads the source; it answers data (text, numbers, booleans and arrays of them), never an object
-     * @param null|int|string             $owner the customer that the entry belongs to; null only for a shared area
+     * @param null|int|string             $owner the customer that the entry belongs to, never empty or 0; null only for a shared area
      *
      * @return T
      *
@@ -135,8 +135,9 @@ final readonly class AreaCache
     {
         $owner = (string) $owner;
 
-        if (!$area->isShared && trim($owner) === '') {
-            throw new InvalidArgumentException(sprintf('An entry of the cache area "%s" belongs to a customer: say which one in $owner.', $area->name));
+        // 0 is what a customer that nobody found becomes, and then many would share it.
+        if (!$area->isShared && in_array(trim($owner), ['', '0'], true)) {
+            throw new InvalidArgumentException(sprintf('An entry of the cache area "%s" belongs to a customer: say which one in $owner. Empty and 0 are no customer.', $area->name));
         }
 
         if ($area->isShared && $owner !== '') {
