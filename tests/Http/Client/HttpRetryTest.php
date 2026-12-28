@@ -217,6 +217,21 @@ final class HttpRetryTest extends TestCase
         yield 'the strategy waits for a minute' => ['', 60_000, null];
     }
 
+    /**
+     * The first wait fits and the second does not, because the first one counts.
+     */
+    #[Test]
+    public function anEarlierWaitCountsInWhatIsLeft(): void
+    {
+        $start = microtime(true);
+        $response = $this->client(true)->request('GET', $this->flaky(uniqid('w'), 503, 99, 1), ['max_duration' => 1.8]);
+
+        self::assertSame(503, $response->getStatusCode());
+        self::assertSame(['1'], $response->getHeaders(false)['retry-after']);
+        self::assertCount(2, $this->server->requests());
+        self::assertLessThan(1.6, microtime(true) - $start);
+    }
+
     #[Test]
     public function thereAreAtMostThreeAttempts(): void
     {

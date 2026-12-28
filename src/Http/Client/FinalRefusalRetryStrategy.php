@@ -90,12 +90,21 @@ final readonly class FinalRefusalRetryStrategy implements RetryStrategyInterface
 
     /**
      * The seconds this call may still wait. The limit of the attempt that ended
-     * is what the earlier ones left of the whole.
+     * is what the earlier ones left of the whole, counted from before its own
+     * wait, which `total_time` leaves out: so the clock says what passed.
      */
     private static function timeLeft(AsyncContext $context): float
     {
-        $limit = (float) $context->getResponse()->getInfo('max_duration');
+        $response = $context->getResponse();
+        $limit = (float) $response->getInfo('max_duration');
 
-        return 0.0 < $limit ? $limit - (float) $context->getResponse()->getInfo('total_time') : (float) self::LONGEST_WAIT;
+        if (0.0 >= $limit) {
+            return (float) self::LONGEST_WAIT;
+        }
+
+        $start = (float) $response->getInfo('start_time');
+        $passed = (float) $response->getInfo('total_time');
+
+        return $limit - (0.0 < $start ? max($passed, microtime(true) - $start) : $passed);
     }
 }
