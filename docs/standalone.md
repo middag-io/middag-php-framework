@@ -48,13 +48,14 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
+    environment: 'dev',
     debug: true,
     authenticator: NoAuthenticator::None,
     accessDefault: AccessDefault::Public,
 )->run(Request::createFromGlobals());
 ```
 
-`debug`, `authenticator` and `accessDefault` have no default: a call without one of them does not run. The options are typed named parameters, so a misspelled option is a PHP error at the call, never a guarantee that silently turns off. The entry script is the only place that reads the PHP globals.
+`debug`, `authenticator` and `accessDefault` have no default: a call without one of them does not run. The environment has to be said too, with the option `environment` or with the variable `APP_ENV`: `dev`, `test` or `prod`. A name that nobody knows is refused, and so is `debug: true` in production. The options are typed named parameters, so a misspelled option is a PHP error at the call, never a guarantee that silently turns off. The entry script is the only place that reads the PHP globals.
 
 A controller is any class under `src/` with Symfony's `#[Route]`:
 
@@ -101,6 +102,7 @@ Pass an authenticator and `AccessDefault::RequireLogin`. Every route without `#[
 ```php
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
+    environment: 'dev',
     debug: true,
     authenticator: new App\Security\TokenAuthenticator(),
     accessDefault: AccessDefault::RequireLogin,
@@ -124,6 +126,7 @@ use Middag\Framework\Http\Auth\SessionAuthenticator;
 
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
+    environment: 'dev',
     debug: true,
     authenticator: SessionAuthenticator::class,
     accessDefault: AccessDefault::RequireLogin,
@@ -313,6 +316,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 exit(StandaloneApp::create(
     projectDir: dirname(__DIR__),
+    environment: 'prod',
     debug: false,
     authenticator: NoAuthenticator::None,
     accessDefault: AccessDefault::Public,
@@ -348,6 +352,7 @@ A durable transport needs a `failureTransport`, and `in-memory://` is refused in
 ```php
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
+    environment: 'prod',
     debug: false,
     authenticator: new App\Security\TokenAuthenticator(),
     accessDefault: AccessDefault::RequireLogin,
@@ -359,6 +364,7 @@ StandaloneApp::create(
 )->run(Request::createFromGlobals());
 ```
 
+- `environment: 'staging'` builds the same application as `prod`, and `Environment::isProduction()` answers false there. Ask it before you charge somebody or write to real people.
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
 - `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
 - The injected logger is wrapped in the redacting logger: a `password`, a `token` or another secret in a record's context or message never reaches it.
@@ -383,6 +389,7 @@ Build the application with `environment: 'test'` and call `handle()` and `termin
 ```php
 $app = StandaloneApp::create(
     projectDir: __DIR__ . '/..',
+    environment: 'dev',
     debug: true,
     authenticator: NoAuthenticator::None,
     accessDefault: AccessDefault::Public,

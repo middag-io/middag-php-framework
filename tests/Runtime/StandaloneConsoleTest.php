@@ -156,6 +156,7 @@ final class StandaloneConsoleTest extends TestCase
             debug: true,
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
+            environment: 'test',
             scheduleTimezone: 'Mars/Olympus',
         );
     }

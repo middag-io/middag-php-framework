@@ -101,8 +101,6 @@ final class StandaloneEnvironmentTest extends TestCase
         yield 'prod against MIDDAG_ENV=ci' => ['MIDDAG_ENV', 'ci', 'prod', false];
 
         yield 'test against MIDDAG_ENV=production' => ['MIDDAG_ENV', 'production', 'test', true];
-
-        yield 'no option with debug against APP_ENV=prod' => ['APP_ENV', 'prod', null, true];
     }
 
     #[Test]
@@ -131,7 +129,60 @@ final class StandaloneEnvironmentTest extends TestCase
 
         yield 'dev without a variable' => [null, '', 'dev', true, 'dev'];
 
-        yield 'no option without debug and no variable' => [null, '', null, false, 'prod'];
+        yield 'no option and APP_ENV=production' => ['APP_ENV', 'production', null, false, 'prod'];
+
+        yield 'an empty option and MIDDAG_ENV=dev' => ['MIDDAG_ENV', 'dev', '', true, 'dev'];
+
+        yield 'production by its alias, with no details' => [null, '', 'production', false, 'prod'];
+    }
+
+    #[Test]
+    #[DataProvider('refusals')]
+    public function theEnvironmentIsSaidWithAKnownNameAndProductionHasNoDetails(?string $variable, string $value, ?string $environment, bool $debug, string $message): void
+    {
+        if (null !== $variable) {
+            putenv($variable . '=' . $value);
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+        $this->create($environment, $debug);
+    }
+
+    /**
+     * @return iterable<string, array{?string, string, ?string, bool, string}>
+     */
+    public static function refusals(): iterable
+    {
+        yield 'nobody says it, without debug' => [null, '', null, false, 'Nobody said the environment'];
+
+        yield 'nobody says it, with debug' => [null, '', null, true, 'Nobody said the environment'];
+
+        yield 'an empty option' => [null, '', ' ', false, 'Nobody said the environment'];
+
+        yield 'a wrong name in the option' => [null, '', 'prdo', false, 'The "environment" option "prdo"'];
+
+        yield 'a wrong name in the variable' => ['APP_ENV', 'prdo', null, false, 'APP_ENV=prdo is not the name of an environment'];
+
+        yield 'a wrong name in the variable beside a right option' => ['APP_ENV', 'prdo', 'prod', false, 'APP_ENV=prdo is not the name of an environment'];
+
+        yield 'debug in production' => [null, '', 'prod', true, 'production does not start with the details of an error on'];
+
+        yield 'debug in staging, and the variable says production' => ['APP_ENV', 'prod', 'staging', true, 'production does not start with the details of an error on'];
+
+        yield 'debug in production, said by the variable' => ['APP_ENV', 'prod', null, true, 'production does not start with the details of an error on'];
+    }
+
+    #[Test]
+    public function aStagingEnvironmentIsBuiltAsProductionAndIsNotTheProduction(): void
+    {
+        foreach ([false, true] as $debug) {
+            $app = $this->create('staging', $debug);
+
+            self::assertSame('prod', $app->container()->getParameter('kernel.environment'));
+            self::assertTrue(Environment::isStaging());
+            self::assertFalse(Environment::isProduction());
+        }
     }
 
     #[Test]

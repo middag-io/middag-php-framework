@@ -782,6 +782,38 @@ it.
 
 What to check: a program that writes integers of an address with decimals.
 
+> **IMPORTANT for every application with no host: say the environment.** An
+> application of `StandaloneApp` that does not say it no longer starts. Before,
+> it was `dev` with `debug: true` and `prod` without.
+
+What to do: pass `environment: 'dev'`, `'test'` or `'prod'` to
+`StandaloneApp::create()`, or set the variable `APP_ENV` (or `MIDDAG_ENV`) of the
+process. An empty value counts as not said. Do it in the entry of the web and in
+the one of the console.
+
+**With no host, production does not start with `debug: true`.** The details of an
+error would be shown to anybody. The debug of Moodle and of WordPress does not
+enter here and never stops the plugin.
+
+What to do: pass `debug: false` in production, and `trustedHosts`, which is then
+required. A test environment for people to try may use
+`environment: 'staging'`, which accepts `debug: true`.
+
+**With no host, a wrong name in `APP_ENV` or `MIDDAG_ENV` stops the start.** Before,
+a name that nobody knows, such as `prdo` or `qa`, counted as `prod`.
+
+What to do: write `dev`, `test`, `prod`, `staging` or one of the aliases, or remove
+the variable.
+
+**`staging` is no longer production.** `Environment::isProduction()` answers false
+when a variable says `staging`, or when WordPress says it in
+`wp_get_environment_type()`. The new `Environment::isStaging()` answers true.
+`Environment::getEnvironment()` still answers `prod`, so what is loaded does not
+change: no route, service or development tool enters or leaves.
+
+What to check: code of yours that asks `isProduction()` and has to run on a staging
+site too.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

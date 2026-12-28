@@ -114,10 +114,10 @@ final class StandaloneApp
      * Build the application.
      *
      * @param string                                                                      $projectDir       absolute, existing directory with `src/` and a `composer.json` that maps it
-     * @param bool                                                                        $debug            required, as for Symfony's kernel
+     * @param bool                                                                        $debug            required, as for Symfony's kernel; true is refused in production
      * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator    an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
      * @param AccessDefault                                                               $accessDefault    `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
-     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null is `dev` with debug and `prod` otherwise; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
+     * @param null|string                                                                 $environment      `dev`, `test`, `prod` or an alias; null reads it from `MIDDAG_ENV` or `APP_ENV`, and nobody saying it is refused; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
      * @param list<string>                                                                $trustedProxies   IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
      * @param int                                                                         $trustedHeaders   a `Request::HEADER_*` bit set
      * @param list<string>                                                                $trustedHosts     host regexes; required when debug is false
@@ -174,8 +174,10 @@ final class StandaloneApp
         $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
         $authenticatorClass = self::authenticatorClass($authenticator);
         $authenticated = null !== $authenticatorClass;
-        $resolved = self::environment($environment, $debug);
+        $environment = self::environment($environment);
+        $resolved = (string) DiscoveryConditions::normalize($environment);
         self::checkEnvironment($resolved);
+        self::checkDebug($debug, $environment);
 
         self::checkAccess($authenticated, $accessDefault);
         self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
@@ -192,7 +194,7 @@ final class StandaloneApp
         // Step 1: process-wide state, set once and identically on every boot.
         self::applyTrustedNetwork($trustedProxies, $trustedHeaders, $trustedHosts);
         self::applySessionIni($cookie);
-        Environment::reportHostHint($resolved);
+        Environment::reportHostHint($environment);
 
         $parameters = [
             StandaloneBootstrap::PREFIX . 'cookie' => $cookie->toArray(),
@@ -450,31 +452,78 @@ final class StandaloneApp
      */
     private static function checkEnvironment(string $resolved): void
     {
-        $signals = \defined('PHPUNIT_TEST') && PHPUNIT_TEST ? ['PHPUNIT_TEST' => Environment::ENV_TEST] : [];
+        foreach (self::environmentSignals() as $signal => $value) {
+            $environment = DiscoveryConditions::normalize($value)
+                ?? throw self::unknownSignal($signal);
 
-        foreach (['MIDDAG_ENV', 'APP_ENV'] as $name) {
-            foreach ([getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null] as $value) {
-                if (\is_string($value) && '' !== $value) {
-                    $signals[$name . '=' . $value] = DiscoveryConditions::normalize($value) ?? Environment::ENV_PROD;
-                }
-            }
-        }
-
-        foreach ($signals as $signal => $environment) {
             if ($environment !== $resolved) {
                 throw new InvalidArgumentException(sprintf('The composition environment is "%s", but %s says "%s": make them agree, or unset the variable.', $resolved, $signal, $environment));
             }
         }
     }
 
-    private static function environment(?string $environment, bool $debug): string
+    /**
+     * What the process says about the environment, by the name of who says it.
+     *
+     * @return array<string, string>
+     */
+    private static function environmentSignals(): array
     {
-        if (null === $environment) {
-            return $debug ? Environment::ENV_DEV : Environment::ENV_PROD;
+        $signals = \defined('PHPUNIT_TEST') && PHPUNIT_TEST ? ['PHPUNIT_TEST' => Environment::ENV_TEST] : [];
+
+        foreach (['MIDDAG_ENV', 'APP_ENV'] as $name) {
+            foreach ([getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null] as $value) {
+                if (\is_string($value) && '' !== $value) {
+                    $signals[$name . '=' . $value] = $value;
+                }
+            }
         }
 
-        return DiscoveryConditions::normalize($environment)
-            ?? throw new InvalidArgumentException(sprintf('The "environment" option "%s" is not dev, test, prod or one of their aliases.', $environment));
+        return $signals;
+    }
+
+    /**
+     * The environment as it was said: by the option, or by the process when
+     * the option is not given. Nobody saying it is refused, because no value is
+     * safe for everybody, and so is a name that nobody knows.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function environment(?string $environment): string
+    {
+        if (null !== $environment && '' !== trim($environment)) {
+            return null !== DiscoveryConditions::normalize($environment) ? $environment
+                : throw new InvalidArgumentException(sprintf('The "environment" option "%s" is not dev, test, prod or one of their aliases.', $environment));
+        }
+
+        foreach (self::environmentSignals() as $signal => $value) {
+            return null !== DiscoveryConditions::normalize($value) ? $value : throw self::unknownSignal($signal);
+        }
+
+        throw new InvalidArgumentException('Nobody said the environment: pass the "environment" option (dev, test or prod), or set APP_ENV.');
+    }
+
+    private static function unknownSignal(string $signal): InvalidArgumentException
+    {
+        return new InvalidArgumentException(sprintf('%s is not the name of an environment: use dev, test, prod or one of their aliases, or unset the variable.', $signal));
+    }
+
+    /**
+     * Production does not start with the details of an error on, whoever says
+     * that it is the production: the option or a variable. A staging
+     * environment is built as production and is not production.
+     */
+    private static function checkDebug(bool $debug, string $environment): void
+    {
+        if (!$debug) {
+            return;
+        }
+
+        foreach ([$environment, ...array_values(self::environmentSignals())] as $said) {
+            if (Environment::ENV_PROD === DiscoveryConditions::normalize($said) && !DiscoveryConditions::isStaging($said)) {
+                throw new InvalidArgumentException('The "debug" option is true and the environment is "prod": production does not start with the details of an error on. Pass debug: false, or say the environment this is.');
+            }
+        }
     }
 
     /**

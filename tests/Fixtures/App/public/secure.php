@@ -39,6 +39,7 @@ StandaloneApp::create(
     debug: false,
     authenticator: new GuestAuthenticator(),
     accessDefault: AccessDefault::RequireLogin,
+    environment: 'prod',
     cookie: $cookie,
     trustedProxies: '1' === getenv('FIXTURE_TRUST_PROXY') ? ['127.0.0.1'] : [],
     trustedHosts: ['^127\.0\.0\.1$', '^localhost$'],

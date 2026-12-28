@@ -147,7 +147,7 @@ final class ServiceDiscovery
      */
     public static function leftOut(ContainerBuilder $container): array
     {
-        if (!Environment::isProduction()) {
+        if (Environment::getEnvironment() !== Environment::ENV_PROD) {
             return [];
         }
 

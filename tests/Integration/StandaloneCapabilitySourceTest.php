@@ -68,6 +68,7 @@ final class StandaloneCapabilitySourceTest extends TestCase
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
         Environment::reset();
+        Request::setTrustedHosts([]);
     }
 
     #[Test]
@@ -152,10 +153,11 @@ final class StandaloneCapabilitySourceTest extends TestCase
 
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
+            debug: 'prod' !== $environment,
             authenticator: SessionAuthenticator::class,
             accessDefault: AccessDefault::RequireLogin,
             environment: $environment,
+            trustedHosts: ['^localhost$'],
             logger: $logger,
             modules: $modules,
         );

@@ -1247,7 +1247,8 @@ lists the events in order and where each piece of the framework runs.
 ```php
 StandaloneApp::create(
     projectDir: dirname(__DIR__),            // absolute; holds src/, composer.json, optional config/services.php, var/
-    debug: false,                            // required, no default
+    environment: 'prod',                     // or said by APP_ENV; nobody saying it is refused
+    debug: false,                            // required, no default; true is refused in production
     authenticator: SessionAuthenticator::class, // an instance, a class, or NoAuthenticator::None written out
     accessDefault: AccessDefault::RequireLogin, // Public with NoAuthenticator::None
     trustedHosts: ['^app\.example\.com$'], // required when debug is false
@@ -1259,10 +1260,10 @@ StandaloneApp::create(
 | Option | Default | Rule |
 |---|---|---|
 | `projectDir` | required | Absolute, existing directory with `src/` and a `composer.json` that maps it (PSR-4). |
-| `debug` | required | A call without it is an `ArgumentCountError`. |
+| `debug` | required | A call without it is an `ArgumentCountError`; `true` in production fails. |
 | `authenticator` | required | An `AuthenticatorInterface` instance; the class-string of a concrete one (`SessionAuthenticator::class`), registered as a private, autowired service with the composition's session and CSRF token storage; or `NoAuthenticator::None`. Any other string fails. |
 | `accessDefault` | required | `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`; any other pair fails. |
-| `environment` | `dev` with debug, else `prod` | `dev`, `test`, `prod` or an alias; an unknown value fails, and so does a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment. |
+| `environment` | what `MIDDAG_ENV` or `APP_ENV` says | `dev`, `test`, `prod` or an alias; nobody saying it fails, an unknown name in the option or in a variable fails, and so does a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment. |
 | `cookie` | `new SessionCookieOptions()` | Session cookie name (null, the default, is `<application id>_session`), lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
 | `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
 | `trustedProxies`, `trustedHeaders` | none, Symfony's header set | IPs, CIDR ranges or `PRIVATE_SUBNETS`; `*`, `**`, `REMOTE_ADDR`, `0.0.0.0/0` and `::/0` fail. |

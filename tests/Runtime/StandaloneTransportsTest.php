@@ -34,6 +34,7 @@ use stdClass;
 use Symfony\Component\Console\Command\LazyCommand;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
@@ -50,6 +51,7 @@ final class StandaloneTransportsTest extends TestCase
     {
         // create() reports the environment as the host hint; leave none behind.
         Environment::reset();
+        Request::setTrustedHosts([]);
         AbstractFacade::clearResolvedInstances();
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
@@ -67,10 +69,11 @@ final class StandaloneTransportsTest extends TestCase
 
         StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
+            debug: 'prod' !== $environment,
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
             environment: $environment,
+            trustedHosts: ['^localhost$'],
             transports: $transports,
             failureTransport: $failure,
             databaseUrl: $database,
@@ -160,10 +163,11 @@ final class StandaloneTransportsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
+            debug: 'prod' !== $environment,
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
             environment: $environment,
+            trustedHosts: ['^localhost$'],
             transports: $transports,
             failureTransport: 'failed',
             databaseUrl: 'sqlite:///:memory:',
