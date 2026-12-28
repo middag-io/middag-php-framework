@@ -38,6 +38,7 @@ use Middag\Framework\Kernel\Loader\DiscoveryConditions;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Logging\LogTrace;
+use Middag\Framework\Kernel\StartErrors;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
 use Middag\Framework\Runtime\Internal\StandaloneSecrets;
@@ -170,26 +171,37 @@ final class StandaloneApp
         ?string $version = null,
         ?BootFailurePolicyInterface $failurePolicy = null,
     ): self {
-        $projectDir = self::projectDir($projectDir);
-        $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
-        $authenticatorClass = self::authenticatorClass($authenticator);
-        $authenticated = null !== $authenticatorClass;
-        $environment = self::environment($environment);
-        $resolved = (string) DiscoveryConditions::normalize($environment);
-        self::checkEnvironment($resolved);
-        self::checkDebug($debug, $environment);
+        // Every option is checked before the first error is thrown, so all of
+        // them are told at once. An empty value counts as one not given.
+        $errors = new StartErrors();
+        $databaseUrl = '' === trim((string) $databaseUrl) ? null : $databaseUrl;
+        $failureTransport = '' === trim((string) $failureTransport) ? null : $failureTransport;
+        $trustedProxies = self::given($trustedProxies);
+        $trustedHosts = self::given($trustedHosts);
 
-        self::checkAccess($authenticated, $accessDefault);
-        self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
-        self::checkCookie($debug, $cookie);
-        self::checkSessionLifetime($sessionLifetime);
-        self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
-        self::checkScheduleTimezone($scheduleTimezone);
-        $applicationId = self::applicationId($projectDir);
-        $cookie = self::cookie($cookie, $applicationId);
+        $projectDir = $errors->attempt(static fn (): string => self::projectDir($projectDir), '');
+        $storageDirectory = $errors->attempt(static fn (): string => null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory), '');
+        $applicationId = '' === $projectDir ? '' : $errors->attempt(static fn (): string => self::applicationId($projectDir), '');
+        $environment = $errors->attempt(static fn (): string => self::environment($environment), '');
+        $resolved = (string) DiscoveryConditions::normalize($environment);
+        self::checkEnvironment($errors, $resolved);
+        $errors->attempt(static fn () => self::checkDebug($debug, $environment));
+
+        $authenticated = !$authenticator instanceof NoAuthenticator;
+        $authenticatorClass = $errors->attempt(static fn (): ?string => self::authenticatorClass($authenticator));
+        $errors->attempt(static fn () => self::checkAccess($authenticated, $accessDefault));
+        self::checkTrustedNetwork($errors, $debug, $trustedProxies, $trustedHosts);
+        $errors->attempt(static fn () => self::checkCookie($debug, $cookie));
+        $errors->attempt(static fn () => self::checkSessionLifetime($sessionLifetime));
+        self::checkTransports($errors, $resolved, $transports, $failureTransport, $databaseUrl);
+        $errors->attempt(static fn () => self::checkMailerDsn($mailerDsn));
+        $errors->attempt(static fn () => self::checkScheduleTimezone($scheduleTimezone));
 
         $moduleLoader = new ModuleLoader($modules);
-        $moduleLoader->load();
+        $moduleLoader->collect($errors);
+        $errors->stop();
+
+        $cookie = self::cookie($cookie, $applicationId);
 
         // Step 1: process-wide state, set once and identically on every boot.
         self::applyTrustedNetwork($trustedProxies, $trustedHeaders, $trustedHosts);
@@ -450,14 +462,15 @@ final class StandaloneApp
      *
      * @throws InvalidArgumentException
      */
-    private static function checkEnvironment(string $resolved): void
+    private static function checkEnvironment(StartErrors $errors, string $resolved): void
     {
         foreach (self::environmentSignals() as $signal => $value) {
-            $environment = DiscoveryConditions::normalize($value)
-                ?? throw self::unknownSignal($signal);
+            $environment = DiscoveryConditions::normalize($value);
 
-            if ($environment !== $resolved) {
-                throw new InvalidArgumentException(sprintf('The composition environment is "%s", but %s says "%s": make them agree, or unset the variable.', $resolved, $signal, $environment));
+            if (null === $environment) {
+                $errors->add(self::unknownSignal($signal));
+            } elseif ('' !== $resolved && $environment !== $resolved) {
+                $errors->add(new InvalidArgumentException(sprintf('The composition environment is "%s", but %s says "%s": make them agree, or unset the variable.', $resolved, $signal, $environment)));
             }
         }
     }
@@ -565,22 +578,24 @@ final class StandaloneApp
      * @param list<string> $trustedProxies
      * @param list<string> $trustedHosts
      */
-    private static function checkTrustedNetwork(bool $debug, array $trustedProxies, array $trustedHosts): void
+    private static function checkTrustedNetwork(StartErrors $errors, bool $debug, array $trustedProxies, array $trustedHosts): void
     {
         foreach ($trustedProxies as $proxy) {
             if (self::trustsWhoeverConnects($proxy)) {
-                throw new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s": it trusts whoever connects.', $proxy));
+                $errors->add(new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s": it trusts whoever connects.', $proxy)));
             }
         }
 
+        $trusted = array_values(array_filter($trustedProxies, static fn (string $proxy): bool => !self::trustsWhoeverConnects($proxy)));
+
         foreach (self::OPPOSITE_ADDRESSES as [$low, $high]) {
-            if (IpUtils::checkIp($low, $trustedProxies) && IpUtils::checkIp($high, $trustedProxies)) {
-                throw new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s" together: they trust whoever connects.', implode('", "', $trustedProxies)));
+            if (IpUtils::checkIp($low, $trusted) && IpUtils::checkIp($high, $trusted)) {
+                $errors->add(new InvalidArgumentException(sprintf('The "trustedProxies" option cannot hold "%s" together: they trust whoever connects.', implode('", "', $trusted))));
             }
         }
 
         if (!$debug && [] === $trustedHosts) {
-            throw new InvalidArgumentException('The "trustedHosts" option is required when "debug" is false.');
+            $errors->add(new InvalidArgumentException('The "trustedHosts" option is required when "debug" is false.'));
         }
     }
 
@@ -613,6 +628,25 @@ final class StandaloneApp
         }
     }
 
+    private static function checkMailerDsn(#[SensitiveParameter] string $mailerDsn): void
+    {
+        if ('' === trim($mailerDsn)) {
+            throw new InvalidArgumentException('The "mailerDsn" option is empty: pass the DSN, or "null://null" to send nothing.');
+        }
+    }
+
+    /**
+     * The entries of a list with the empty ones left out.
+     *
+     * @param list<string> $entries
+     *
+     * @return list<string>
+     */
+    private static function given(array $entries): array
+    {
+        return array_values(array_filter($entries, static fn (string $entry): bool => '' !== trim($entry)));
+    }
+
     private static function checkScheduleTimezone(string $timezone): void
     {
         try {
@@ -632,34 +666,40 @@ final class StandaloneApp
     /**
      * @param array<string, string|TransportOptions> $transports
      */
-    private static function checkTransports(string $environment, array $transports, ?string $failureTransport, ?string $databaseUrl): void
+    private static function checkTransports(StartErrors $errors, string $environment, array $transports, ?string $failureTransport, ?string $databaseUrl): void
     {
         $durable = false;
 
         foreach ($transports as $name => $transport) {
             $dsn = $transport instanceof TransportOptions ? $transport->dsn : $transport;
 
+            if ('' === trim($dsn)) {
+                $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" has an empty DSN.', $name)));
+
+                continue;
+            }
+
             if ($transport instanceof TransportOptions && null !== $transport->failureTransport && !\array_key_exists($transport->failureTransport, $transports)) {
-                throw new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" is not a key of "transports".', $transport->failureTransport, $name));
+                $errors->add(new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" is not a key of "transports".', $transport->failureTransport, $name)));
             }
 
             if (str_starts_with($dsn, 'in-memory://') && Environment::ENV_PROD === $environment) {
-                throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory://, which loses every message in prod.', $name));
+                $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory://, which loses every message in prod.', $name)));
             }
 
             if (str_starts_with($dsn, 'in-memory://') && self::serializesInMemory($dsn) && self::usesCommandSerializer($transport)) {
-                throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory:// with serialize, which the command serializer cannot acknowledge: it writes a closed list of stamps and TransportMessageIdStamp is not one of them, so the id the in-memory transport acks by is lost on the round trip. Drop serialize, or give the transport a serializer of its own.', $name));
+                $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses in-memory:// with serialize, which the command serializer cannot acknowledge: it writes a closed list of stamps and TransportMessageIdStamp is not one of them, so the id the in-memory transport acks by is lost on the round trip. Drop serialize, or give the transport a serializer of its own.', $name)));
             }
 
             if (str_starts_with($dsn, DoctrineTransportFactory::SCHEME)) {
                 if (null === $databaseUrl) {
-                    throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine:// and needs the "databaseUrl" option.', $name));
+                    $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine:// and needs the "databaseUrl" option.', $name)));
                 }
 
                 $missing = DoctrineTransportFactory::isAvailable() ? null : DoctrineTransportFactory::PACKAGE . ' and ' . DoctrineTransportFactory::DBAL_PACKAGE;
 
                 if (null !== $missing) {
-                    throw new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine://, which needs %s.', $name, $missing));
+                    $errors->add(new InvalidArgumentException(sprintf('The "transports" option "%s" uses doctrine://, which needs %s.', $name, $missing)));
                 }
             }
 
@@ -669,15 +709,15 @@ final class StandaloneApp
         }
 
         if (null !== $failureTransport && !\array_key_exists($failureTransport, $transports)) {
-            throw new InvalidArgumentException(sprintf('The "failureTransport" option "%s" is not a key of "transports".', $failureTransport));
+            $errors->add(new InvalidArgumentException(sprintf('The "failureTransport" option "%s" is not a key of "transports".', $failureTransport)));
         }
 
         if ($durable && null === $failureTransport) {
-            throw new InvalidArgumentException('The "failureTransport" option is required when a durable transport is configured.');
+            $errors->add(new InvalidArgumentException('The "failureTransport" option is required when a durable transport is configured.'));
         }
 
         if (Environment::ENV_PROD === $environment) {
-            self::refuseSyncFailureTransports($transports, $failureTransport);
+            self::refuseSyncFailureTransports($errors, $transports, $failureTransport);
         }
     }
 
@@ -687,15 +727,15 @@ final class StandaloneApp
      *
      * @param array<string, string|TransportOptions> $transports
      */
-    private static function refuseSyncFailureTransports(array $transports, ?string $failureTransport): void
+    private static function refuseSyncFailureTransports(StartErrors $errors, array $transports, ?string $failureTransport): void
     {
         $dsns = array_map(static fn (string|TransportOptions $transport): string => $transport instanceof TransportOptions ? $transport->dsn : $transport, $transports);
 
         foreach ($transports as $name => $transport) {
             $failure = ($transport instanceof TransportOptions ? $transport->failureTransport : null) ?? $failureTransport;
 
-            if (null !== $failure && !str_starts_with($dsns[$name], 'sync://') && str_starts_with($dsns[$failure], 'sync://')) {
-                throw new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" uses sync://, which keeps no message: in prod a failed one is lost.', $failure, $name));
+            if (null !== $failure && !str_starts_with($dsns[$name], 'sync://') && str_starts_with($dsns[$failure] ?? '', 'sync://')) {
+                $errors->add(new InvalidArgumentException(sprintf('The failure transport "%s" of the "transports" option "%s" uses sync://, which keeps no message: in prod a failed one is lost.', $failure, $name)));
             }
         }
     }

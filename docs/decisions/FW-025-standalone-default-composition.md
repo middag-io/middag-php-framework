@@ -134,6 +134,8 @@ Option table:
 - the environment is `prod` and the failure transport of a transport that is not `sync://`, its own or the one of `failureTransport`, is `sync://`;
 - trusted proxies or hosts were already set in this process to different values, compared through `Request::getTrustedProxies()`, `getTrustedHeaderSet()` and `getTrustedHosts()`, where an empty current value counts as unset (see "Trusted proxies and hosts").
 
+Amendment of 2026-12-28. All the wrong options are told at once: one error is thrown as it is, and two or more in one `InvalidArgumentException` whose message lists them. The process-wide values are compared only after every option passed. An empty value counts as one not given: `databaseUrl`, `failureTransport` and the environment, and the empty entries of `trustedHosts` and `trustedProxies`, are read as absent. An empty DSN of `transports` and an empty `mailerDsn` are refused.
+
 A reflection test fixes the parameter list of `create()` to the table above. Adding an option is a change of this ADR.
 
 ### Boot sequence
@@ -451,6 +453,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | `terminate()` runs the reset listener: a shared prop set in one request is gone in the next | `tests/Runtime/StandaloneCompositionTest` (`terminateResetsRequestState`) | coded |
 | `StandaloneRuntime` does not exist; the worker is `messenger:consume` | `tests/Runtime/StandaloneConsoleTest` (`noStandaloneRuntime`) | coded |
 | The environment is said with a known name, by the option or by a variable, and production does not start with `debug` on; staging may (amendment of 2026-12-28) | `tests/Runtime/StandaloneEnvironmentTest` (`theEnvironmentIsSaidWithAKnownNameAndProductionHasNoDetails`, `aStagingEnvironmentIsBuiltAsProductionAndIsNotTheProduction`) | coded |
+| Every wrong option is told in one error, and an empty value counts as not given (amendment of 2026-12-28) | `tests/Kernel/StartErrorsTest` (`everyWrongOptionIsToldInOneError`, `oneErrorIsThrownAsItIs`) | coded |
 | Listener table: events, priorities and the order session, flash, access gate (CSRF inside it), token share | `tests/Runtime/StandaloneCompositionTest` (`listenerOrder`) | coded |
 | A module that removes, re-prioritises or replaces the class of a guaranteed listener fails the compile; the CSRF entries follow `middag.standalone.csrf_enabled` | `tests/Runtime/GuaranteesPassTest` | coded |
 | With the `inertia` option the listener writes the configured Inertia settings on the main request; without it no listener is registered and an `InertiaResponse` throws | `tests/Runtime/StandaloneInertiaTest` (`theStandaloneListenerWritesTheConfiguredInertiaSettings`, `withoutTheOptionAnInertiaResponseThrows`) | coded |

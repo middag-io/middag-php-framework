@@ -1285,6 +1285,8 @@ StandaloneApp::create(
 | `version` | none | The version of the application, written in each line of the log; without it the line says `unknown`. |
 | `failurePolicy` | stop the start | A `BootFailurePolicyInterface`: what happens when a module fails in `register()` or `boot()`. |
 
+Every wrong option is told in one error. An empty value counts as one not given.
+
 **Fixed order.** No step is replaceable. Higher priority runs first.
 
 | Event | Priority | Listener |

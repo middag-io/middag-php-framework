@@ -32,6 +32,8 @@ The boot sequence has two phases, split by the compile.
 
 **The compile.** The container is compiled at most once per boot; a boot that loads the dumped class does not compile. Circular dependencies fail the compile and are never worked around with proxies. With a cache directory, the compiled container is dumped with `PhpDumper` and later boots load the dumped class (FW-022, "Compiled and dumped container").
 
+Amendment of 2026-12-28. The compile tells every configuration error at once. `KernelPasses::register()` puts two passes in the place of Symfony's checks of the missing references and of the services that cannot be built (`MissingReferencesPass`, `DefinitionErrorsPass`), which stop at the first error; the access check and the guarantees of the standalone composition join the same list. One error keeps the exception it always had. Two or more are thrown in one `InvalidArgumentException` that lists them. A pass that stops the compile for another reason still stops it there.
+
 **After the compile** (the container is frozen):
 
 1. The synthetic services are set.
@@ -72,6 +74,7 @@ The module contract is minimal: governed module vocabulary, such as dependency c
 | No binding after compile | `tests/Kernel/ContainerFactoryLifecycleTest` (`addSyntheticAfterBuildThrowsLifecycleViolation`) | coded |
 | Module boot failures routed to the policy | `tests/Kernel/ContainerFactoryLifecycleTest` (`bootModulesBootsEachAndRoutesFailuresToThePolicy`), `tests/Kernel/Bootstrap/BootRethrowFailurePolicyTest`, `tests/Kernel/Bootstrap/BootIsolateFailurePolicyTest` | coded |
 | A module of the application stops the start and one of a third party is isolated, in `register()` and in `boot()`; a module that depends on the isolated one is not booted; a product may isolate its own too (amendment of 2026-12-28) | `tests/Kernel/Bootstrap/BootIsolateFailurePolicyTest`, `tests/Kernel/ContainerFactoryLifecycleTest` (`registerModulesAnswersTheModulesThatRegisteredAndRoutesFailuresToThePolicy`), `tests/Runtime/StandaloneModuleOwnershipTest` (`aModuleOfTheApplicationThatFailsStopsTheStartInBothSteps`, `aThirdPartyModuleThatFailsIsIsolatedWithTheOnesThatNeedItAndTheRestAnswers`) | coded |
+| Every missing piece is told at once, with who needs it; a single one keeps Symfony's exception (amendment of 2026-12-28) | `tests/Kernel/StartErrorsTest` (`everyMissingPieceOfTheCompileIsToldInOneErrorWithWhoNeedsIt`, `oneMissingPieceKeepsTheExceptionOfSymfony`) | coded |
 | Cycles rejected at compile | Symfony container compilation | coded |
 | Discovery, defaults and module extensions before the compile, in that order | `tests/Kernel/ServiceDiscoveryTest` (`aHostDefinitionReplacesTheDiscoveredOne`, `asAliasPicksAnImplementationAndReplacesAFrameworkDefault`), `tests/Kernel/Module/ModuleCompositionTest` (`theModuleExtensionLoadsWithoutConfigAndItsPassRuns`) | coded |
 | Dumped container used on later boots, same services as in memory | `tests/Kernel/CachedContainerParityTest` | coded |

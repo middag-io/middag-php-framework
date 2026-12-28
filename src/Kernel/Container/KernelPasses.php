@@ -95,6 +95,10 @@ final class KernelPasses
             $facades[] = $facade;
         }
 
+        // What is wrong in the configuration is told at once, at the end of the
+        // removing passes.
+        MissingReferencesPass::register($container);
+
         // FacadeSwapPass::register() with the host entries listed by id: the
         // swap pass at -8, then the visibility pass at -16.
         $container->addCompilerPass(new FacadeSwapPass(array_values(array_unique($facades))), PassConfig::TYPE_BEFORE_OPTIMIZATION, FacadeSwapPass::PRIORITY);

@@ -814,6 +814,22 @@ change: no route, service or development tool enters or leaves.
 What to check: code of yours that asks `isProduction()` and has to run on a staging
 site too.
 
+**All the configuration errors of the start are told at once.** With two or more, the
+exception is one `InvalidArgumentException`, and its message lists them, one in each
+line. With only one, the exception and the text are the same as before. It holds for
+the options of `StandaloneApp`, and, on every host, for the services that are missing.
+
+What to check: a script or a test that compares the text or the class of the error. The
+first error is the previous exception (`getPrevious()`).
+
+**With no host, an empty option counts as one not given.** `databaseUrl: ''` and
+`failureTransport: ''` are read as null, and an empty entry of `trustedHosts` or
+`trustedProxies` is left out. An empty `mailerDsn`, or an empty DSN in `transports`, stops
+the start.
+
+What to check: a variable that exists and is empty, such as `MAILER_DSN=`. Remove it, or
+write `null://null` to send nothing.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

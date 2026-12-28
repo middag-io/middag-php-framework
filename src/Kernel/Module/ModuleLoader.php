@@ -15,6 +15,7 @@ namespace Middag\Framework\Kernel\Module;
 use LogicException;
 use Middag\Framework\Kernel\Contract\ModuleInterface;
 use Middag\Framework\Kernel\Contract\ModuleLoaderInterface;
+use Middag\Framework\Kernel\StartErrors;
 use ReflectionClass;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -79,6 +80,18 @@ final class ModuleLoader implements ModuleLoaderInterface
      */
     public function load(): void
     {
+        $errors = new StartErrors();
+        $this->collect($errors);
+        $errors->stop();
+    }
+
+    /**
+     * {@see self::load()} that keeps every error in place of throwing them.
+     *
+     * @internal
+     */
+    public function collect(StartErrors $errors): void
+    {
         if (null !== $this->ordered) {
             return;
         }
@@ -88,17 +101,23 @@ final class ModuleLoader implements ModuleLoaderInterface
 
         foreach ($this->modules as $class) {
             if (!class_exists($class)) {
-                throw new LogicException(sprintf('The module "%s" is not a class.', $class));
+                $errors->add(new LogicException(sprintf('The module "%s" is not a class.', $class)));
+
+                continue;
             }
 
             $reflection = new ReflectionClass($class);
 
             if ($reflection->isAbstract() || !$reflection->isSubclassOf(AbstractModule::class)) {
-                throw new LogicException(sprintf('The module "%s" must be a concrete class that extends %s.', $class, AbstractModule::class));
+                $errors->add(new LogicException(sprintf('The module "%s" must be a concrete class that extends %s.', $class, AbstractModule::class)));
+
+                continue;
             }
 
             if (isset($seen[$class])) {
-                throw new LogicException(sprintf('The module "%s" is listed twice.', $class));
+                $errors->add(new LogicException(sprintf('The module "%s" is listed twice.', $class)));
+
+                continue;
             }
 
             $seen[$class] = true;
@@ -108,21 +127,28 @@ final class ModuleLoader implements ModuleLoaderInterface
             $name = self::nameOf($module);
 
             if (isset($byName[$name])) {
-                throw new LogicException(sprintf('The modules "%s" and "%s" share the name "%s".', $byName[$name]::class, $class, $name));
+                $errors->add(new LogicException(sprintf('The modules "%s" and "%s" share the name "%s".', $byName[$name]::class, $class, $name)));
+
+                continue;
             }
 
             $byName[$name] = $module;
         }
 
+        $missing = false;
+
         foreach ($byName as $name => $module) {
             foreach ($module->getDependencies() as $dependency) {
                 if (!isset($byName[$dependency])) {
-                    throw new LogicException(sprintf('The module "%s" depends on "%s", which no listed module provides.', $name, $dependency));
+                    $errors->add(new LogicException(sprintf('The module "%s" depends on "%s", which no listed module provides.', $name, $dependency)));
+                    $missing = true;
                 }
             }
         }
 
-        $this->ordered = $this->sort($byName);
+        if (!$missing && \count($byName) === \count($this->modules)) {
+            $this->ordered = $errors->attempt(fn (): array => $this->sort($byName));
+        }
     }
 
     /**

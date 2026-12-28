@@ -378,7 +378,16 @@ final class ContainerFactory
         KernelPasses::register($container, $facades);
 
         $this->leftOut = ServiceDiscovery::leftOut($container);
-        $container->compile();
+
+        try {
+            $container->compile();
+        } catch (Throwable $throwable) {
+            // Another pass may stop the compile first: what was already kept
+            // is told with it.
+            $errors = StartErrors::of($container);
+            $errors->add($throwable);
+            $errors->stop();
+        }
 
         if (!$cache instanceof ConfigCacheInterface) {
             return $container;

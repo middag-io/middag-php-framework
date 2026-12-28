@@ -28,6 +28,7 @@ use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\CapabilityDeclarationCheck;
 use Middag\Framework\Http\Security\CsrfTokenVerifierInterface;
 use Middag\Framework\Kernel\Loader\DiscoveryConditions;
+use Middag\Framework\Kernel\StartErrors;
 use Middag\Framework\Shared\Util\Environment;
 use ReflectionClass;
 use ReflectionMethod;
@@ -96,10 +97,11 @@ final class AccessConfigurationPass implements CompilerPassInterface
         $authenticator = $container->has(AuthenticatorInterface::class);
         $checker = $container->has(CapabilityCheckerInterface::class);
 
+        $errors = StartErrors::of($container);
         $sessionBound = $this->sessionBound($container);
 
-        $this->checkDefault($container, $authenticator);
-        $this->checkCsrfVerifier($container, $authenticator, $sessionBound);
+        $errors->attempt(fn () => $this->checkDefault($container, $authenticator));
+        $errors->attempt(fn () => $this->checkCsrfVerifier($container, $authenticator, $sessionBound));
         $this->bindDerivedValues($container, $authenticator, $sessionBound);
         $this->bindHostSession($container);
 
@@ -130,20 +132,20 @@ final class AccessConfigurationPass implements CompilerPassInterface
                 $requirements = $reader->forAction($class, $method->getName());
 
                 if ($requirements->login && !$authenticator) {
-                    throw new LogicException($this->message($reflection, $method, 'declares #[Auth], which requires login', AuthenticatorInterface::class));
+                    $errors->add(new LogicException($this->message($reflection, $method, 'declares #[Auth], which requires login', AuthenticatorInterface::class)));
                 }
 
                 if ([] !== $requirements->requirements && !$checker) {
-                    throw new LogicException($this->message($reflection, $method, 'declares a capability requirement', CapabilityCheckerInterface::class));
+                    $errors->add(new LogicException($this->message($reflection, $method, 'declares a capability requirement', CapabilityCheckerInterface::class)));
                 }
 
                 if ([] !== $requirements->requirements && !$source) {
-                    throw new LogicException(sprintf(
+                    $errors->add(new LogicException(sprintf(
                         'The %s declares a capability requirement, but nothing says which capabilities a person has. Bind %s in config/services.php, over the store where the application keeps them, or bind a %s of your own. A capability given to login() grants nothing.',
                         $this->actionName($reflection, $method),
                         CapabilitySourceInterface::class,
                         CapabilityCheckerInterface::class,
-                    ));
+                    )));
                 }
 
                 // A requirement that names only a definition class has no key
@@ -154,7 +156,7 @@ final class AccessConfigurationPass implements CompilerPassInterface
             }
         }
 
-        if ([] !== $required && $this->outsideProduction($container)) {
+        if ([] !== $required && $checker && $this->outsideProduction($container)) {
             $this->checkDeclaredCapabilities($container, $required);
         }
 
@@ -163,6 +165,8 @@ final class AccessConfigurationPass implements CompilerPassInterface
         if (!$source && $container->hasDefinition(HttpKernelFactory::ACCESS_GATE_ID)) {
             $container->getDefinition(HttpKernelFactory::ACCESS_GATE_ID)->setArgument('$capabilities', null);
         }
+
+        $errors->settle();
     }
 
     /**
