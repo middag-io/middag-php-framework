@@ -38,7 +38,7 @@ final class LimitedRetryHttpClient implements HttpClientInterface, ResetInterfac
     public const int MAX_ATTEMPTS = 3;
 
     /** The methods that ask and change nothing: RFC 9110, section 9.2.1. */
-    private const array READS = ['GET', 'HEAD', 'OPTIONS', 'TRACE'];
+    public const array READS = ['GET', 'HEAD', 'OPTIONS', 'TRACE'];
 
     public function __construct(private HttpClientInterface $client, private int $maxRetries) {}
 

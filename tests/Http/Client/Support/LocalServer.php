@@ -48,11 +48,7 @@ final class LocalServer
         $this->tls?->stop();
         $this->php?->stop();
 
-        if ('' !== $this->log) {
-            @unlink($this->log);
-        }
-
-        foreach (glob(sys_get_temp_dir() . '/mfw-flaky-*') ?: [] as $file) {
+        foreach ('' === $this->log ? [] : (glob($this->log . '*') ?: []) as $file) {
             @unlink($file);
         }
     }

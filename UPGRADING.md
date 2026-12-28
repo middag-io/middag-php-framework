@@ -969,6 +969,30 @@ one loses the two ids in those lines.
 What to check: how long the log is kept. A line with the id of a person is data of
 that person.
 
+**No answer to a write is "nobody knows", and not "it failed".** When a write left
+and no status came back, the exception you catch is a `TransportExceptionInterface`
+as before, and `UnknownOutcomeException::isCauseOf($failure)` is true. The other
+system may have done it. A write that did not arrive is still a failure: a refused
+connection, a name that does not resolve, a certificate that is not accepted. So
+is a read.
+
+What to check: each place that catches a failure of a write, such as a charge, and
+then says "failed" or tries again. Separate this case there: say that it is not
+known, and ask the other system before you repeat.
+
+```php
+use Middag\Framework\Http\Client\UnknownOutcomeException;
+
+try {
+    $charge = $client->request('POST', $url, ['json' => $data])->toArray();
+} catch (TransportExceptionInterface $failure) {
+    $known = !UnknownOutcomeException::isCauseOf($failure);
+}
+```
+
+What to do, if you wrote your own HTTP decorator: the kit has a clause for it.
+Throw `new UnknownOutcomeException($failure)` when a write may have arrived.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

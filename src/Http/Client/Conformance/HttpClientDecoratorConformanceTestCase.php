@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Client\Conformance;
 
 use Closure;
+use Middag\Framework\Http\Client\UnknownOutcomeException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -37,7 +38,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * request and on a redirect, and the inner client is never called with it; a
  * percent-encoded host is checked decoded; `Authorization`, `Cookie` and a key
  * in a header of its own do not follow a redirect to another origin; a call that
- * says no limit leaves with one of time, and an answer of more than 10 MB throws.
+ * says no limit leaves with one of time, and an answer of more than 10 MB throws;
+ * a write whose answer is lost is unknown, and a read is not.
  *
  * A host whose client can sit behind a proxy supplies
  * {@see self::createProxiedClient()} too; the kit then asserts the proxy rule
@@ -250,6 +252,23 @@ abstract class HttpClientDecoratorConformanceTestCase extends TestCase
         $client = $this->createDecoratedClient(new MockHttpClient(new MockResponse($answer)), static fn (string $host): string => self::PUBLIC_IP);
 
         $this->assertRefused(static fn (): string => $client->request('GET', 'https://first.example/')->getContent(), 'an answer of more than 10 MB');
+    }
+
+    #[Test]
+    final public function aWriteWhoseAnswerIsLostIsUnknownAndAReadIsNot(): void
+    {
+        foreach (['POST' => true, 'GET' => false] as $method => $unknown) {
+            $this->reset();
+            $inner = new MockHttpClient(new MockResponse('', ['error' => 'Empty reply from server', 'primary_ip' => self::PUBLIC_IP]));
+            $client = $this->createDecoratedClient($inner, static fn (string $host): string => self::PUBLIC_IP);
+
+            try {
+                $client->request($method, 'https://first.example/')->getStatusCode();
+                $this->fail($method . ': a lost answer must throw.');
+            } catch (TransportExceptionInterface $failure) {
+                $this->assertSame($unknown, UnknownOutcomeException::isCauseOf($failure), $method);
+            }
+        }
     }
 
     #[Test]

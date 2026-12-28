@@ -281,6 +281,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Client\GuardedHttpClient`
 - `Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface`
 - `Middag\Framework\Http\Client\RequestIdHttpClient`
+- `Middag\Framework\Http\Client\UnknownOutcomeException`
 - `Middag\Framework\Http\Conformance\ResponseEmitterConformanceTestCase`
 - `Middag\Framework\Http\Contract\AuthenticatorInterface`
 - `Middag\Framework\Http\Contract\CapabilityCheckerInterface`
@@ -2927,7 +2928,9 @@ Each port is a Symfony contract; the decisions and their tests are in
   Every call has a limit of time and of size: 30 seconds in total, with its
   redirects and retries, and 10 MB. A call or a client says its own with
   `max_duration` (the total), `timeout` (the silence it accepts, and then no total
-  cuts it) and `extra.max_bytes`.
+  cuts it) and `extra.max_bytes`. When a write left and no answer came,
+  `UnknownOutcomeException::isCauseOf($failure)` is true: nobody knows whether the
+  other system did it.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
   default. A host transport extends `AbstractHostTransport`.
 - **Cache:** PSR-16 and `Symfony\Contracts\Cache\CacheInterface` over the bound

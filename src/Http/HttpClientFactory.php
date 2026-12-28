@@ -18,6 +18,7 @@ use Middag\Framework\Http\Client\FinalRefusalRetryStrategy;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\Client\LimitedRetryHttpClient;
 use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
+use Middag\Framework\Http\Client\UnknownOutcomeException;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\HttpClient\Retry\RetryStrategyInterface;
@@ -31,7 +32,9 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * PSR-18 `ClientInterface`) and never this class. Failure rules are Symfony's:
  * a refused destination or a transport failure throws a
  * `TransportExceptionInterface`, and a 4xx or 5xx status throws when the
- * content or status is read.
+ * content or status is read. When a write left and no answer came,
+ * {@see UnknownOutcomeException::isCauseOf()} says that nobody knows whether it
+ * was done.
  *
  * @api
  */

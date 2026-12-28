@@ -56,6 +56,9 @@ use Symfony\Contracts\Service\ResetInterface;
  * `extra.max_bytes`. This decorator does not see the defaults of the decorated
  * client: give both with {@see self::withOptions()}.
  *
+ * No answer to a write is not a failure: when the request may have arrived, the
+ * exception has an {@see UnknownOutcomeException} among the previous ones.
+ *
  * Only HTTPS leaves. An `http://` destination is refused with a
  * `TransportException`, on the first request and on a redirect, even to the
  * same host. The rule is of the destination: a proxy may speak plain HTTP.
@@ -252,7 +255,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         };
 
         if (0 >= $maxRedirects = $options['max_redirects']) {
-            return new AsyncResponse($this->client, $method, $url, $options, self::limitedTo($maxBytes));
+            return new AsyncResponse($this->client, $method, $url, $options, self::lastHop($method, self::limitedTo($maxBytes)));
         }
 
         $limited = self::limitedTo($maxBytes);
@@ -271,7 +274,13 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $redirectCount = 0;
 
         return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, $limited, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
-            if (null !== $chunk->getError() || $chunk->isTimeout() || !$chunk->isFirst()) {
+            if (null !== $chunk->getError()) {
+                yield from self::unanswered($method, $chunk, $context);
+
+                return;
+            }
+
+            if (!$chunk->isFirst()) {
                 yield from $limited($chunk, $context);
 
                 return;
@@ -341,7 +350,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             }
 
             if ($redirectCount >= $maxRedirects) {
-                $context->passthru($limited);
+                $context->passthru(self::lastHop($method, $limited));
             }
         });
     }
@@ -657,6 +666,49 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $offset = false === $at ? (false === $start ? 0 : $start + 2) : $at + 1;
 
         return [substr($url, 0, $offset) . $normalized . substr($url, $offset + \strlen($host)), $normalized];
+    }
+
+    /**
+     * The hop whose answer goes to the caller, whatever its status.
+     *
+     * @param Closure(ChunkInterface, AsyncContext): Generator<int, ChunkInterface> $limited
+     *
+     * @return Closure(ChunkInterface, AsyncContext): Generator<int, ChunkInterface>
+     */
+    private static function lastHop(string $method, Closure $limited): Closure
+    {
+        return static function (ChunkInterface $chunk, AsyncContext $context) use ($method, $limited): Generator {
+            if (null !== $chunk->getError()) {
+                yield from self::unanswered($method, $chunk, $context);
+
+                return;
+            }
+
+            if ($chunk->isFirst()) {
+                $context->passthru($limited);
+            }
+
+            yield from $limited($chunk, $context);
+        };
+    }
+
+    /**
+     * An error that came before the status of the answer.
+     *
+     * @return Generator<int, ChunkInterface>
+     *
+     * @throws TransportExceptionInterface
+     */
+    private static function unanswered(string $method, ChunkInterface $chunk, AsyncContext $context): Generator
+    {
+        try {
+            // True for a pause that the caller may still wait through; anything else is thrown.
+            $chunk->isTimeout();
+        } catch (TransportExceptionInterface $failure) {
+            throw LostAnswer::failure($method, $failure, $context);
+        }
+
+        yield $chunk;
     }
 
     /**

@@ -49,13 +49,17 @@ final readonly class FinalRefusalRetryStrategy implements RetryStrategyInterface
 
         $shouldRetry = $this->strategy->shouldRetry($context, $responseContent, $exception);
 
-        if (true !== $shouldRetry) {
-            return $shouldRetry;
+        if (true === $shouldRetry) {
+            $wait = self::retryAfter($context) ?? $this->strategy->getDelay($context, $responseContent, $exception) / 1000;
+            $shouldRetry = $wait <= self::timeLeft($context);
         }
 
-        $wait = self::retryAfter($context) ?? $this->strategy->getDelay($context, $responseContent, $exception) / 1000;
+        if (false === $shouldRetry && $exception instanceof TransportExceptionInterface && 0 === $context->getStatusCode()) {
+            // The failure goes to the caller. A silence becomes one only in this layer, so the guard has not said what it means.
+            throw LostAnswer::failure((string) $context->getInfo('http_method'), $exception, $context);
+        }
 
-        return $wait <= self::timeLeft($context);
+        return $shouldRetry;
     }
 
     public function getDelay(AsyncContext $context, ?string $responseContent, ?TransportExceptionInterface $exception): int
