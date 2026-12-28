@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Database\Matrix;
 
 use InvalidArgumentException;
+use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\MysqlSqlDialect;
@@ -343,6 +344,19 @@ final class QueryBuilderMatrixTest extends TestCase
         }
 
         self::assertSame([1, 0], $seen);
+    }
+
+    #[Test]
+    public function aDeleteWithALimitRemovesThatManyOrIsRefused(): void
+    {
+        $this->seed(3);
+
+        if (!$this->connection->supports(Capability::UpdateLimit)) {
+            $this->expectException(LogicException::class);
+        }
+
+        self::assertSame(1, $this->people()->where('email', '<>', '')->orderBy('email')->limit(1)->delete());
+        self::assertSame(2, $this->people()->count());
     }
 
     #[Test]

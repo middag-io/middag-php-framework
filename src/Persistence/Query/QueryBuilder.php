@@ -839,6 +839,9 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * An {@see self::offset()} or a join throws: a DELETE writes neither, so
      * the statement would remove other rows than the ones the builder names.
+     * A {@see self::limit()}, with the {@see self::orderBy()} before it, holds
+     * where the connection supports {@see Capability::UpdateLimit}; elsewhere it
+     * throws, because the statement would remove every matching row.
      *
      * Returns the number of rows affected as reported by the driver; 0 means
      * no row matched or changed; MySQL-family drivers report changed rows, not
@@ -871,6 +874,14 @@ final class QueryBuilder implements QueryBuilderInterface
         [$whereSql, $bindings] = $this->compileWheresBody($dialect);
         if ($whereSql !== '') {
             $sql .= ' WHERE ' . $whereSql;
+        }
+
+        if ($this->limit !== null) {
+            if (!$connection->supports(Capability::UpdateLimit)) {
+                throw new LogicException('delete() with limit() needs a connection that supports DELETE ... LIMIT (Capability::UpdateLimit); this one would remove every matching row. Select the ids first, then delete them with whereIn().');
+            }
+
+            $sql .= $this->compileOrders($dialect) . $dialect->limitOffset($this->limit, null);
         }
 
         return $connection->execute($sql, $bindings);

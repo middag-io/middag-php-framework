@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Persistence;
 
+use Closure;
 use LogicException;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Persistence\Model;
@@ -89,6 +90,37 @@ final class WholeTableWriteTest extends TestCase
         yield 'only the condition of a scope, delete' => [static fn (): int => ScopedGadget::query()->delete(), 'deleteAll()'];
 
         yield 'only the condition of a scope, through the builder' => [static fn (): int => ScopedGadget::query()->toBuilder()->clone()->delete(), 'deleteAll()'];
+    }
+
+    /**
+     * @param Closure(PdoConnectionAdapter): int $write
+     */
+    #[Test]
+    #[DataProvider('deletesWithALimit')]
+    public function aDeleteWithALimitIsRefusedWhereTheEngineHasNone(Closure $write): void
+    {
+        $before = QueryBuilder::on($this->connection, 'gadgets')->count();
+
+        try {
+            $write($this->connection);
+            self::fail('Every matching row would have been removed.');
+        } catch (LogicException $refused) {
+            self::assertStringContainsString('limit()', $refused->getMessage());
+        }
+
+        self::assertSame($before, QueryBuilder::on($this->connection, 'gadgets')->count());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(PdoConnectionAdapter): int}>
+     */
+    public static function deletesWithALimit(): iterable
+    {
+        yield 'builder' => [static fn (PdoConnectionAdapter $c): int => QueryBuilder::on($c, 'gadgets')->where('id', '>', 0)->limit(1)->delete()];
+
+        yield 'every row' => [static fn (PdoConnectionAdapter $c): int => QueryBuilder::on($c, 'gadgets')->orderBy('id')->limit(1)->deleteAll()];
+
+        yield 'model' => [static fn (): int => Gadget::query()->where('id', '>', 0)->limit(1)->delete()];
     }
 
     #[Test]
