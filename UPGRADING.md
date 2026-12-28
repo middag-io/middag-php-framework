@@ -1053,6 +1053,11 @@ the start.
 
 What to check: a variable that exists and is empty, such as `MAILER_DSN=`. Remove it, or
 write `null://null` to send nothing.
+**With no host, a route that cannot work stops the start.** Such as one with a static
+action, with a middleware that does not exist, or with the same name twice in the
+address. The start names all of them. Before, the application started, and every
+request answered 500. What to do: nothing, when the pages of yours answer today.
+
 
 **Events that call each other stop at 16, with a warning in the log.** An event
 dispatched inside 16 others, one inside another, is not delivered. Whoever

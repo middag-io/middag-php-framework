@@ -75,6 +75,7 @@ use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\TraceLogger;
 use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
+use Middag\Framework\Runtime\Container\RouteTablePass;
 use Middag\Framework\Runtime\ScheduleOptions;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
@@ -722,6 +723,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                 '%' . ControllerLocatorPass::CLASSES_PARAMETER . '%',
                 $this->environment,
             ]);
+        $builder->addCompilerPass(new RouteTablePass($this->environment), PassConfig::TYPE_BEFORE_OPTIMIZATION, RouteTablePass::PRIORITY);
 
         // Symfony's generator over the compiled routes and the request context
         // RouterListener fills from the current request, as FrameworkBundle's
