@@ -44,6 +44,48 @@ What to do: look for `#[Cors` and `new Cors(` without `origins`. Name the sites
 (`origins: ['https://app.example.com']`), or write `origins: ['*']` when any site
 may read it.
 
+**A work that takes long keeps its message by itself.** Where PHP has `pcntl`,
+`messenger:consume` renews the message in hand at each minute, until the total
+time of its type. Before, work that passed 1 hour and did not ask for time was
+given to another worker while it still ran.
+
+What to do: nothing with `pcntl`. Without it, a handler that runs for long still
+asks for time (`DeliveryTimeInterface`). What to check:
+
+- A handler that waits with `sleep()` for more than a minute: the signal ends the
+  wait early. Compare the clock in a loop.
+- A supervisor that passes `--keepalive`: the option goes on holding, in the place
+  of this.
+- The number of connections of MySQL or PostgreSQL: a work of more than a minute
+  uses one more, until it ends.
+
+**New: `ListOrder`, the orders that a list accepts.** The order in the address is
+one that the list declares. An unknown one is ignored, the default holds, and the
+page says which is in use.
+
+What to do: where a screen or another system asks for a list, read it with
+`ListReader`, which also sets the largest size, and take the order from
+`ListOrder`. The library has no list of its own that does it for you.
+
+```php
+$order = (new ListOrder(['name' => 'name', 'since' => 'created_at'], 'since', 'desc'))
+    ->asked($request->query->get('sort'), $request->query->get('direction'));
+$page = $lists->read($order->applyTo(Order::query()), $number, $size);
+// The table shows the order in use: 'sort' => $order->toArray()
+```
+
+**A PSR-7 response that an action returns is the response.** It went out as JSON,
+with the status 200, whatever its status was. What to do: nothing. An action that
+converted it by hand goes on working.
+
+**The cache lets go of the old value before the work that waits for the commit.** A
+job asked for in the transaction could read the value of before. What to do:
+nothing.
+
+**`lockForUpdate()` and `sharedLock()` run on SQLite.** They gave an error of syntax.
+They now run without the lock, which SQLite does not have. What to check: code that
+counts on the lock in a test with SQLite only.
+
 **Outside production, the console warns about failed messages that are not
 kept.** A queue whose failure transport is `sync://` or `in-memory://` gives one
 warning when the console starts. In production it is refused, as before.
@@ -577,6 +619,13 @@ application runs.
 - A text that names no zone, such as `2026-03-04 05:06:07`, is now in UTC when you
   assign it. Pass a `DateTimeImmutable`, or a text with its zone.
 - Convert to the zone of the person where you show it: `->setTimezone($zone)`.
+- A condition compares with the text that is in the table, which is now in UTC.
+  `where('created_at', '>', date('Y-m-d H:i:s', $since))` compares with the hour of
+  the server and is wrong by some hours. Write
+  `where('created_at', '>', gmdate('Y-m-d H:i:s', $since))`, or, from an object,
+  `$since->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s')`. For "since
+  the beginning of the day of the person", take that instant in the zone of the
+  person first, and then convert it.
 
 **With no host, the library records the version of the tables.**
 `MigrationRunner` has a new method, `upgradeTo(int $version)`. It installs,

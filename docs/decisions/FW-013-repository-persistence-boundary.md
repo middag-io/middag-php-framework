@@ -155,6 +155,8 @@ interface Scope { public function apply(ModelQuery $query, Model $model): void; 
   | `newModelQuery()` | none | no |
   | `newQueryWithoutScopes()` | none | yes |
 
+- **A list that is asked for from outside (amendment of 2026-12-28).** `ListReader` reads one page: 20 rows when nobody says it, 100 at the most, with a last order that does not repeat. `ListOrder` holds the orders that the list declares, by name: a name or a direction that it does not know is ignored, the default holds, and `toArray()` tells the page which one is in use. The library has no list of its own that receives a size, so the product calls them where it answers a screen or another system. A query made inside the program has no largest size.
+- **A row lock where the engine has none (amendment of 2026-12-28).** On a connection without `Capability::RowLock`, such as SQLite, `lockForUpdate()` and `sharedLock()` run the query without the lock.
 - **Where a scope applies.** A scope is applied when a terminal runs, on a clone of the query, so a `ModelQuery` can be inspected and reused. The terminals are `get()`, `first()`, `find()`, `count()`, the aggregates, `exists()`, `value()`, `pluck()`, `paginate()`, `chunk()`, `lazy()`, `cursor()`, `update()`, `updateAll()`, `delete()`, `deleteAll()`, `toSql()` and `toBuilder()`. This is Laravel's `applyScopes()` and `toBase()`.
 - **Isolation of the scope's conditions.** The conditions a scope adds are wrapped in their own group, and the conditions that were there before are grouped too when they contain an `or`. A caller's `orWhere()` cannot escape the scope: `where(a)->orWhere(b)` plus a tenant scope compiles to `(a or b) and tenant = ?`. Laravel does the same in `callScope()`. `QueryBuilder` gets two `@internal` methods for it, `countWheres(): int` and `nestWheresFrom(int $count): void`, and a third since the amendment of 2026-12-28, `markWheresAsScope(): void`, so a scope never counts as the caller's condition of a write.
 - **Removal.** `ModelQuery::withoutGlobalScope(Scope|string $scope)`, `withoutGlobalScopes(?array $scopes = null)` and `withGlobalScope(string $identifier, Scope|Closure $scope)`. Nothing else turns a scope off.
@@ -311,6 +313,9 @@ Symfony 7.4 and 8.1 behave the same for every row above: the line numbers are eq
 | No entity or domain class extends `Model` | `tests/Architecture/NoEntityExtendsModelTest` | coded |
 | `composer.json` has no `illuminate/database` suggestion | `tests/Tooling/ComposerSuggestTest` | coded |
 | Builder is mutable; `clone()` branches; nested builders and `union()` arguments are independent | `tests/Persistence/Query/QueryBuilderMutabilityTest` | coded |
+| A list accepts only the orders that it declares, and says the one in use | `tests/Persistence/Query/ListOrderTest` | coded |
+| A list asked for from outside has a largest size and an order that never ties | `tests/Persistence/Query/ListReaderTest` | coded |
+| `lockForUpdate()` and `sharedLock()` run on every engine | `tests/Database/Matrix/QueryBuilderMatrixTest` | coded |
 | `paginate`, `count`, `exists`, `chunk`, `lazy`, `cursor` and aggregates leave the caller's builder unchanged | `tests/Persistence/Query/QueryBuilderMutabilityTest` (`terminalsLeaveTheBuilderUntouched`) | coded |
 | Group closure: new builder, return ignored, empty group adds nothing | `tests/Persistence/Query/QueryBuilderGroupTest` | coded |
 | `for()`, `compile()`, `toSql()`, `getBindings()`; execution terminals throw without a connection | `tests/Persistence/Query/QueryBuilderTest` (`testGetBindings`, `testOffModeTerminalsThrow`) | coded |
