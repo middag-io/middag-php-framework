@@ -111,6 +111,33 @@ What to do, in a test of yours that extends `AccessConformanceTestCase`: write
 authenticator cannot end sessions, return false from
 `supportsEndingSessions()`: the clauses then check that it throws.
 
+**A file is no longer written over another in silence.**
+`FilesystemInterface::write()` refuses a path that already has a file, also with
+the same content, with a `MiddagConflictException` (status 409, code `conflict`). It
+has a third argument, `bool $replace = false`.
+
+What to do: a call that writes the same path twice on purpose passes
+`replace: true`, which is the behaviour of before. A class that implements
+`FilesystemInterface` adds the argument, or PHP stops when it loads the class.
+
+What to check: a job or a listener that may run twice for the same event and
+writes the same file. Its second run now fails, unless it asks to replace.
+
+**A store that cannot write safely refuses the write.** `LocalFilesystem` throws
+an `UnsafeStoreException` in two places. In a folder that accepts no new file it
+used to write straight into the file, and now the code is `store_not_whole`. On a
+disk with no hard links (FAT, and some network shares) a write that does not ask
+to replace is refused with `store_not_in_one_step`.
+
+What to check: write one new file in the storage folder of each environment.
+
+What to do: change the folder or the disk, or accept the risk for that store in
+the constructor, `new LocalFilesystem($root, acceptNotWhole: true)` or
+`new LocalFilesystem($root, acceptNotInOneStep: true)`. In a standalone
+application, bind `FilesystemInterface` to that definition in
+`config/services.php`. With a risk accepted, a path seen as taken is still
+refused.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

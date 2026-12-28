@@ -14,6 +14,7 @@ namespace Middag\Framework\Filesystem;
 
 use League\Flysystem\FilesystemException;
 use League\Flysystem\FilesystemOperator;
+use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 
@@ -26,12 +27,22 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
  * code. Root confinement is delegated to Flysystem's path normalisation
  * (`PathTraversalDetected` on `..` breakout), matching the port's contract.
  *
+ * Flysystem has no single step that refuses a taken path, so a write that does
+ * not ask to replace is refused, unless the application accepts the risk for
+ * this store. Whether a file is kept whole depends on the Flysystem adapter:
+ * an object store shows it only when it is complete, and the local adapter
+ * writes straight into the file.
+ *
  * @internal
  */
 final readonly class FlysystemFilesystem implements FilesystemInterface
 {
+    /**
+     * @param bool $acceptNotInOneStep accept that two writes of one new path at the same instant may lose one
+     */
     public function __construct(
         private FilesystemOperator $flysystem,
+        private bool $acceptNotInOneStep = false,
     ) {}
 
     public function exists(string $path): bool
@@ -56,9 +67,17 @@ final readonly class FlysystemFilesystem implements FilesystemInterface
         }
     }
 
-    public function write(string $path, string $contents): void
+    public function write(string $path, string $contents, bool $replace = false): void
     {
+        if (!$replace && !$this->acceptNotInOneStep) {
+            throw UnsafeStoreException::notInOneStep();
+        }
+
         try {
+            if (!$replace && $this->flysystem->fileExists($path)) {
+                throw new MiddagConflictException('There is already a file with this name. Nothing was written.');
+            }
+
             $this->flysystem->write($path, $contents);
         } catch (FilesystemException $filesystemException) {
             throw new MiddagInfrastructureException(sprintf('File "%s" could not be written.', $path), $filesystemException->getCode(), previous: $filesystemException);

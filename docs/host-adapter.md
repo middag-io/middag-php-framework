@@ -47,7 +47,7 @@ final class HostFilesystemTest extends FilesystemConformanceTestCase
 }
 ```
 
-The kit gives no root of its own: the subclass owns its fixtures. `createFilesystem()` is the only abstract method of this class; each clause writes under a random directory of the root you hand over.
+The kit gives no root of its own: the subclass owns its fixtures. `createFilesystem()` is the only abstract method of this class; each clause writes under a random directory of the root you hand over. Its docblock lists the methods that say what your store can do, such as `refusesATakenPathInOneStep()`.
 
 The kit classes, with what each needs from you and the clauses it holds, are listed in the "Pieces" table of [FW-024](decisions/FW-024-ports-stability-and-conformance-kit.md), the one list of them; a test fails when a kit of `src` has no row there.
 

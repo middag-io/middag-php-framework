@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Filesystem\Contract;
 
+use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\LocalFilesystem;
+use Middag\Framework\Filesystem\UnsafeStoreException;
 
 /**
  * Infrastructure port for file storage, so domain/use-case code reads and
@@ -45,12 +47,28 @@ interface FilesystemInterface
     public function read(string $path): string;
 
     /**
-     * Write the contents, creating intermediate directories as needed and
-     * overwriting any existing file.
+     * Write the contents, creating intermediate directories as needed.
      *
+     * A path that already has a file is refused, also with the same content,
+     * unless `$replace` is true. The store refuses it in the same step that
+     * writes, never with a check before the write, so of many writes of one
+     * path at once exactly one is kept. A store with no such step refuses
+     * every write that does not ask to replace.
+     *
+     * The file exists whole or does not exist: a write that stops halfway
+     * leaves what was there. A store that cannot promise it refuses the write.
+     *
+     * An implementation may let the application accept each of the two risks,
+     * by a declaration for that store that is off by default. With it, a path
+     * seen as taken is still refused.
+     *
+     * @param bool $replace true to put the contents over the file that is there
+     *
+     * @throws MiddagConflictException       when the path has a file and the call does not ask to replace it
+     * @throws UnsafeStoreException          when the store cannot make one of the two promises
      * @throws MiddagInfrastructureException when the file cannot be written
      */
-    public function write(string $path, string $contents): void;
+    public function write(string $path, string $contents, bool $replace = false): void;
 
     /**
      * Remove the file. A missing file is not an error (idempotent delete).

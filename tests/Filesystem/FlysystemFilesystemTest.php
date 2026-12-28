@@ -16,9 +16,11 @@ use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
 use League\Flysystem\FilesystemOperator;
 use League\Flysystem\Local\LocalFilesystemAdapter;
+use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\FlysystemFilesystem;
+use Middag\Framework\Filesystem\UnsafeStoreException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -55,7 +57,7 @@ final class FlysystemFilesystemTest extends TestCase
 
     public function testWriteReadRoundTrip(): void
     {
-        $this->filesystem->write('nested/dir/file.txt', 'payload');
+        $this->filesystem->write('nested/dir/file.txt', 'payload', replace: true);
 
         self::assertTrue($this->filesystem->exists('nested/dir/file.txt'));
         self::assertSame('payload', $this->filesystem->read('nested/dir/file.txt'));
@@ -75,7 +77,7 @@ final class FlysystemFilesystemTest extends TestCase
 
     public function testDeleteIsIdempotent(): void
     {
-        $this->filesystem->write('a.txt', 'x');
+        $this->filesystem->write('a.txt', 'x', replace: true);
         $this->filesystem->delete('a.txt');
         $this->filesystem->delete('a.txt');
 
@@ -104,7 +106,31 @@ final class FlysystemFilesystemTest extends TestCase
 
         $this->expectException(MiddagInfrastructureException::class);
         $this->expectExceptionMessage('could not be written');
-        $filesystem->write('x.txt', 'data');
+        $filesystem->write('x.txt', 'data', replace: true);
+    }
+
+    public function testAWriteThatDoesNotAskToReplaceIsRefusedUnlessTheRiskIsAccepted(): void
+    {
+        try {
+            $this->filesystem->write('a/report.txt', 'first');
+            self::fail('Expected UnsafeStoreException');
+        } catch (UnsafeStoreException $refusal) {
+            self::assertSame('store_not_in_one_step', $refusal->getErrorCode());
+        }
+
+        self::assertFalse($this->filesystem->exists('a/report.txt'));
+
+        $accepting = new FlysystemFilesystem(new Filesystem(new LocalFilesystemAdapter($this->root)), acceptNotInOneStep: true);
+        $accepting->write('a/report.txt', 'first');
+
+        try {
+            $accepting->write('a/report.txt', 'second');
+            self::fail('Expected MiddagConflictException');
+        } catch (MiddagConflictException $refusal) {
+            self::assertSame(409, $refusal->getStatusCode());
+        }
+
+        self::assertSame('first', $this->filesystem->read('a/report.txt'));
     }
 
     public function testDeleteWrapsAFlysystemException(): void

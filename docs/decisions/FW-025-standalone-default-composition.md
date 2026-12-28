@@ -2,7 +2,7 @@
 title: 'Standalone default composition: one final class, closed options, fixed listener order'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-24
+last-updated: 2026-12-28
 lang: en
 domains: [framework, runtime, security]
 deciders: [leadership]
@@ -105,7 +105,7 @@ Option table:
 | `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
 | `securityHeaders` | `SecurityHeaders` | Final readonly value object, see "Security headers". |
 | `inertia` | `?InertiaConfiguration` | See above. Null renders no Inertia page. |
-| `storageDirectory` | `?string` | Absolute path, the root of the default `FilesystemInterface` (`LocalFilesystem`). It need not exist; the filesystem creates it on the first write. A relative or empty path fails `create()` naming the option. Null means `<projectDir>/var/storage`, beside the cache under `var/` as in Symfony. A project that binds its own `FilesystemInterface` ignores it. |
+| `storageDirectory` | `?string` | Absolute path, the root of the default `FilesystemInterface` (`LocalFilesystem`). It need not exist; the filesystem creates it on the first write. A relative or empty path fails `create()` naming the option. Null means `<projectDir>/var/storage`, beside the cache under `var/` as in Symfony. A project that binds its own `FilesystemInterface` ignores it. The default accepts none of the two risks of a write (amendment of 2026-12-28); a project on a disk that needs one binds `LocalFilesystem` with the declaration in `config/services.php`. |
 
 `StandaloneApp::create()` fails early, with a message that names the option, in these cases:
 
