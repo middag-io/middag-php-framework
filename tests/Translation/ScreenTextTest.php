@@ -74,6 +74,23 @@ final class ScreenTextTest extends TestCase
         self::assertSame(['warning code form.gone app pt_BR'], $log->lines);
     }
 
+    /**
+     * A line that somebody opened in the file of the language and left empty.
+     */
+    #[Test]
+    public function anEmptyTranslationIsOneThatIsMissing(): void
+    {
+        $log = $this->log();
+        $translator = $this->translator();
+        $translator->addResource('array', ['form.undo' => '', 'form.blank' => ' '], 'pt_BR', 'app');
+        $translator->addResource('array', ['form.blank' => ''], 'en', 'app');
+        $texts = new ScreenText($translator, StandaloneTranslator::probe($translator), $log);
+
+        self::assertSame('Undo', $texts->of(Translatable::of('form.undo', 'app')));
+        self::assertSame('form.blank', $texts->of(Translatable::of('form.blank', 'app')));
+        self::assertSame(['warning reference form.undo app pt_BR', 'warning code form.blank app pt_BR'], $log->lines);
+    }
+
     #[Test]
     public function aTextWrittenInTheFormIsShownAsItIs(): void
     {

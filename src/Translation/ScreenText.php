@@ -57,39 +57,41 @@ final class ScreenText
 
         $probe = $this->probe ?? ($this->translator instanceof TranslationProbeInterface ? $this->translator : null);
 
-        if ($probe instanceof TranslationProbeInterface && !$probe->has($label->key, $label->domain)) {
+        $locale = $this->translator instanceof TranslatorBagInterface ? $this->languageOf($this->translator, $label) : null;
+        $text = $this->translator->trans($label->key, $parameters, $label->domain, $locale);
+
+        // An empty text is one that nobody translated.
+        if (trim($text) === '' || ($probe instanceof TranslationProbeInterface && !$probe->has($label->key, $label->domain))) {
             // Where the id is the sentence itself, as in WordPress, the
             // reference language has no entry and nothing is missing.
             if (preg_match('/^[a-z][^\s]*$/', $label->key) === 1) {
                 $this->tell($label, 'A text of the page has no translation in any language, so its code shows: {key} ({domain}), for {locale}.');
             }
-        } elseif ($this->isOfAnotherLanguage($label)) {
+
+            return trim($text) === '' ? $label->key : $text;
+        }
+
+        if ($locale !== null && self::language($locale) !== self::language($this->translator->getLocale())) {
             $this->tell($label, 'A text of the page has no translation for {locale}, so the one of the reference language shows: {key} ({domain}).');
         }
 
-        return $this->translator->trans($label->key, $parameters, $label->domain);
+        return $text;
     }
 
     /**
-     * Whether the text comes from a language that is not the one of the person.
-     * Only a translator with catalogues can say it; `pt` for `pt_BR` is the same
-     * language.
+     * The first language that has a text for the label: the one of the person, or
+     * the next one that it falls back to. Only a translator with catalogues can say
+     * it; `pt` for `pt_BR` is the same language.
      */
-    private function isOfAnotherLanguage(Translatable $label): bool
+    private function languageOf(TranslatorBagInterface $translator, Translatable $label): ?string
     {
-        if (!$this->translator instanceof TranslatorBagInterface) {
-            return false;
-        }
-
-        $asked = $this->translator->getCatalogue();
-
-        for ($catalogue = $asked; $catalogue instanceof MessageCatalogueInterface; $catalogue = $catalogue->getFallbackCatalogue()) {
-            if ($catalogue->defines($label->key, $label->domain)) {
-                return self::language($catalogue->getLocale()) !== self::language($asked->getLocale());
+        for ($catalogue = $translator->getCatalogue(); $catalogue instanceof MessageCatalogueInterface; $catalogue = $catalogue->getFallbackCatalogue()) {
+            if ($catalogue->defines($label->key, $label->domain) && trim($catalogue->get($label->key, $label->domain)) !== '') {
+                return $catalogue->getLocale();
             }
         }
 
-        return false;
+        return null;
     }
 
     private static function language(string $locale): string
