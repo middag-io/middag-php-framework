@@ -92,6 +92,46 @@ The text of the exception, its previous exceptions and its trace are in the log.
 
 This differs from Symfony, which writes the text in the row. Decision: [FW-008](decisions/FW-008-command-bus-async-job-model.md#deliberate-exceptions).
 
+## Lost work, and work that takes too long
+
+A worker can stop in the middle of a message, and then nobody knows whether the work ran. By default it runs again. A type that must not run twice says so, and its message waits in the failure transport for a person:
+
+```php
+use Middag\Framework\Bus\Attribute\Delivery;
+use Middag\Framework\Bus\Enum\OnLost;
+
+#[Delivery(onLost: OnLost::Hold, deadlineSeconds: 86400)]
+final readonly class ChargeCard implements CommandInterface
+```
+
+`deadlineSeconds` is the total time of the work, from its first dispatch to its last try. It is 3 days by default. Past it, the message does not start, and goes to the failure transport. A delay that the sender asked for is not counted.
+
+For a type that you cannot annotate, declare the same in `MessengerOptions::$delivery`, or in the `delivery` option of `StandaloneApp`:
+
+```php
+new MessengerOptions(/* ... */, delivery: [VendorMessage::class => new Delivery(OnLost::Repeat)]);
+```
+
+A type that is tried again and says nothing about a lost delivery is named once in the log. Declare `OnLost::Repeat` when it is safe to repeat.
+
+### A handler that runs for long
+
+A queue offers a message again when its delivery takes longer than the queue allows (`redeliver_timeout` on `doctrine://`, 1 hour by default). A handler that works in steps asks for more time between them:
+
+```php
+public function __construct(private DeliveryTimeInterface $time) {}
+
+public function __invoke(ImportOrders $command): void
+{
+    foreach ($this->pages($command) as $page) {
+        $this->time->extend(300); // at least 5 more minutes, from now
+        $this->import($page);
+    }
+}
+```
+
+In a queue without that limit, or in a request, the call does nothing. It does not promise that only one process has the work.
+
 ## Extending the transport layer
 
 The framework promises two seams, the same ones Symfony offers; the layout of the built `messenger.transport.<name>` definitions is not one of them, so never rewrite their arguments.

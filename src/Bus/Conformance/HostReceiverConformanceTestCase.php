@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Conformance;
 
+use Middag\Framework\Bus\Context\FirstDispatchStamp;
 use Middag\Framework\Bus\Worker\WorkerFactory;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
 use PHPUnit\Framework\Attributes\Test;
@@ -37,6 +38,7 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * - lets Symfony's retry listener send a failed message back to the host queue,
  *   with the original removed, and lets the failure listener take an
  *   unrecoverable one;
+ * - keeps the instant of the first dispatch, from which the total time counts;
  * - rejects an undecodable row itself, logs it with the transport name, does
  *   not yield it and does not stop the tick;
  * - removes the message from the host queue on `ack()` and on `reject()`.
@@ -95,6 +97,18 @@ abstract class HostReceiverConformanceTestCase extends TestCase
         $this->assertSame(['flaky'], ConformanceCommandHandler::$handled, 'the retry is delayed, so it does not run in the same tick');
         $this->assertSame(1, $this->pendingCount(), 'the original left the queue and the retry is queued with its delay');
         $this->assertSame([], $wiring->failureTransport->getSent(), 'a retryable failure does not reach the failure transport');
+    }
+
+    #[Test]
+    final public function aMessageKeepsTheInstantOfItsFirstDispatch(): void
+    {
+        $receiver = $this->createReceiver();
+        $this->enqueue(new Envelope(new ConformanceCommand('first'), [new FirstDispatchStamp(1_000_000)]));
+
+        $yielded = iterator_to_array($receiver->get(), false);
+
+        $this->assertCount(1, $yielded);
+        $this->assertSame(1_000_000, $yielded[0]->last(FirstDispatchStamp::class)?->at(), 'the total time of the work is counted from the first dispatch, so the queue keeps it');
     }
 
     #[Test]

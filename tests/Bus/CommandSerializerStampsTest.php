@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Bus;
 
 use DateTimeImmutable;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Context\FirstDispatchStamp;
 use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
@@ -61,6 +62,7 @@ final class CommandSerializerStampsTest extends TestCase
             new TransportNamesStamp(['async']),
             new BusNameStamp('messenger.bus.default'),
             new UserContextStamp(7),
+            new FirstDispatchStamp(1_000),
             new HandledStamp('result', 'Handler::__invoke'),
         ]));
 
@@ -73,6 +75,7 @@ final class CommandSerializerStampsTest extends TestCase
             'X-Message-Stamp-transport-names',
             'X-Message-Stamp-bus-name',
             'X-Message-Stamp-user-context',
+            'X-Message-Stamp-first-dispatch',
             'X-Message-Stamp-handled',
         ], array_keys($encoded['headers']));
     }
@@ -178,6 +181,15 @@ final class CommandSerializerStampsTest extends TestCase
         yield 'a limit with no name' => ['[{"userId":42,"actorId":7,"limit":[3]}]'];
 
         yield 'nobody to act as' => ['[{"userId":null,"actorId":7,"limit":{}}]'];
+    }
+
+    #[Test]
+    public function onlyTheLastFirstDispatchIsWritten(): void
+    {
+        $decoded = $this->roundTrip(new FirstDispatchStamp(1_000), new FirstDispatchStamp(1_600));
+
+        self::assertCount(1, $decoded->all(FirstDispatchStamp::class));
+        self::assertSame(1_600, $decoded->last(FirstDispatchStamp::class)?->at());
     }
 
     #[Test]

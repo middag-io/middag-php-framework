@@ -14,15 +14,19 @@ namespace Middag\Framework\Bus\DependencyInjection;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use Middag\Framework\Bus\Command\CommandSerializer;
+use Middag\Framework\Bus\Contract\DeliveryTimeInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
+use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\Middleware\ProfilingMiddleware;
 use Middag\Framework\Bus\Middleware\RejectLostDeliveryMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
 use Middag\Framework\Bus\Middleware\UserContextFrameMiddleware;
 use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Bus\Worker\DeliveryListener;
 use Middag\Framework\Bus\Worker\FailureDetailsListener;
 use Middag\Framework\Bus\Worker\FailureLogger;
+use Middag\Framework\Bus\Worker\WorkerDeliveryTime;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Psr\Log\LoggerInterface;
@@ -208,7 +212,8 @@ final class MessengerDefinitions
         $container->register('messenger.middleware.dispatch_after_current_bus', DispatchAfterCurrentBusMiddleware::class);
         $container->register('messenger.middleware.validation', ValidationMiddleware::class)
             ->setArguments([new Reference(ValidatorInterface::class)]);
-        $container->register('messenger.middleware.reject_redelivered_message_middleware', RejectLostDeliveryMiddleware::class);
+        $container->register('messenger.middleware.reject_redelivered_message_middleware', RejectLostDeliveryMiddleware::class)
+            ->setArguments([new Reference(DeliveryPolicies::class), new Reference(SymfonyClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
         $container->register('messenger.middleware.failed_message_processing_middleware', FailedMessageProcessingMiddleware::class);
 
         if (self::hasDecodeFailedMiddleware()) {
@@ -308,6 +313,20 @@ final class MessengerDefinitions
 
         $container->register('messenger.failure.add_error_details_stamp_listener', FailureDetailsListener::class)
             ->setArguments([$logger, $redactor])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: when the total time of a message starts, and the
+        // notice about a type that repeats without having declared it.
+        // MessengerConfigurator fills what the application declares.
+        $container->register(DeliveryPolicies::class, DeliveryPolicies::class)
+            ->setArguments([[]]);
+        $container->register('middag.bus.delivery_listener', DeliveryListener::class)
+            ->setArguments([new Reference(DeliveryPolicies::class), $logger, new Reference(SymfonyClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: more time for the message in hand.
+        $container->register(DeliveryTimeInterface::class, WorkerDeliveryTime::class)
+            ->setArguments([$logger])
             ->addTag(self::SUBSCRIBER_TAG);
 
         $container->register(self::FAILURE_LISTENER, SendFailedMessageToFailureTransportListener::class)

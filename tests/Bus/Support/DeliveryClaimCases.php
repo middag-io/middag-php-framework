@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Support;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception as DbalException;
 use Middag\Framework\Bus\Command\CommandSerializer;
@@ -109,6 +111,26 @@ trait DeliveryClaimCases
     }
 
     #[Test]
+    public function aMessageIsKeptForLongerThanTheRedeliverTimeoutAndNeverForLess(): void
+    {
+        $worker = $this->worker();
+        $envelope = $this->take($worker, send: true);
+        $until = fn (): string => (string) $this->dbal()->fetchOne('SELECT delivered_at FROM ' . self::TABLE);
+
+        $worker->keepalive($envelope, 7200);
+        $held = $until();
+        self::assertGreaterThan((new DateTimeImmutable('+3500 seconds', new DateTimeZone('UTC')))->format('Y-m-d H:i:s'), $held);
+
+        $worker->keepalive($envelope, 7200);
+        $worker->keepalive($envelope, 60);
+        $worker->keepalive($envelope);
+        self::assertGreaterThanOrEqual($held, $until());
+
+        $worker->ack($envelope);
+        self::assertSame(0, $this->rows('default'));
+    }
+
+    #[Test]
     public function aSecondDeliveryIsToldFromTheFirst(): void
     {
         [, $first, , $second] = $this->messageTakenByASecondWorker();
@@ -118,14 +140,15 @@ trait DeliveryClaimCases
     }
 
     /**
-     * Symfony's own rule: with that interval another worker takes the message
-     * before the first keepalive.
+     * Symfony's own message: with that interval another worker takes the
+     * message before the first keepalive.
      */
     #[Test]
-    public function aKeepaliveSlowerThanTheRedeliverTimeoutIsRefused(): void
+    public function aKeepaliveSlowerThanTheRedeliverTimeoutIsToldWhenItComesTooLate(): void
     {
         $worker = $this->worker();
         $envelope = $this->take($worker, send: true);
+        $this->timePasses();
 
         $this->expectException(TransportException::class);
         $this->expectExceptionMessage('cannot be smaller than the keepalive interval');

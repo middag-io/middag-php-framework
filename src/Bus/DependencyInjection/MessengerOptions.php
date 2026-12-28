@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\DependencyInjection;
 
+use Middag\Framework\Bus\Attribute\Delivery;
+
 /**
  * The transports, routes and buses of the messenger configuration that
  * {@see MessengerConfigurator::configure()} turns into definitions: the
@@ -27,6 +29,7 @@ final readonly class MessengerOptions
      * @param array<string, BusOptions>             $buses            by bus service id; empty means one bus, `messenger.bus.default`
      * @param null|string                           $failureTransport name of the failure transport; required as soon as one transport is not synchronous
      * @param null|string                           $defaultBus       the bus that gets the `messenger.default_bus` and `MessageBusInterface` aliases; null picks the only bus
+     * @param array<class-string, Delivery>         $delivery         what happens with a lost delivery and the total time, for a type that the application cannot annotate with `#[Delivery]`, or whose answer it changes
      */
     public function __construct(
         public array $transports = [],
@@ -34,5 +37,6 @@ final readonly class MessengerOptions
         public array $routing = [],
         public array $buses = [],
         public ?string $defaultBus = null,
+        public array $delivery = [],
     ) {}
 }

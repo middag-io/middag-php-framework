@@ -14,6 +14,7 @@ namespace Middag\Framework\Runtime\Internal;
 
 use Doctrine\DBAL\Connection as DbalConnection;
 use LogicException;
+use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
@@ -129,6 +130,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
      * @param array<string, mixed>                      $parameters         the scalar parameters of the composition, written as they are
      * @param array<string, string|TransportOptions>    $transports         transport name => DSN or options
      * @param null|class-string<AuthenticatorInterface> $authenticatorClass the authenticator given as a class, registered here as an autowired service
+     * @param array<class-string, Delivery>             $delivery           what the application says about the delivery of a type
      */
     public function __construct(
         private string $projectDir,
@@ -144,6 +146,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         private ?Cors $cors,
         private bool $inertia,
         private ?string $authenticatorClass = null,
+        private array $delivery = [],
     ) {}
 
     public function configure(ContainerBuilder $builder): void
@@ -440,7 +443,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $transports[$name] = $transport instanceof TransportOptions ? $transport : new TransportOptions($transport);
         }
 
-        MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport));
+        MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport, delivery: $this->delivery));
 
         // The DSN reaches the transport from the synthetic secrets service on
         // every boot, never as a definition argument, so the dumped container
