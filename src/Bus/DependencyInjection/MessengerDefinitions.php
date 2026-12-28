@@ -341,7 +341,7 @@ final class MessengerDefinitions
 
         // The framework's own: more time for the message in hand.
         $container->register(DeliveryTimeInterface::class, WorkerDeliveryTime::class)
-            ->setArguments([$logger])
+            ->setArguments([$logger, new Reference(self::RECEIVER_LOCATOR)])
             ->addTag(self::SUBSCRIBER_TAG);
 
         $container->register(self::FAILURE_LISTENER, SendFailedMessageToFailureTransportListener::class)

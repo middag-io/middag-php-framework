@@ -17,6 +17,7 @@ use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
 use InvalidArgumentException;
 use Middag\Framework\Bus\Contract\DeliveryTimeInterface;
+use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\ClaimingConnection;
@@ -32,13 +33,18 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerStartedEvent;
 use Symfony\Component\Messenger\Exception\RuntimeException;
 use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
+use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Component\Messenger\Worker;
 
 /**
@@ -98,6 +104,37 @@ final class WorkerDeliveryTimeTest extends TestCase
         self::assertSame(0, (int) $container->get(DbalConnection::class)->fetchOne('SELECT COUNT(*) FROM messenger_messages'), 'the worker still finishes its message');
 
         $time->extend(60);
+    }
+
+    /**
+     * The command gives the worker a receiver of one message, which has no
+     * keepalive: the transport that keeps the message is asked in its place.
+     */
+    #[Test]
+    public function aRetryByTheCommandAlsoKeepsItsMessage(): void
+    {
+        if (!DoctrineTransportFactory::isAvailable()) {
+            self::markTestSkipped((string) DoctrineTransportFactory::missingReason());
+        }
+
+        $container = $this->container('in-memory://', 'doctrine://default?redeliver_timeout=600');
+        $failed = $container->get('messenger.transport.failed');
+        self::assertInstanceOf(TransportInterface::class, $failed);
+        $id = $failed->send(new Envelope(new RecordCommand('x'), [new SentToFailureTransportStamp('async')]))->last(TransportMessageIdStamp::class)?->getId();
+        $time = $container->get(DeliveryTimeInterface::class);
+        $another = null;
+
+        ProgrammedHandler::$program = static function () use ($failed, $time, &$another): void {
+            $time->extend(300);
+            $another = [...$failed->get()];
+        };
+
+        $tester = new CommandTester($container->get(MessengerConsoleCommands::FAILED_RETRY));
+        $tester->execute(['id' => [(string) $id], '--force' => true], ['interactive' => false]);
+
+        self::assertSame(1, ProgrammedHandler::$calls, $tester->getDisplay());
+        self::assertSame([], $another, 'a worker of the failure transport took the message that the retry runs');
+        self::assertSame(0, (int) $container->get(DbalConnection::class)->fetchOne('SELECT COUNT(*) FROM messenger_messages'));
     }
 
     #[Test]
@@ -179,12 +216,12 @@ final class WorkerDeliveryTimeTest extends TestCase
         $factory->run($factory->receivers('async'), new WorkerRunOptions(stopWhenIdle: true, sleepMicroseconds: 0));
     }
 
-    private function container(string $dsn): ContainerBuilder
+    private function container(string $dsn, string $failed = 'in-memory://'): ContainerBuilder
     {
         return BusContainer::build(
             [ProgrammedHandler::class],
             new MessengerOptions(
-                transports: ['async' => new TransportOptions($dsn), 'failed' => new TransportOptions('in-memory://')],
+                transports: ['async' => new TransportOptions($dsn), 'failed' => new TransportOptions($failed)],
                 failureTransport: 'failed',
                 routing: [RecordCommand::class => ['async']],
             ),
@@ -192,6 +229,7 @@ final class WorkerDeliveryTimeTest extends TestCase
                 WorkerServices::register($container);
                 $container->getDefinition(WorkerServices::FACTORY_ID)->setPublic(true);
                 $container->getDefinition(DeliveryTimeInterface::class)->setPublic(true);
+                $container->getDefinition(MessengerConsoleCommands::FAILED_RETRY)->setPublic(true);
                 $container->register(DbalConnection::class, DbalConnection::class)
                     ->setFactory([DriverManager::class, 'getConnection'])
                     ->setArguments([['driver' => 'pdo_sqlite', 'memory' => true]])

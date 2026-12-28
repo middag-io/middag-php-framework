@@ -209,7 +209,8 @@ more minutes, and does nothing where the queue has no limit. On `doctrine://`,
 
 What to do: nothing. A handler that raised `redeliver_timeout` only for itself
 can call the service instead. A host receiver takes part when it implements
-Symfony's `KeepaliveReceiverInterface`.
+Symfony's `KeepaliveReceiverInterface`. It also works in a retry by
+`messenger:failed:retry`.
 
 **Each type of message says what happens when its delivery is lost, and how long
 it may take.** `#[Delivery(onLost, deadlineSeconds)]` declares it on the class,

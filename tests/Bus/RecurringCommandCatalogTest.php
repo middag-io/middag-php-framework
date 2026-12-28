@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus;
 
+use DateTimeImmutable;
 use InvalidArgumentException;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
@@ -70,6 +71,18 @@ final class RecurringCommandCatalogTest extends TestCase
         self::assertSame(9, $command->limit);
         self::assertEquals($command, $declaration->createCommand(), 'every call builds the same command');
         self::assertNotSame($command, $declaration->createCommand());
+    }
+
+    #[Test]
+    public function aCronWithAZoneTellsItsNextRunOnTheClockOfThatZone(): void
+    {
+        $cron = static fn (?string $timezone): RecurringCommandDeclaration => new RecurringCommandDeclaration(ArgumentCommand::class, 'default', RecurrenceKind::Cron, cron: '30 2 * * *', timezone: $timezone, arguments: ['name' => 'x']);
+        $next = static fn (string $run, string $timezone): ?string => $cron($timezone)->nextRunInItsZone(new DateTimeImmutable($run))?->format('c');
+
+        self::assertSame('2026-12-28T02:30:00-03:00', $next('2026-12-28T00:00:00Z', 'America/Sao_Paulo'));
+        self::assertSame('2027-03-14T03:00:00-04:00', $next('2027-03-13T12:00:00Z', 'America/New_York'), 'an hour that the clock jumps over runs at the change');
+        self::assertNull($cron(null)->nextRunInItsZone(new DateTimeImmutable()));
+        self::assertNull($this->every(60)->nextRunInItsZone(new DateTimeImmutable()));
     }
 
     #[Test]
