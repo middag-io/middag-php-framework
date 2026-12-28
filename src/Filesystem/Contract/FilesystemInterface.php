@@ -47,6 +47,17 @@ interface FilesystemInterface
     public function read(string $path): string;
 
     /**
+     * Open the file for reading in pieces, for one that is too large to be
+     * whole in memory or of which only a part is asked for.
+     *
+     * A missing file fails here, and not when its pieces are read. The caller
+     * closes the object when it ends.
+     *
+     * @throws MiddagInfrastructureException when the file is missing or unreadable
+     */
+    public function open(string $path): OpenFileInterface;
+
+    /**
      * Write the contents, creating intermediate directories as needed.
      *
      * A path that already has a file is refused, also with the same content,

@@ -138,6 +138,15 @@ application, bind `FilesystemInterface` to that definition in
 `config/services.php`. With a risk accepted, a path seen as taken is still
 refused.
 
+**A file can be read in pieces.** `FilesystemInterface` has a new method,
+`open(string $path): OpenFileInterface`, which gives the size of the file and
+its content in pieces of at most 1 MiB, whole or from one byte to another.
+
+What to do: a class that implements `FilesystemInterface` adds `open()` and the
+object it returns, or PHP stops when it loads the class. Run
+`FilesystemConformanceTestCase` over it. A download that used `read()` on a large
+file can send the pieces instead.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

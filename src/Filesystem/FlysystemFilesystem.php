@@ -17,6 +17,7 @@ use League\Flysystem\FilesystemOperator;
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 
 /**
  * Flysystem-backed {@see FilesystemInterface} (requires `league/flysystem`,
@@ -32,6 +33,11 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
  * this store. Whether a file is kept whole depends on the Flysystem adapter:
  * an object store shows it only when it is complete, and the local adapter
  * writes straight into the file.
+ *
+ * An open file does not promise one version: the content and the size are two
+ * calls to the store, and a file replaced meanwhile may give a size of one and
+ * bytes of the other. It never gives more bytes than the size, and it fails
+ * when there are fewer.
  *
  * @internal
  */
@@ -62,6 +68,21 @@ final readonly class FlysystemFilesystem implements FilesystemInterface
             }
 
             return $this->flysystem->read($path);
+        } catch (FilesystemException $filesystemException) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" could not be read.', $path), $filesystemException->getCode(), previous: $filesystemException);
+        }
+    }
+
+    public function open(string $path): OpenFileInterface
+    {
+        try {
+            if (!$this->flysystem->fileExists($path)) {
+                throw new MiddagInfrastructureException(sprintf('File "%s" not found.', $path));
+            }
+
+            $size = $this->flysystem->fileSize($path);
+
+            return new StreamOpenFile($this->flysystem->readStream($path), $size);
         } catch (FilesystemException $filesystemException) {
             throw new MiddagInfrastructureException(sprintf('File "%s" could not be read.', $path), $filesystemException->getCode(), previous: $filesystemException);
         }

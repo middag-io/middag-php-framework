@@ -18,7 +18,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * A host filesystem that does not confine a path to its root and
- * writes over a file that is there.
+ * writes over a file that is there, and whose open file is not held.
  *
  * @internal
  */
@@ -39,6 +39,12 @@ final class FilesystemViolation extends FilesystemConformanceTestCase implements
             'aPathThatClimbsOutOfTheRootIsRefusedAndNothingIsWritten',
             'aTakenPathIsRefusedUnlessTheCallAsksToReplace',
             'anAcceptedRiskDoesNotWriteOverATakenPath',
+            'openingAMissingFileThrowsAtTheCall',
+            'anOpenFileGivesItsSizeAndItsContentInPieces',
+            'aRangeOfAnOpenFileIsReadAlone',
+            'twoReadingsOfAnOpenFileDoNotMix',
+            'anOpenFileIsTheVersionThatWasOpened',
+            'aClosedFileRefusesToReadAndClosesAgain',
         ];
     }
 

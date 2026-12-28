@@ -13,10 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Filesystem\Conformance;
 
 use Closure;
+use Generator;
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 use Middag\Framework\Filesystem\UnsafeStoreException;
+use MultipleIterator;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -38,12 +41,19 @@ use Throwable;
  *   declarations of the application turned on, for an implementation that has
  *   them;
  * - {@see self::closeTheFolderOf()}: how to make a folder of the store accept no
- *   new file, for a store on a disk.
+ *   new file, for a store on a disk;
+ * - {@see self::keepsTheOpenedVersion()}: false for a store that cannot promise
+ *   that an open file stays the version that was opened;
+ * - {@see self::readsAnOpenFileAgain()}: false for a store whose open file
+ *   cannot go back.
  *
  * @api
  */
 abstract class FilesystemConformanceTestCase extends TestCase
 {
+    /** 1 MiB. */
+    private const int LARGEST_PIECE = 1_048_576;
+
     #[Test]
     final public function whatIsWrittenIsReadBackByteForByte(): void
     {
@@ -169,6 +179,133 @@ abstract class FilesystemConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function openingAMissingFileThrowsAtTheCall(): void
+    {
+        $filesystem = $this->createFilesystem();
+
+        $this->expectException(MiddagInfrastructureException::class);
+
+        $filesystem->open($this->uniquePath('missing.txt'));
+    }
+
+    #[Test]
+    final public function anOpenFileGivesItsSizeAndItsContentInPieces(): void
+    {
+        $filesystem = $this->createFilesystem();
+        $path = $this->uniquePath('file.bin');
+        $bytes = random_bytes(2 * self::LARGEST_PIECE + 100);
+        $this->put($filesystem, $path, $bytes);
+
+        $file = $filesystem->open($path);
+        $this->assertSame(\strlen($bytes), $file->size());
+
+        $read = '';
+        foreach ($file->pieces() as $piece) {
+            $this->assertLessThanOrEqual(self::LARGEST_PIECE, \strlen($piece), 'A piece has at most 1 MiB.');
+            $read .= $piece;
+        }
+        $file->close();
+
+        // Compared here, so a failure does not print the bytes.
+        $this->assertTrue($bytes === $read, 'The pieces together are the content.');
+    }
+
+    #[Test]
+    final public function aRangeOfAnOpenFileIsReadAlone(): void
+    {
+        $filesystem = $this->createFilesystem();
+        $path = $this->uniquePath('file.txt');
+        $this->put($filesystem, $path, '0123456789');
+
+        foreach ([[0, null, '0123456789'], [3, 4, '3456'], [7, null, '789'], [8, 50, '89'], [4, 0, ''], [10, null, ''], [50, 5, '']] as [$offset, $length, $expected]) {
+            $file = $filesystem->open($path);
+            $this->assertSame($expected, $this->join($file->pieces($offset, $length)), sprintf('From %d, %s bytes.', $offset, $length ?? 'all the'));
+            $file->close();
+        }
+    }
+
+    #[Test]
+    final public function twoReadingsOfAnOpenFileDoNotMix(): void
+    {
+        $filesystem = $this->createFilesystem();
+        $path = $this->uniquePath('file.bin');
+        $half = self::LARGEST_PIECE + 10;
+        $this->put($filesystem, $path, str_repeat('a', $half) . str_repeat('b', $half));
+
+        $file = $filesystem->open($path);
+        $first = $file->pieces(0, $half);
+
+        if (!$this->readsAnOpenFileAgain()) {
+            $this->assertInstanceOf(MiddagInfrastructureException::class, $this->refusalOf(static fn (): iterable => $file->pieces()), 'A store that cannot go back refuses the second reading at the call.');
+            $this->assertTrue($this->join($first) === str_repeat('a', $half));
+            $file->close();
+
+            return;
+        }
+
+        $readings = new MultipleIterator(MultipleIterator::MIT_NEED_ANY);
+        $readings->attachIterator($this->iterate($first));
+        $readings->attachIterator($this->iterate($file->pieces($half)));
+
+        $read = ['', ''];
+        foreach ($readings as [$a, $b]) {
+            $read[0] .= $a;
+            $read[1] .= $b;
+        }
+        $file->close();
+
+        $this->assertTrue($read === [str_repeat('a', $half), str_repeat('b', $half)], 'Each reading keeps its own place.');
+    }
+
+    #[Test]
+    final public function anOpenFileIsTheVersionThatWasOpened(): void
+    {
+        $filesystem = $this->createFilesystem();
+        $path = $this->uniquePath('file.bin');
+        $size = 2 * self::LARGEST_PIECE;
+        $this->put($filesystem, $path, str_repeat('a', $size));
+
+        $file = $filesystem->open($path);
+        $replaced = false;
+        $read = '';
+
+        try {
+            foreach ($file->pieces() as $piece) {
+                $read .= $piece;
+
+                if (!$replaced) {
+                    $filesystem->write($path, str_repeat('b', $size + 5), replace: true);
+                    $replaced = true;
+                }
+            }
+        } catch (MiddagInfrastructureException $refusal) {
+            $this->assertFalse($this->keepsTheOpenedVersion(), 'The reading stopped: ' . $refusal->getMessage());
+        }
+
+        $this->assertSame($size, $file->size());
+        $this->assertLessThanOrEqual($size, \strlen($read), 'Never more bytes than the size.');
+        $file->close();
+
+        if ($this->keepsTheOpenedVersion()) {
+            $this->assertTrue($read === str_repeat('a', $size), 'The file replaced meanwhile does not enter the reading.');
+        }
+    }
+
+    #[Test]
+    final public function aClosedFileRefusesToReadAndClosesAgain(): void
+    {
+        $filesystem = $this->createFilesystem();
+        $path = $this->uniquePath('file.txt');
+        $this->put($filesystem, $path, 'x');
+
+        $file = $filesystem->open($path);
+        $file->close();
+        $file->close();
+
+        $this->assertTrue($this->isRefused(fn (): string => $this->join($file->pieces())));
+    }
+
+    #[Test]
     final public function deletingAMissingFileDoesNotThrow(): void
     {
         $filesystem = $this->createFilesystem();
@@ -202,6 +339,7 @@ abstract class FilesystemConformanceTestCase extends TestCase
 
         $this->assertTrue($this->isRefused(static fn () => $filesystem->write("kit\0.txt", 'x', replace: true)), 'write()');
         $this->assertTrue($this->isRefused(static fn (): string => $filesystem->read("kit\0.txt")), 'read()');
+        $this->assertTrue($this->isRefused(static fn (): OpenFileInterface => $filesystem->open("kit\0.txt")), 'open()');
         $this->assertTrue($this->isRefused(static fn () => $filesystem->delete("kit\0.txt")), 'delete()');
     }
 
@@ -239,6 +377,50 @@ abstract class FilesystemConformanceTestCase extends TestCase
     protected function closeTheFolderOf(string $path): ?Closure
     {
         return null;
+    }
+
+    /**
+     * Whether an open file stays the version that was opened when the file is
+     * replaced meanwhile. A store that answers false says so in its own text.
+     */
+    protected function keepsTheOpenedVersion(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Whether an open file can be read more than once. With false, the second
+     * call of `pieces()` must be refused.
+     */
+    protected function readsAnOpenFileAgain(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @param iterable<string> $pieces
+     */
+    private function join(iterable $pieces): string
+    {
+        $contents = '';
+
+        foreach ($pieces as $piece) {
+            $contents .= $piece;
+        }
+
+        return $contents;
+    }
+
+    /**
+     * @param iterable<string> $pieces
+     *
+     * @return Generator<int, string>
+     */
+    private function iterate(iterable $pieces): Generator
+    {
+        foreach ($pieces as $piece) {
+            yield $piece;
+        }
     }
 
     private function assertTakenPathIsRefused(FilesystemInterface $filesystem, string $path): void

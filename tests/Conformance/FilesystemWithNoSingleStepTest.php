@@ -21,7 +21,8 @@ use Symfony\Component\Filesystem\Filesystem as Disk;
 
 /**
  * The filesystem kit run against a store with no single step that refuses a
- * taken path: Flysystem, here over its local adapter.
+ * taken path and does not keep the opened version: Flysystem, here over its
+ * local adapter.
  *
  * @internal
  */
@@ -48,6 +49,11 @@ final class FilesystemWithNoSingleStepTest extends FilesystemConformanceTestCase
     }
 
     protected function refusesATakenPathInOneStep(): bool
+    {
+        return false;
+    }
+
+    protected function keepsTheOpenedVersion(): bool
     {
         return false;
     }

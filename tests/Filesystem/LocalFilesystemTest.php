@@ -267,6 +267,33 @@ final class LocalFilesystemTest extends TestCase
         }
     }
 
+    public function testAFileLargerThanTheMemoryIsReadInPieces(): void
+    {
+        $file = fopen($this->root . '/video.bin', 'w');
+        self::assertIsResource($file);
+        ftruncate($file, 64 * 1024 * 1024);
+        fclose($file);
+
+        $process = $this->start(
+            '$read = 0; foreach ($fs->open("video.bin")->pieces() as $piece) { $read += strlen($piece); }'
+            . ' echo $read, " ", memory_get_peak_usage(true) < 24 * 1024 * 1024 ? "small" : "large";',
+            ['-d', 'memory_limit=32M'],
+        );
+
+        self::assertSame(64 * 1024 * 1024 . ' small', $this->answerOf($process));
+    }
+
+    public function testAnOpenFileIsReadAfterTheFileIsDeleted(): void
+    {
+        $this->fs->write('note.txt', 'hello');
+        $file = $this->fs->open('note.txt');
+
+        $this->fs->delete('note.txt');
+
+        self::assertSame('hello', implode('', [...$file->pieces()]));
+        $file->close();
+    }
+
     public function testATakenPathIsRefusedAsAConflictWithNoPathInTheText(): void
     {
         $this->fs->write('receipts/receipt.pdf', 'first');
@@ -385,6 +412,20 @@ final class LocalFilesystemTest extends TestCase
         } finally {
             chmod($this->root . '/secret.txt', 0o644);
         }
+    }
+
+    public function testOpenFailsWhenFileIsUnreadable(): void
+    {
+        if (function_exists('posix_getuid') && posix_getuid() === 0) {
+            self::markTestSkipped('root bypasses file permissions');
+        }
+
+        $this->fs->write('secret.txt', 'x');
+        chmod($this->root . '/secret.txt', 0o000);
+
+        $this->expectException(MiddagInfrastructureException::class);
+        $this->expectExceptionMessage('could not be read');
+        $this->fs->open('secret.txt');
     }
 
     public function testDeleteFailsWhenUnlinkIsDenied(): void

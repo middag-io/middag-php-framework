@@ -15,6 +15,7 @@ namespace Middag\Framework\Filesystem;
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
+use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 
 /**
  * Default OSS filesystem: a local directory confined to a configured root.
@@ -35,6 +36,11 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
  * accepts no new file, and a disk with no hard links (FAT, and some network
  * shares). The application may accept each risk for this store, in the
  * constructor.
+ *
+ * An open file holds the version that was opened: a write puts another file in
+ * its place and does not touch it. The exception is a folder that accepts no
+ * new file, with that risk accepted, where the new contents go into the same
+ * file.
  *
  * @api
  */
@@ -80,6 +86,25 @@ final readonly class LocalFilesystem implements FilesystemInterface
         }
 
         return $contents;
+    }
+
+    public function open(string $path): OpenFileInterface
+    {
+        $resolved = $this->resolve($path);
+
+        if (!is_file($resolved)) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" not found.', $path));
+        }
+
+        $stream = @fopen($resolved, 'r');
+        $state = $stream === false ? false : fstat($stream);
+
+        if ($stream === false || $state === false) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" could not be read.', $path));
+        }
+
+        // The size is asked of the open file, so it is of the version that will be read.
+        return new StreamOpenFile($stream, $state['size']);
     }
 
     public function write(string $path, string $contents, bool $replace = false): void

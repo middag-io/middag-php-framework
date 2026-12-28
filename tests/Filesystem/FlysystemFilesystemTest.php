@@ -100,6 +100,15 @@ final class FlysystemFilesystemTest extends TestCase
         $filesystem->exists('x.txt');
     }
 
+    public function testOpenWrapsAFlysystemException(): void
+    {
+        $filesystem = new FlysystemFilesystem($this->throwingOperator('fileExists'));
+
+        $this->expectException(MiddagInfrastructureException::class);
+        $this->expectExceptionMessage('could not be read');
+        $filesystem->open('x.txt');
+    }
+
     public function testWriteWrapsAFlysystemException(): void
     {
         $filesystem = new FlysystemFilesystem($this->throwingOperator('write'));
