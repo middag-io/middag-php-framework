@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
+use Middag\Framework\Bus\Worker\FailedWork;
 use Middag\Framework\Http\ArgumentResolver\ArgumentResolverDefinitions;
 use Middag\Framework\Http\ArgumentResolver\InertiaValueResolver;
 use Middag\Framework\Http\Auth\ActingUser;
@@ -493,6 +494,7 @@ final readonly class HttpKernelFactory
             $optional(UserContextMiddlewarePass::FRAME_ID),
             new ServiceClosureArgument($optional(AuthenticatorInterface::class)),
             $optional(self::ACCESS_READER_ID),
+            $optional(FailedWork::class),
         ]);
     }
 

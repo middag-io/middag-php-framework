@@ -18,6 +18,7 @@ use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\Middleware\UserContextFrame;
+use Middag\Framework\Bus\Worker\FailedWork;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Security\AccessRequirementReader;
 use Middag\Framework\Http\Security\AccessSource;
@@ -35,7 +36,8 @@ use WeakMap;
  * Who acts, asked by the log ({@see LogTrace}) and with no effect: the question
  * never opens a session, and never ends one.
  *
- * While the bus handles a message, it is the context of that message. Otherwise
+ * While the bus handles a message, and while its failure is told, it is the
+ * context of that message. Otherwise
  * it is what the bound {@see UserContextResolverInterface} answers:
  *
  * - where the host owns the session, at each question;
@@ -71,6 +73,7 @@ final class ActingUser implements UserContextResolverInterface
         private readonly ?UserContextFrame $frame = null,
         private readonly ?Closure $authenticator = null,
         private readonly ?AccessRequirementReader $reader = null,
+        private readonly ?FailedWork $failed = null,
     ) {
         $this->accepted = new WeakMap();
         $this->known = new WeakMap();
@@ -78,8 +81,10 @@ final class ActingUser implements UserContextResolverInterface
 
     public function getCurrentUserId(): int|string|null
     {
-        if ($this->frame?->isOpen() === true) {
-            return $this->frame->current()->getUserId();
+        $work = $this->inWork();
+
+        if ($work instanceof UserContextStamp) {
+            return $work->getUserId();
         }
 
         return $this->hostSession ? ($this->resolver)()->getCurrentUserId() : $this->inRequest()?->getUserId();
@@ -87,8 +92,10 @@ final class ActingUser implements UserContextResolverInterface
 
     public function getImpersonation(): ?Impersonation
     {
-        if ($this->frame?->isOpen() === true) {
-            return $this->frame->current()->getImpersonation();
+        $work = $this->inWork();
+
+        if ($work instanceof UserContextStamp) {
+            return $work->getImpersonation();
         }
 
         return $this->hostSession ? ($this->resolver)()->getImpersonation() : $this->inRequest()?->getImpersonation();
@@ -130,6 +137,14 @@ final class ActingUser implements UserContextResolverInterface
     public function end(): void
     {
         $this->ending = null;
+    }
+
+    /**
+     * The context of the message that is handled now, or whose failure is told now.
+     */
+    private function inWork(): ?UserContextStamp
+    {
+        return $this->frame?->isOpen() === true ? $this->frame->current() : $this->failed?->user();
     }
 
     private function inRequest(): ?UserContextStamp

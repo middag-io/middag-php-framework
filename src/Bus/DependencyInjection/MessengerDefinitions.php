@@ -25,6 +25,7 @@ use Middag\Framework\Bus\Middleware\UserContextMiddleware;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Worker\DeliveryListener;
 use Middag\Framework\Bus\Worker\FailedMessageKeeper;
+use Middag\Framework\Bus\Worker\FailedWork;
 use Middag\Framework\Bus\Worker\FailureDetailsListener;
 use Middag\Framework\Bus\Worker\FailureLogger;
 use Middag\Framework\Bus\Worker\RequestIdListener;
@@ -337,6 +338,10 @@ final class MessengerDefinitions
 
         $container->register('middag.bus.request_id_listener', RequestIdListener::class)
             ->setArguments([new Reference(RequestId::class)])
+            ->addTag(self::SUBSCRIBER_TAG);
+
+        // The framework's own: the lines of a failure say who acted.
+        $container->register(FailedWork::class, FailedWork::class)
             ->addTag(self::SUBSCRIBER_TAG);
 
         // The framework's own: more time for the message in hand.

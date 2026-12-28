@@ -1162,7 +1162,8 @@ check for how long the log is kept.
 the request, gains `actorId`. When a person acts as another one, `actorId` is who
 acts and `onBehalfOfId` is the other person. They are ids, never a name: an id
 that is an e-mail or has a space is left out. The two are absent where nobody acts
-or nobody is known yet. The beginning of the line does not change, and still says
+or nobody is known yet. The lines of work that failed in the queue have it too. The
+beginning of the line does not change, and still says
 `system` in an application with no host. Writing a line never opens a session.
 The hiding of secrets does not read the two: they are written as they are.
 
