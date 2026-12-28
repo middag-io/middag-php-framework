@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Validation;
 
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Validator\Constraint;
+use Symfony\Component\Validator\Constraints\NotBlankValidator;
 use Symfony\Component\Validator\ConstraintValidatorFactoryInterface;
 use Symfony\Component\Validator\ConstraintValidatorInterface;
 use Symfony\Component\Validator\Exception\UnexpectedTypeException;
@@ -24,7 +25,8 @@ use Symfony\Component\Validator\Exception\ValidatorException;
  * service (tagged `validator.constraint_validator`, or autoconfigured from
  * {@see ConstraintValidatorInterface}) gets its dependencies injected. A
  * validator that is not a service is instantiated without arguments, as
- * Symfony's default factory does.
+ * Symfony's default factory does. The one of `NotBlank` is
+ * {@see VisibleTextNotBlankValidator}, unless a service has its name.
  *
  * The container is a locator of the tagged validators, never the full
  * container.
@@ -48,6 +50,8 @@ final class ContainerConstraintValidatorFactory implements ConstraintValidatorFa
 
         if ($this->validatorLocator->has($name)) {
             $validator = $this->validatorLocator->get($name);
+        } elseif ($name === NotBlankValidator::class) {
+            $validator = new VisibleTextNotBlankValidator();
         } elseif (class_exists($name)) {
             $validator = new $name();
         } else {

@@ -764,6 +764,17 @@ has a complete example, and a kit checks a place over its own store.
 What to check: a module that is switched off is not reached, and the answer does not
 name it.
 
+**A required text with only spaces is refused on a DTO too.** Forms and form
+requests already refused it. `#[Assert\NotBlank]` on a property of an object now
+reads the text without the spaces around it. The text that you receive is not
+changed, and a property named `password`, `currentPassword` or
+`passwordConfirmation` is left out.
+
+What to check: a property where spaces alone are a right answer. Give its
+constraint a normalizer: `#[Assert\NotBlank(normalizer: 'strval')]`. This holds
+for every object that the validator of the container checks, not only for a DTO of
+a request.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

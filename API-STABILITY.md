@@ -854,7 +854,10 @@ The decisions and their tests are in
   [Controller base](#controller-base) and
   [Error responses](#error-responses).
 - **Validation** uses one `ValidatorInterface` from the container, for forms,
-  form requests and DTOs; a host replaces it by binding its own.
+  form requests and DTOs; a host replaces it by binding its own. On a property of
+  an object, its `NotBlank` also refuses a text made only of spaces, and does not
+  change the text. The properties named as a password that a form request does
+  not trim are left out, and so is a constraint with a `normalizer` of its own.
 - **Forms** enforce on the server: a posted value of a read-only field is
   discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
   `min`, `max` and `step` (server only: `middag-io/ui` does carry date hints —
