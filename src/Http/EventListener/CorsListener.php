@@ -55,6 +55,9 @@ final readonly class CorsListener
     /** The optional service id of the global policy: a `Cors` that adds response headers to a route without `#[Cors]`. */
     public const string GLOBAL_POLICY_ID = 'middag.cors.global_policy';
 
+    /** The attribute of a preflight that this listener answered. */
+    private const string ANSWERED = '_middag_cors_preflight';
+
     /**
      * @param null|ContainerInterface $controllers       where the actual response finds a `_controller` that is a service id and not a class, when the class map does not name it
      * @param array<string, string>   $controllerClasses controller service id => class, so a preflight reads `#[Cors]` from the class and never builds the controller
@@ -89,6 +92,7 @@ final readonly class CorsListener
         $response = new Response('', Response::HTTP_NO_CONTENT);
         $this->applyPreflight($cors, $requested, $request, $response);
 
+        $request->attributes->set(self::ANSWERED, true);
         $event->setResponse($response);
     }
 
@@ -96,6 +100,13 @@ final readonly class CorsListener
     public function onResponse(ResponseEvent $event): void
     {
         $request = $event->getRequest();
+
+        // The answer of a preflight is the one of its route. It has no action
+        // here, so the global policy would write over it.
+        if (true === $request->attributes->get(self::ANSWERED)) {
+            return;
+        }
+
         $target = $this->target($request->attributes->get('_controller'));
         $cors = (null === $target ? null : $this->resolve($target[0], $target[1])) ?? $this->global;
 

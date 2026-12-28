@@ -110,7 +110,7 @@ Option table:
 | `schedule` | `?ScheduleOptions` | A `LockFactory` of `symfony/lock` and a cache: the turn and the state of the schedules (FW-008, Scheduler, amendment of 2026-12-28). Default null: a schedule does not start, and the error names this option. `symfony/lock` stays a suggested package. |
 | `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. Needs `doctrine/dbal` (a suggest); without the option the composition loads no Doctrine DBAL class, so the package may be absent. |
 | `mailerDsn` | `string` | Default `null://null`. |
-| `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only and never answers a preflight (see "CORS"). Null means no global policy. |
+| `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only, never answers a preflight, and leaves alone the answer that a route gives to one (see "CORS"). Null means no global policy. |
 | `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
 | `securityHeaders` | `SecurityHeaders` | Final readonly value object, see "Security headers". |
 | `inertia` | `?InertiaConfiguration` | See above. Null renders no Inertia page. |

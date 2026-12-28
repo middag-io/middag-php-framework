@@ -1382,8 +1382,16 @@ go on inside a transaction; look first.
 **A handling that leaves a transaction open fails.** With no host and a database,
 what a handler wrote in a transaction that it did not end is undone, the message
 fails and the log has an error. Before, the next messages of the worker wrote
-inside it and looked saved. What to do: end every transaction that a handler
-begins, or use `transaction()`.
+inside it and looked saved. The message then runs again as any other that fails,
+up to three times, and each run repeats what the handler does outside the
+database: an e-mail or a call to another system goes out once more. What to do:
+before you update, look for a handler that begins a transaction and does not end
+it. End it, or use `transaction()`.
+
+**A global CORS policy no longer writes over the preflight of a route.** With
+`origins: ['*']` in the global policy, the answer to the `OPTIONS` of a route with
+`credentials: true` had `*` in place of the site, and the browser refused the site
+that the route allows. What to do: nothing.
 
 **`update()` and `delete()` of a query with `limit()` do not reach more than the
 limit.** A delete left the limit out, and every matching row went; an update did
