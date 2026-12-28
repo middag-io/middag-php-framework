@@ -990,6 +990,15 @@ What to check: `FilesystemConformanceTestCase` runs in one process, so it cannot
 see an implementation that checks the path and then renames. Write a test of your
 own, with many processes that write to one path.
 
+**The log of a refused access names the route, and not its address.** The seven
+lines that the access gate can write have `route` in place of `path`: the name of
+the route, or the action where the host names none. The line of an address that no
+route answers, or that does not take the method, says the method and no address.
+
+What to do: a reader of the log that looks for `path` in the first ones looks for
+`route`. To find an address that does not exist, use the access log of the web
+server.
+
 **The detailed log is turned on for one part, for up to one hour.** It turns itself
 off. `bin/console middag:log:debug orders --minutes=30` turns on the module
 `orders`, and the service `Middag\Framework\Logging\DebugSwitch` does the same from

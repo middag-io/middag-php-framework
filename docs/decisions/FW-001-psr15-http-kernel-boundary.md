@@ -101,6 +101,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.response` | -200 | `Middag\Framework\Http\EventListener\SecurityHeadersListener` (FW-025) | fixed headers on every response |
 | `kernel.response` | -1000 | session Cache-Control listener (FW-021) | private on a response that used the session |
 | `kernel.response` | -1001 | `SaveSessionListener` (FW-021) | saves the session, standalone composition only |
+| `kernel.exception` | 66 | `UnmatchedAddressListener` | take the address out of the 404 and the 405 of the router, before the log |
 | `kernel.exception` | 64 | `WrappedExceptionUnwrapListener` (FW-010) | unwrap Messenger wrappers |
 | `kernel.exception` | 62 | `ValidationFailedListener` (FW-019) | turn a failed `#[Map*]` into the validation answer, after the unwrap and above `ErrorListener` |
 | `kernel.exception` | 0 | `ErrorListener::logKernelException` | status mapping and log level (FW-010) |

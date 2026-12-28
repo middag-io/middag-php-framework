@@ -159,8 +159,8 @@ final readonly class AccessGate
                 return true;
             }
 
-            $this->logger?->critical('The route {path} needs a CSRF check and no CSRF verifier is bound; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->critical('The route {route} needs a CSRF check and no CSRF verifier is bound; the request is refused.', [
+                'route' => self::routeOf($request),
             ]);
 
             return false;
@@ -173,8 +173,8 @@ final readonly class AccessGate
         try {
             return $this->csrf->isRequestValid($request, $requirements->csrfTokenId);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The CSRF verifier failed for {path}; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->error('The CSRF verifier failed for {route}; the request is refused.', [
+                'route' => self::routeOf($request),
                 'exception' => $throwable,
             ]);
 
@@ -191,8 +191,8 @@ final readonly class AccessGate
     private function authenticated(Request $request): bool
     {
         if (!$this->authenticator instanceof AuthenticatorInterface) {
-            $this->logger?->critical('The route {path} requires login and no authenticator is bound; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->critical('The route {route} requires login and no authenticator is bound; the request is refused.', [
+                'route' => self::routeOf($request),
             ]);
 
             return false;
@@ -201,8 +201,8 @@ final readonly class AccessGate
         try {
             return $this->authenticator->check();
         } catch (Throwable $throwable) {
-            $this->logger?->error('The authenticator failed while checking {path}; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->error('The authenticator failed while checking {route}; the request is refused.', [
+                'route' => self::routeOf($request),
                 'exception' => $throwable,
             ]);
 
@@ -213,8 +213,8 @@ final readonly class AccessGate
     private function granted(CapabilityRequirement $requirement, Request $request): bool
     {
         if (!$this->capabilities instanceof CapabilityCheckerInterface) {
-            $this->logger?->critical('The route {path} requires a capability and no capability checker is bound; the request is refused.', [
-                'path' => $request->getPathInfo(),
+            $this->logger?->critical('The route {route} requires a capability and no capability checker is bound; the request is refused.', [
+                'route' => self::routeOf($request),
             ]);
 
             return false;
@@ -224,9 +224,9 @@ final readonly class AccessGate
             $key = $requirement->key();
 
             if (null !== $key && $this->capabilities instanceof DeclaresCapabilitiesInterface && !$this->capabilities->declares($key)) {
-                $this->logger?->warning('The capability {capability} that {path} requires is not declared; the request is refused.', [
+                $this->logger?->warning('The capability {capability} that {route} requires is not declared; the request is refused.', [
                     'capability' => $key,
-                    'path' => $request->getPathInfo(),
+                    'route' => self::routeOf($request),
                 ]);
 
                 return false;
@@ -234,13 +234,36 @@ final readonly class AccessGate
 
             return $this->capabilities->isGranted($requirement);
         } catch (Throwable $throwable) {
-            $this->logger?->error('The capability checker failed for {capability} on {path}; the request is refused.', [
+            $this->logger?->error('The capability checker failed for {capability} on {route}; the request is refused.', [
                 'capability' => $requirement->key() ?? $requirement->definitionClass ?? 'definition',
-                'path' => $request->getPathInfo(),
+                'route' => self::routeOf($request),
                 'exception' => $throwable,
             ]);
 
             return false;
         }
+    }
+
+    /**
+     * What the log says of the request: the name of the route, or the action
+     * where the host names none. Never the address, which can hold the data of a
+     * person or a token (`/reset/{token}`).
+     */
+    private static function routeOf(Request $request): string
+    {
+        $route = $request->attributes->get('_route');
+
+        if (is_string($route) && '' !== $route) {
+            return $route;
+        }
+
+        $action = $request->attributes->get('_controller');
+
+        return match (true) {
+            is_string($action) => $action,
+            is_array($action) && isset($action[0], $action[1]) && is_string($action[1]) => (is_object($action[0]) ? $action[0]::class : (string) $action[0]) . '::' . $action[1],
+            is_object($action) => $action::class,
+            default => '(no route)',
+        };
     }
 }

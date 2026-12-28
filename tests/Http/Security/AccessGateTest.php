@@ -12,10 +12,12 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Security;
 
+use Closure;
 use LogicException;
 use Middag\Framework\Http\Auth\CapabilityRequirement;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
+use Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Http\Security\AccessGate;
 use Middag\Framework\Http\Security\AccessOutcome;
@@ -30,6 +32,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Stringable;
 use Symfony\Component\HttpFoundation\Request;
@@ -100,7 +103,7 @@ final class AccessGateTest extends TestCase
     #[Test]
     public function aThrowingAuthenticatorRefuses(): void
     {
-        $authenticator = $this->authenticatorThatThrows();
+        $authenticator = self::authenticatorThatFails();
         $gate = new AccessGate($authenticator, new StubCapabilityChecker(), AccessDefault::RequireLogin);
 
         self::assertSame(AccessOutcome::LoginRequired, $gate->decide($this->declared('a:view'), Request::create('/')));
@@ -291,12 +294,100 @@ final class AccessGateTest extends TestCase
         self::assertSame(AccessOutcome::Granted, $neither->decide(AccessRequirements::undeclared('middag'), $post), 'no authenticator and no session: no CSRF step');
     }
 
+    /**
+     * The seven lines that a refusal can write. The address can hold the data of
+     * a person, and the name of its route does not.
+     *
+     * @param Closure(LoggerInterface): AccessGate $gate
+     */
+    #[Test]
+    #[DataProvider('refusals')]
+    public function aRefusalNamesTheRouteAndNeverTheAddress(Closure $gate, string $method = 'GET', bool $asksCapability = true): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $lines = [];
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                $this->lines[] = $message . ' ' . ($context['route'] ?? '') . ' ' . json_encode($context, JSON_UNESCAPED_SLASHES);
+            }
+        };
+        $requirements = $asksCapability ? $this->declared('a:view') : AccessRequirements::undeclared('middag');
+
+        foreach ([['_route' => 'account.show'], ['_controller' => ['Acme\Account', 'account.show']], ['_controller' => 'account.show']] as $attributes) {
+            $request = Request::create('/secret/jane@example.org', $method);
+            $request->attributes->add($attributes);
+            self::assertNotSame(AccessOutcome::Granted, $gate($logger)->decide($requirements, $request));
+        }
+
+        self::assertCount(3, $logger->lines);
+
+        foreach ($logger->lines as $line) {
+            self::assertStringContainsString('account.show', $line);
+            self::assertStringNotContainsString('secret', $line);
+            self::assertStringNotContainsString('jane', $line);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{0: Closure(LoggerInterface): AccessGate, 1?: string, 2?: bool}>
+     */
+    public static function refusals(): iterable
+    {
+        $failing = static fn (): never => throw new RuntimeException('host failed');
+        $user = new StubAuthenticator(true);
+
+        yield 'no CSRF verifier' => [static fn (LoggerInterface $log): AccessGate => new AccessGate($user, null, AccessDefault::RequireLogin, $log), 'POST', false];
+
+        yield 'a CSRF verifier that fails' => [static fn (LoggerInterface $log): AccessGate => new AccessGate($user, null, AccessDefault::RequireLogin, $log, new readonly class($failing) implements CsrfTokenVerifierInterface {
+            public function __construct(private Closure $answer) {}
+
+            public function getToken(Request $request, string $tokenId): string
+            {
+                return 'token';
+            }
+
+            public function isRequestValid(Request $request, string $tokenId): bool
+            {
+                return ($this->answer)();
+            }
+        }), 'POST', false];
+
+        yield 'no authenticator' => [static fn (LoggerInterface $log): AccessGate => new AccessGate(null, new StubCapabilityChecker(), AccessDefault::Public, $log)];
+
+        yield 'an authenticator that fails' => [static fn (LoggerInterface $log): AccessGate => new AccessGate(self::authenticatorThatFails(), new StubCapabilityChecker(), AccessDefault::RequireLogin, $log)];
+
+        yield 'no checker' => [static fn (LoggerInterface $log): AccessGate => new AccessGate($user, null, AccessDefault::RequireLogin, $log)];
+
+        yield 'a capability that nobody declares' => [static fn (LoggerInterface $log): AccessGate => new AccessGate($user, new class implements CapabilityCheckerInterface, DeclaresCapabilitiesInterface {
+            public function isGranted(CapabilityRequirement $requirement): bool
+            {
+                return true;
+            }
+
+            public function declares(string $capability): bool
+            {
+                return false;
+            }
+        }, AccessDefault::RequireLogin, $log)];
+
+        yield 'a checker that fails' => [static fn (LoggerInterface $log): AccessGate => new AccessGate($user, new readonly class($failing) implements CapabilityCheckerInterface {
+            public function __construct(private Closure $answer) {}
+
+            public function isGranted(CapabilityRequirement $requirement): bool
+            {
+                return ($this->answer)();
+            }
+        }, AccessDefault::RequireLogin, $log)];
+    }
+
     private function declared(string ...$keys): AccessRequirements
     {
         return new AccessRequirements(true, array_map(CapabilityRequirement::from(...), $keys), AccessSource::Declared, false, 'middag');
     }
 
-    private function authenticatorThatThrows(): AuthenticatorInterface
+    private static function authenticatorThatFails(): AuthenticatorInterface
     {
         return new class implements AuthenticatorInterface {
             public function login(int|string $userId, array $attributes = []): void {}

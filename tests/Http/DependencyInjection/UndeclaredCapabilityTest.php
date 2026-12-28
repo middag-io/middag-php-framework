@@ -122,7 +122,8 @@ final class UndeclaredCapabilityTest extends TestCase
         $warnings = array_values(array_filter($logger->records, static fn (array $record): bool => 'warning' === $record[0] && isset($record[1]['capability'])));
         self::assertCount(1, $warnings);
         self::assertSame('reports.edti', $warnings[0][1]['capability']);
-        self::assertSame('/edit', $warnings[0][1]['path']);
+        self::assertStringNotContainsString('/edit', (string) json_encode($warnings[0][1], JSON_UNESCAPED_SLASHES));
+        self::assertNotSame('', $warnings[0][1]['route']);
     }
 
     #[Test]

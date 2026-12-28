@@ -38,6 +38,7 @@ use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Http\EventListener\RequestIdListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
+use Middag\Framework\Http\EventListener\UnmatchedAddressListener;
 use Middag\Framework\Http\EventListener\ValidationFailedListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
@@ -718,6 +719,7 @@ final readonly class HttpKernelFactory
         self::listener($container, 'middag.listener.http_reset_services', HttpResetServicesListener::class, [
             new Reference(MessengerDefinitions::SERVICES_RESETTER, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
+        self::listener($container, 'middag.listener.unmatched_address', UnmatchedAddressListener::class);
         self::listener($container, 'middag.listener.wrapped_exception_unwrap', WrappedExceptionUnwrapListener::class);
         self::listener($container, 'middag.listener.exception_render', ExceptionRenderListener::class, [
             new Reference(ExceptionRendererInterface::class),

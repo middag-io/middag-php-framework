@@ -21,6 +21,7 @@ use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Http\EventListener\RequestIdListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
+use Middag\Framework\Http\EventListener\UnmatchedAddressListener;
 use Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -75,6 +76,8 @@ final class ListenerEventMapTest extends TestCase
      */
     public static function map(): iterable
     {
+        yield 'unmatched address' => [UnmatchedAddressListener::class, KernelEvents::EXCEPTION, '__invoke', 66];
+
         yield 'unwrap' => [WrappedExceptionUnwrapListener::class, KernelEvents::EXCEPTION, '__invoke', 64];
 
         yield 'render' => [ExceptionRenderListener::class, KernelEvents::EXCEPTION, '__invoke', -64];

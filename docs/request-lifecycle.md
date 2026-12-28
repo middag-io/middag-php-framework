@@ -160,6 +160,7 @@ metadata of the controller that was running.
 
 | Priority | Piece | What it does |
 |---|---|---|
+| 66 | `UnmatchedAddressListener` | takes the address out of the 404 and the 405 of the router, before the log |
 | 64 | `WrappedExceptionUnwrapListener` | unwraps a Messenger wrapper to the exception that carries the highest status |
 | 62 | `ValidationFailedListener` | turns the 422 of a failed `#[Map*]` into the validation answer; any other status passes through |
 | 0 | `ErrorListener::logKernelException` | Symfony's: the status (mapping, own status, `#[WithHttpStatus]`, 500) and the one log line; the logger is `FailSafeLogger(RedactingLogger(inner))` |
