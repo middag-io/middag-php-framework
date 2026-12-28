@@ -93,7 +93,7 @@ Without a line of configuration:
 
 ## 4. Forms that post
 
-Every response carries the `XSRF-TOKEN` cookie, which is not `HttpOnly` so the front end can read it. Send its value back in the `X-XSRF-TOKEN` header, or as the `_token` field of a form. A token from another origin is refused even when it is valid.
+Every response of a visitor who has a session carries the `XSRF-TOKEN` cookie, which is not `HttpOnly` so the front end can read it. A visitor with no session, on a public page, gets no such cookie: the form is protected by the origin of the request (section 3). Send its value back in the `X-XSRF-TOKEN` header, or as the `_token` field of a form. A token from another origin is refused even when it is valid.
 
 ## 5. Login
 
