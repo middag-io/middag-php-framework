@@ -1157,6 +1157,43 @@ final class QueryBuilder implements QueryBuilderInterface
      *
      * @internal used by ModelQuery to keep what the global scopes added
      */
+    /**
+     * The plain columns that these conditions compare with a value of their own
+     * (`=`, `IN`, `IS NULL`), every one of them joined by `and`. A group with an
+     * `or`, an expression or another operator names none.
+     *
+     * @internal for the write by id of a model (FW-013)
+     *
+     * @return list<string>
+     */
+    public function columnsHeldByValue(): array
+    {
+        $columns = [];
+
+        foreach ($this->wheres as $where) {
+            if ('or' === $where['boolean'] && \count($this->wheres) > 1) {
+                return [];
+            }
+        }
+
+        foreach ($this->wheres as $where) {
+            if ('nested' === $where['type'] && $where['query'] instanceof self) {
+                $columns = [...$columns, ...$where['query']->columnsHeldByValue()];
+
+                continue;
+            }
+
+            $byValue = ('basic' === $where['type'] && Operator::Eq === $where['operator'])
+                || (\in_array($where['type'], ['in', 'null'], true) && !($where['not'] ?? false));
+
+            if ($byValue && \is_string($where['column'])) {
+                $columns[] = $where['column'];
+            }
+        }
+
+        return $columns;
+    }
+
     public function addedSince(self $before): self
     {
         $added = new self($this->table, $this->connection);

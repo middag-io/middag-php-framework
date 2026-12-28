@@ -375,7 +375,7 @@ final class ModelContractTest extends TestCase
         $gadget = Gadget::findOrFail(1);
         $gadget->name = 'changed';
         $connection = $gadget->resolveConnection();
-        $gadget->readUnder(new ReadFilter(['tenant' => [
+        $gadget->readUnder(ReadFilter::read(['tenant' => [
             static function (ModelQuery $query): void {
                 $query->where('tenant', 2);
             },

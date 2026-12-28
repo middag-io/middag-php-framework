@@ -605,6 +605,8 @@ final class ModelQuery
      * no order: paging over an unordered query can repeat or skip rows, and a
      * joined table with the same column name would make a bare key ambiguous
      * (`Eloquent\Builder::enforceOrderBy()` uses `getQualifiedKeyName()`).
+     *
+     * @param-out ReadFilter $filter
      */
     private function ordered(?ReadFilter &$filter = null): QueryBuilder
     {
@@ -638,11 +640,14 @@ final class ModelQuery
      * scope, else a clone with every scope applied, so a ModelQuery can be
      * inspected and reused (`Eloquent\Builder::applyScopes()`).
      *
-     * @param null|ReadFilter $filter receives the scopes with what each one added, or null when there is none
+     * @param null|ReadFilter $filter receives the scopes with what each one added
+     *
+     * @param-out ReadFilter $filter
      */
     private function scoped(?ReadFilter &$filter = null): QueryBuilder
     {
-        $filter = null;
+        // With no scope there is nothing to hold the row, and that is known.
+        $filter = ReadFilter::read([]);
 
         if ($this->scopes === []) {
             return $this->query;
@@ -673,7 +678,7 @@ final class ModelQuery
             $copy->query->markWheresAsScope();
         }
 
-        $filter = new ReadFilter($added);
+        $filter = ReadFilter::read($added);
 
         return $copy->query;
     }

@@ -1037,9 +1037,10 @@ abstract class Model implements JsonSerializable
      * A record that was read under a global scope is written under it too. When
      * the scope now gives another condition, such as the one of another
      * customer, or the id is not the one that was read, the row is looked for
-     * under the scopes first, and a row that they hide is not found. A row that
-     * its own change took out of a scope, such as a post that is no longer
-     * published, is still saved. A record that was read with
+     * under the scopes first, and a row that they hide is not found. While they
+     * give the same conditions, a row that its own change took out of a scope,
+     * such as a post that is no longer published, is still saved. This holds for
+     * a record that was created or serialized too. A record that was read with
      * `withoutGlobalScopes()` is saved with none.
      *
      * @throws MiddagNotFoundException when a global scope hides the row
@@ -1069,6 +1070,7 @@ abstract class Model implements JsonSerializable
             $saved = $this->performInsert();
 
             if ($saved) {
+                $this->readFilter = ReadFilter::created($this);
                 $this->fireModelEvent(new Created($this));
             }
         }
@@ -1576,15 +1578,11 @@ abstract class Model implements JsonSerializable
      */
     private function assertReachable(): void
     {
-        if (!$this->readFilter instanceof ReadFilter) {
-            return;
-        }
-
         $key = $this->requireKey();
         $read = $this->original[$this->primaryKey] ?? null;
         $sameRow = is_scalar($key) && is_scalar($read) ? (string) $key === (string) $read : $key === $read;
 
-        if (!$this->readFilter->reaches($this, $key, $sameRow)) {
+        if (!($this->readFilter ?? ReadFilter::unknown())->reaches($this, $key, $sameRow, $this->original)) {
             throw self::notFound();
         }
     }

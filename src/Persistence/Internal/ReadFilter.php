@@ -16,35 +16,40 @@ use Closure;
 use Middag\Framework\Persistence\Model;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Framework\Persistence\Scope\Scope;
+use Throwable;
 
 /**
- * The global scopes that a model was read under, each with the conditions that
- * it gave at that moment. The write of that model asks it whether the row may be
- * reached (FW-013).
+ * What a model knows about the global scopes that hold its row, for the write
+ * by id to ask (FW-013). It keeps, for each scope, the conditions that it gave
+ * when the row was read or created, as text and values: they come back with a
+ * serialized model.
  *
- * A row that was read under a scope that still gives the same conditions is
- * written by its id. When a scope now gives other ones, such as the ones of
- * another customer, the row is read under it first. Each scope answers alone: a
- * post that left the one of the published posts is still of its customer.
+ * While each scope still gives those conditions, a write by id asks only that the
+ * row holds, in the columns that the scopes compare, the values that the model
+ * knows: who moved the row to another customer meanwhile is then seen.
+ * When one gives others, such as the ones of another customer, the row in the
+ * database answers: it is written only if the conditions of now reach it. A
+ * model that knows nothing of its row, such as one built by hand, asks the
+ * database for every scope of its class.
  *
  * @internal
  */
 final class ReadFilter
 {
     /**
-     * @param array<string, array{Closure|Scope, QueryBuilder}> $scopes by identifier: the scope, and what it added to the query
+     * @param null|array<string, array{null|Closure|Scope, array<mixed>}> $scopes by identifier: the scope, and what it added
+     *                                                                            to the query; null when nothing is known
      */
-    public function __construct(private array $scopes) {}
+    private function __construct(private ?array $scopes) {}
 
     /**
-     * A scope may hold a closure and its conditions hold the connection, so a
-     * model that was serialized comes back with no filter to compare with.
+     * A scope may hold a closure, which cannot be serialized; what it added can.
      *
-     * @return array<string, mixed>
+     * @return array{scopes: null|array<string, array<mixed>>}
      */
     public function __serialize(): array
     {
-        return [];
+        return ['scopes' => null === $this->scopes ? null : array_map(static fn (array $scope): array => $scope[1], $this->scopes)];
     }
 
     /**
@@ -52,37 +57,119 @@ final class ReadFilter
      */
     public function __unserialize(array $data): void
     {
-        $this->scopes = [];
+        $scopes = $data['scopes'] ?? null;
+        $this->scopes = is_array($scopes) ? array_map(static fn (array $then): array => [null, $then], $scopes) : null;
+    }
+
+    /**
+     * @param array<string, array{Closure|Scope, QueryBuilder}> $added what each scope added to the query of the read
+     */
+    public static function read(array $added): self
+    {
+        return new self(array_map(static fn (array $scope): array => [$scope[0], $scope[1]->compile()], $added));
+    }
+
+    public static function unknown(): self
+    {
+        return new self(null);
+    }
+
+    /**
+     * The scopes of the class as they are now, for a row that this instance
+     * wrote. A scope that cannot say leaves the model knowing nothing.
+     */
+    public static function created(Model $model): self
+    {
+        $filter = new self(null);
+
+        try {
+            $scopes = [];
+
+            foreach ($model::getGlobalScopes() as $identifier => $scope) {
+                $scopes[$identifier] = [$scope, $filter->conditionsOf($scope, $model)->compile()];
+            }
+        } catch (Throwable) {
+            return $filter;
+        }
+
+        $filter->scopes = $scopes;
+
+        return $filter;
     }
 
     /**
      * Whether a write by id may reach the row.
      *
-     * @param bool $sameRow whether the id is the one that was read
+     * @param bool                 $sameRow whether the id is the one that was read
+     * @param array<string, mixed> $known   the values of the row as the model last read or wrote them
      */
-    public function reaches(Model $model, mixed $key, bool $sameRow): bool
+    public function reaches(Model $model, mixed $key, bool $sameRow, array $known): bool
     {
         $registered = $model::getGlobalScopes();
 
+        if (null === $this->scopes) {
+            foreach ($registered as $scope) {
+                if (!$this->matches($this->conditionsOf($scope, $model), $model, $key)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        $held = [];
+
         foreach ($this->scopes as $identifier => [$scope, $then]) {
-            $now = $this->conditionsOf($registered[$identifier] ?? $scope, $model);
+            $scope = $registered[$identifier] ?? $scope;
 
-            if ($sameRow && $now->compile() === $then->compile()) {
+            // A scope of one query only, which a serialized model no longer has.
+            if (null === $scope) {
                 continue;
             }
 
-            if ($this->matches($now, $model, $key)) {
+            $now = $this->conditionsOf($scope, $model);
+
+            if ($sameRow && $now->compile() == $then) {
+                $held = [...$held, ...$now->columnsHeldByValue()];
+
                 continue;
             }
 
-            // Hidden now, and hidden too by the conditions of the read: the row
-            // left the scope by a change of its own, and the scope is the same.
-            if (!$sameRow || $this->matches($then, $model, $key)) {
+            if (!$this->matches($now, $model, $key)) {
                 return false;
             }
         }
 
-        return true;
+        return $this->stillHolds($model, $key, array_values(array_unique($held)), $known);
+    }
+
+    /**
+     * Whether nobody changed those columns of the row since the model knew them.
+     * A column of another table, or one that the model never read, says nothing;
+     * a row that is gone is left to the write itself.
+     *
+     * @param list<string>         $columns
+     * @param array<string, mixed> $known
+     */
+    private function stillHolds(Model $model, mixed $key, array $columns, array $known): bool
+    {
+        $table = $model->getTable();
+        $row = $model->newModelQuery()->toBuilder()->clone()->where($table . '.' . $model->getKeyName(), $key);
+        $asKnown = $row->clone();
+        $asked = false;
+
+        foreach ($columns as $column) {
+            $name = str_starts_with($column, $table . '.') ? substr($column, strlen($table) + 1) : $column;
+
+            if (!array_key_exists($name, $known)) {
+                continue;
+            }
+
+            $asKnown->where($table . '.' . $name, $known[$name]);
+            $asked = true;
+        }
+
+        return !$asked || $asKnown->exists() || !$row->exists();
     }
 
     private function conditionsOf(Closure|Scope $scope, Model $model): QueryBuilder

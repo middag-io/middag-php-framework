@@ -1167,6 +1167,19 @@ uses the application, signed in; the login path of the authenticator stays open.
 A maintenance past its declared end goes on until it is turned off. What to do:
 nothing.
 
+**`save()` and `delete()` never cross to another customer.** The row in the
+database answers whenever a global scope gives other conditions than the ones
+of the read, also for a record that the instance created or that was serialized,
+and for one built by hand. It raises `MiddagNotFoundException` where it wrote
+before. This includes a record that left a scope whose values change by
+themselves, such as one over the time of now. Archiving a record and saving it
+again for the same customer goes on working. So does a row that somebody else
+changed meanwhile, in a column that a scope compares by `=`, `IN` or `IS NULL`:
+it is not found, and a model with such a scope asks the database once more
+before a write. A scope with another kind of condition, or over a column that
+the model did not read, does not see that change. What to do: to write across
+scopes on purpose, read the record with `withoutGlobalScopes()->find($id)`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

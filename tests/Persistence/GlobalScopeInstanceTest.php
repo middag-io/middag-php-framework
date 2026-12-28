@@ -196,7 +196,7 @@ final class GlobalScopeInstanceTest extends TestCase
     }
 
     #[Test]
-    public function aRowThatSomebodyElseTookOutOfAScopeIsStillWritten(): void
+    public function aRowThatSomebodyElseTookOutOfAScopeIsNotWritten(): void
     {
         Gadget::addGlobalScope(new ActiveScope());
         $row = Gadget::query()->where('name', 'a')->first();
@@ -204,12 +204,12 @@ final class GlobalScopeInstanceTest extends TestCase
         $row->newModelQuery()->where('id', $row->getKey())->update(['active' => 0]);
 
         $row->name = 'a2';
-        self::assertTrue($row->save());
-        self::assertSame(['a2', 'b', 'c', 'd'], $this->names());
+        $this->expectException(MiddagNotFoundException::class);
+        $row->save();
     }
 
     #[Test]
-    public function aScopeWithAValueThatChangesByItselfDoesNotStopTheOwnChange(): void
+    public function aScopeWithAValueThatChangesByItselfHoldsTheRowThatLeftIt(): void
     {
         // As `published_at <= now()`: each application gives another value.
         $clock = 1;
@@ -222,8 +222,8 @@ final class GlobalScopeInstanceTest extends TestCase
         $row->active = 1000;
         self::assertTrue($row->save());
         $row->name = 'a2';
-        self::assertTrue($row->save());
-        self::assertSame(['a2', 'b', 'c', 'd'], $this->names());
+        $this->expectException(MiddagNotFoundException::class);
+        $row->save();
     }
 
     #[Test]
