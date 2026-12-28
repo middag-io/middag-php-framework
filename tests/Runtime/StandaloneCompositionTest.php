@@ -54,6 +54,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Mail\Transport\DroppingTransport;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Persistence\Model;
@@ -83,7 +84,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\EventListener\RouterListener;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
 use Symfony\Component\HttpKernel\KernelEvents;
-use Symfony\Component\Mailer\Transport\NullTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
@@ -394,7 +394,7 @@ final class StandaloneCompositionTest extends TestCase
             ConfigResolverInterface::class => EnvConfigResolver::class,
             MaintenanceGateInterface::class => NullMaintenanceGate::class,
             CacheAdapterInterface::class => GuardedPool::class,
-            TransportInterface::class => NullTransport::class,
+            TransportInterface::class => DroppingTransport::class,
             HttpClientInterface::class => RequestIdHttpClient::class,
             TranslatorInterface::class => Translator::class,
             RecurringCommandCatalog::class => RecurringCommandCatalog::class,

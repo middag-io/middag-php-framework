@@ -993,6 +993,14 @@ try {
 What to do, if you wrote your own HTTP decorator: the kit has a clause for it.
 Throw `new UnknownOutcomeException($failure)` when a write may have arrived.
 
+**An e-mail that is dropped leaves a line in the log.** With no mail server, which is
+the DSN `null://null`, each message was dropped in silence. Now each one leaves a
+warning, with the id of the message and the number of recipients, and neither an
+address nor the subject. With no logger, it goes to the error log of PHP.
+
+What to check: an environment that has no mail server on purpose and sends many
+messages. Its log grows by one line for each.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
