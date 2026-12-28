@@ -106,6 +106,7 @@ The OSS has no `SignalDispatcherInterface`. It speaks `Symfony\Contracts\EventDi
 
 - A hook tag is a free string. The page documents a naming convention (`vendor.component.thing`); nothing validates it.
 - `Middag\Framework\Kernel\Facade\HookFacade` is a facade over `HookManagerInterface` (FW-022 describes facades and slots). It is not `final`, so a plugin can put it in its own slot, and its `getFacadeAccessor()` returns `HookManagerInterface::class`. `HookManagerInterface` is the accessor service, registered by `FrameworkDefaults` (FW-022) as `HookManager` for every host, only when the id is not already bound, so a host or plugin binding wins and an adapter inherits it without a binding of its own. The state lives on the resolved service.
+- **A filter that returns nothing is told to who develops (amendment of 2026-12-28).** With `kernel.debug` on, a callback that receives a value and returns null gives one warning, with its name or, for a closure, its file and line. The null goes on to the next one, as in WordPress: leaving it out would surprise who writes for that grammar. `HookManager` cannot tell a forgotten `return` from a null returned on purpose, so it is only a warning, and production says nothing.
 - `HookManager` does not use the event dispatcher, and the event dispatcher does not use `HookManager`.
 
 ### Host event bridge
@@ -215,6 +216,7 @@ Where 7.4 and 8.1 differ, and what the registrar does:
 | The framework implements no `HostEventBridgeInterface` | `tests/Kernel/Event/HostEventBridgeContractTest` | coded |
 | Lower priority first, default 10, registration order inside a priority, every callback runs | `tests/Kernel/Manager/HookManagerGrammarTest` | coded |
 | Lower priority first for filters | `tests/Kernel/Manager/HookManagerTest` (`testApplyFiltersRunsLowerPriorityFirst`) | coded |
+| With debug on, a filter that returns nothing gives one warning with its name, and the value goes on as before (amendment of 2026-12-28) | `tests/Kernel/Manager/HookManagerForgottenReturnTest` | coded |
 | Per-instance hook registry | `tests/Kernel/Manager/HookManagerTest` (`testInstancesDoNotShareState`) | coded |
 | Callback exceptions are not swallowed | `tests/Kernel/Manager/HookManagerTest` (`testDoActionDoesNotSwallowCallbackExceptions`, `testApplyFiltersDoesNotSwallowCallbackExceptions`) | coded |
 | Remove by identity, introspection (`didAction`, `currentFilter`, `doingAction`) | `tests/Kernel/Manager/HookManagerRemovalTest` | coded |

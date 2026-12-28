@@ -96,6 +96,13 @@ warning when the console starts. In production it is refused, as before.
 What to do: nothing, or point the failure transport to one that keeps messages,
 as production needs.
 
+**With debug on, a filter that returns nothing gives a warning.** The log says
+which callback of `HookManager` forgot its `return`, once for each. The value does
+not change: the next filter still receives null.
+
+What to do: nothing, or return the value in the filter that the line names. An
+adapter that builds `HookManager` by hand passes `debug: true` where it wants it.
+
 **A recurring command that a person runs by hand takes the turn of its
 schedule.** `middag:recurring:run` over a run that did not end does nothing and
 answers 3. The log has one line that says who asked: the new `--by` option, or

@@ -19,6 +19,7 @@ use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use ReflectionFunction;
 
 /**
  * Lightweight Hook Manager (filter/action hooks).
@@ -90,12 +91,18 @@ final class HookManager implements HookManagerInterface
     /** Optional profiler sink for fired-hook introspection. Null = no recording. */
     private ?ProfileCollectorInterface $profile = null;
 
+    /** @var array<string, true> the filters already told as returning nothing */
+    private array $returnedNothing = [];
+
     /**
-     * @param int $slowThresholdMs Slow-hook warning threshold in ms. 0 = disabled.
+     * @param int  $slowThresholdMs Slow-hook warning threshold in ms. 0 = disabled.
+     * @param bool $debug           warn, once for each callback, of a filter that returns nothing. The value goes on as
+     *                              it came, null, as in WordPress: this only tells who develops.
      */
     public function __construct(
         private ?LoggerInterface $logger = null,
         private int $slowThresholdMs = 100,
+        private readonly bool $debug = false,
     ) {
         $this->slowThresholdMs = max(0, $slowThresholdMs);
     }
@@ -206,6 +213,10 @@ final class HookManager implements HookManagerInterface
                     $start = hrtime(true);
                     $value = call_user_func_array($callback['function'], $callArgs);
                     $this->warnIfSlow('filter', $tag, (hrtime(true) - $start) / 1_000_000);
+
+                    if ($this->debug && $value === null && $callArgs[0] !== null) {
+                        $this->warnOfNothing($tag, $callback['function']);
+                    }
                 }
             }
         } finally {
@@ -372,6 +383,7 @@ final class HookManager implements HookManagerInterface
         $this->currentStack = [];
         $this->didActions = [];
         $this->warned = false;
+        $this->returnedNothing = [];
     }
 
     /**
@@ -454,6 +466,39 @@ final class HookManager implements HookManagerInterface
                 'threshold_ms' => $this->slowThresholdMs,
             ],
         );
+    }
+
+    /**
+     * A filter that forgets its `return` gives null to the next one, and the
+     * error appears far from it: name the callback, once.
+     */
+    private function warnOfNothing(string $tag, callable $function): void
+    {
+        $name = self::nameOf($function);
+
+        if (isset($this->returnedNothing[$tag . '|' . $name])) {
+            return;
+        }
+
+        $this->returnedNothing[$tag . '|' . $name] = true;
+        (new FailSafeLogger($this->logger ?? new ErrorLogFallbackLogger()))->warning(
+            '[hook_manager] The filter {callback} on "{tag}" returned nothing, and the value is lost for who comes next. Did it forget the return?',
+            ['callback' => $name, 'tag' => $tag],
+        );
+    }
+
+    private static function nameOf(callable $function): string
+    {
+        $reflection = new ReflectionFunction($function(...));
+
+        // The name of a closure changes with the version of PHP: say where it is.
+        if ($reflection->isAnonymous()) {
+            return sprintf('at %s:%d', $reflection->getFileName(), $reflection->getStartLine());
+        }
+
+        $class = $reflection->getClosureScopeClass()?->getName();
+
+        return $class === null ? $reflection->getName() : $class . '::' . $reflection->getName();
     }
 
     /**
