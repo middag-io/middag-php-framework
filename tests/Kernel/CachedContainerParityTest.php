@@ -214,6 +214,28 @@ final class CachedContainerParityTest extends TestCase
         (new Filesystem())->remove($directory);
     }
 
+    /**
+     * The new code would start with the services of the old one.
+     */
+    #[Test]
+    public function anUpdateNeverStartsFromTheContainerOfTheVersionBefore(): void
+    {
+        $directory = $this->cacheDirectory();
+        $bootstrap = $this->bootstrap();
+        $classes = [];
+
+        foreach (['1.0.0', '1.1.0', '1.0.0', null, null] as $version) {
+            $classes[] = (new ContainerFactory(cacheDirectory: $directory, version: $version))->build($bootstrap, [], self::ROOT, self::NAMESPACE)::class;
+            AbstractFacade::setFacadeContainer(null);
+            Model::unsetEventDispatcher();
+        }
+
+        self::assertCount(3, array_unique($classes));
+        self::assertSame([$classes[0], $classes[3]], [$classes[2], $classes[4]]);
+        self::assertSame(3, $bootstrap->configured);
+        (new Filesystem())->remove($directory);
+    }
+
     #[Test]
     public function twoProjectsSharingACacheDirectoryNeverLoadEachOthersContainer(): void
     {

@@ -382,7 +382,7 @@ StandaloneApp::create(
       ->args([['member_card'], ['/\b\d{3}-\d{4}\b/']]);
   ```
 - A field that throws while it is written (`JsonSerializable`, `__toString()`) is `[unreadable]` in the line. The rest of the line is written, and the code that logged goes on.
-- The compiled container is dumped under `var/cache/prod/container/`. Clear `var/cache/prod` on every deploy; any change of an option already selects a new dump.
+- The compiled container is dumped under `var/cache/prod/container/`. Pass `version`, with a value that changes at every deploy, and each version has a dump of its own: the new code never starts from the container of the old one. Without it, clear `var/cache/prod` on every deploy; any change of an option already selects a new dump.
 - `rateLimit: new RateLimitPolicy(limit: 600)` changes the limit, `rateLimit: null` turns it off.
 
 ## 10. Testing the application

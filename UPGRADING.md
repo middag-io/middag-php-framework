@@ -827,6 +827,13 @@ starts that read it from the cache.
 What to check: an alert of yours that counts the warnings of the log receives one
 more after each publication, when the code has such a class.
 
+**The container on disk is one for each version of the application.** It holds for who
+passes the version: the `version` option of `StandaloneApp`, and the new `$version`
+of `ContainerFactory`. An update then never starts from the container of the version
+before. What to do: pass the version. Without it, clear the cache directory at each
+publication, as before. The files of the versions before stay on the disk until
+somebody clears it.
+
 **The log says which modules are off, and why.** With no host, the start that
 compiles the container writes one line, at the level `warning`, with the name and
 the reason of each one. A module that needs another one that is off is named too.
@@ -1046,6 +1053,11 @@ the options of `StandaloneApp`, and, on every host, for the services that are mi
 What to check: a script or a test that compares the text or the class of the error. The
 first error is the previous exception (`getPrevious()`).
 
+**With no host, a route that cannot work stops the start.** Such as one with a static
+action, with a middleware that does not exist, or with the same name twice in the
+address. The start names all of them. Before, the application started, and every
+request answered 500. What to do: nothing, when the pages of yours answer today.
+
 **With no host, an empty option counts as one not given.** `databaseUrl: ''` and
 `failureTransport: ''` are read as null, and an empty entry of `trustedHosts` or
 `trustedProxies` is left out. An empty `mailerDsn`, or an empty DSN in `transports`, stops
@@ -1053,11 +1065,6 @@ the start.
 
 What to check: a variable that exists and is empty, such as `MAILER_DSN=`. Remove it, or
 write `null://null` to send nothing.
-**With no host, a route that cannot work stops the start.** Such as one with a static
-action, with a middleware that does not exist, or with the same name twice in the
-address. The start names all of them. Before, the application started, and every
-request answered 500. What to do: nothing, when the pages of yours answer today.
-
 
 **Events that call each other stop at 16, with a warning in the log.** An event
 dispatched inside 16 others, one inside another, is not delivered. Whoever

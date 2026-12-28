@@ -107,12 +107,16 @@ final class ContainerFactory
      * @param bool                            $debug          with a cache directory: track resources, so the dump refreshes
      *                                                        when a source file changes; without debug the dump is trusted
      *                                                        until it is cleared
+     * @param null|string                     $version        the version of the application. With a cache directory, each one has
+     *                                                        its own file, so an update never starts from the container of the
+     *                                                        version before; null keeps one file for all of them
      */
     public function __construct(
         ?BootFailurePolicyInterface $failurePolicy = null,
         private readonly string $modelSlot = Model::class,
         private readonly ?string $cacheDirectory = null,
         private readonly bool $debug = false,
+        private readonly ?string $version = null,
     ) {
         $this->failurePolicy = $failurePolicy ?? new BootRethrowFailurePolicy();
     }
@@ -522,13 +526,14 @@ final class ContainerFactory
      * The class name base of the dumped container: the environment, the debug
      * flag and a hash of the bootstrap (class and platform), the facade base
      * (the slot refusal runs only when the container compiles) and the
-     * discovery scope (project root, namespace and source directory).
+     * discovery scope (project root, namespace and source directory), and the
+     * version of the application when there is one.
      */
     private function cacheClassBase(BootstrapInterface $bootstrap, string $facadeBase, ?string $projectRoot, ?string $namespace, string $sourceDirectory): string
     {
         $environment = preg_replace('/\W/', '', ucfirst(Environment::getEnvironment())) ?? 'Prod';
         $root = $projectRoot === null ? '' : (realpath($projectRoot) ?: $projectRoot);
-        $scope = substr(hash('sha256', implode("\0", [$bootstrap::class, $bootstrap->platform(), $facadeBase, $root, $namespace ?? '', trim($sourceDirectory, '/')])), 0, 16);
+        $scope = substr(hash('sha256', implode("\0", [$bootstrap::class, $bootstrap->platform(), $facadeBase, $root, $namespace ?? '', trim($sourceDirectory, '/'), ...($this->version === null ? [] : [$this->version])])), 0, 16);
 
         return 'MiddagContainer' . $environment . ($this->debug ? 'Debug' : '') . '_' . $scope;
     }
