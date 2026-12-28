@@ -23,6 +23,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerDefinitions;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
+use Middag\Framework\Bus\Middleware\LeftTransactionMiddleware;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Middag\Framework\Bus\Transport\ScheduleTransportFactory;
 use Middag\Framework\Cache\CacheBindings;
@@ -540,6 +541,30 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         }
     }
 
+    /**
+     * Next to the handler of every bus: a transaction that a handling leaves open
+     * is undone before the next message.
+     */
+    private function guardTheTransactionOfAHandling(ContainerBuilder $builder): void
+    {
+        $builder->register('messenger.middleware.left_transaction', LeftTransactionMiddleware::class)
+            ->setArguments([new Reference(DbalConnection::class), new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE)]);
+
+        foreach (array_keys($builder->findTaggedServiceIds('messenger.bus')) as $busId) {
+            $middleware = [];
+
+            foreach ((array) $builder->getParameter($busId . '.middleware') as $entry) {
+                if (is_array($entry) && 'handle_message' === ($entry['id'] ?? null)) {
+                    $middleware[] = ['id' => 'left_transaction'];
+                }
+
+                $middleware[] = $entry;
+            }
+
+            $builder->setParameter($busId . '.middleware', $middleware);
+        }
+    }
+
     private function registerMessenger(ContainerBuilder $builder): void
     {
         MessengerDefinitions::register($builder);
@@ -565,6 +590,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         }
 
         MessengerConfigurator::configure($builder, new MessengerOptions($transports, $this->failureTransport, delivery: $this->delivery));
+
+        if ($this->database) {
+            $this->guardTheTransactionOfAHandling($builder);
+        }
 
         // The DSN reaches the transport from the synthetic secrets service on
         // every boot, never as a definition argument, so the dumped container

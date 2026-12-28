@@ -1330,6 +1330,20 @@ uses the application, signed in; the login path of the authenticator stays open.
 A maintenance past its declared end goes on until it is turned off. What to do:
 nothing.
 
+**A failure caught on the Doctrine connection ends the transaction too.** With no
+host, a statement that fails on the DBAL connection inside a transaction of the
+library ends it, as one that fails through the adapter does, also when the code
+catches the exception. Before, the commit kept what was written around it. A
+table that does not exist does not count, because the queue creates its own that
+way. What to do: do not count on a failed statement, such as a duplicate key, to
+go on inside a transaction; look first.
+
+**A handling that leaves a transaction open fails.** With no host and a database,
+what a handler wrote in a transaction that it did not end is undone, the message
+fails and the log has an error. Before, the next messages of the worker wrote
+inside it and looked saved. What to do: end every transaction that a handler
+begins, or use `transaction()`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
