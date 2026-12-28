@@ -23,8 +23,9 @@ use InvalidArgumentException;
 final readonly class SecurityHeaders
 {
     /**
-     * @param list<string> $frameAncestors the `frame-ancestors` sources, `'self'` by default
-     * @param null|int     $hstsMaxAge     seconds; null sends no HSTS
+     * @param list<string> $frameAncestors  the `frame-ancestors` sources, `'self'` by default
+     * @param null|int     $hstsMaxAge      seconds; null sends no HSTS
+     * @param bool         $redirectToHttps send a request that came in clear to the same address over https
      *
      * @throws InvalidArgumentException for an empty source list, a source with a separator, or a negative max age
      */
@@ -32,6 +33,7 @@ final readonly class SecurityHeaders
         public array $frameAncestors = ["'self'"],
         public ?string $referrerPolicy = 'strict-origin-when-cross-origin',
         public ?int $hstsMaxAge = 31536000,
+        public bool $redirectToHttps = false,
     ) {
         if ([] === $frameAncestors) {
             throw new InvalidArgumentException("The frame-ancestors list cannot be empty; use [\"'none'\"] to refuse every frame.");
@@ -49,7 +51,7 @@ final readonly class SecurityHeaders
     }
 
     /**
-     * @return array{frame_ancestors: list<string>, referrer_policy: null|string, hsts_max_age: null|int}
+     * @return array{frame_ancestors: list<string>, referrer_policy: null|string, hsts_max_age: null|int, redirect_to_https: bool}
      */
     public function toArray(): array
     {
@@ -57,6 +59,7 @@ final readonly class SecurityHeaders
             'frame_ancestors' => $this->frameAncestors,
             'referrer_policy' => $this->referrerPolicy,
             'hsts_max_age' => $this->hstsMaxAge,
+            'redirect_to_https' => $this->redirectToHttps,
         ];
     }
 }

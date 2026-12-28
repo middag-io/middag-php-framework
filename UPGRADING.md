@@ -1092,6 +1092,12 @@ What to do: nothing, in most cases. A clock that you bind to Symfony's contract
 is kept. Code that expects the two services to be the same object, such as a test
 that reads a `MockClock` by Symfony's contract, reads it by the PSR one.
 
+**An application with no host can send every request to https.**
+`new SecurityHeaders(redirectToHttps: true)` answers 301 to a read and 308 to
+anything else that came in clear. It is off by default. What to do: nothing.
+Behind a proxy that ends TLS, declare it in `trustedProxies` first, or the
+redirect repeats.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

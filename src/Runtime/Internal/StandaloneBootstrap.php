@@ -42,6 +42,7 @@ use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
 use Middag\Framework\Http\Contract\CapabilitySourceInterface;
 use Middag\Framework\Http\DependencyInjection\AccessConfigurationPass;
 use Middag\Framework\Http\EventListener\CorsListener;
+use Middag\Framework\Http\EventListener\HttpsRedirectListener;
 use Middag\Framework\Http\EventListener\RateLimitListener;
 use Middag\Framework\Http\EventListener\SecurityHeadersListener;
 use Middag\Framework\Http\HttpClientFactory;
@@ -446,6 +447,12 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         $builder->register(self::PREFIX . 'listener.security_headers', SecurityHeadersListener::class)
             ->setArguments([$headers['frame_ancestors'], $headers['referrer_policy'], $headers['hsts_max_age'], '%kernel.debug%'])
             ->addTag('kernel.event_listener', ['event' => 'kernel.response', 'method' => '__invoke', 'priority' => -200]);
+
+        if (true === $headers['redirect_to_https']) {
+            // After the request id and the debug mark, before the rate limit and CORS.
+            $builder->register(self::PREFIX . 'listener.https_redirect', HttpsRedirectListener::class)
+                ->addTag('kernel.event_listener', ['event' => 'kernel.request', 'method' => '__invoke', 'priority' => 300]);
+        }
 
         $rate = $builder->getParameter(self::PREFIX . 'rate_limit');
 

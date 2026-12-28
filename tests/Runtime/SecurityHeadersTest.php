@@ -90,7 +90,7 @@ final class SecurityHeadersTest extends TestCase
     public function theBoundaryValuesAreAccepted(): void
     {
         self::assertSame(
-            ['frame_ancestors' => ["'none'"], 'referrer_policy' => null, 'hsts_max_age' => 0],
+            ['frame_ancestors' => ["'none'"], 'referrer_policy' => null, 'hsts_max_age' => 0, 'redirect_to_https' => false],
             (new SecurityHeaders(["'none'"], null, 0))->toArray(),
         );
     }
@@ -141,14 +141,42 @@ final class SecurityHeadersTest extends TestCase
         self::assertSame('max-age=60', $this->get(new SecurityHeaders(hstsMaxAge: 60))->headers->get('Strict-Transport-Security'));
     }
 
+    #[Test]
+    public function aRequestInClearGoesToHttpsOnlyWhenTheApplicationAsks(): void
+    {
+        self::assertSame(200, $this->plain(new SecurityHeaders(), 'GET')->getStatusCode());
+
+        $this->tearDown();
+        $read = $this->plain(new SecurityHeaders(redirectToHttps: true), 'GET');
+
+        self::assertSame(301, $read->getStatusCode());
+        self::assertSame('https://localhost/?a=1', $read->headers->get('Location'));
+
+        $this->tearDown();
+        self::assertSame(308, $this->plain(new SecurityHeaders(redirectToHttps: true), 'POST')->getStatusCode());
+    }
+
+    private function plain(SecurityHeaders $headers, string $method): Response
+    {
+        return $this->app($headers)->handle(Request::create('http://localhost/?a=1', $method));
+    }
+
     /**
      * A secure request to an app outside debug, where every header applies.
      */
     private function get(SecurityHeaders $headers): Response
     {
+        $response = $this->app($headers)->handle(Request::create('https://localhost/'));
+        self::assertSame(200, $response->getStatusCode());
+
+        return $response;
+    }
+
+    private function app(SecurityHeaders $headers): StandaloneApp
+    {
         $this->releaseSlots();
 
-        $app = StandaloneApp::create(
+        return StandaloneApp::create(
             projectDir: self::APP,
             debug: false,
             authenticator: NoAuthenticator::None,
@@ -158,11 +186,6 @@ final class SecurityHeadersTest extends TestCase
             logger: new NullLogger(),
             securityHeaders: $headers,
         );
-
-        $response = $app->handle(Request::create('https://localhost/'));
-        self::assertSame(200, $response->getStatusCode());
-
-        return $response;
     }
 
     private function releaseSlots(): void
