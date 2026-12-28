@@ -1046,6 +1046,28 @@ What to do: run it in the job that has to pass before a publication. A product w
 texts are in another place, such as the language files of Moodle, gives them to
 `Middag\Framework\Translation\CatalogueComparison::between()` in a test.
 
+**A file that somebody sent leaves as a download.** The new
+`Middag\Framework\Http\Response\FileResponse` builds the answer over the file that
+`FilesystemInterface::open()` gives, in pieces. With `download()` the browser saves it.
+With `picture()` a PNG, a JPEG, a GIF or a WebP opens in the page, by its content, and
+anything else is a download, a drawing in SVG too. The name cannot write another header,
+the browser is told not to guess the type, and no cache keeps the file.
+
+What to do: use it in each route that gives a file of a person, in the place of the
+answer that you build. The route still checks who asks. A PDF is always a download.
+
+```php
+return FileResponse::download($files->open($path), $row->name);
+```
+
+**A form refuses an empty file, and one whose name says another type.** The first has
+the error `validation.file.empty`. The second is `validation.file.invalid_type`, in a
+field with `accept()`: a picture named `report.pdf` was accepted when the field took
+pictures. A photo with the extension of another type of photo is refused too.
+
+What to do: add the text of `validation.file.empty` to your catalogue. A field with no
+`accept()` or no `maxSize()` still has no limit of type or of size: say both.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

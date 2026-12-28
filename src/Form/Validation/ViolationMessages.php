@@ -43,6 +43,7 @@ final readonly class ViolationMessages
      * @var array<string, string>
      */
     private const array CODE_KEYS = [
+        File::EMPTY_ERROR => 'validation.file.empty',
         File::TOO_LARGE_ERROR => 'validation.file.too_large',
         File::INVALID_MIME_TYPE_ERROR => 'validation.file.invalid_type',
         File::NOT_READABLE_ERROR => 'validation.file.not_readable',

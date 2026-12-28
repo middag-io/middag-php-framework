@@ -338,6 +338,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Request\AbstractFormRequest`
 - `Middag\Framework\Http\Request\ExpectsJson`
 - `Middag\Framework\Http\Request\RequestPayload`
+- `Middag\Framework\Http\Response\FileResponse`
 - `Middag\Framework\Http\Routing\ActionAttributeReader`
 - `Middag\Framework\Http\Routing\ActionPath`
 - `Middag\Framework\Http\Routing\Conformance\RouterSignatureConformanceTestCase`
@@ -865,7 +866,8 @@ The decisions and their tests are in
   change the text. The properties named as a password that a form request does
   not trim are left out, and so is a constraint with a `normalizer` of its own.
 - **Forms** enforce on the server: a posted value of a read-only field is
-  discarded; file `maxSize` and `accept`; number `min`, `max` and `step`; date
+  discarded; an empty file; file `maxSize` and `accept`, by the content and
+  refusing a name of another type; number `min`, `max` and `step`; date
   `min`, `max` and `step` (server only: `middag-io/ui` does carry date hints —
   `min`, `max` and `step` on a `date` or `datetime` component, checked by its
   `DateHintGuard` — but this form engine never emits the `min_date` and

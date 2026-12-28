@@ -160,6 +160,32 @@ final class FormServerConstraintsTest extends TestCase
     }
 
     #[Test]
+    public function anEmptyFileIsRefusedInEveryField(): void
+    {
+        foreach ([FieldFactory::file('doc'), FieldFactory::file('doc')->maxSize(10)->accept(['.txt'])] as $field) {
+            self::assertSame('validation.file.empty', $this->validate($field, ['doc' => $this->upload(0, 'a.txt')])['doc']->key);
+        }
+
+        self::assertArrayHasKey('doc', $this->validate(FieldFactory::file('doc'), ['doc' => new FileValue('/f/a', 'a.txt', 0)]));
+    }
+
+    #[Test]
+    public function aNameThatSaysAnotherTypeIsRefused(): void
+    {
+        $gif = 'GIF89a' . "\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff" . ',' . "\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
+        $field = FieldFactory::file('doc')->accept(['image/*', 'application/pdf', 'text/plain', 'text/csv']);
+        $send = fn (string $content, string $name): array => $this->validate($field, ['doc' => new UploadedFile($this->tempFile($content), $name, null, null, true)]);
+
+        self::assertSame('validation.file.invalid_type', $send($gif, 'report.pdf')['doc']->key);
+        self::assertSame([], $send($gif, 'face.gif'));
+        self::assertSame([], $send($gif, 'face'), 'a name that says no type');
+        self::assertSame([], $send($gif, 'face.of-ana'), 'a name that says a type nobody knows');
+        self::assertSame([], $send("id;name\n1;Ana\n", 'people.csv'), 'a CSV is read as plain text');
+        self::assertArrayHasKey('doc', $send('<html><script>steal()</script></html>', 'face.gif'));
+        self::assertSame([], $this->validate(FieldFactory::file('doc'), ['doc' => new UploadedFile($this->tempFile($gif), 'report.pdf', null, null, true)]), 'a field that says no type checks none');
+    }
+
+    #[Test]
     public function aFileFieldRefusesAnArrayOrStringTheClientPosted(): void
     {
         $field = FieldFactory::file('doc')->maxSize(10)->accept(['application/pdf']);

@@ -62,6 +62,13 @@ final class ServerConstraints
     /** The longest list of a field that says no limit. */
     public const int DEFAULT_MAX_ITEMS = 1_000;
 
+    /** What the reading of a content answers for files of many types. */
+    private const array DOUBTFUL_TYPES = [
+        'application/octet-stream', 'application/zip', 'application/xml',
+        'application/x-ole-storage', 'application/cdfv2', 'application/json',
+        'application/gzip', 'application/ogg',
+    ];
+
     private function __construct() {}
 
     /**
@@ -331,7 +338,7 @@ final class ServerConstraints
     }
 
     /**
-     * The file checks: a failed upload, `max_size` (bytes) and `accept`
+     * The file checks: a failed upload, an empty file, `max_size` (bytes) and `accept`
      * (`.pdf`, `image/*`, `application/pdf`). A value whose size or type
      * cannot be read is refused when the matching limit is set, and a posted
      * array or string is refused as not a file.
@@ -363,6 +370,14 @@ final class ServerConstraints
             }
 
             $info = self::fileInfo($value);
+
+            if ($info['size'] === 0) {
+                $context->buildViolation('An empty file is not allowed.')
+                    ->setCode(File::EMPTY_ERROR)
+                    ->addViolation();
+
+                return;
+            }
 
             if ($maxSize !== null && ($info['size'] === null || $info['size'] > $maxSize)) {
                 $context->buildViolation('The file is too large. Allowed maximum size is {{ limit }} bytes.')
@@ -441,7 +456,8 @@ final class ServerConstraints
      * A `.ext` token holds when the name has that extension and, for a file
      * measured from its content, when the detected type is one of that
      * extension too (as Symfony's `File(extensions:)` requires): a script
-     * named `x.pdf` is not a PDF.
+     * named `x.pdf` is not a PDF. A measured file whose name says one type and
+     * whose content is of another is refused whatever the token.
      *
      * @param array{size: null|int, mime: null|string, name: null|string, measured: bool} $info
      * @param list<string>                                                                $accept
@@ -450,6 +466,10 @@ final class ServerConstraints
     {
         $mime = $info['mime'] === null ? null : strtolower(trim(explode(';', $info['mime'])[0]));
         $extension = $info['name'] === null ? '' : strtolower(pathinfo($info['name'], PATHINFO_EXTENSION));
+
+        if ($info['measured'] && self::contradicts($mime, $extension)) {
+            return false;
+        }
 
         foreach ($accept as $token) {
             if (str_starts_with($token, '.')) {
@@ -462,6 +482,24 @@ final class ServerConstraints
         }
 
         return false;
+    }
+
+    /**
+     * Whether the name says one type and the content is of another, such as a
+     * picture named `report.pdf`. Only a content that is told with no doubt
+     * counts: a CSV is read as plain text, and a document of an office as a
+     * compressed file.
+     */
+    private static function contradicts(?string $mime, string $extension): bool
+    {
+        $types = MimeTypes::getDefault();
+
+        return $mime !== null
+            && !in_array($mime, self::DOUBTFUL_TYPES, true)
+            && !str_starts_with($mime, 'text/')
+            && $types->getExtensions($mime) !== []
+            && $types->getMimeTypes($extension) !== []
+            && !self::typeHasExtension($mime, $extension);
     }
 
     private static function typeHasExtension(?string $mime, string $extension): bool

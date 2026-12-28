@@ -214,6 +214,7 @@ An adapter that needs to act before the gate has two ways. A listener on `kernel
 
 - `Middag\Framework\Http\Psr15\Psr15RequestHandler implements Psr\Http\Server\RequestHandlerInterface`. It converts the PSR-7 request to HttpFoundation, calls `HttpKernelInterface::handle()` with the main request type and `catch: true`, and converts the response back.
 - It exists for one case: a plugin that composes PSR-15 middleware around the kernel. The plugin composes its own PSR-15 middleware around `Psr15RequestHandler`. No host entry point goes through it.
+- **A file that somebody sent is not a page of the application (amendment of 2026-12-28).** `Middag\Framework\Http\Response\FileResponse` (`@api`) is the one answer for it: a download, or a picture of a short list (PNG, JPEG, GIF, WebP) that opens in the page after its content was read. SVG is not in the list, because it may hold a script, and a PDF is a download. Each product built this answer by hand, and one that forgets a header lets a page sent by somebody run in its address.
 - A PSR-7 response cannot stream. `StreamedResponse` and `BinaryFileResponse` reach the PSR-7 edge buffered. The documentation says so and points streaming code to the HttpFoundation entry.
 - `Psr15RequestHandler` does not call `terminate()`. The code that emits owns it.
 
@@ -375,6 +376,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | The default emitter sends status, headers and body | tests/Http/SapiResponseEmitterTest | coded |
 | Host emitter rules: first-value replace, `Set-Cookie` append, `sendContent()`, no finish-request, headers already sent (kit `Http\Conformance\ResponseEmitterConformanceTestCase` in `src/Http/Conformance`, FW-024) | tests/Conformance/ResponseEmitterDefaultsTest | coded |
 | `StreamedResponse` and `BinaryFileResponse` stream through the emitter | tests/Http/Emitter/StreamedResponseEmitTest | coded |
+| A file that somebody sent leaves as a download, or as a picture when its content is one; the name writes no header; it leaves in pieces and is closed | tests/Http/Response/FileResponseTest | coded |
 | The standalone composition keeps session, CSRF, flash and fail-closed login with no PSR-15 pipeline | tests/Http/Session/SessionCsrfListenerParityTest | coded |
 | No class under `src/` calls `Request::createFromGlobals()` | tests/Architecture/NoRequestFromGlobalsInSrcTest | coded |
 | A controller and a service using `#[Autowire]`, `#[Target]`, `#[AsController]` and `#[MapRequestPayload]` compile and run on 7.4 and 8.1 | tests/Http/DomainVendorAttributesTest | coded |
