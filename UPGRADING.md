@@ -11,6 +11,21 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.41
 
+This version has many entries. An entry that starts with "With no host" does not
+touch a plugin of Moodle or of WordPress. Look at these before you update, because
+what worked stops:
+
+- a text of a form over 10,000 characters, or a list over 1,000 items ("Every text
+  and every list of a form has a limit");
+- a field of choice whose options the server does not know, and a form that edits a
+  record ("The server checks every option that was chosen");
+- `#[Cors]` with no `origins`, which is the next entry;
+- code that reads the answer of `save()` or `delete()` of a repository ("return a
+  `WriteResult`");
+- `update()` or `delete()` of a query with no condition;
+- a `try` around an inner `transaction()` ("The first failure ends the whole
+  transaction").
+
 **The label, the help and the placeholder of a field are translated on the
 server.** With a domain (`->label('form.name', 'app')`), the page received the code.
 It now receives the text in the language of the person. A text with no translation
@@ -215,8 +230,10 @@ What to do, to turn it on in an application with a database:
    with the store bound and no table, a request with a session fails.
 
 [The standalone guide](docs/standalone.md#end-every-session-of-a-person) has the
-code. Each request with a session then reads one row. Sessions that are already
-open stay valid until the first time you end the sessions of that person.
+code. Each request with a session then reads one row. A session that was opened
+before you bound the store stays valid until the first time you end the sessions
+of that person. This update itself makes everybody sign in again, with a store or
+not: see "everybody signs in again once".
 
 **The access conformance kit has four more clauses and two more methods to
 write.** They check that the sessions end, that the one that asks stays, and
@@ -326,8 +343,8 @@ What to do:
 - What the record holds goes to the page with its name, and with `allowed: false`
   when it may not be chosen any more: the source says it for a picker, and in a
   list the value itself is the name. To give an old option a name, list it as
-  `['value' => 'paused', 'label' => 'Paused', 'allowed' => false]`: it is shown and
-  not accepted. A client that does not read `allowed` yet shows it as any other.
+  `['value' => 'paused', 'label' => 'Paused', 'allowed' => false]`: it is shown,
+  and accepted only from a record that already holds it (`saved()`). A client that does not read `allowed` yet shows it as any other.
 - To make the person choose another one, add `mustChooseAgain()` to the field.
 - Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
   field where any text is right. The `Choice` may be inside another constraint.
@@ -384,12 +401,14 @@ What to check:
 - An application behind a proxy: the address that it sees must be the one of the
   browser. Set the trusted proxies, or an older browser is refused.
 
-**The first failure ends the whole transaction, on every host.** An inner
+**The first failure ends the whole transaction, with no host and inside one.** An inner
 `transaction()` or `executeAtomic()` that fails undoes everything, also when your
 code catches the exception. What was written before and after it is not saved, and
 the outer call throws that first failure; the outermost `executeGraceful()`
 returns it. Before, with no host, the inner part was undone alone, and the rest
-could be saved.
+could be saved. WordPress has one exception, which its own guide describes: the
+failure of another plugin inside your transaction undoes only the work of that
+plugin.
 
 What to do: look for a `try` around an inner `transaction()` or `executeAtomic()`.
 
@@ -419,8 +438,7 @@ What to do: to keep another time, pass it in seconds, such as
 
 What to check:
 
-- A session that was open before the update does not say when it began, so it is
-  refused: everybody signs in again once.
+- Everybody signs in again once, at the update: see the entry with this name.
 - The record of a session that nobody closed is erased one day after its last
   use. The composition raises `session.gc_maxlifetime` to 86400, or to the
   lifetime when it is longer. A larger value of your ini stays: lower it to erase
@@ -497,7 +515,8 @@ What to check:
 
 **With no host, everybody signs in again once, at the update.** The server now
 keeps each session under the hash of the value of the cookie, and never under
-the value, so the sessions that were open are not found. What was in them, such
+the value, so the sessions that were open are not found. They also do not say when they
+began, which the limit of 12 hours needs. What was in them, such
 as a cart of a visitor, is not found either. Inside Moodle and WordPress nothing
 changes.
 
@@ -626,17 +645,6 @@ What to check: money that is kept in a `float` column, or read with the cast `fl
 Declare the column as `decimal`, and read it with `decimal:2`. A column that exists
 does not change by itself. In SQLite a `decimal` keeps about 15 digits.
 
-**A condition of a form gives the same answer on the server as on the screen.**
-On the server, `requiredWhen()` told the number `18` from the text `"18"`, and
-read a missing number as less than any other. Now `Eq`, `Neq`, `In` and `NotIn`
-compare as text, with an empty field equal to `''`, and `Gt`, `Gte`, `Lt` and
-`Lte` compare as numbers. When one side is not a number, the answer is no.
-
-What to check: a `requiredWhen()` that compares a number written as text, or the
-other way around. The field is now required, as the screen already said. A
-comparison of dates with `Gt` or `Lt` never holds: use a rule for it, such as an
-`Assert\Callback`.
-
 **A field that its condition hides is not required, and a value sent for it is
 left out.** The server applies `visibleWhen()` and `hiddenWhen()` again, to the
 values received. `validated()` has no key for a hidden field. Before, a required
@@ -656,10 +664,13 @@ What to check:
 - A field with two `visibleWhen()`, or two `hiddenWhen()`. Only the last one of
   each counts, as on the screen.
 
-**A condition gives the same answer on the server and on the screen.** In 32 of
-864 combinations the server hid a field that the person saw and filled, and the
-value was lost with no message. Now:
+**A condition gives the same answer on the server and on the screen.** The server
+hid some fields that the person saw and filled, and the value was lost with no
+message. A `requiredWhen()` told the number `18` from the text `"18"`. Now, in both
+places:
 
+- `Eq`, `Neq`, `In` and `NotIn` compare as text. `Gt`, `Gte`, `Lt` and `Lte` compare
+  as numbers, and when one side is not a number the answer is no.
 - `true` and `false` go to the page as `true` and `false`. They went as `1` and as
   an empty text, so `visibleWhen('accepts', Eq, true)` never held on the screen.
 - An empty field is what the screen keeps for it: an empty text, no entries for a
@@ -667,9 +678,15 @@ value was lost with no message. Now:
   text and not for an empty number.
 - A text is compared as it was typed, with the spaces around it.
 
-What to check: a condition that compares a box with `1` or `'1'`. It holds in
-neither place; write `true`, or use the operator `Truthy`. For "the number is
-empty", use the operator `Empty`.
+What to check:
+
+- A condition that compares a box with `1` or `'1'`. It holds in neither place;
+  write `true`, or use the operator `Truthy`.
+- A condition for "the number is empty". Use the operator `Empty`, and not `Eq ''`.
+- A `requiredWhen()` that compares a number written as text, or the other way
+  around. The field is now required, as the screen already said.
+- A comparison of dates with `Gt` or `Lt`. It never holds: use a rule for it, such
+  as an `Assert\Callback`.
 
 **A form may ask to erase what the record held in a field that is now hidden.**
 Nothing changes until a form asks: a hidden field has no key in `validated()`, so
@@ -882,7 +899,7 @@ What to check: a program that writes integers of an address with decimals.
 > application of `StandaloneApp` that does not say it no longer starts. Before,
 > it was `dev` with `debug: true` and `prod` without.
 
-What to do: pass `environment: 'dev'`, `'test'` or `'prod'` to
+What to do: pass `environment: 'dev'`, `'test'`, `'staging'` or `'prod'` to
 `StandaloneApp::create()`, or set the variable `APP_ENV` (or `MIDDAG_ENV`) of the
 process. An empty value counts as not said. Do it in the entry of the web and in
 the one of the console.
@@ -898,7 +915,7 @@ required. A test environment for people to try may use
 **With no host, a wrong name in `APP_ENV` or `MIDDAG_ENV` stops the start.** Before,
 a name that nobody knows, such as `prdo` or `qa`, counted as `prod`.
 
-What to do: write `dev`, `test`, `prod`, `staging` or one of the aliases, or remove
+What to do: write `dev`, `test`, `staging`, `prod` or one of the aliases, or remove
 the variable.
 
 **`staging` is no longer production.** `Environment::isProduction()` answers false
@@ -1298,6 +1315,10 @@ statements inside it; the ones of a savepoint are accepted. In the standalone
 composition, a transaction that your code began on the DBAL connection and did
 not close makes `transaction()` throw with nothing saved. Before, it returned
 as if it had saved.
+
+What to do: look for these four statements in what you send to the database, and
+put the work inside `transaction()`. Remove a `beginTransaction()` of your own
+around it, or close it before.
 
 **An adapter of your own** has one more clause to pass in
 `ConnectionDialectConformanceTestCase`:
