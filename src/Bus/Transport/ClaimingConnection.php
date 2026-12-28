@@ -15,7 +15,10 @@ namespace Middag\Framework\Bus\Transport;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection as DbalConnection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\Types;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Exception\TransportException;
@@ -29,7 +32,11 @@ use Symfony\Component\Messenger\Exception\TransportException;
  * the message is lost when that one stops. Here the removal and the keepalive
  * also ask for the time the row was delivered at, which the second delivery
  * changed. Every time of one delivery counts, so a keepalive that a transaction
- * undoes does not take the row from its worker. A row read by its id, as `messenger:failed:remove` does, has no
+ * undoes does not take the row from its worker. On MySQL and PostgreSQL the
+ * renewal has a connection of its own, because it comes from a signal in the
+ * middle of the work: on the one of the application, a transaction of the handler
+ * would hide it from the other workers, and `lastInsertId()` would answer 0 right
+ * after an insert. A row read by its id, as `messenger:failed:remove` does, has no
  * delivery and is removed as the bridge does.
  *
  * Reading the queue stays with the connection it is given, because the bridge's
@@ -42,6 +49,8 @@ final class ClaimingConnection extends Connection
     /** @var array<string, DeliveryClaim> by the id of the row */
     private array $claims = [];
 
+    private ?DbalConnection $renewals = null;
+
     public function __construct(private readonly Connection $source, DbalConnection $driverConnection)
     {
         parent::__construct($source->getConfiguration(), $driverConnection);
@@ -49,6 +58,7 @@ final class ClaimingConnection extends Connection
 
     public function reset(): void
     {
+        $this->closeRenewals();
         parent::reset();
         $this->source->reset();
     }
@@ -109,7 +119,8 @@ final class ClaimingConnection extends Connection
         $deliveredAt = (new DateTimeImmutable('UTC'))->modify(sprintf('+%d seconds', $beyond));
 
         $renewed = $this->guarded(function () use ($claim, $deliveredAt): bool {
-            $held = $this->deliveredAt($claim);
+            $connection = $this->renewals();
+            $held = $this->deliveredAt($claim, $connection);
 
             if (!$claim->has($held)) {
                 return false;
@@ -125,12 +136,12 @@ final class ClaimingConnection extends Connection
             $value = $this->driverConnection->convertToDatabaseValue($deliveredAt, Types::DATETIME_IMMUTABLE);
 
             // No transaction, as in the bridge: this runs from a signal.
-            if ($this->driverConnection->update($claim->table, ['delivered_at' => $value], ['id' => $claim->id, 'delivered_at' => $held]) < 1) {
+            if ($connection->update($claim->table, ['delivered_at' => $value], ['id' => $claim->id, 'delivered_at' => $held]) < 1) {
                 return false;
             }
 
             // As the database writes it, as the first one was read.
-            $claim->renew($this->deliveredAt($claim) ?? (string) $value);
+            $claim->renew($this->deliveredAt($claim, $connection) ?? (string) $value);
 
             return true;
         });
@@ -159,11 +170,32 @@ final class ClaimingConnection extends Connection
     /**
      * The time in the row now, or null when there is no row or nobody has it.
      */
-    private function deliveredAt(DeliveryClaim $claim): ?string
+    private function deliveredAt(DeliveryClaim $claim, ?DbalConnection $connection = null): ?string
     {
-        $deliveredAt = $this->driverConnection->fetchOne(sprintf('SELECT delivered_at FROM %s WHERE id = ?', $claim->table), [$claim->id]);
+        $deliveredAt = ($connection ?? $this->driverConnection)->fetchOne(sprintf('SELECT delivered_at FROM %s WHERE id = ?', $claim->table), [$claim->id]);
 
         return is_string($deliveredAt) ? $deliveredAt : null;
+    }
+
+    /**
+     * The connection of the renewals. SQLite has one writer at a time, and a
+     * database in memory has one connection, so there it is the same one.
+     */
+    private function renewals(): DbalConnection
+    {
+        $platform = $this->driverConnection->getDatabasePlatform();
+
+        if (!$platform instanceof AbstractMySQLPlatform && !$platform instanceof PostgreSQLPlatform) {
+            return $this->driverConnection;
+        }
+
+        return $this->renewals ??= DriverManager::getConnection($this->driverConnection->getParams(), $this->driverConnection->getConfiguration());
+    }
+
+    private function closeRenewals(): void
+    {
+        $this->renewals?->close();
+        $this->renewals = null;
     }
 
     private function claim(string $id, bool $redelivered): void
@@ -204,6 +236,7 @@ final class ClaimingConnection extends Connection
             return false;
         });
         unset($this->claims[$id]);
+        $this->closeRenewals();
 
         return $removed;
     }

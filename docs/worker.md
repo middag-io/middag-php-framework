@@ -63,7 +63,7 @@ A message is delivered at least once, so a handler can run more than once for th
 
 - the handler throws, and the transport's retry strategy has retries left;
 - the worker dies after the handler did its work and before the message was acknowledged;
-- the handler takes longer than the `redeliver_timeout` of `doctrine://` (3600 seconds by default), so another worker receives the same message while the first still runs;
+- the handler takes longer than the `redeliver_timeout` of `doctrine://` (3600 seconds by default) and nothing renews its message ([A handler that runs for long](#a-handler-that-runs-for-long)), so another worker receives the same message while the first still runs;
 - someone runs `messenger:failed:retry`.
 
 A handler that charges or notifies would do it twice. Make the effect safe to repeat in one of two ways:
@@ -74,7 +74,7 @@ A handler that charges or notifies would do it twice. Make the effect safe to re
 **A lost delivery is a failed attempt.** When a worker dies, or takes longer than `redeliver_timeout`, `doctrine://` offers its message again once that time has passed. The next worker counts a failed attempt and sends the message again with the retry delay. With no retry left, the message goes to the failure transport, where `messenger:failed:show` names a `LostDeliveryException`. A message that brings its worker down each time therefore stops after `max_retries`.
 
 - The first worker, if it was only slow, no longer owns the message: when it ends, it does not remove it and sends no retry of it.
-- A handler that always takes longer than `redeliver_timeout` runs once per attempt, and its message ends in the failure transport. Set `redeliver_timeout` above the longest handler, or run `messenger:consume --keepalive`.
+- A handler that always takes longer than `redeliver_timeout` runs once per attempt, and its message ends in the failure transport. It happens only where nothing renews the message ([A handler that runs for long](#a-handler-that-runs-for-long)). There, set `redeliver_timeout` above the longest handler.
 - A message being retried from the failure transport is not counted. It stays there until it is handled or removed.
 
 ## Where to dispatch
@@ -140,7 +140,16 @@ A type that is tried again and says nothing about a lost delivery is named once 
 
 ### A handler that runs for long
 
-A queue offers a message again when its delivery takes longer than the queue allows (`redeliver_timeout` on `doctrine://`, 1 hour by default). A handler that works in steps asks for more time between them:
+A queue offers a message again when its delivery takes longer than the queue allows (`redeliver_timeout` on `doctrine://`, 1 hour by default).
+
+**Where PHP has `pcntl`, there is nothing to do.** `messenger:consume` renews the message at each 60 seconds while its handler runs, and stops when the total time of the type is over ([`#[Delivery]`](decisions/FW-008-command-bus-async-job-model.md)). Work shorter than a minute never receives the signal. Two things to know:
+
+- PHP attends to the signal between two instructions. One call that blocks for longer than `redeliver_timeout`, such as one query of 2 hours, is not renewed meanwhile.
+- The signal ends a `sleep()` early. To wait for a whole time, compare the clock in a loop.
+
+`--keepalive=20` changes the interval, and `--keepalive=0` turns it off.
+
+**Without `pcntl`, or inside Moodle and WordPress,** a handler that works in steps asks for more time between them:
 
 ```php
 public function __construct(private DeliveryTimeInterface $time) {}
@@ -154,7 +163,7 @@ public function __invoke(ImportOrders $command): void
 }
 ```
 
-Ask before a transaction, and not inside it: the other workers see the new time only after the commit, and a transaction that is undone takes it back.
+On SQLite, ask before a transaction, and not inside it: a transaction that is undone takes the new time back. On MySQL and PostgreSQL the request has a connection of its own.
 
 In a queue without that limit, or in a request, the call does nothing. It does not promise that only one process has the work.
 

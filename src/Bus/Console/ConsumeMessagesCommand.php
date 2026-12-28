@@ -12,11 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Console;
 
+use Middag\Framework\Bus\DeliveryPolicies;
+use Middag\Framework\Bus\Worker\KeepAlive;
 use Middag\Framework\Bus\Worker\StopWorkerOnMaintenanceListener;
 use Middag\Framework\Bus\Worker\StopWorkerWhenIdleListener;
 use Middag\Framework\Kernel\Bootstrap\MaintenanceStop;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -30,7 +33,14 @@ use Symfony\Component\Messenger\RoutableMessageBus;
  * Symfony's `messenger:consume`, with the option `--stop-when-empty`: the
  * worker stops as soon as a round finds nothing to handle, so one call drains
  * the receivers and returns, as a cron or a host task wants (FW-008, The
- * worker). Every other option and argument is Symfony's, and the constructor
+ * worker).
+ *
+ * Where PHP has `pcntl`, a message in hand is kept while its work goes on: after
+ * the first minute the worker renews it at each {@see KeepAlive::INTERVAL}
+ * seconds. The option `--keepalive` of Symfony takes the place of it, and
+ * `--keepalive=0` turns it off.
+ *
+ * Every other option and argument is Symfony's, and the constructor
  * takes Symfony's arguments in Symfony's order, so a host that registers
  * Symfony's command under FrameworkBundle's id swaps the class only.
  *
@@ -44,6 +54,10 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
     private ?MaintenanceStop $maintenance = null;
 
     private bool $asked = false;
+
+    private ?DeliveryPolicies $policies = null;
+
+    private ?KeepAlive $keepAlive = null;
 
     /**
      * The arguments of Symfony's command, in its order.
@@ -74,10 +88,22 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
         $this->maintenance = $maintenance;
     }
 
+    /**
+     * @internal the total time of each type, which ends the renewals
+     */
+    public function keepWithin(DeliveryPolicies $policies): void
+    {
+        $this->policies = $policies;
+    }
+
     public function handleSignal(int $signal, false|int $previousExitCode = 0): false|int
     {
         // The alarm keeps a message alive; every other signal asks to stop.
         $this->asked = $this->asked || !\defined('SIGALRM') || \SIGALRM !== $signal;
+
+        if (\defined('SIGALRM') && \SIGALRM === $signal && $this->keepAlive?->goesOn() === false) {
+            return false;
+        }
 
         return parent::handleSignal($signal, $previousExitCode);
     }
@@ -112,6 +138,12 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
             $listeners[] = new StopWorkerWhenIdleListener();
         }
 
+        $this->keepAlive = $this->keepAlive($input);
+
+        if ($this->keepAlive instanceof KeepAlive) {
+            $listeners[] = $this->keepAlive;
+        }
+
         foreach ($listeners as $listener) {
             $this->dispatcher->addSubscriber($listener);
         }
@@ -122,7 +154,21 @@ class ConsumeMessagesCommand extends SymfonyConsumeMessagesCommand
             foreach ($listeners as $listener) {
                 $this->dispatcher->removeSubscriber($listener);
             }
+
+            $this->keepAlive = null;
         }
+    }
+
+    private function keepAlive(InputInterface $input): ?KeepAlive
+    {
+        $application = $this->getApplication();
+
+        if (!$application instanceof Application || $input->hasParameterOption('--keepalive')
+            || !\defined('SIGALRM') || !in_array(\SIGALRM, $this->getSubscribedSignals(), true)) {
+            return null;
+        }
+
+        return new KeepAlive($application->setAlarmInterval(...), $this->policies ?? new DeliveryPolicies());
     }
 
     private function wait(InputInterface $input, OutputInterface $output): void
