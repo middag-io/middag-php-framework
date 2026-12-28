@@ -96,7 +96,7 @@ final class StandaloneFailedWorkUserTest extends TestCase
         $bus->dispatch(new Note(3), [new UserContextStamp(9)]);
         $console = $app->console();
         $console->setAutoExit(false);
-        $console->run(new ArrayInput(['command' => 'messenger:consume', 'receivers' => ['async'], '--stop-when-empty' => true]), new NullOutput());
+        $console->run(new ArrayInput(['command' => 'messenger:consume', 'receivers' => ['async'], '--stop-when-empty' => true, '--no-reset' => null]), new NullOutput());
 
         $failures = [];
 
