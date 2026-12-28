@@ -31,6 +31,7 @@ use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Http\HttpKernelFactory;
 use Middag\Framework\Http\Serializer\RequestSerializerDefinitions;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
+use Middag\Framework\Kernel\Container\LateService;
 use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Facade\HookFacade;
@@ -68,7 +69,6 @@ use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -439,7 +439,7 @@ final class FrameworkDefaults
                     '%' . LogTrace::VERSION_PARAMETER . '%',
                     '%' . LogTrace::ENVIRONMENT_PARAMETER . '%',
                     // A closure: the resolver can itself need the logger.
-                    new ServiceClosureArgument(new Reference(ActingUser::class)),
+                    LateService::argument($container, 'middag.log.acting_user', new Reference(ActingUser::class)),
                 ]);
         }
 
@@ -496,7 +496,7 @@ final class FrameworkDefaults
             // A closure: the pool can itself need the logger.
             $container->register(DebugSwitch::class, DebugSwitch::class)
                 ->setArguments([
-                    new ServiceClosureArgument(new Reference(CacheBindings::SERVICE_ID)),
+                    LateService::argument($container, 'middag.log.debug_pool', new Reference(CacheBindings::SERVICE_ID)),
                     new Reference(ClockInterface::class),
                     '%kernel.debug%',
                 ]);

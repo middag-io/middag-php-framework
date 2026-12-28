@@ -99,6 +99,8 @@ final class PrivateByDefaultTest extends TestCase
         'middag.event_dispatcher.limited',
         'middag.facade_swaps',
         'middag.hook_register_locator',
+        'middag.log.acting_user',
+        'middag.log.debug_pool',
         'middag.session',
         'middag.worker_factory',
         'request_stack',
