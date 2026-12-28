@@ -17,7 +17,6 @@ use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
@@ -26,7 +25,6 @@ use Symfony\Component\Lock\Store\PdoStore;
 /**
  * @internal
  */
-#[CoversClass(ScheduleTurns::class)]
 final class RecurringTurnDefaultsTest extends RecurringTurnConformanceTestCase
 {
     private ?PdoStore $store = null;
