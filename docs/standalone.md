@@ -294,6 +294,8 @@ StandaloneApp::create(
 );
 ```
 
+A module that keeps data of a person declares where, so one step exports or erases it: see [Data of a person](personal-data.md).
+
 ## 7. The console
 
 ```php

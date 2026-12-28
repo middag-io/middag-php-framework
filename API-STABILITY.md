@@ -527,6 +527,16 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Persistence\SingleConnectionResolver`
 - `Middag\Framework\Persistence\WriteResult`
 
+### Privacy
+
+- `Middag\Framework\Privacy\Conformance\PersonalDataPlaceConformanceTestCase`
+- `Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface`
+- `Middag\Framework\Privacy\ErasureResult`
+- `Middag\Framework\Privacy\ExportResult`
+- `Middag\Framework\Privacy\PersonalData`
+- `Middag\Framework\Privacy\PlaceErasure`
+- `Middag\Framework\Privacy\PlaceFailedException`
+
 ### Runtime
 
 - `Middag\Framework\Runtime\NoAuthenticator`
@@ -718,6 +728,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Persistence\Contract\QueryBuilderInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Persistence\Contract\RepositoryInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Persistence\Contract\ResultInterface` | - | `@api` or `@internal` by its own tag | not a host port |
+| `Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface` | - | `@api` or `@internal` by its own tag | not a host port: a module writes one for each place where it keeps data of a person (`Privacy\Conformance\PersonalDataPlaceConformanceTestCase`) |
 | `Middag\Framework\Shared\Contract\DtoInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 
 The router is class D: each adapter keeps its own `RouterInterface`, and `Http\Routing\Conformance\RouterSignatureConformanceTestCase` fixes the part they share. A host adapter proves each port it implements by extending the conformance kit class of that port: see [Writing a host adapter](docs/host-adapter.md).
@@ -2611,6 +2622,9 @@ Symfony's `Symfony\Component\DependencyInjection\ContainerInterface`.
   accessors, the controllers (Symfony's controller argument pass) and the
   synthetic services, which Symfony requires public. A host that reads one of
   its own services by id tags it `middag.host_entry`.
+- `Privacy\PersonalData` is a host entry: the privacy tool of a host reads it by
+  its class name. The places it calls are tagged `middag.personal_data_place`
+  (`PersonalData::PLACE_TAG`) by autoconfiguration, and stay private.
 - `setPublic(true)` appears in `src/` only in `HostVisibilityPass`, in the
   synthetic definitions of `ContainerFactory` and in the test-only locator
   of `TestServiceContainerPass`

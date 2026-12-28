@@ -27,6 +27,7 @@ use Middag\Framework\Kernel\Manager\HookManager;
 use Middag\Framework\Kernel\ServiceDiscovery;
 use Middag\Framework\Logging\LoggerFactory;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Privacy\PersonalData;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\AnonymousAuthenticator;
 use Middag\Framework\Tests\Fixture\PrivateDefaults\src\ComponentFacade;
@@ -84,6 +85,7 @@ final class PrivateByDefaultTest extends TestCase
         ResponseEmitterInterface::class,
         HookManagerInterface::class,
         LoggerFactory::class,
+        PersonalData::class,
         GreetingInterface::class,
         ProbeController::class,
         RequestStack::class,

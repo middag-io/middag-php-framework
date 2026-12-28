@@ -754,6 +754,16 @@ What to check: an application that leaves the detailed log of a channel on for
 days. Raise to `info` the lines that you always want. A `LoggerFactory` that you
 build by hand, with no `debug` argument, writes everything, as before.
 
+**New: one step exports or erases the data of a person in every module.** A module
+writes one class for each place where it keeps data of a person
+(`PersonalDataPlaceInterface`), and `PersonalData` calls all of them and says what
+happened in each one. It is optional, and nothing that exists changes. It does not
+check who is asking: the caller does, before it. The page `docs/personal-data.md`
+has a complete example, and a kit checks a place over its own store.
+
+What to check: a module that is switched off is not reached, and the answer does not
+name it.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

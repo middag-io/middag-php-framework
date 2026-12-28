@@ -28,6 +28,7 @@ use Middag\Framework\Kernel\Contract\FacadeInterface;
 use Middag\Framework\Kernel\Contract\HookManagerInterface;
 use Middag\Framework\Kernel\Contract\HookRegisterInterface;
 use Middag\Framework\Kernel\Facade\FacadeSwapPass;
+use Middag\Framework\Privacy\DependencyInjection\PersonalDataPass;
 use Middag\Framework\Shared\Util\Environment;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -105,6 +106,7 @@ final class KernelPasses
         // every guarded service the host bound first wins.
         HttpKernelFactory::register($container);
         self::registerHookLocator($container);
+        PersonalDataPass::register($container);
         self::registerHttpPasses($container);
         self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);

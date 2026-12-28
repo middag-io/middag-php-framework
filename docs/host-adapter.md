@@ -125,6 +125,20 @@ public function rememberTarget(Request $request, string $localTarget): void;
 
 `RouteAccessListener` reads it on every request. When the gate grants and `loginRequired()` returns `true`, the answer is the login refusal. Whenever a browser is sent to the login, `rememberTarget()` is called instead of the framework's own target path, but only when that path would have saved the target (a safe method and a local page): then `$localTarget` is the local page to return to. A refusal that does not save a target, such as a `POST`, never reaches the policy. Without a bound policy nothing changes.
 
+## Personal data
+
+A host with its own privacy tool stays in command. The adapter connects the places that the modules declare ([Data of a person](personal-data.md)) to that tool and offers no other way. It reads `Privacy\PersonalData` from the container by its class name, which is a host entry, and uses it place by place:
+
+| Method | Use |
+|---|---|
+| `names()` | One entry of the host's tool for each place. No place is built. |
+| `exportFrom($place, $person)` | The items of one place, read as you ask for them. For a host that works in pages, skip the items of the earlier pages and stop at the end of yours: the order does not change. |
+| `eraseFrom($place, $person)` | The answer of one place: what was erased, made anonymous and kept, with the code of each reason. |
+
+- `$person` is the id of the account in the host. A tool that gives an e-mail finds the account first.
+- A place that fails throws `PlaceFailedException`, with the name of the place and the class of the failure. Tell the host that the request failed, and never that it is done.
+- The host, or the adapter, checks the permission. `PersonalData` checks nothing.
+
 ## The router
 
 The framework has no router interface. Each adapter keeps its own `RouterInterface`, `@api` of that adapter. The part every router shares is fixed by `RouterSignatureConformanceTestCase`:
