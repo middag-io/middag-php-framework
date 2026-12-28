@@ -18,14 +18,25 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
- * The caller's retry strategy, except that a destination the guard refused is
- * never asked again: the answer would be the same, and the server that sent the
- * redirect would get the request once per attempt.
+ * The caller's retry strategy, with two limits that it cannot lift.
+ *
+ * A destination the guard refused is never asked again: the answer would be the
+ * same, and the server that sent the redirect would get the request once per
+ * attempt.
+ *
+ * The wait before an attempt has an end. A wait that does not fit in what is
+ * left of the call (`max_duration`), or that is longer than
+ * {@see self::LONGEST_WAIT} when the call has no such limit, is not made: the
+ * caller gets the answer that arrived, with the `Retry-After` of the other
+ * system, and decides when to come back.
  *
  * @internal
  */
 final readonly class FinalRefusalRetryStrategy implements RetryStrategyInterface
 {
+    /** In seconds. */
+    public const int LONGEST_WAIT = 30;
+
     public function __construct(private RetryStrategyInterface $strategy) {}
 
     public function shouldRetry(AsyncContext $context, ?string $responseContent, ?TransportExceptionInterface $exception): ?bool
@@ -36,11 +47,51 @@ final readonly class FinalRefusalRetryStrategy implements RetryStrategyInterface
             }
         }
 
-        return $this->strategy->shouldRetry($context, $responseContent, $exception);
+        $shouldRetry = $this->strategy->shouldRetry($context, $responseContent, $exception);
+
+        if (true !== $shouldRetry) {
+            return $shouldRetry;
+        }
+
+        $wait = self::retryAfter($context) ?? $this->strategy->getDelay($context, $responseContent, $exception) / 1000;
+
+        return $wait <= self::timeLeft($context);
     }
 
     public function getDelay(AsyncContext $context, ?string $responseContent, ?TransportExceptionInterface $exception): int
     {
-        return $this->strategy->getDelay($context, $responseContent, $exception);
+        return min($this->strategy->getDelay($context, $responseContent, $exception), self::LONGEST_WAIT * 1000);
+    }
+
+    /**
+     * The seconds that the other system asks to wait, which win over the delay
+     * of the strategy in `RetryableHttpClient`.
+     */
+    private static function retryAfter(AsyncContext $context): ?float
+    {
+        $after = $context->getHeaders()['retry-after'][0] ?? null;
+
+        if (null === $after) {
+            return null;
+        }
+
+        if (is_numeric($after)) {
+            return 0 > $after ? null : (float) $after;
+        }
+
+        $time = strtotime($after);
+
+        return false === $time ? null : (float) max(0, $time - time());
+    }
+
+    /**
+     * The seconds this call may still wait. The limit of the attempt that ended
+     * is what the earlier ones left of the whole.
+     */
+    private static function timeLeft(AsyncContext $context): float
+    {
+        $limit = (float) $context->getResponse()->getInfo('max_duration');
+
+        return 0.0 < $limit ? $limit - (float) $context->getResponse()->getInfo('total_time') : (float) self::LONGEST_WAIT;
     }
 }

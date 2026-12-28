@@ -13,32 +13,36 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Client;
 
 use Closure;
+use Middag\Framework\Http\Client\FinalRefusalRetryStrategy;
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\LimitedRetryHttpClient;
+use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
 use Middag\Framework\Tests\Http\Client\Support\ServerProcess;
 use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpClient\Retry\GenericRetryStrategy;
-use Symfony\Component\HttpClient\RetryableHttpClient;
 use Symfony\Contracts\HttpClient\Exception\ServerExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
-use Symfony\Contracts\HttpClient\ResponseInterface;
-use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 
 /**
- * Retry is Symfony's `RetryableHttpClient`: none without a strategy, and with
- * `GenericRetryStrategy` a 503 with `Retry-After` is retried while a POST is
- * not retried on 500, 504 or a transport error after the connection, but is
- * retried on a DNS failure or a refused connection (Symfony retries when
- * `primary_ip` is empty).
+ * The repetition that a client turns on: none without a strategy, at most three
+ * attempts, a write only with its key, and a wait that ends.
  *
  * @internal
  */
+#[CoversClass(LimitedRetryHttpClient::class)]
+#[CoversClass(FinalRefusalRetryStrategy::class)]
+#[CoversClass(HttpClientFactory::class)]
 #[CoversClass(GuardedHttpClient::class)]
 final class HttpRetryTest extends TestCase
 {
@@ -82,29 +86,59 @@ final class HttpRetryTest extends TestCase
     }
 
     #[Test]
-    public function aPostIsRetriedOnA503(): void
+    #[DataProvider('writes')]
+    public function aWriteWithNoKeyIsNotRepeated(string $method): void
     {
-        $response = $this->client(true)->request('POST', $this->flaky(uniqid('c'), 503, 1, 0), ['body' => 'x']);
+        $response = $this->client(true)->request($method, $this->flaky(uniqid('c'), 503, 1, 0), ['body' => 'x']);
 
-        self::assertSame(200, $response->getStatusCode());
-        self::assertCount(2, $this->server->requests());
-    }
-
-    #[Test]
-    public function aPostIsNotRetriedOnA500(): void
-    {
-        $response = $this->client(true)->request('POST', $this->flaky(uniqid('d'), 500, 1), ['body' => 'x']);
-
-        self::assertSame(500, $response->getStatusCode());
+        self::assertSame(503, $response->getStatusCode());
         self::assertCount(1, $this->server->requests());
     }
 
-    #[Test]
-    public function aPostIsNotRetriedOnA504(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function writes(): iterable
     {
-        $response = $this->client(true)->request('POST', $this->flaky(uniqid('e'), 504, 1), ['body' => 'x']);
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            yield $method => [$method];
+        }
+    }
 
-        self::assertSame(504, $response->getStatusCode());
+    /**
+     * @param array<int|string, string> $headers
+     */
+    #[Test]
+    #[DataProvider('keys')]
+    public function aWriteIsRepeatedOnlyWithAKeyOfItsOwn(array $headers, int $requests): void
+    {
+        $this->client(true)->request('POST', $this->flaky(uniqid('d'), 503, 1, 0), ['body' => 'x', 'headers' => $headers])->getStatusCode();
+
+        self::assertCount($requests, $this->server->requests());
+    }
+
+    /**
+     * @return iterable<string, array{array<int|string, string>, int}>
+     */
+    public static function keys(): iterable
+    {
+        yield 'by name' => [['Idempotency-Key' => 'order-1'], 2];
+
+        yield 'in another case' => [['idempotency-key' => 'order-1'], 2];
+
+        yield 'as a line' => [['Idempotency-Key: order-1'], 2];
+
+        yield 'empty' => [['Idempotency-Key' => ''], 1];
+
+        yield 'another header' => [['X-Key' => 'order-1'], 1];
+    }
+
+    #[Test]
+    public function aKeyGivenToEveryRequestOfTheClientIsNotAKeyOfTheRequest(): void
+    {
+        $client = $this->client(true)->withOptions(['headers' => ['Idempotency-Key' => 'the same for all']]);
+
+        self::assertSame(503, $client->request('POST', $this->flaky(uniqid('e'), 503, 1, 0), ['body' => 'x'])->getStatusCode());
         self::assertCount(1, $this->server->requests());
     }
 
@@ -117,113 +151,105 @@ final class HttpRetryTest extends TestCase
         self::assertCount(2, $this->server->requests());
     }
 
+    /**
+     * The server accepts the connection and closes it with no answer: the request may have been processed.
+     *
+     * @param array<string, string> $headers
+     */
     #[Test]
-    public function aPostIsNotRetriedOnATransportError(): void
+    #[DataProvider('lostAnswers')]
+    public function aLostAnswerIsAskedAgainForAReadAndForAWriteWithAKey(string $method, array $headers, int $expected): void
     {
-        // The server accepts the connection and closes it with no answer: the request may have been processed.
-        $connections = $this->withResetServer(function (int $port): void {
-            $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), new ScriptedGuard(['down.pin.invalid' => '127.0.0.1'])), new GenericRetryStrategy(delayMs: 1), 3);
-
+        $connections = $this->withResetServer(function (int $port) use ($method, $headers): void {
             try {
-                $client->request('POST', 'https://down.pin.invalid:' . $port . '/', ['body' => 'x'])->getStatusCode();
+                $this->client(true, new GenericRetryStrategy([0, 503], delayMs: 1))->request($method, 'https://retry.pin.invalid:' . $port . '/', ['headers' => $headers])->getStatusCode();
                 self::fail('The connection must fail.');
             } catch (TransportExceptionInterface) {
                 // expected
             }
         });
 
-        self::assertSame(1, $connections, 'A POST must not be retried on a transport error.');
+        self::assertSame($expected, $connections);
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>, int}>
+     */
+    public static function lostAnswers(): iterable
+    {
+        yield 'a read' => ['GET', [], 3];
+
+        yield 'a write' => ['POST', [], 1];
+
+        yield 'a write with a key' => ['POST', ['Idempotency-Key' => 'order-1'], 3];
     }
 
     #[Test]
-    public function aGetIsRetriedOnATransportError(): void
+    #[DataProvider('longWaits')]
+    public function aWaitThatDoesNotFitGivesTheAnswerThatArrived(string $retryAfter, int $delayMs, ?float $maxDuration): void
     {
-        $connections = $this->withResetServer(function (int $port): void {
-            $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), new ScriptedGuard(['down.pin.invalid' => '127.0.0.1'])), new GenericRetryStrategy(delayMs: 1), 2);
+        $sent = 0;
+        $transport = new MockHttpClient(static function () use (&$sent, $retryAfter): MockResponse {
+            ++$sent;
 
-            try {
-                $client->request('GET', 'https://down.pin.invalid:' . $port . '/')->getStatusCode();
-                self::fail('The connection must fail.');
-            } catch (TransportExceptionInterface) {
-                // expected
-            }
+            return new MockResponse('busy', ['http_code' => 429, 'primary_ip' => '93.184.216.34', 'response_headers' => '' === $retryAfter ? [] : ['Retry-After: ' . $retryAfter]]);
         });
+        $client = $this->retrying(new GuardedHttpClient($transport, new ScriptedGuard(['one.example' => '93.184.216.34'])), new GenericRetryStrategy(delayMs: $delayMs, jitter: 0.0));
 
-        self::assertSame(3, $connections, 'The first attempt plus two retries.');
+        $response = $client->request('GET', 'https://one.example/', null === $maxDuration ? [] : ['max_duration' => $maxDuration]);
+
+        self::assertSame(429, $response->getStatusCode());
+        self::assertSame('' === $retryAfter ? [] : [$retryAfter], $response->getHeaders(false)['retry-after'] ?? []);
+        self::assertSame(1, $sent);
+    }
+
+    /**
+     * @return iterable<string, array{string, int, ?float}>
+     */
+    public static function longWaits(): iterable
+    {
+        yield 'the other system asks for a minute' => ['60', 1, null];
+
+        yield 'it asks for a date' => ['Fri, 31 Dec 2100 23:59:59 GMT', 1, null];
+
+        yield 'it asks for more than what is left' => ['6', 1, 5.0];
+
+        yield 'the strategy waits for a minute' => ['', 60_000, null];
     }
 
     #[Test]
-    public function aPostIsRetriedOnARefusedConnection(): void
+    public function thereAreAtMostThreeAttempts(): void
     {
-        // Nothing listens on the pinned address: the connection is refused before it is made, so primary_ip is empty.
-        $guard = new ScriptedGuard(['refused.pin.invalid' => '127.0.0.1']);
-        $client = new RetryableHttpClient(new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $guard), new GenericRetryStrategy(delayMs: 1), 2);
-
-        try {
-            $client->request('POST', 'https://refused.pin.invalid:' . ServerProcess::freePort() . '/', ['body' => 'x'])->getStatusCode();
-            self::fail('The connection must be refused.');
-        } catch (TransportExceptionInterface) {
-            // expected
-        }
-
-        self::assertCount(3, $guard->pinned, 'A POST is retried on a refused connection: the first attempt plus two retries.');
-    }
-
-    #[Test]
-    public function aPostIsRetriedOnADnsFailure(): void
-    {
-        // The native transport cannot resolve the name (the guard is not in the stack): primary_ip is empty.
-        $counter = new class(HttpClient::create(TestCertificate::trusted())) implements HttpClientInterface {
-            public int $attempts = 0;
-
-            public function __construct(private readonly HttpClientInterface $inner) {}
-
-            public function request(string $method, string $url, array $options = []): ResponseInterface
-            {
-                ++$this->attempts;
-
-                return $this->inner->request($method, $url, $options);
-            }
-
-            public function stream(iterable|ResponseInterface $responses, ?float $timeout = null): ResponseStreamInterface
-            {
-                return $this->inner->stream($responses, $timeout);
-            }
-
-            public function withOptions(array $options): static
-            {
-                return $this;
-            }
-        };
-        $client = new RetryableHttpClient($counter, new GenericRetryStrategy(delayMs: 1), 2);
-
-        try {
-            $client->request('POST', 'https://no-such-host.invalid/', ['body' => 'x', 'timeout' => 5])->getStatusCode();
-            self::fail('The name must not resolve.');
-        } catch (TransportExceptionInterface) {
-            // expected
-        }
-
-        self::assertSame(3, $counter->attempts, 'A POST is retried on a DNS failure: the first attempt plus two retries (maxRetries + 1).');
-    }
-
-    #[Test]
-    public function theRetriesAreCappedByMaxRetries(): void
-    {
-        $response = $this->client(true)->request('GET', $this->flaky(uniqid('g'), 503, 99, 0));
+        $response = $this->client(true)->request('GET', $this->flaky(uniqid('g'), 503, 99, 0), ['max_retries' => 9]);
 
         self::assertSame(503, $response->getStatusCode());
-        self::assertCount(4, $this->server->requests(), 'The first attempt plus three retries.');
+        self::assertCount(3, $this->server->requests(), 'Three attempts in total, whatever is asked for.');
 
         $this->expectException(ServerExceptionInterface::class);
         $response->getContent();
     }
 
-    private function client(bool $retry): HttpClientInterface
+    #[Test]
+    public function fewerAttemptsMayBeAskedFor(): void
+    {
+        $this->client(true)->request('GET', $this->flaky(uniqid('h'), 503, 99, 0), ['max_retries' => 1])->getStatusCode();
+
+        self::assertCount(2, $this->server->requests());
+    }
+
+    private function client(bool $retry, ?GenericRetryStrategy $strategy = null): HttpClientInterface
     {
         $client = new GuardedHttpClient(HttpClient::create(TestCertificate::trusted()), $this->guard);
 
-        return $retry ? new RetryableHttpClient($client, new GenericRetryStrategy(delayMs: 1), 3) : $client;
+        return $retry ? $this->retrying($client, $strategy ?? new GenericRetryStrategy(delayMs: 1)) : $client;
+    }
+
+    /**
+     * The retry layer of {@see HttpClientFactory::create()}, with more retries than it allows.
+     */
+    private function retrying(HttpClientInterface $client, GenericRetryStrategy $strategy): HttpClientInterface
+    {
+        return (new ReflectionMethod(HttpClientFactory::class, 'retrying'))->invoke(null, $client, $strategy, 9);
     }
 
     private function flaky(string $id, int $fail, int $times, ?int $retryAfter = null): string

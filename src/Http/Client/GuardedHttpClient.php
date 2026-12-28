@@ -42,7 +42,7 @@ use Symfony\Contracts\Service\ResetInterface;
  *
  * A credential does not leave the original scheme, host and port. A key or a
  * signature travels in a header of any name, so only the headers that describe
- * the content ({@see self::FOLLOWING_HEADERS}) go to another origin, and the
+ * the content, and the key against repetition ({@see self::FOLLOWING_HEADERS}) go to another origin, and the
  * client certificate stays behind too. Give default headers with
  * {@see self::withOptions()}, and not to the decorated client: this decorator
  * cannot hold back the ones that it does not know.
@@ -116,7 +116,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     private const array FOLLOWING_HEADERS = [
         'accept', 'accept-encoding', 'accept-language', 'cache-control',
         'content-encoding', 'content-language', 'content-length', 'content-type',
-        'range', 'transfer-encoding', 'user-agent',
+        'idempotency-key', 'range', 'transfer-encoding', 'user-agent',
     ];
 
     /** @var array<string, mixed> */

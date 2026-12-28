@@ -2916,6 +2916,10 @@ Each port is a Symfony contract; the decisions and their tests are in
   `HttpClientFactory::create()` (guarded, see Security defaults #11);
   `createPsr18()` gives a PSR-18 client. Retries are a `RetryableHttpClient`
   that runs through the guard, and a destination the guard refuses is not retried.
+  They are off until a strategy is given. Then a request is sent at most 3 times,
+  a write only with the header `Idempotency-Key` of its own, and a wait that does
+  not fit in what is left of the call, or in 30 seconds, gives the answer that
+  arrived.
   `max_duration` limits the whole call, with its redirects and retries.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by
   default. A host transport extends `AbstractHostTransport`.

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Http\Client;
 
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\LimitedRetryHttpClient;
 use Middag\Framework\Http\HttpClientFactory;
 use Middag\Framework\Tests\Http\Client\Support\LocalServer;
 use Middag\Framework\Tests\Http\Client\Support\TestCertificate;
@@ -60,8 +61,10 @@ final class HttpClientFactoryContractTest extends TestCase
     {
         $client = HttpClientFactory::create(retry: new GenericRetryStrategy(), maxRetries: 2);
 
-        self::assertInstanceOf(RetryableHttpClient::class, $client);
-        $inner = (new ReflectionProperty(RetryableHttpClient::class, 'client'))->getValue($client);
+        self::assertInstanceOf(LimitedRetryHttpClient::class, $client);
+        $retryable = (new ReflectionProperty(LimitedRetryHttpClient::class, 'client'))->getValue($client);
+        self::assertInstanceOf(RetryableHttpClient::class, $retryable);
+        $inner = (new ReflectionProperty(RetryableHttpClient::class, 'client'))->getValue($retryable);
         self::assertInstanceOf(GuardedHttpClient::class, $inner, 'The guard must sit inside the retry decorator.');
     }
 

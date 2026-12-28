@@ -881,6 +881,25 @@ client. It keeps back only the headers that it knows. If you wrote your own
 decorator, the kit has the clause `aCredentialDoesNotFollowARedirectToAnotherOrigin`
 in place of `authorizationAndCookieDoNotFollowARedirectToAnotherOrigin`.
 
+**For who turns the repetition of a call on, it has three limits.** It is the
+`retry` argument of `HttpClientFactory::create()`, and nothing is repeated
+without it.
+
+- A request is sent at most 3 times. `$maxRetries` is 2 by default, and was 3; a
+  larger number counts as 2.
+- A write is repeated only when the request has the header `Idempotency-Key`. A
+  write is any method but `GET`, `HEAD`, `OPTIONS` and `TRACE`. Before, a POST was
+  sent again after a 429, a 502, a 503 or a refused connection.
+- A wait that does not fit in what is left of `max_duration`, or longer than 30
+  seconds without it, is not made. You get the answer that arrived, with its
+  `retry-after` header.
+
+What to do: when the other system accepts a key against repetition, send it with
+each write: `'headers' => ['Idempotency-Key' => $orderId]`. To repeat a POST after
+a 500 or a lost answer too, give the codes to the strategy:
+`new GenericRetryStrategy([0, 423, 425, 429, 500, 502, 503, 504])`. A
+`RetryableHttpClient` that you build yourself keeps the rules of Symfony.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

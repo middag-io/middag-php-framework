@@ -16,6 +16,7 @@ use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\DestinationGuardInterface;
 use Middag\Framework\Http\Client\FinalRefusalRetryStrategy;
 use Middag\Framework\Http\Client\GuardedHttpClient;
+use Middag\Framework\Http\Client\LimitedRetryHttpClient;
 use Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface;
 use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
 use Symfony\Component\HttpClient\Exception\TransportException;
@@ -59,12 +60,19 @@ final class HttpClientFactory
      * gets the default `headers` too, to keep them from another origin. Every
      * other option goes to the transport only.
      *
-     * Retry is Symfony's `RetryableHttpClient` and its rules are kept. A POST is
-     * not retried on a 500 or a 504 nor on a failure after the connection was
-     * made; it IS retried on a DNS failure or a refused connection (Symfony
-     * retries when `primary_ip` is empty). With the native transport behind a
-     * proxy `primary_ip` is empty, so `assertConnected()` does not run there and
-     * a POST may be repeated after it was sent.
+     * Nothing is repeated unless a `$retry` strategy is given. With one, retry is
+     * Symfony's `RetryableHttpClient`, with three limits. A request is sent at
+     * most 3 times. A write (any method but GET, HEAD, OPTIONS and TRACE) is
+     * repeated only when the request carries the header `Idempotency-Key`, and
+     * then when the strategy says so: `GenericRetryStrategy` does not repeat a
+     * POST after a 500 or a lost answer unless its codes say it, as in
+     * `new GenericRetryStrategy([0, 423, 425, 429, 500, 502, 503, 504])`. And a
+     * wait that does not fit in what is left of `max_duration`, or longer than
+     * 30 seconds without it, is not made: the caller gets the answer that
+     * arrived, with its `Retry-After`.
+     *
+     * With the native transport behind a proxy `primary_ip` is empty, so
+     * `assertConnected()` does not run there.
      *
      * A destination the guard refuses is never asked again, whatever the
      * strategy says: on a redirect too, where the first server would get the
@@ -85,13 +93,14 @@ final class HttpClientFactory
      * private destinations by itself for what the URL check cannot see (a public
      * name the proxy resolves differently).
      *
-     * @param array<string, mixed> $options Symfony HttpClient default options
+     * @param array<string, mixed> $options    Symfony HttpClient default options
+     * @param int                  $maxRetries at most 2, which is 3 attempts in total: a larger number counts as 2
      */
     public static function create(
         array $options = [],
         ?string $baseUri = null,
         ?RetryStrategyInterface $retry = null,
-        int $maxRetries = 3,
+        int $maxRetries = LimitedRetryHttpClient::MAX_ATTEMPTS - 1,
         bool $allowPrivateNetwork = false,
     ): HttpClientInterface {
         return self::assemble($options, $baseUri, $retry, $maxRetries, $allowPrivateNetwork ? self::anyDestination() : new DefaultDestinationGuard());
@@ -166,7 +175,7 @@ final class HttpClientFactory
      */
     private static function retrying(HttpClientInterface $client, RetryStrategyInterface $strategy, int $maxRetries): HttpClientInterface
     {
-        return new RetryableHttpClient($client, new FinalRefusalRetryStrategy($strategy), $maxRetries);
+        return new LimitedRetryHttpClient(new RetryableHttpClient($client, new FinalRefusalRetryStrategy($strategy)), $maxRetries);
     }
 
     /**
