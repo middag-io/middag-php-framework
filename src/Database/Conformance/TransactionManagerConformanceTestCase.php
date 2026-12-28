@@ -25,8 +25,9 @@ use Throwable;
  *
  * `createManager()` returns the manager of a connection with no open
  * transaction; `save()` writes one name through that connection and `saved()`
- * reads back the names written since `createManager()`. Whether an inner failure
- * dooms the outer transaction is host-defined, so no clause depends on it.
+ * reads back the names written since `createManager()`. An implementation over
+ * a host that ends the transaction in its own way still answers with the first
+ * failure, and not with the error of the host.
  *
  * @api
  */
@@ -100,31 +101,38 @@ abstract class TransactionManagerConformanceTestCase extends TestCase
     }
 
     #[Test]
-    final public function theWorkOfAnInnerPartThatFailedNeverRuns(): void
+    final public function anInnerPartThatFailedEndsTheWholeTransactionAlsoWhenCaught(): void
+    {
+        $this->assertTheInnerFailureEndsEverything(static function (): void {});
+    }
+
+    #[Test]
+    final public function whatIsWrittenAfterACaughtFailureIsNotSavedEither(): void
+    {
+        $this->assertTheInnerFailureEndsEverything(function (): void {
+            // A host may refuse this write. The caller still gets the first failure.
+            $this->save('after the failure');
+        });
+    }
+
+    #[Test]
+    final public function anInnerPartThatEndedWellIsUndoneWithTheOuterOne(): void
     {
         $manager = $this->createManager();
         $steps = [];
-        $committed = true;
+        $failure = new RuntimeException('the outer part');
 
-        try {
+        $this->assertSame($failure, $manager->executeGraceful(function () use ($manager, &$steps, $failure): never {
             $manager->executeAtomic(function () use ($manager, &$steps): void {
-                $manager->afterCommit($this->step($steps, 'outer'));
-
-                try {
-                    $manager->executeAtomic(function () use ($manager, &$steps): never {
-                        $manager->afterCommit($this->step($steps, 'inner'));
-
-                        throw new RuntimeException('the inner part');
-                    });
-                } catch (RuntimeException) {
-                    // A host where this ends the whole transaction throws below.
-                }
+                $this->save('inner');
+                $manager->afterCommit($this->step($steps, 'inner'));
             });
-        } catch (Throwable) {
-            $committed = false;
-        }
 
-        $this->assertSame($committed ? ['outer'] : [], $steps);
+            throw $failure;
+        }));
+
+        $this->assertSame([], $steps);
+        $this->assertSame([], $this->saved());
     }
 
     #[Test]
@@ -236,6 +244,63 @@ abstract class TransactionManagerConformanceTestCase extends TestCase
      * what ends it; null where the host does not let the library see one.
      */
     abstract protected function openATransactionOutside(): ?Closure;
+
+    /**
+     * @param Closure(): void $afterwards what the outer operation does after it caught the inner failure
+     */
+    private function assertTheInnerFailureEndsEverything(Closure $afterwards): void
+    {
+        $manager = $this->createManager();
+        $steps = [];
+
+        foreach (['executeAtomic', 'executeGraceful'] as $inner) {
+            foreach (['executeAtomic', 'executeGraceful'] as $outer) {
+                $failure = new RuntimeException('the inner part');
+                $received = null;
+
+                $operation = function () use ($manager, $inner, $failure, $afterwards, &$steps, &$received): void {
+                    $this->save('before the inner part');
+                    $manager->afterCommit($this->step($steps, 'outer'));
+
+                    try {
+                        $manager->{$inner}(function () use ($manager, $failure, &$steps): never {
+                            $this->save('inner');
+                            $manager->afterCommit($this->step($steps, 'inner'));
+
+                            throw $failure;
+                        });
+                    } catch (Throwable $throwable) {
+                        $received = $throwable;
+                    }
+
+                    $afterwards();
+                };
+
+                $answer = null;
+
+                try {
+                    $returned = $manager->{$outer}($operation);
+                    $answer = $outer === 'executeGraceful' ? $returned : null;
+                } catch (Throwable $throwable) {
+                    $answer = $outer === 'executeAtomic' ? $throwable : null;
+                }
+
+                $this->assertSame($failure, $received, "The inner {$inner}() rethrows the same Throwable.");
+                $this->assertSame($failure, $answer, "The outer {$outer}() answers with the first failure.");
+                $this->assertSame([], $steps, 'No work runs after a commit that did not happen.');
+                $this->assertSame([], $this->saved(), 'Nothing of the transaction stays.');
+            }
+        }
+
+        // The next transaction has nothing of the one that failed.
+        $manager->executeAtomic(function () use ($manager, &$steps): void {
+            $this->save('next');
+            $manager->afterCommit($this->step($steps, 'next'));
+        });
+
+        $this->assertSame(['next'], $steps);
+        $this->assertSame(['next'], $this->saved());
+    }
 
     /**
      * @param list<string> $steps

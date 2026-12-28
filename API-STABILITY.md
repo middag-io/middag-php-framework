@@ -989,12 +989,12 @@ fallback for the old form.
   `afterCommit()` is a new required method: a work runs after the outermost
   commit, or never when its part was undone. An implementer uses
   `Database\AfterCommitQueue` and extends the kit
-  `Database\Conformance\TransactionManagerConformanceTestCase`. The nesting rule is now written down: inside an
-  open boundary a failure rethrows the same Throwable; whether the inner work
-  is undone on its own (a savepoint) or the enclosing transaction is doomed
-  is host-defined, so a portable caller treats an inner failure as fatal to
-  the enclosing transaction. Only the outermost `executeGraceful()` returns
-  the Throwable, after the rollback. An operation must not return a Throwable. The Moodle and
+  `Database\Conformance\TransactionManagerConformanceTestCase`. The nesting rule is the same on
+  every host: the first failure ends the whole transaction, also when the code
+  caught it. Inside an open boundary a failure rethrows the same Throwable, and
+  the outermost call saves nothing and throws that first failure. The kit checks
+  it. `ConnectionInterface::transaction()` follows the same rule. Only the
+  outermost `executeGraceful()` returns the Throwable, after the rollback. An operation must not return a Throwable. The Moodle and
   WordPress adapters implement it.
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
   Through `RecordConnectionInterface` it now states that the table and every

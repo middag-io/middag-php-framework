@@ -152,7 +152,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
                 // The caller needs the first failure, not the one of the rollback.
             }
 
-            throw $throwable;
+            throw $this->guard->reasonOf($throwable);
         } finally {
             $this->guard->close();
         }

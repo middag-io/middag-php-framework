@@ -156,21 +156,31 @@ final class StandaloneTransactionTest extends TestCase
     }
 
     #[Test]
-    public function aNestedTransactionThatFailsUndoesOnlyItsOwnWork(): void
+    public function aNestedTransactionThatFailsUndoesTheFactAndTheMessageOfTheOuterOne(): void
     {
-        $this->database->transaction(function (ConnectionAdapterInterface $database): void {
-            $this->placeOrder($database);
+        $failure = new RuntimeException('inner failure');
+
+        $answer = $this->manager->executeGraceful(function () use ($failure): void {
+            $this->placeOrder($this->database);
 
             try {
-                $database->transaction(function (ConnectionAdapterInterface $database): never {
+                $this->database->transaction(function (ConnectionAdapterInterface $database) use ($failure): never {
                     $this->placeOrder($database);
 
-                    throw new RuntimeException('inner failure');
+                    throw $failure;
                 });
             } catch (RuntimeException) {
             }
+
+            // The queue writes on the same connection, and this one is undone too.
+            $this->transport->send(new Envelope(new RecordCommand('after the failure')));
         });
 
+        self::assertSame($failure, $answer);
+        self::assertSame([0, 0], $this->counts());
+        self::assertFalse($this->dbal->isTransactionActive());
+
+        $this->database->transaction($this->placeOrder(...));
         self::assertSame([1, 1], $this->counts());
     }
 
