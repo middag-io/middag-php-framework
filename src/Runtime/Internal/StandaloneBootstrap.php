@@ -21,8 +21,11 @@ use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
+use Middag\Framework\Database\Internal\DbalTransactionManager;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
@@ -413,8 +416,17 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // The framework's adapter over the native PDO of the same connection,
         // whose transaction DBAL opens: one connection, one transaction scope.
         if (!$builder->has(ConnectionAdapterInterface::class)) {
-            $builder->register(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class)
-                ->setArguments([new Reference(DbalConnection::class)]);
+            $builder->register(DbalTransactionConnectionAdapter::class, DbalTransactionConnectionAdapter::class)
+                ->setArguments([new Reference(DbalConnection::class), new Reference(AfterCommitQueue::class)]);
+            $builder->setAlias(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class);
+            $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
+                ->setArguments([new Reference(LoggerInterface::class)]);
+
+            // Over this adapter only: a connection of the application brings its own manager.
+            if (!$builder->has(TransactionManagerInterface::class)) {
+                $builder->register(TransactionManagerInterface::class, DbalTransactionManager::class)
+                    ->setArguments([new Reference(DbalConnection::class), new Reference(DbalTransactionConnectionAdapter::class), new Reference(AfterCommitQueue::class)]);
+            }
         }
     }
 

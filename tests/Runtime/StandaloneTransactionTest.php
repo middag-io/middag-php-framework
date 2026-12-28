@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Runtime;
 
 use Doctrine\DBAL\Connection;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Container\TestServiceContainerPass;
@@ -53,6 +54,8 @@ final class StandaloneTransactionTest extends TestCase
 
     private TransportInterface $transport;
 
+    private TransactionManagerInterface $manager;
+
     protected function setUp(): void
     {
         (new Filesystem())->remove(self::APP . '/var');
@@ -74,6 +77,9 @@ final class StandaloneTransactionTest extends TestCase
         $database = $app->container()->get('test.database');
         $dbal = $services->get(Connection::class);
         $transport = $services->get('messenger.transport.async');
+        $manager = $app->container()->get('test.transactions');
+        self::assertInstanceOf(TransactionManagerInterface::class, $manager);
+        $this->manager = $manager;
         self::assertInstanceOf(ConnectionAdapterInterface::class, $database);
         self::assertInstanceOf(Connection::class, $dbal);
         self::assertInstanceOf(TransportInterface::class, $transport);
@@ -94,6 +100,25 @@ final class StandaloneTransactionTest extends TestCase
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
         (new Filesystem())->remove(self::APP . '/var');
+    }
+
+    #[Test]
+    public function theDefaultManagerSharesTheTransactionOfTheConnection(): void
+    {
+        $manager = $this->manager;
+        $facts = [];
+        $count = function () use (&$facts): void {
+            $facts[] = \count($this->database->findAll('fact'));
+        };
+
+        $this->database->transaction(function (ConnectionAdapterInterface $database) use ($manager, $count, &$facts): void {
+            $manager->afterCommit($count);
+            $database->insert('fact', ['name' => 'one']);
+            $manager->executeAtomic(static fn (): int => $database->insert('fact', ['name' => 'two']));
+            self::assertSame([], $facts);
+        });
+
+        self::assertSame([2], $facts);
     }
 
     #[Test]

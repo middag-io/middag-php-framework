@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database\Contract;
 
+use Middag\Framework\Database\AfterCommitQueue;
 use Throwable;
 
 /**
@@ -78,4 +79,24 @@ interface TransactionManagerInterface
      * @return T|Throwable the Throwable on a graceful rollback, otherwise the result
      */
     public function executeGraceful(callable $operation): mixed;
+
+    /**
+     * Run a work after the commit.
+     *
+     * Inside a boundary the work runs after the outermost commit, in the order
+     * of registration. Outside one it runs now. What was registered in a part
+     * that was undone never runs. Work registered by a work goes to the end of
+     * the same list.
+     *
+     * It is for what may be lost. A work that fails is told to the log: it
+     * stops no other, undoes nothing, and nothing is thrown. Where the
+     * implementation sees a transaction and cannot see its end, such as one
+     * opened outside the library, the work does not run, and the log says it.
+     *
+     * An implementation uses {@see AfterCommitQueue}, one for the manager and
+     * for `transaction()` of the connection, since both open a transaction.
+     *
+     * @param callable(): void $work
+     */
+    public function afterCommit(callable $work): void;
 }

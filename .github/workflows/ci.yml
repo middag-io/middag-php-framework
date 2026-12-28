@@ -370,7 +370,7 @@ jobs:
           MIDDAG_TEST_DSN: ${{ matrix.dsn }}
           MIDDAG_TEST_USER: ${{ matrix.user }}
           MIDDAG_TEST_PASSWORD: middag
-        run: vendor/bin/phpunit tests/Database tests/Persistence tests/Conformance/ConnectionDialectDefaultsTest.php
+        run: vendor/bin/phpunit tests/Database tests/Persistence tests/Conformance/ConnectionDialectDefaultsTest.php tests/Conformance/TransactionManagerDefaultsTest.php
 
   # The README quickstart, executed: bin/readme-hello-world.php writes the
   # marked blocks (composer.json, src/HelloController.php, public/index.php)

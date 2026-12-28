@@ -23,6 +23,22 @@ the method, or PHP stops when it loads the class. Code that only calls `get()`
 changes nothing, except where a blank value is a valid answer: pass
 `allowEmpty: true` there, to `get()` and to `origin()`.
 
+**Work can wait for the commit.** `TransactionManagerInterface` has a new method,
+`afterCommit(callable $work): void`. Inside a transaction the work runs after the
+outermost commit, and never when its part was undone; outside one, it runs now. A
+work that fails is told to the log and undoes nothing. A standalone application
+with a database now has a transaction manager, bound to that contract.
+
+What to do: a class of yours that implements the contract adds the method, with
+`Middag\Framework\Database\AfterCommitQueue`, and extends
+`TransactionManagerConformanceTestCase` in its tests. Code that only calls the
+manager changes nothing.
+
+What to check: a transaction opened outside the library, with SQL or on the
+connection of Doctrine. Its end is not seen, so work asked for inside it does not
+run, and the log says it. Open the transaction with the manager or with
+`transaction()` of the connection.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

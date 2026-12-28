@@ -172,11 +172,13 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Database
 
+- `Middag\Framework\Database\AfterCommitQueue`
 - `Middag\Framework\Database\Attribute\Column`
 - `Middag\Framework\Database\Attribute\Index`
 - `Middag\Framework\Database\Attribute\Key`
 - `Middag\Framework\Database\Attribute\Table`
 - `Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase`
+- `Middag\Framework\Database\Conformance\TransactionManagerConformanceTestCase`
 - `Middag\Framework\Database\Conformance\VersionTrackerConformanceTestCase`
 - `Middag\Framework\Database\Contract\ConnectionAdapterInterface`
 - `Middag\Framework\Database\Contract\ConnectionInterface`
@@ -596,7 +598,7 @@ Every port either has an open-source default in this package or is needed only b
 | `Kernel\Contract\FailedModuleRegistryInterface` | The Moodle adapter (`middag-io/moodle`: `Runtime\Kernel` is the failed-module registry, through `registerFailedModule()` and `failedModules`), the proprietary core and the standalone demo |
 | `Kernel\Contract\ComponentNameResolverInterface` | The Moodle and WordPress adapters |
 | `Kernel\Contract\HostEventBridgeInterface` | The Moodle and WordPress adapters |
-| `Database\Contract\TransactionManagerInterface` | The Moodle and WordPress adapters |
+| `Database\Contract\TransactionManagerInterface` | The Moodle and WordPress adapters, and the standalone composition over its own connection |
 | `Persistence\Contract\ConditionCompilerInterface` | The Moodle and WordPress adapters |
 
 ## Experimental types
@@ -640,7 +642,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Symfony\Contracts\HttpClient\HttpClientInterface` | A | `@api`, full promise | `Http\Client\GuardedHttpClient` (guarded decorator) |
 | `Symfony\Contracts\Translation\TranslatorInterface` | A | `@api`, full promise | `Translation\StandaloneTranslator` |
 | `Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface` | B | `@api`, host port | none (host port) |
-| `Middag\Framework\Database\Contract\TransactionManagerInterface` | B | `@api`, host port | none (host port) |
+| `Middag\Framework\Database\Contract\TransactionManagerInterface` | A | `@api`, full promise | `Database\Internal\DbalTransactionManager`, bound when the application has a database and brings no connection of its own |
 | `Middag\Framework\Http\Security\Contract\HostLoginPolicyInterface` | B | `@api`, host port | none: without a bound policy the access gate keeps its own login and target path (host port) |
 | `Middag\Framework\Http\Session\HostSessionStorage` | B | `@api`, host port | none: the standalone uses Symfony native storage (host port) |
 | `Middag\Framework\Kernel\Contract\FacadeLoaderInterface` | B | `@api`, host port | none (host port) |
@@ -967,8 +969,11 @@ fallback for the old form.
   `InvalidArgumentException` for a column that is not a bare
   `[A-Za-z_][A-Za-z0-9_]*` name, and an implementer should do the same.
 - **`Database\Contract\TransactionManagerInterface`** stays `@api`, as a
-  host port. The
-  signatures are unchanged. The nesting rule is now written down: inside an
+  port of every host. `executeAtomic()` and `executeGraceful()` are unchanged, and
+  `afterCommit()` is a new required method: a work runs after the outermost
+  commit, or never when its part was undone. An implementer uses
+  `Database\AfterCommitQueue` and extends the kit
+  `Database\Conformance\TransactionManagerConformanceTestCase`. The nesting rule is now written down: inside an
   open boundary a failure rethrows the same Throwable; whether the inner work
   is undone on its own (a savepoint) or the enclosing transaction is doomed
   is host-defined, so a portable caller treats an inner failure as fatal to
@@ -1340,7 +1345,7 @@ form.
   nor passes on an extra key.
 - The persistence contracts a host adapter implements:
   `SqlDialectInterface::quoteIdentifier(string $segment): string` is a new
-  required method, and `TransactionManagerInterface` keeps its signatures.
+  required method, and so is `TransactionManagerInterface::afterCommit()`.
   The full list is in
   [Persistence contract changes for host adapters in 2.0.0](#persistence-contract-changes-for-host-adapters-in-200).
 

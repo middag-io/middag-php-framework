@@ -16,11 +16,13 @@ use Closure;
 use Doctrine\DBAL\Connection;
 use Generator;
 use LogicException;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use PDO;
 use PDOException;
 use Throwable;
@@ -43,11 +45,15 @@ use Throwable;
  */
 final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapterInterface
 {
+    private PDO $pdo;
+
     private PdoConnectionAdapter $adapter;
 
     private TransactionGuard $guard;
 
-    public function __construct(private Connection $connection)
+    private AfterCommitQueue $afterCommit;
+
+    public function __construct(private Connection $connection, ?AfterCommitQueue $afterCommit = null)
     {
         $pdo = $connection->getNativeConnection();
 
@@ -55,8 +61,24 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             throw new LogicException(sprintf('The database connection needs a PDO driver, and this one gives %s.', get_debug_type($pdo)));
         }
 
+        $this->pdo = $pdo;
         $this->guard = new TransactionGuard($pdo);
         $this->adapter = new PdoConnectionAdapter($pdo);
+        $this->afterCommit = $afterCommit ?? new AfterCommitQueue(new ErrorLogFallbackLogger());
+    }
+
+    /**
+     * Whether the connection has no transaction, or only the ones that
+     * {@see self::transaction()} opened. One that was opened on the DBAL
+     * connection or on PDO by hand ends where nobody tells this class.
+     */
+    public function seesTheEndOfItsTransaction(): bool
+    {
+        if ($this->afterCommit->isOpen()) {
+            return $this->connection->getTransactionNestingLevel() === 1;
+        }
+
+        return !$this->connection->isTransactionActive() && !$this->pdo->inTransaction();
     }
 
     public function transaction(callable $work): mixed
@@ -65,32 +87,12 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             return $this->nested($work);
         }
 
-        $this->connection->beginTransaction();
-        $this->guard->open();
+        $result = $this->outermost($work);
 
-        try {
-            $result = $work($this);
-            $this->guard->assertCanCommit();
-            $this->assertLevel(1);
-            $this->connection->commit();
+        // After everything else: what runs here undoes nothing any more.
+        $this->afterCommit->commit();
 
-            return $result;
-        } catch (Throwable $throwable) {
-            try {
-                $this->unwind(1);
-
-                // DBAL leaves the transaction when its commit fails.
-                if ($this->connection->isTransactionActive()) {
-                    $this->connection->rollBack();
-                }
-            } catch (Throwable) {
-                // The caller needs the first failure, not the one of the rollback.
-            }
-
-            throw $throwable;
-        } finally {
-            $this->guard->close();
-        }
+        return $result;
     }
 
     public function supports(Capability $feature): bool
@@ -230,6 +232,42 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
     }
 
     /**
+     * The transaction itself; its list of work after the commit stays open.
+     */
+    private function outermost(callable $work): mixed
+    {
+        $this->connection->beginTransaction();
+        $this->guard->open();
+        $this->afterCommit->open();
+
+        try {
+            $result = $work($this);
+            $this->guard->assertCanCommit();
+            $this->assertLevel(1);
+            $this->connection->commit();
+
+            return $result;
+        } catch (Throwable $throwable) {
+            $this->afterCommit->rollback();
+
+            try {
+                $this->unwind(1);
+
+                // DBAL leaves the transaction when its commit fails.
+                if ($this->connection->isTransactionActive()) {
+                    $this->connection->rollBack();
+                }
+            } catch (Throwable) {
+                // The caller needs the first failure, not the one of the rollback.
+            }
+
+            throw $throwable;
+        } finally {
+            $this->guard->close();
+        }
+    }
+
+    /**
      * A savepoint of the open transaction. It is made here and not by a nested
      * `beginTransaction()` of DBAL, whose count stays wrong when the server has
      * ended the transaction and the savepoint is gone.
@@ -243,12 +281,23 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         $level = $this->connection->getTransactionNestingLevel();
         $this->guard->open();
 
+        // Inside a transaction of others there is no list: its end is not seen.
+        $listed = $this->afterCommit->isOpen();
+
+        if ($listed) {
+            $this->afterCommit->open();
+        }
+
         try {
             $result = $work($this);
             $this->guard->assertCanCommit();
             $this->assertLevel($level);
             $this->connection->releaseSavepoint($savepoint);
         } catch (Throwable $throwable) {
+            if ($listed) {
+                $this->afterCommit->rollback();
+            }
+
             $this->guard->close();
             $this->unwind($level);
 
@@ -263,6 +312,10 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         }
 
         $this->guard->close();
+
+        if ($listed) {
+            $this->afterCommit->commit();
+        }
 
         return $result;
     }
