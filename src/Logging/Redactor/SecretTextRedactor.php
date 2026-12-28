@@ -55,7 +55,10 @@ final readonly class SecretTextRedactor
     private const string ESCAPED_PAIR = '/\\\+"(?<key>[\w.-]+)\\\+"\s*:\s*\\\+"(?<value>[^"\\\]*)/';
 
     /** A key and its `=`, `:` or `=>`. The place of a line (`Auth.php:42`) and a call (`Auth::run()`) are not pairs. */
-    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
+    private const string KEY = '/(?<![\w\\\.-])(["\']?[A-Za-z_][\w.-]*+(?:\[[\w.-]*+\])*+["\']?)(?!(?<=\.php):\d+\b|::\w+\()\s*+(?:=>|[=:])\s*+/';
+
+    /** A run of an address, up to the next parameter, that has something percent-encoded. */
+    private const string ENCODED = '/(?<run>[^\s"\'<>&;,]*%[0-9A-Fa-f]{2}[^\s"\'<>&;,]*+)/';
 
     /** A quote that never closes takes the rest: the text can be cut inside it. */
     private const string VALUE = '/\G(?:"(?:[^"\\\]++|\\\.)*+(?:"|\\\?\z)|\'(?:[^\'\\\]++|\\\.)*+(?:\'|\\\?\z)|[^\s,;&"\'<>(){}\[\]]+)/s';
@@ -74,7 +77,7 @@ final readonly class SecretTextRedactor
 
             // Every secret is looked for in the text as it came: one replaced
             // first would hide the key or the shape of the next.
-            $ranges = [...$this->shapes($text), ...$this->additions($text), ...$this->escapedPairs($text), ...$this->pairs($text)];
+            $ranges = [...$this->shapes($text), ...$this->additions($text), ...$this->escapedPairs($text), ...$this->pairs($text), ...$this->encoded($text)];
         } catch (UnexpectedValueException) {
             // A text the engine cannot read is not shown unread.
             return DefaultSecretRedactor::REDACTED;
@@ -224,6 +227,35 @@ final readonly class SecretTextRedactor
             && str_ends_with(rtrim($pair), ':')
             && preg_match('/^\p{L}{1,20}[.!?]?$/Du', $value) === 1
             && $this->redactor->redact([$key . '_count' => 'x']) === [$key . '_count' => 'x'];
+    }
+
+    /**
+     * What is percent-encoded is read decoded, as who receives it reads it: an
+     * address inside a parameter, or the name of a nested one. Nothing decoded
+     * reaches the log: the value of the run is hidden whole.
+     *
+     * @return list<array{int, int, string}> offset, end, replacement
+     */
+    private function encoded(string $text): array
+    {
+        $ranges = [];
+
+        for ($offset = 0; ($match = $this->match(self::ENCODED, $text, $offset)) !== null;) {
+            [$run, $start] = $match['run'];
+            $offset = $start + strlen($run);
+            $decoded = rawurldecode($run);
+
+            if ($this->redact($decoded) === $decoded) {
+                continue;
+            }
+
+            // The name of the parameter stays, when it says nothing by itself.
+            $name = strstr($run, '=', true);
+            $kept = $name === false || $this->redact(rawurldecode($name)) !== rawurldecode($name) ? 0 : strlen($name) + 1;
+            $ranges[] = [$start + $kept, $offset, DefaultSecretRedactor::REDACTED];
+        }
+
+        return $ranges;
     }
 
     /**

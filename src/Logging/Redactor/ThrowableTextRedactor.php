@@ -15,9 +15,11 @@ namespace Middag\Framework\Logging\Redactor;
 use Error;
 use Exception;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\UnreadableValue;
 use ReflectionClass;
 use ReflectionProperty;
 use RuntimeException;
+use Stringable;
 use Throwable;
 
 /**
@@ -34,7 +36,7 @@ final readonly class ThrowableTextRedactor
 {
     private SecretTextRedactor $text;
 
-    public function __construct(SecretRedactorInterface $redactor)
+    public function __construct(private SecretRedactorInterface $redactor)
     {
         $this->text = new SecretTextRedactor($redactor);
     }
@@ -42,7 +44,8 @@ final readonly class ThrowableTextRedactor
     /**
      * @param mixed[] $context
      *
-     * @return mixed[] the context with each string and each throwable in it redacted, at any depth
+     * @return mixed[] the context with each string and each throwable in it redacted, at any depth, and
+     *                 each object that holds a secret replaced by what a writer would read of it, redacted
      */
     public function redactContext(array $context): array
     {
@@ -53,6 +56,8 @@ final readonly class ThrowableTextRedactor
                 $context[$key] = $this->text->redact($value);
             } elseif (is_array($value)) {
                 $context[$key] = $this->redactContext($value);
+            } elseif (is_object($value)) {
+                $context[$key] = $this->redactObject($value);
             }
         }
 
@@ -78,6 +83,37 @@ final readonly class ThrowableTextRedactor
         }
 
         return $previous;
+    }
+
+    /**
+     * A writer reads an object through JSON or as a text, so both are read
+     * here. An object with nothing to hide goes on as it is.
+     */
+    private function redactObject(object $value): mixed
+    {
+        try {
+            $encoded = json_encode($value, JSON_PARTIAL_OUTPUT_ON_ERROR);
+            $data = $encoded === false ? null : json_decode($encoded, true);
+            $text = $value instanceof Stringable ? (string) $value : null;
+        } catch (Throwable) {
+            return UnreadableValue::MARKER;
+        }
+
+        // Under one name, so that a text or a list is read the same way.
+        $read = ['object' => $data];
+        $redacted = $this->redactContext($this->redactor->redact($read));
+
+        if ($redacted !== $read) {
+            return $redacted['object'];
+        }
+
+        if ($text === null) {
+            return $value;
+        }
+
+        $hidden = $this->text->redact($text);
+
+        return $hidden === $text ? $value : $hidden;
     }
 
     private function copy(Throwable $throwable, string $message, ?Throwable $previous): Throwable
