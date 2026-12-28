@@ -108,6 +108,7 @@ final class CsrfServices
         self::listener($container, 'middag.listener.csrf_token_share', CsrfTokenShareListener::class, [
             new Reference(CsrfTokenVerifierInterface::class),
             new Reference(HttpKernelFactory::ACCESS_READER_ID),
+            new Reference(HttpKernelFactory::ACCESS_GATE_ID),
         ]);
         self::listener($container, 'middag.listener.xsrf_cookie', XsrfCookieListener::class, [
             $container->hasParameter(self::COOKIE_PATH_PARAMETER) ? '%' . self::COOKIE_PATH_PARAMETER . '%' : '/',

@@ -66,7 +66,7 @@ final class CsrfWithoutAuthenticatorTest extends TestCase
     }
 
     #[Test]
-    public function aGetOpensTheSessionAndHandsOutTheCookieAndTheEchoedTokenIsAccepted(): void
+    public function aGetHandsOutTheCookieAndTheEchoedTokenIsAccepted(): void
     {
         $kernel = $this->kernel();
 
@@ -163,6 +163,8 @@ final class CsrfWithoutAuthenticatorTest extends TestCase
     {
         $request = Request::create(self::ORIGIN . $path, $method, $parameters);
         $request->setSession($this->session);
+        // A visitor that already has a session.
+        $request->cookies->set($this->session->getName(), 'known');
 
         if ($json) {
             $request->headers->set('Accept', 'application/json');

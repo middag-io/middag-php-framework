@@ -85,7 +85,7 @@ Discovery registers every class of `src/` as an autowired service (except `Entit
 Without a line of configuration:
 
 - a session (cookie `<application id>_session`, the id coming from the `name` of your `composer.json`; always `HttpOnly`, `SameSite=Lax`, `Secure` when the request is secure);
-- CSRF on every unsafe method (POST, PUT, PATCH, DELETE): a request without a valid token is a 403 with `csrf_token_mismatch`, with or without login;
+- CSRF on every unsafe method (POST, PUT, PATCH, DELETE): a request without a valid token is a 403 with `csrf_token_mismatch`, with or without login. A visitor with no session who posts the form of a public page sends no token: the request has to come from the address of the application, or it is the same 403;
 - `X-Content-Type-Options: nosniff`, `Content-Security-Policy: frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy`, plus HSTS on a secure request outside debug;
 - a rate limit of 120 requests per minute per client IP, answered with 429 and `Retry-After`;
 - an error page with no detail outside debug, in the framework's error envelope.

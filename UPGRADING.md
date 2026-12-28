@@ -243,6 +243,22 @@ What to do:
 - Give a list to a `select` of a DTO, as `#[Assert\Choice]`, or use another type of
   field where any text is right.
 
+**With no host, a public page opens no session.** A visitor who has no session
+gets no session cookie, no `XSRF-TOKEN` cookie and `csrfToken: null` on a route
+with `#[Auth(login: false)]`, or on any route of an application with no
+authenticator. The form of such a page is protected by the origin of the
+request. The session begins with the first thing that has to be kept, such as the
+login or a flash message, and from there the token is asked as before. Inside
+Moodle and WordPress nothing changes.
+
+What to check:
+
+- A program or a test that read the token of a public page to post its form. It
+  sends `Origin` with the address of the application instead. With no `Origin`, no
+  `Referer` and no `Sec-Fetch-Site`, the answer is 403.
+- An application behind a proxy: the address that it sees must be the one of the
+  browser. Set the trusted proxies, or an older browser is refused.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
