@@ -149,11 +149,20 @@ final class ReadFilter
     /**
      * Whether the row of that id is there and no longer holds those values.
      *
+     * `$locked` reads the row as it is now. A plain read inside a transaction of
+     * MySQL or MariaDB still gives the row of before another one changed it,
+     * while the write that counted no row saw the change.
+     *
      * @param array<string, mixed> $held
      */
-    public static function takenAway(Model $model, mixed $key, array $held): bool
+    public static function takenAway(Model $model, mixed $key, array $held, bool $locked = false): bool
     {
         $row = $model->newModelQuery()->toBuilder()->clone()->where($model->getKeyName(), $key);
+
+        if ($locked) {
+            $row = $row->lockForUpdate();
+        }
+
         $asKnown = $row->clone();
 
         foreach ($held as $column => $value) {

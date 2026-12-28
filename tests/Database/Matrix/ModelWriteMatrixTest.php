@@ -14,11 +14,15 @@ namespace Middag\Framework\Tests\Database\Matrix;
 
 use Middag\Framework\Database\Enum\Capability;
 use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagNotFoundException;
 use Middag\Framework\Persistence\Model;
+use Middag\Framework\Persistence\ModelQuery;
 use Middag\Framework\Persistence\Query\QueryBuilder;
 use PDO;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 /**
  * FW-013 on a real server: save() writes only the dirty attributes, so two
@@ -82,6 +86,42 @@ final class ModelWriteMatrixTest extends TestCase
         $copy->save();
 
         self::assertSame('Oslo', $this->row(1)['city']);
+    }
+
+    /**
+     * Inside a transaction that already read the row, another connection gives
+     * it to someone else: the write says so, and does not answer that it wrote.
+     */
+    #[Test]
+    #[TestWith(['save'])]
+    #[TestWith(['delete'])]
+    public function aRowThatAnotherConnectionTookIsNotAnsweredAsWritten(string $write): void
+    {
+        MatrixProfile::addGlobalScope('city', static fn (ModelQuery $q): ModelQuery => $q->where('city', 'London'));
+        $another = MatrixConnection::pdo();
+
+        $refused = null;
+
+        try {
+            $this->connection->transaction(function () use ($another, $write): void {
+                $profile = MatrixProfile::findOrFail(1);
+                $another->exec('UPDATE ' . self::TABLE . " SET city = 'Oslo' WHERE id = 1");
+                $profile->name = 'Ada L.';
+                $profile->{$write}();
+            });
+        } catch (Throwable $thrown) {
+            $refused = $thrown;
+        }
+
+        // MariaDB 11.8 refuses the write itself: the row changed since the
+        // transaction read it. The others count no row, and the library says so.
+        self::assertNotNull($refused, 'The write was answered as done.');
+
+        if (!str_contains($refused->getMessage() . $refused->getPrevious()?->getMessage(), 'Record has changed')) {
+            self::assertInstanceOf(MiddagNotFoundException::class, $refused->getPrevious() ?? $refused);
+        }
+
+        self::assertSame('Ada', $this->row(1)['name']);
     }
 
     #[Test]

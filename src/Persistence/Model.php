@@ -1119,7 +1119,7 @@ abstract class Model implements JsonSerializable
         $removed = $this->queryOfTheRow($key)->delete();
 
         // Nothing removed: gone already, or somebody else's by now.
-        if (0 === $removed && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow)) {
+        if (0 === $removed && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow, true)) {
             throw self::notFound();
         }
 
@@ -1475,7 +1475,7 @@ abstract class Model implements JsonSerializable
         $written = $this->queryOfTheRow($key)->update($this->attributesForUpdate());
 
         // MySQL answers zero also when nothing changed, so the row says which it was.
-        if (0 === $written && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow)) {
+        if (0 === $written && [] !== $this->heldByRow && ReadFilter::takenAway($this, $key, $this->heldByRow, true)) {
             throw self::notFound();
         }
 
