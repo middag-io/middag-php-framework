@@ -964,7 +964,9 @@ The decisions and their tests are in
   under the scopes: a hidden row is `null`, or `MiddagNotFoundException`.
 - **Casts** implement Laravel's `CastsAttributes`; the native casts are `int`,
   `float`, `bool`, `string`, `array`, `json`, `datetime`,
-  `immutable_datetime`, `date`, `timestamp` and backed enums.
+  `immutable_datetime`, `date`, `timestamp` and backed enums. An instant is
+  written and read in UTC, whatever the zone of the server, and a `date` is
+  never converted.
 - **`Persistence\Collection`** is returned by `all()`, `get()` and to-many
   relations; methods with Laravel's names behave like Laravel's. A model
   serializes the same in `toArray()`, JSON, `jsonResponse()` and an Inertia

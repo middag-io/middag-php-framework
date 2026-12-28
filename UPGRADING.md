@@ -431,6 +431,27 @@ What to check: code that reloads a record that it read with
 `withoutGlobalScopes()`, or that its own change took out of a scope. Read it with
 `Post::query()->withoutGlobalScopes()->find($key)`.
 
+**A `Model` keeps an instant in UTC.** The casts `datetime` and
+`immutable_datetime`, and `created_at` and `updated_at` of `$timestamps`, are
+converted to UTC when they are written, and what is read is in UTC. Before, an
+instant was written with the hour of its own zone and read in the zone of the
+server, so one that came from another zone came back hours away. A `date` is
+never converted. The value that you read is a `DateTimeImmutable` in UTC.
+
+What to check: the zone of PHP (`date_default_timezone_get()`) where the
+application runs.
+
+- In UTC, which is the default of PHP, the rows that you have keep their meaning.
+  Only an instant that was recorded from another zone was already wrong, and it
+  stays as it is.
+- In another zone, the instants that you have were recorded with the hour of the
+  server, and are now read as UTC, hours away. The update does not change them.
+  Convert those columns once, when you update, and only the rows that you know
+  were recorded that way.
+- A text that names no zone, such as `2026-03-04 05:06:07`, is now in UTC when you
+  assign it. Pass a `DateTimeImmutable`, or a text with its zone.
+- Convert to the zone of the person where you show it: `->setTimezone($zone)`.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

@@ -901,7 +901,8 @@ abstract class Model implements JsonSerializable
      * Missing keys return null, except under a custom cast, which is called
      * with null (it may build its value from other columns). Recognised cast
      * tokens: int|integer, float|double|real, bool|boolean, string, array|json,
-     * datetime|immutable_datetime|date (DateTimeImmutable; date at 00:00:00),
+     * datetime|immutable_datetime (DateTimeImmutable; kept in UTC, and a text
+     * that names no zone is in UTC), date (DateTimeImmutable at 00:00:00 in UTC),
      * timestamp (int Unix seconds) and a backed enum class; unknown tokens pass
      * the value through unchanged.
      */
@@ -1255,8 +1256,7 @@ abstract class Model implements JsonSerializable
      */
     protected function serializeDate(DateTimeInterface $date): string
     {
-        return DateTimeImmutable::createFromInterface($date)
-            ->setTimezone(new DateTimeZone('UTC'))
+        return $this->inUtc(DateTimeImmutable::createFromInterface($date))
             ->format('Y-m-d\TH:i:s.u\Z');
     }
 
@@ -1491,7 +1491,7 @@ abstract class Model implements JsonSerializable
 
     protected function freshTimestamp(): string
     {
-        return (new DateTimeImmutable())->format('Y-m-d H:i:s');
+        return $this->inUtc(new DateTimeImmutable())->format('Y-m-d H:i:s');
     }
 
     /**
@@ -1612,7 +1612,7 @@ abstract class Model implements JsonSerializable
             'bool', 'boolean' => (bool) $value,
             'string' => $this->asString($value),
             'datetime', 'immutable_datetime' => $this->asDateTime($value),
-            'date' => $this->asDateTime($value)->setTime(0, 0),
+            'date' => $this->asDay($value),
             'timestamp' => $this->asDateTime($value)->getTimestamp(),
             'array', 'json' => $this->asArray($value),
             default => $value,
@@ -1682,6 +1682,12 @@ abstract class Model implements JsonSerializable
         throw new InvalidArgumentException('Cannot cast a non-scalar value to string.');
     }
 
+    /**
+     * The instant that a value of a date cast says. The database keeps instants
+     * in UTC with no zone in the text, so a text that names no zone is in UTC,
+     * whatever the zone of the server. One that names its zone, and an object,
+     * say their own.
+     */
     private function asDateTime(mixed $value): DateTimeImmutable
     {
         if ($value instanceof DateTimeImmutable) {
@@ -1692,19 +1698,31 @@ abstract class Model implements JsonSerializable
             return DateTimeImmutable::createFromInterface($value);
         }
 
-        if (is_int($value)) {
-            return (new DateTimeImmutable())->setTimestamp($value);
-        }
-
-        if (is_string($value) && !is_numeric($value)) {
-            return new DateTimeImmutable($value);
-        }
+        $utc = new DateTimeZone('UTC');
 
         if (is_numeric($value)) {
-            return (new DateTimeImmutable())->setTimestamp((int) $value);
+            return (new DateTimeImmutable('now', $utc))->setTimestamp((int) $value);
+        }
+
+        if (is_string($value)) {
+            return new DateTimeImmutable($value, $utc);
         }
 
         throw new InvalidArgumentException('Cannot cast the given value to a datetime.');
+    }
+
+    /**
+     * The day that a value says in its own zone, at 00:00 in UTC. A day has no
+     * zone, so it is never converted: it reads the same on every server.
+     */
+    private function asDay(mixed $value): DateTimeImmutable
+    {
+        return new DateTimeImmutable($this->asDateTime($value)->format('Y-m-d'), new DateTimeZone('UTC'));
+    }
+
+    private function inUtc(DateTimeImmutable $instant): DateTimeImmutable
+    {
+        return $instant->setTimezone(new DateTimeZone('UTC'));
     }
 
     /**
@@ -1802,7 +1820,7 @@ abstract class Model implements JsonSerializable
         }
 
         $stored = match ($cast) {
-            'datetime', 'immutable_datetime' => $this->asDateTime($value)->format('Y-m-d H:i:s'),
+            'datetime', 'immutable_datetime' => $this->inUtc($this->asDateTime($value))->format('Y-m-d H:i:s'),
             'date' => $this->asDateTime($value)->format('Y-m-d'),
             'timestamp' => $this->asDateTime($value)->getTimestamp(),
             default => $value,
