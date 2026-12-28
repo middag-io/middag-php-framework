@@ -15,6 +15,8 @@ namespace Middag\Framework\Cache;
 use InvalidArgumentException;
 use Middag\Framework\Cache\Internal\FailurePause;
 use Middag\Framework\Cache\Internal\GuardedPool;
+use Middag\Framework\Cache\Internal\OpenTransaction;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Kernel\ComponentIdentity;
 use Middag\Framework\Kernel\Contract\HostComponentContextInterface;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
@@ -25,6 +27,7 @@ use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Cache\Psr16Cache;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -52,8 +55,14 @@ use function sys_get_temp_dir;
  * down: after a failure the pool is not asked for
  * {@see self::DEFAULT_FAILURE_PAUSE} seconds, and counts as empty meanwhile.
  * The application changes the number with the container parameter
- * {@see self::FAILURE_PAUSE_PARAMETER}. The service `cache.app` itself is the
- * pool as it was bound, without the pause.
+ * {@see self::FAILURE_PAUSE_PARAMETER}.
+ *
+ * They also stay out of a transaction, where the pool is neither read nor
+ * written, and an entry is cleared after the commit. A host turns that on by
+ * binding the {@see AfterCommitQueue} of its transaction manager as a service,
+ * under the name of the class; without it the cache knows of no transaction.
+ *
+ * The service `cache.app` itself is the pool as it was bound, with neither.
  *
  * @api
  */
@@ -62,7 +71,7 @@ final class CacheBindings
     /** Service id of the bound pool. */
     public const string SERVICE_ID = 'cache.app';
 
-    /** Service id of what the contracts are aliased to: the bound pool, with its pause after a failure. */
+    /** Service id of what the contracts are aliased to: the bound pool, with its pause after a failure and out of a transaction. */
     public const string PROXY_SERVICE_ID = 'cache.app.contracts';
 
     /** The container parameter with the pause after a failure, in seconds; 0 for none. */
@@ -80,8 +89,8 @@ final class CacheBindings
     /**
      * Register `cache.app` (when the host did not), the AdapterInterface and
      * Contracts aliases, and the PSR-16 cache, all over the pool with its pause
-     * after a failure. Every binding is guarded: what the host or the component
-     * already bound wins.
+     * after a failure and out of a transaction. Every binding is guarded: what
+     * the host or the component already bound wins.
      *
      * @param null|string $cacheDirectory the kernel cache directory; the pool lives in `<dir>/pools/app`. Null uses `sys_get_temp_dir()/middag-cache`
      */
@@ -209,6 +218,21 @@ final class CacheBindings
 
         $container->register(self::PROXY_SERVICE_ID, GuardedPool::class)
             ->setFactory([GuardedPool::class, 'over'])
-            ->setArguments([new Reference(self::SERVICE_ID), $pause]);
+            ->setArguments([new Reference(self::SERVICE_ID), $pause, self::openTransaction($container)]);
+    }
+
+    /**
+     * The standalone composition says it with its connection. A host says it
+     * with its queue alone.
+     */
+    private static function openTransaction(ContainerBuilder $container): Definition|Reference|null
+    {
+        if ($container->has(OpenTransaction::class)) {
+            return new Reference(OpenTransaction::class);
+        }
+
+        return $container->has(AfterCommitQueue::class)
+            ? new Definition(OpenTransaction::class, [new ServiceClosureArgument(new Reference(AfterCommitQueue::class))])
+            : null;
     }
 }

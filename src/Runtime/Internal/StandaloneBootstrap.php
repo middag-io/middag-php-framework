@@ -22,6 +22,7 @@ use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Cache\Internal\OpenTransaction;
 use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
@@ -476,6 +477,10 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->setAlias(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class);
             $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
                 ->setArguments([new Reference(LoggerInterface::class)]);
+
+            // How the cache knows that a transaction is open, also one opened by hand.
+            $builder->register(OpenTransaction::class, OpenTransaction::class)
+                ->setArguments([new ServiceClosureArgument(new Reference(AfterCommitQueue::class)), new ServiceClosureArgument(new Reference(DbalConnection::class))]);
 
             // Over this adapter only: a connection of the application brings its own manager.
             if (!$builder->has(TransactionManagerInterface::class)) {

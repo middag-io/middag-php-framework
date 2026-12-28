@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Conformance\Violation;
 
 use Closure;
 use Middag\Framework\Cache\Conformance\CacheAdapterConformanceTestCase;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Tests\Cache\Support\RemotePool;
 use Middag\Framework\Tests\Cache\Support\RemoteStore;
 use Psr\Clock\ClockInterface;
@@ -35,6 +36,8 @@ final class CacheAdapterViolation extends CacheAdapterConformanceTestCase implem
             'aValueSavedThroughOneInstanceIsReadThroughAnother',
             'aBackendThatFailedIsNotAskedForAWhile',
             'whatWasClearedWhileTheBackendWasDownDoesNotComeBack',
+            'aValueOfATransactionThatWasUndoneNeverEnters',
+            'aClearingInsideATransactionWaitsForItsCommit',
         ];
     }
 
@@ -45,7 +48,7 @@ final class CacheAdapterViolation extends CacheAdapterConformanceTestCase implem
         return new RemotePool($this->store);
     }
 
-    protected function createPool(AdapterInterface $adapter, ClockInterface $clock): AdapterInterface
+    protected function createPool(AdapterInterface $adapter, ClockInterface $clock, AfterCommitQueue $transaction): AdapterInterface
     {
         return $adapter;
     }

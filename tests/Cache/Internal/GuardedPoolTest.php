@@ -12,12 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Cache\Internal;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use InvalidArgumentException;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Cache\Internal\FailureListener;
 use Middag\Framework\Cache\Internal\FailurePause;
 use Middag\Framework\Cache\Internal\GuardedPool;
+use Middag\Framework\Cache\Internal\OpenTransaction;
 use Middag\Framework\Cache\Internal\TagAwareGuardedPool;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Tests\Cache\Support\RemotePool;
 use Middag\Framework\Tests\Cache\Support\RemoteStore;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
@@ -27,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Cache\InvalidArgumentException as InvalidKey;
 use Psr\Clock\ClockInterface;
 use Psr\Log\AbstractLogger;
+use Psr\Log\NullLogger;
 use Psr\SimpleCache\CacheInterface as Psr16;
 use RuntimeException;
 use Stringable;
@@ -39,7 +44,8 @@ use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 use Symfony\Contracts\Cache\ItemInterface;
 
 /**
- * What a reading and a clearing do when the pool is off or full.
+ * What a reading and a clearing do when the pool is off or full, and inside a
+ * transaction.
  *
  * @internal
  */
@@ -47,6 +53,7 @@ use Symfony\Contracts\Cache\ItemInterface;
 #[CoversClass(TagAwareGuardedPool::class)]
 #[CoversClass(FailurePause::class)]
 #[CoversClass(FailureListener::class)]
+#[CoversClass(OpenTransaction::class)]
 #[CoversClass(CacheBindings::class)]
 final class GuardedPoolTest extends TestCase
 {
@@ -58,6 +65,9 @@ final class GuardedPoolTest extends TestCase
 
     private GuardedPool $pool;
 
+    /** The transactions that the library opened. */
+    private AfterCommitQueue $transaction;
+
     /** What the source says now. */
     private string $source = 'History';
 
@@ -66,7 +76,8 @@ final class GuardedPoolTest extends TestCase
         $this->clock = new MockClock('2026-01-01 00:00:00');
         $this->store = new RemoteStore($this->clock);
         $this->bound = new RemotePool($this->store);
-        $this->pool = GuardedPool::over($this->bound, new FailurePause(30, $this->clock));
+        $this->transaction = new AfterCommitQueue(new NullLogger());
+        $this->pool = GuardedPool::over($this->bound, new FailurePause(30, $this->clock), new OpenTransaction(fn (): AfterCommitQueue => $this->transaction));
     }
 
     #[Test]
@@ -238,6 +249,155 @@ final class GuardedPoolTest extends TestCase
     }
 
     #[Test]
+    public function aValueThatWasUndoneNeverEnters(): void
+    {
+        $this->read();
+        $this->transaction->open();
+        $this->write('Art');
+        self::assertSame(['Art', 'source'], $this->read());
+        $this->transaction->rollback();
+        $this->source = 'History';
+
+        self::assertSame(['History', 'cache'], $this->read());
+    }
+
+    #[Test]
+    public function insideTheTransactionTheCodeSeesWhatItWrote(): void
+    {
+        $this->read();
+        $this->transaction->open();
+        $this->write('Art');
+        self::assertSame(['Art', 'source'], $this->read());
+        self::assertSame(['Art', 'source'], $this->read());
+        $this->transaction->commit();
+
+        self::assertSame(['Art', 'source'], $this->read());
+        self::assertSame(['Art', 'cache'], $this->read());
+    }
+
+    #[Test]
+    public function theEntryLeavesAfterTheCommitAndNotBefore(): void
+    {
+        $this->read();
+        $other = GuardedPool::over(new RemotePool($this->store), new FailurePause(30, $this->clock));
+        $this->transaction->open();
+        $this->transaction->open();
+        $this->write('Art');
+        $this->transaction->commit();
+        self::assertSame('History', $other->getItem('course')->get());
+        $this->transaction->commit();
+
+        self::assertFalse($other->hasItem('course'));
+        self::assertSame(['Art', 'source'], $this->read());
+    }
+
+    #[Test]
+    public function whatWasNotClearedEndsWithItsLifetime(): void
+    {
+        $this->read();
+        // The process died between the commit and the clearing.
+        $this->source = 'Art';
+        self::assertSame(['History', 'cache'], $this->read());
+
+        $this->clock->sleep(301);
+        self::assertSame(['Art', 'source'], $this->read());
+    }
+
+    #[Test]
+    public function aSlowReadingThatStoresAfterTheClearingEndsWithItsLifetime(): void
+    {
+        $slow = $this->pool->getItem('course')->set('History')->expiresAfter(300);
+        $this->write('Art');
+        $this->pool->save($slow);
+        self::assertSame(['History', 'cache'], $this->read());
+
+        $this->clock->sleep(301);
+        self::assertSame(['Art', 'source'], $this->read());
+    }
+
+    #[Test]
+    public function insideATransactionThePoolIsNotAsked(): void
+    {
+        $this->read();
+        $asked = $this->store->asked;
+        $this->transaction->open();
+
+        self::assertFalse($this->pool->hasItem('course'));
+        self::assertFalse($this->pool->getItem('course')->isHit());
+        self::assertSame(['course'], array_keys([...$this->pool->getItems(['course'])]));
+        self::assertTrue($this->pool->saveDeferred($this->pool->getItem('other')->set('x')));
+        self::assertTrue($this->pool->commit());
+        self::assertTrue($this->pool->clear());
+        self::assertSame($asked, $this->store->asked);
+
+        $this->transaction->rollback();
+        self::assertSame(['History', 'cache'], $this->read());
+    }
+
+    #[Test]
+    public function aValueReplacedInsideATransactionLeavesWithTheCommit(): void
+    {
+        $this->read();
+        $this->transaction->open();
+        self::assertTrue($this->pool->save($this->pool->getItem('course')->set('Art')));
+        $this->transaction->commit();
+
+        self::assertFalse($this->pool->hasItem('course'), 'The value from before the transaction is still served.');
+    }
+
+    #[Test]
+    public function aWorkAfterTheCommitUsesTheCache(): void
+    {
+        $this->transaction->open();
+        $this->transaction->add(function (): void {
+            $this->read();
+        });
+        $this->transaction->commit();
+
+        self::assertSame(['History', 'cache'], $this->read());
+    }
+
+    #[Test]
+    public function aClearingAfterTheCommitAlsoWaitsForAPoolThatIsDown(): void
+    {
+        $this->read();
+        $this->transaction->open();
+        $this->write('Art');
+        $this->store->up = false;
+        $this->transaction->commit();
+        $this->store->up = true;
+        $this->clock->sleep(31);
+
+        self::assertSame(['Art', 'source'], $this->read());
+    }
+
+    #[Test]
+    public function readingTheCacheDoesNotConnectToTheDatabase(): void
+    {
+        $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $open = new OpenTransaction(fn (): AfterCommitQueue => $this->transaction, static fn (): Connection => $connection);
+
+        self::assertFalse($open->isOpen());
+        self::assertFalse($connection->isConnected());
+    }
+
+    #[Test]
+    public function aHostThatBindsItsQueueKeepsTheCacheOutOfItsTransaction(): void
+    {
+        $container = $this->container(null, true);
+        $pool = $container->get(Psr16::class);
+        self::assertInstanceOf(Psr16::class, $pool);
+        $pool->set('k', 'old');
+
+        $this->transaction->open();
+        $pool->delete('k');
+        self::assertNull($pool->get('k'));
+        $this->transaction->rollback();
+
+        self::assertSame('old', $pool->get('k'));
+    }
+
+    #[Test]
     public function whatThePoolThrowsReachesTheCaller(): void
     {
         $calls = 0;
@@ -317,7 +477,7 @@ final class GuardedPoolTest extends TestCase
         new FailurePause(-1);
     }
 
-    private function container(?int $seconds): ContainerBuilder
+    private function container(?int $seconds, bool $transactions = false): ContainerBuilder
     {
         $container = new ContainerBuilder();
 
@@ -327,11 +487,20 @@ final class GuardedPoolTest extends TestCase
 
         $container->register(CacheBindings::SERVICE_ID, RemotePool::class)->setSynthetic(true);
         $container->register(ClockInterface::class, MockClock::class)->setSynthetic(true);
+
+        if ($transactions) {
+            $container->register(AfterCommitQueue::class, AfterCommitQueue::class)->setSynthetic(true);
+        }
+
         CacheBindings::register($container);
         PublishForTestPass::publish($container, AdapterInterface::class, CacheContract::class, Psr16::class);
         $container->compile();
         $container->set(CacheBindings::SERVICE_ID, new RemotePool($this->store));
         $container->set(ClockInterface::class, $this->clock);
+
+        if ($transactions) {
+            $container->set(AfterCommitQueue::class, $this->transaction);
+        }
 
         return $container;
     }

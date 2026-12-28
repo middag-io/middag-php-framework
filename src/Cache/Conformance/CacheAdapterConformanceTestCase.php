@@ -16,9 +16,12 @@ use Closure;
 use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Cache\Internal\FailurePause;
 use Middag\Framework\Cache\Internal\GuardedPool;
+use Middag\Framework\Cache\Internal\OpenTransaction;
+use Middag\Framework\Database\AfterCommitQueue;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Clock\MockClock;
@@ -47,6 +50,9 @@ use function uniqid;
  * backend leaves the `do*()` methods, so `AbstractAdapter` tells it to the
  * logger. A suite that can take its backend down says how in
  * {@see self::breakBackend()}.
+ *
+ * A value that was undone never stays: inside a transaction the pool is neither
+ * read nor written, and an entry is cleared after the commit.
  *
  * @api
  */
@@ -150,7 +156,7 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
     final public function aBackendThatFailedIsNotAskedForAWhile(): void
     {
         $clock = new MockClock();
-        $pool = $this->createPool($this->createAdapter(), $clock);
+        $pool = $this->createPool($this->createAdapter(), $clock, new AfterCommitQueue(new NullLogger()));
         $key = $this->key();
         $this->assertTrue($pool->save($pool->getItem($key)->set('stored')));
 
@@ -167,7 +173,7 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
     final public function whatWasClearedWhileTheBackendWasDownDoesNotComeBack(): void
     {
         $clock = new MockClock();
-        $pool = $this->createPool($this->createAdapter(), $clock);
+        $pool = $this->createPool($this->createAdapter(), $clock, new AfterCommitQueue(new NullLogger()));
         $key = $this->key();
         $this->assertTrue($pool->save($pool->getItem($key)->set('old')));
 
@@ -177,6 +183,41 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
 
         $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
         $this->assertFalse($pool->getItem($key)->isHit(), 'The backend came back with a value that had been cleared.');
+    }
+
+    #[Test]
+    final public function aValueOfATransactionThatWasUndoneNeverEnters(): void
+    {
+        $adapter = $this->createAdapter();
+        $transaction = new AfterCommitQueue(new NullLogger());
+        $pool = $this->createPool($adapter, new MockClock(), $transaction);
+        $key = $this->key();
+        $this->assertTrue($pool->save($pool->getItem($key)->set('old')));
+
+        $transaction->open();
+        $pool->save($pool->getItem($key)->set('new'));
+        $this->assertFalse($pool->getItem($key)->isHit(), 'The cache was read inside a transaction.');
+        $this->assertSame('old', $adapter->getItem($key)->get(), 'The cache was written inside a transaction.');
+        $transaction->rollback();
+
+        $this->assertSame('old', $pool->getItem($key)->get(), 'What was undone changed the cache.');
+    }
+
+    #[Test]
+    final public function aClearingInsideATransactionWaitsForItsCommit(): void
+    {
+        $adapter = $this->createAdapter();
+        $transaction = new AfterCommitQueue(new NullLogger());
+        $pool = $this->createPool($adapter, new MockClock(), $transaction);
+        $key = $this->key();
+        $this->assertTrue($pool->save($pool->getItem($key)->set('old')));
+
+        $transaction->open();
+        $pool->deleteItem($key);
+        $this->assertTrue($adapter->hasItem($key), 'The entry was cleared before the commit, and another reader would store the old value again.');
+        $transaction->commit();
+
+        $this->assertFalse($pool->hasItem($key), 'The entry was not cleared after the commit.');
     }
 
     /**
@@ -220,10 +261,12 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
      * What the application reads and writes: the adapter with the guard that
      * {@see CacheBindings} puts around the bound one. A host whose composition
      * does not use those bindings answers its own.
+     *
+     * @param AfterCommitQueue $transaction the queue of the transaction manager, which knows whether a transaction is open
      */
-    protected function createPool(AdapterInterface $adapter, ClockInterface $clock): AdapterInterface
+    protected function createPool(AdapterInterface $adapter, ClockInterface $clock, AfterCommitQueue $transaction): AdapterInterface
     {
-        return GuardedPool::over($adapter, new FailurePause(clock: $clock));
+        return GuardedPool::over($adapter, new FailurePause(clock: $clock), new OpenTransaction(static fn (): AfterCommitQueue => $transaction));
     }
 
     /**

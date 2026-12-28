@@ -489,6 +489,25 @@ What to check:
   `AbstractAdapter` catches it and tells it to the logger, and that is how the
   failure is seen. In the cache kit, override `breakBackend()` to prove it.
 
+**Inside a transaction the cache is neither read nor written.** Before, a value
+stored inside a transaction stayed in the cache after a rollback. Now a read
+inside one goes to the source, a value stored there is not kept, and an entry
+that was cleared or stored again leaves the cache after the commit. When the
+transaction is undone, the cache stays as it was. It holds in a standalone
+application with a database, for who receives the cache by a contract. The
+service `cache.app` is the pool that was bound, and knows of no transaction.
+
+What to check: code that stores a value inside a transaction and reads it back
+from the cache there, or that counts on finding it right after the commit. It
+reads the source. Inside a transaction opened by hand, on Doctrine or on PDO, an
+entry is cleared at once, because the end of that transaction is not seen.
+
+What to do, in an adapter of a host, or in an application that brings its own
+connection: bind the `AfterCommitQueue` of your transaction manager as a service,
+under the name of its class. Without it the cache works as before. The cache kit
+has two clauses about this, and an adapter that passed the kit has nothing to
+write for them.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

@@ -43,6 +43,11 @@ use function serialize;
  * reaches the caller and starts no pause. A pool that keeps other pools inside
  * tells only its own failures.
  *
+ * Inside a transaction the pool is neither read nor written, because what the
+ * transaction wrote may be undone ({@see OpenTransaction}). Whoever clears an
+ * entry, or stores another value for it, clears it after the commit. Where the
+ * end of the transaction is not seen, the entry is cleared at once.
+ *
  * @internal
  */
 class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInterface, PruneableInterface, ResettableInterface
@@ -52,13 +57,14 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
     final protected function __construct(
         protected AdapterInterface&CacheInterface $pool,
         private readonly FailurePause $pause,
+        private readonly ?OpenTransaction $transaction,
         private readonly NullAdapter $empty = new NullAdapter(),
     ) {}
 
     /**
      * The guard over a pool. One that can be cleared by tag still can.
      */
-    public static function over(CacheItemPoolInterface $pool, FailurePause $pause = new FailurePause()): self
+    public static function over(CacheItemPoolInterface $pool, FailurePause $pause = new FailurePause(), ?OpenTransaction $transaction = null): self
     {
         if ($pool instanceof LoggerAwareInterface) {
             $pool->setLogger(new FailureListener($pause, self::loggerOf($pool)));
@@ -68,7 +74,7 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
             $pool = new ProxyAdapter($pool);
         }
 
-        return $pool instanceof TagAwareAdapterInterface ? new TagAwareGuardedPool($pool, $pause) : new self($pool, $pause);
+        return $pool instanceof TagAwareAdapterInterface ? new TagAwareGuardedPool($pool, $pause, $transaction) : new self($pool, $pause, $transaction);
     }
 
     public function get(string $key, callable $callback, ?float $beta = null, ?array &$metadata = null): mixed
@@ -83,7 +89,7 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
             $value = $callback($item, $save);
 
             // The read just failed: do not wait again, now to write.
-            if ($this->pause->isPaused()) {
+            if ($this->pause->isPaused() || $this->isInATransaction()) {
                 $save = false;
             }
 
@@ -114,17 +120,18 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
 
     public function save(CacheItemInterface $item): bool
     {
-        return $this->answers() && $this->kept($this->pool->save($item));
+        return $this->isInATransaction() ? $this->forget($item) : $this->answers() && $this->kept($this->pool->save($item));
     }
 
     public function saveDeferred(CacheItemInterface $item): bool
     {
-        return $this->answers() && $this->pool->saveDeferred($item);
+        return $this->isInATransaction() ? $this->forget($item) : $this->answers() && $this->pool->saveDeferred($item);
     }
 
     public function commit(): bool
     {
-        return $this->answers() && $this->kept($this->pool->commit());
+        // What was deferred before the transaction stays deferred.
+        return $this->isInATransaction() || ($this->answers() && $this->kept($this->pool->commit()));
     }
 
     public function delete(string $key): bool
@@ -176,14 +183,30 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
     }
 
     /**
-     * Clear something, now or when the pool comes back.
+     * Clear something: after the commit, or now, or when the pool comes back.
      *
      * @param string          $what what is cleared, to keep the same clearing once
      * @param Closure(): bool $work
      */
     protected function clearing(string $what, Closure $work): bool
     {
-        if ($this->answers()) {
+        if ($this->transaction?->endIsSeen()) {
+            $this->transaction->afterCommit(function () use ($what, $work): void {
+                $this->clearNow($what, $work);
+            });
+
+            return true;
+        }
+
+        return $this->clearNow($what, $work);
+    }
+
+    /**
+     * @param Closure(): bool $work
+     */
+    private function clearNow(string $what, Closure $work): bool
+    {
+        if ($this->pause->isOver()) {
             $cleared = $work();
 
             if (!$this->pause->isPaused()) {
@@ -201,7 +224,23 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
      */
     private function answers(): bool
     {
-        return $this->pause->isOver();
+        return !$this->isInATransaction() && $this->pause->isOver();
+    }
+
+    private function isInATransaction(): bool
+    {
+        return $this->transaction?->isOpen() ?? false;
+    }
+
+    /**
+     * A value stored inside a transaction is not kept, and neither is the one
+     * that it was to replace.
+     */
+    private function forget(CacheItemInterface $item): bool
+    {
+        $this->deleteItem($item->getKey());
+
+        return true;
     }
 
     /**
