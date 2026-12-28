@@ -150,10 +150,12 @@ final class SingleDeliveryTest extends TestCase
 
     private function client(bool $guarded): HttpClientInterface
     {
-        $options = TestCertificate::trusted() + ($guarded ? [] : ['resolve' => ['api.pin.invalid' => '127.0.0.1']]);
+        if (!$guarded) {
+            return new SingleDeliveryHttpClient(HttpClient::create(TestCertificate::trusted() + ['resolve' => ['api.pin.invalid' => '127.0.0.1']]));
+        }
 
         return (new ReflectionMethod(HttpClientFactory::class, 'assemble'))
-            ->invoke(null, $options, null, null, 0, $guarded ? new ScriptedGuard(['api.pin.invalid' => '127.0.0.1']) : null);
+            ->invoke(null, TestCertificate::trusted(), null, null, 0, new ScriptedGuard(['api.pin.invalid' => '127.0.0.1']));
     }
 
     /**

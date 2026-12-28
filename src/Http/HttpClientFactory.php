@@ -17,9 +17,7 @@ use Middag\Framework\Http\Client\DestinationGuardInterface;
 use Middag\Framework\Http\Client\FinalRefusalRetryStrategy;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\Client\LimitedRetryHttpClient;
-use Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface;
 use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
-use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\HttpClient\Retry\RetryStrategyInterface;
@@ -45,15 +43,19 @@ final class HttpClientFactory
      * {@see DefaultDestinationGuard} over `HttpClient::create()`. The guard sits inside the retry
      * decorator, so every retry attempt passes it again.
      *
-     * `$allowPrivateNetwork` lets the client reach a private address and exists
-     * on this call only: no option array and no environment variable does it.
+     * `$internalHost` names the one host of an internal network that this client
+     * reaches: `HttpClientFactory::create(internalHost: 'erp.internal')`. Every
+     * other private address stays refused, on a redirect too, and the check of
+     * public addresses does not change. It exists on this call only: no option
+     * array and no environment variable opens a private address. Two internal
+     * systems are two clients.
      *
      * Only an `https://` destination is accepted, on the first request and on
      * every redirect, whatever the other arguments. An internal service or a
      * local server with a certificate of its own is reached with the `cafile`
      * option.
      *
-     * With the guard on, the `base_uri` and `max_redirects` options (and the
+     * The `base_uri` and `max_redirects` options (and the
      * `$baseUri` argument) apply at the guard level too: a relative URL is
      * resolved against the base URI before the destination check, and the
      * guard's own redirect loop honours `max_redirects` (0 returns the 3xx). It
@@ -98,17 +100,18 @@ final class HttpClientFactory
      * private destinations by itself for what the URL check cannot see (a public
      * name the proxy resolves differently).
      *
-     * @param array<string, mixed> $options    Symfony HttpClient default options
-     * @param int                  $maxRetries at most 2, which is 3 attempts in total: a larger number counts as 2
+     * @param array<string, mixed> $options      Symfony HttpClient default options
+     * @param int                  $maxRetries   at most 2, which is 3 attempts in total: a larger number counts as 2
+     * @param null|string          $internalHost the host name or the IP address, with no scheme and no port
      */
     public static function create(
         array $options = [],
         ?string $baseUri = null,
         ?RetryStrategyInterface $retry = null,
         int $maxRetries = LimitedRetryHttpClient::MAX_ATTEMPTS - 1,
-        bool $allowPrivateNetwork = false,
+        ?string $internalHost = null,
     ): HttpClientInterface {
-        return self::assemble($options, $baseUri, $retry, $maxRetries, $allowPrivateNetwork ? self::anyDestination() : new DefaultDestinationGuard());
+        return self::assemble($options, $baseUri, $retry, $maxRetries, new DefaultDestinationGuard(internalHost: $internalHost));
     }
 
     /**
@@ -120,38 +123,12 @@ final class HttpClientFactory
     }
 
     /**
-     * A guard that accepts every address, a private one too.
-     */
-    private static function anyDestination(): ProxyResolvingDestinationGuardInterface
-    {
-        return new class implements ProxyResolvingDestinationGuardInterface {
-            public function pin(string $host, string $url): string
-            {
-                return $this->resolveProxy($host)[0];
-            }
-
-            public function resolveProxy(string $host): array
-            {
-                $addresses = false !== filter_var($host, \FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
-
-                if ([] === $addresses) {
-                    throw new TransportException(\sprintf('Could not resolve host "%s".', $host));
-                }
-
-                return $addresses;
-            }
-
-            public function assertConnected(string $ip, string $url): void {}
-        };
-    }
-
-    /**
-     * The stack of {@see self::create()} with the guard given (null leaves it out).
+     * The stack of {@see self::create()} with the guard given.
      * Private: tests reach it by reflection to script the guard's DNS.
      *
      * @param array<string, mixed> $options
      */
-    private static function assemble(array $options, ?string $baseUri, ?RetryStrategyInterface $retry, int $maxRetries, ?DestinationGuardInterface $guard): HttpClientInterface
+    private static function assemble(array $options, ?string $baseUri, ?RetryStrategyInterface $retry, int $maxRetries, DestinationGuardInterface $guard): HttpClientInterface
     {
         if (null !== $baseUri && '' !== $baseUri) {
             $options['base_uri'] = $baseUri;
@@ -162,11 +139,7 @@ final class HttpClientFactory
             $options['no_proxy'] = '*';
         }
 
-        $client = new SingleDeliveryHttpClient(HttpClient::create($options), $options);
-
-        if ($guard instanceof DestinationGuardInterface) {
-            $client = self::guard($client, $guard, $options);
-        }
+        $client = self::guard(new SingleDeliveryHttpClient(HttpClient::create($options), $options), $guard, $options);
 
         if ($retry instanceof RetryStrategyInterface) {
             $client = self::retrying($client, $retry, $maxRetries);

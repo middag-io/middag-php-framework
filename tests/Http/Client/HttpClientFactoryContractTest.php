@@ -69,27 +69,27 @@ final class HttpClientFactoryContractTest extends TestCase
     }
 
     #[Test]
-    public function theOptOutDoesNotOpenHttp(): void
+    public function anInternalHostIsNotReachedOverHttp(): void
     {
         $this->expectException(TransportExceptionInterface::class);
         $this->expectExceptionMessage('only HTTPS is allowed');
 
-        HttpClientFactory::create(allowPrivateNetwork: true)->request('GET', 'http://127.0.0.1:1/');
+        HttpClientFactory::create(internalHost: '127.0.0.1')->request('GET', 'http://127.0.0.1:1/');
     }
 
     #[Test]
-    public function theOptOutIsAnArgumentOfCreateOnly(): void
+    public function theInternalHostIsAnArgumentOfCreateOnly(): void
     {
         $parameters = array_map(static fn (ReflectionParameter $p): string => $p->getName(), (new ReflectionMethod(HttpClientFactory::class, 'create'))->getParameters());
 
-        self::assertSame(['options', 'baseUri', 'retry', 'maxRetries', 'allowPrivateNetwork'], $parameters);
+        self::assertSame(['options', 'baseUri', 'retry', 'maxRetries', 'internalHost'], $parameters);
         self::assertSame(['create', 'createPsr18'], array_values(array_map(static fn (ReflectionMethod $m): string => $m->getName(), (new ReflectionClass(HttpClientFactory::class))->getMethods(ReflectionMethod::IS_PUBLIC))));
     }
 
     #[Test]
     public function aNoPrivateNetworkOptionInTheOptionArrayDoesNotTurnTheGuardOff(): void
     {
-        foreach (['allow_private_network' => true, 'allowPrivateNetwork' => true, 'no_guard' => true] as $key => $value) {
+        foreach (['allow_private_network' => true, 'internalHost' => 'localhost', 'no_guard' => true] as $key => $value) {
             try {
                 $client = HttpClientFactory::create([$key => $value]);
             } catch (Throwable) {
@@ -121,7 +121,7 @@ final class HttpClientFactoryContractTest extends TestCase
         }
 
         try {
-            $psr = HttpClientFactory::createPsr18(HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true));
+            $psr = HttpClientFactory::createPsr18(HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1'));
             $response = $psr->sendRequest((new Psr18Client())->createRequest('GET', $server->url('/ok')));
 
             self::assertSame(200, $response->getStatusCode());

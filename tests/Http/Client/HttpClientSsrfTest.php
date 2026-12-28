@@ -139,12 +139,35 @@ final class HttpClientSsrfTest extends TestCase
     }
 
     #[Test]
-    public function theExplicitOptOutAcceptsAPrivateDestination(): void
+    public function theInternalHostThatIsNamedIsReached(): void
     {
-        $client = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true);
+        $client = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1');
 
         self::assertSame(200, $client->request('GET', $this->server->url('/ok'))->getStatusCode());
         self::assertSame(['GET /ok host=127.0.0.1:' . $this->server->port()], $this->server->requests());
+    }
+
+    /**
+     * `localhost` and `127.0.0.1` are the same server, and only the first is named.
+     */
+    #[Test]
+    public function namingOneInternalHostDoesNotOpenTheOthers(): void
+    {
+        $client = HttpClientFactory::create(TestCertificate::trusted(), internalHost: 'localhost');
+        $other = $this->server->url('/ok');
+
+        self::assertSame(200, $client->request('GET', $this->server->url('/ok', 'LocalHost'))->getStatusCode());
+
+        foreach ([$other, $this->server->url('/redirect?to=' . rawurlencode($other), 'localhost')] as $url) {
+            try {
+                $client->request('GET', $url)->getStatusCode();
+                self::fail('Only the named host may be reached.');
+            } catch (TransportExceptionInterface $transportException) {
+                self::assertStringContainsString('Host "127.0.0.1" is blocked', $transportException->getMessage());
+            }
+        }
+
+        self::assertCount(2, $this->server->requests(), 'The named host and its redirect, and nothing else.');
     }
 
     #[Test]
@@ -158,9 +181,9 @@ final class HttpClientSsrfTest extends TestCase
     }
 
     #[Test]
-    public function aRelativeRedirectFromTheOptOutClientIsFollowed(): void
+    public function aRelativeRedirectOfTheInternalHostIsFollowed(): void
     {
-        $client = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true);
+        $client = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1');
 
         $response = $client->request('GET', $this->server->url('/redirect?to=/ok'));
 
@@ -209,7 +232,7 @@ final class HttpClientSsrfTest extends TestCase
     }
 
     #[Test]
-    public function theOptOutClientIgnoresTheProxyOfTheEnvironment(): void
+    public function theClientOfAnInternalHostIgnoresTheProxyOfTheEnvironment(): void
     {
         $proxy = new LocalProxy($this->server);
 
@@ -218,7 +241,7 @@ final class HttpClientSsrfTest extends TestCase
             putenv('https_proxy=http://127.0.0.1:' . $proxy->port());
             $_SERVER['https_proxy'] = 'http://127.0.0.1:' . $proxy->port();
 
-            $status = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true)->request('GET', $this->server->url('/ok'))->getStatusCode();
+            $status = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1')->request('GET', $this->server->url('/ok'))->getStatusCode();
 
             self::assertSame(200, $status);
             self::assertSame([], $proxy->tunnels(), 'The environment proxy was used.');

@@ -849,8 +849,8 @@ What to check:
 **The HTTP client only calls `https://`, in development too.** An `http://`
 address is refused with a `TransportException`, on the first request as on a
 redirect, and the message names the address to change. It holds for the client
-of the framework, for the one of a host built on `GuardedHttpClient`, and with
-`allowPrivateNetwork: true`. No option brings the old behaviour back. A proxy
+of the framework, for the one of a host built on `GuardedHttpClient`, and for a
+service of an internal network. No option brings the old behaviour back. A proxy
 that speaks `http` keeps working, because the rule is of the destination.
 
 What to check: the addresses that are configured, such as the one of an
@@ -915,6 +915,23 @@ of time is put on top.
 What to do, if you build `GuardedHttpClient` yourself over a client that has a
 default `timeout` above 30 seconds: give it with `withOptions()` on the guarded
 client too, which does not see the options of the client it decorates.
+
+**The exception for an internal network names one host.**
+`HttpClientFactory::create(allowPrivateNetwork: true)` opened every private
+address, the one of a redirect too. That argument does not exist any more, and in
+its place there is `internalHost`, with the one host this client may reach there.
+Every other private address stays refused.
+
+What to do: write the host where you passed `true`. It is a name or an IP address,
+with no scheme, no port and no wildcard. A component that calls two internal
+systems builds two clients.
+
+```php
+// Before
+$client = HttpClientFactory::create(allowPrivateNetwork: true);
+// Now
+$client = HttpClientFactory::create(internalHost: 'erp.internal');
+```
 
 ### To 2.0.0-rc.40
 

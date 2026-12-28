@@ -286,8 +286,8 @@ final readonly class GuaranteesPass implements CompilerPassInterface
     }
 
     /**
-     * The guarded client: its class, or {@see HttpClientFactory::create()}
-     * without the private-network opt-out.
+     * The guarded client: its class, or {@see HttpClientFactory::create()}, which
+     * gives no other.
      */
     private function isGuardedClient(Definition $definition): bool
     {
@@ -297,13 +297,7 @@ final readonly class GuaranteesPass implements CompilerPassInterface
             return true;
         }
 
-        if ([HttpClientFactory::class, 'create'] !== $definition->getFactory()) {
-            return false;
-        }
-
-        $arguments = $definition->getArguments();
-
-        return true !== ($arguments['$allowPrivateNetwork'] ?? $arguments[4] ?? false);
+        return [HttpClientFactory::class, 'create'] === $definition->getFactory();
     }
 
     /**

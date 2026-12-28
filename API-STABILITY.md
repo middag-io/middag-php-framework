@@ -1957,7 +1957,8 @@ its closed list (`DelayStamp`, `RedeliveryStamp`, `ErrorDetailsStamp`,
 and every redirect hop, pins the address it checked, and refuses a connection
 to another address: loopback, private, link-local and metadata addresses are
 refused, as literals, in IPv6-mapped, decimal or octal forms, or by name. The
-one opt-out is `allowPrivateNetwork: true` on that call. A host client uses the
+one exception is `internalHost` on that call, which names one host, and never a
+network: every other private address stays refused. A host client uses the
 host's own protection through `DestinationGuardInterface`. Only an HTTPS
 destination is accepted, on the first request and on a redirect, even to the
 same host. An `http://` address is refused with a `TransportException` that says

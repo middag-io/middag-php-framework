@@ -62,7 +62,7 @@ final class FailureRulesAreSymfonyRulesTest extends TestCase
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         $name = stream_socket_get_name($socket, false);
         fclose($socket);
-        $client = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true);
+        $client = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1');
 
         $this->expectException(TransportExceptionInterface::class);
 
@@ -72,7 +72,7 @@ final class FailureRulesAreSymfonyRulesTest extends TestCase
     #[Test]
     public function aClientErrorStatusThrowsAtGetContent(): void
     {
-        $response = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true)->request('GET', $this->server->url('/status/404'));
+        $response = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1')->request('GET', $this->server->url('/status/404'));
 
         self::assertSame(404, $response->getStatusCode());
         $this->expectException(ClientExceptionInterface::class);
@@ -83,7 +83,7 @@ final class FailureRulesAreSymfonyRulesTest extends TestCase
     #[Test]
     public function aServerErrorStatusThrowsAtGetContent(): void
     {
-        $response = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true)->request('GET', $this->server->url('/status/500'));
+        $response = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1')->request('GET', $this->server->url('/status/500'));
 
         $this->expectException(ServerExceptionInterface::class);
 
@@ -93,7 +93,7 @@ final class FailureRulesAreSymfonyRulesTest extends TestCase
     #[Test]
     public function getContentWithoutThrowingReturnsTheErrorBody(): void
     {
-        $response = HttpClientFactory::create(TestCertificate::trusted(), allowPrivateNetwork: true)->request('GET', $this->server->url('/status/404'));
+        $response = HttpClientFactory::create(TestCertificate::trusted(), internalHost: '127.0.0.1')->request('GET', $this->server->url('/status/404'));
 
         self::assertSame('status 404', $response->getContent(false));
     }

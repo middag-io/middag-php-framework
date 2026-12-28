@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Client;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -164,6 +165,53 @@ final class DefaultDestinationGuardTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    #[Test]
+    public function theInternalHostThatIsNamedIsAcceptedAtItsPrivateAddress(): void
+    {
+        $guard = new DefaultDestinationGuard(static fn (): array => ['10.0.0.5'], 'ERP.internal.');
+
+        self::assertSame('10.0.0.5', $guard->pin('erp.internal', 'https://erp.internal/'));
+        $guard->assertConnected('10.0.0.5', 'https://erp.internal/');
+        self::assertSame('fd12::5', (new DefaultDestinationGuard(internalHost: '[fd12::5]'))->pin('fd12::5', 'https://[fd12::5]/'));
+
+        foreach (['other.internal', 'sub.erp.internal', '10.0.0.5', '167772165'] as $host) {
+            try {
+                $guard->pin($host, 'https://' . $host . '/');
+                self::fail($host . ' was not named.');
+            } catch (TransportExceptionInterface) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->expectException(TransportExceptionInterface::class);
+        $guard->assertConnected('10.0.0.5', 'https://other.internal/');
+    }
+
+    #[Test]
+    #[DataProvider('notOneHost')]
+    public function whatIsNotOneHostIsAMistake(string $internalHost): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new DefaultDestinationGuard(internalHost: $internalHost);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function notOneHost(): iterable
+    {
+        yield 'nothing' => [''];
+
+        yield 'an address' => ['https://erp.internal'];
+
+        yield 'a port' => ['erp.internal:8443'];
+
+        yield 'a wildcard' => ['*.internal'];
+
+        yield 'a network' => ['10.0.0.0/8'];
     }
 
     #[Test]

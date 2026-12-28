@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Client;
 
 use Closure;
+use InvalidArgumentException;
 use Symfony\Component\HttpClient\Exception\TransportException;
 
 /**
@@ -26,6 +27,10 @@ use Symfony\Component\HttpClient\Exception\TransportException;
  * not a canonical dotted quad (decimal, octal, hex or short forms such as
  * `2130706433`, `0177.0.0.1`, `127.1`) is refused: curl and the guard could
  * read it differently.
+ *
+ * One host of an internal network may be named (`$internalHost`): it is reached at
+ * the address it has, and every other host is checked as before. It names one
+ * host, and never a network.
  *
  * DNS goes through an injectable seam, so a host and the conformance kit can
  * script the answers.
@@ -60,12 +65,22 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
     /** @var Closure(string): (array<mixed>|string) */
     private Closure $resolver;
 
+    private ?string $internalHost;
+
     /**
-     * @param null|Closure(string): (array<mixed>|string) $resolver DNS seam: the addresses of a host name
+     * @param null|Closure(string): (array<mixed>|string) $resolver     DNS seam: the addresses of a host name
+     * @param null|string                                 $internalHost the one host accepted at a private address: a name or an IP address, with no scheme and no port
+     *
+     * @throws InvalidArgumentException when `$internalHost` is not one host
      */
-    public function __construct(?Closure $resolver = null)
+    public function __construct(?Closure $resolver = null, ?string $internalHost = null)
     {
         $this->resolver = $resolver ?? $this->systemResolver(...);
+        $this->internalHost = null === $internalHost ? null : self::normalized($internalHost);
+
+        if (null !== $this->internalHost && false === filter_var($this->internalHost, \FILTER_VALIDATE_IP) && 1 !== preg_match('/^[a-z0-9_]([a-z0-9._-]*[a-z0-9_])?$/', $this->internalHost)) {
+            throw new InvalidArgumentException(\sprintf('"%s" is not one host: name it as in "erp.internal" or "10.0.0.5", with no scheme, no port and no wildcard.', $internalHost));
+        }
     }
 
     public function pin(string $host, string $url): string
@@ -76,8 +91,12 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
             throw new TransportException(\sprintf('Empty host is blocked for "%s".', $url));
         }
 
+        $named = $this->isInternalHost($host);
+
         if (false !== filter_var($host, \FILTER_VALIDATE_IP)) {
-            $this->assertPublic($host, $host, $url);
+            if (!$named) {
+                $this->assertPublic($host, $host, $url);
+            }
 
             return $host;
         }
@@ -97,8 +116,8 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
             throw new TransportException(\sprintf('Could not resolve host "%s" for "%s".', $host, $url));
         }
 
-        // One private address in the answer is enough to refuse the host.
-        foreach ($addresses as $ip) {
+        // One private address in the answer is enough to refuse a host that was not named.
+        foreach ($named ? [] : $addresses as $ip) {
             $this->assertPublic($ip, $host, $url);
         }
 
@@ -138,7 +157,9 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
             throw new TransportException(\sprintf('Connected address "%s" is not an IP, blocked for "%s".', $ip, $url));
         }
 
-        $this->assertPublic($ip, null, $url);
+        if (!$this->isInternalHost((string) parse_url($url, \PHP_URL_HOST))) {
+            $this->assertPublic($ip, null, $url);
+        }
     }
 
     /**
@@ -165,6 +186,16 @@ final readonly class DefaultDestinationGuard implements ProxyResolvingDestinatio
         }
 
         return true;
+    }
+
+    private function isInternalHost(string $host): bool
+    {
+        return null !== $this->internalHost && self::normalized($host) === $this->internalHost;
+    }
+
+    private static function normalized(string $host): string
+    {
+        return strtolower(rtrim(trim($host, '[]'), '.'));
     }
 
     /**
