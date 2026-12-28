@@ -1035,6 +1035,17 @@ other questions keep their default.
 What to do: give the command an option that confirms, such as `--force`, and use it in
 the schedule.
 
+**A command stops the publication of a text with no translation.**
+`middag:translations:compare <folder>` compares each language with the reference one,
+`en` or the one of `--reference`. It names the texts that are missing, the ones that are
+left over and the ones that receive other values, such as `%day%` and `%dia%`, and ends
+with 1. The files have the names of Symfony: `<domain>.<locale>.php`, `json`, `xlf` or
+`yaml`.
+
+What to do: run it in the job that has to pass before a publication. A product whose
+texts are in another place, such as the language files of Moodle, gives them to
+`Middag\Framework\Translation\CatalogueComparison::between()` in a test.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

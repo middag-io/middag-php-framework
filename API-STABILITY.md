@@ -584,6 +584,7 @@ here. A value Symfony would call valid can therefore be refused by this VO.
 
 ### Translation
 
+- `Middag\Framework\Translation\CatalogueComparison`
 - `Middag\Framework\Translation\CatalogueTranslationProbe`
 - `Middag\Framework\Translation\Conformance\TranslatorConformanceTestCase`
 - `Middag\Framework\Translation\MessageWithDefault`

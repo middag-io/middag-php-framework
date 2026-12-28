@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Translation;
+
+use Middag\Framework\Translation\CatalogueComparison;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * @internal
+ */
+#[CoversClass(CatalogueComparison::class)]
+final class CatalogueComparisonTest extends TestCase
+{
+    #[Test]
+    public function itSaysWhatIsMissingWhatIsLeftOverAndWhatHasOtherValues(): void
+    {
+        $comparison = CatalogueComparison::between(
+            ['save' => 'Save', 'undo' => 'Undo', 'sent' => '%who% sent %n% files', 'bad' => 'Until %day%'],
+            ['save' => 'Salvar', 'sent' => '%n% arquivos de %who%', 'bad' => 'Até %dia%', 'old' => 'Antigo'],
+        );
+
+        self::assertSame([['undo'], ['old'], ['bad']], [$comparison->missing, $comparison->extra, $comparison->values]);
+        self::assertFalse($comparison->isSame());
+        self::assertTrue(CatalogueComparison::between(['a' => 'One'], ['a' => 'Um'])->isSame());
+        self::assertSame(['404'], CatalogueComparison::between(['404' => 'Not found'], [])->missing, 'a key that is a number');
+    }
+
+    #[Test]
+    #[DataProvider('texts')]
+    public function aValueIsReadInEachFormThatALibraryWrites(string $reference, string $text, bool $same): void
+    {
+        self::assertSame($same ? [] : ['k'], CatalogueComparison::between(['k' => $reference], ['k' => $text])->values);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, bool}>
+     */
+    public static function texts(): iterable
+    {
+        yield 'the validator, with other spaces' => ['At most {{ limit }}.', 'No máximo {{limit}}.', true];
+
+        yield 'the validator, another name' => ['At most {{ limit }}.', 'No máximo {{ limite }}.', false];
+
+        yield 'one value less' => ['%who% sent %n%', '%who% enviou', false];
+
+        yield 'one more plural form' => ['one %count% file|%count% files', '%count% plik|%count% pliki|%count% plików', true];
+
+        yield 'ICU' => ['Hello, {who}', 'Olá, {quem}', false];
+
+        yield 'an ICU plural, whose forms are text' => ['{n, plural, one {file} other {# files}}', '{n, plural, one {arquivo} other {# arquivos}}', true];
+
+        yield 'an ICU plural of another value' => ['{n, plural, other {# files}}', '{total, plural, other {# arquivos}}', false];
+
+        yield 'Moodle' => ['Hello, {$a->name}', 'Olá, {$a->nome}', false];
+
+        yield 'Moodle, one value' => ['Hello, {$a}', 'Olá, {$a}', true];
+
+        yield 'a percentage is not a value' => ['Save 10% of 50% now', 'Economize 10% de 50% agora', true];
+    }
+}

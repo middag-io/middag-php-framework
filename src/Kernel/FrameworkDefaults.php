@@ -55,6 +55,7 @@ use Middag\Framework\Persistence\Query\ListReader;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
+use Middag\Framework\Translation\Console\CompareTranslationsCommand;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Psr\Clock\ClockInterface;
@@ -494,6 +495,9 @@ final class FrameworkDefaults
             $container->register('middag.command.log_debug', DebugLogCommand::class)
                 ->setArguments([new Reference(DebugSwitch::class)])
                 ->addTag('console.command', ['command' => DebugLogCommand::NAME])
+                ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+            $container->register('middag.command.translations_compare', CompareTranslationsCommand::class)
+                ->addTag('console.command', ['command' => CompareTranslationsCommand::NAME])
                 ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
         }
     }
