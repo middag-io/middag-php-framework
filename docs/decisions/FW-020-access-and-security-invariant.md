@@ -206,7 +206,7 @@ A request that is refused at step 1 never reaches middleware, the controller lif
 | `CapabilityDenied` | Throw `MiddagAuthorizationException` (403, code `forbidden`) | same | same |
 | `CsrfRejected` | Throw `MiddagCsrfTokenMismatchException` (403, code `csrf_token_mismatch`) | same | same |
 
-A request **expects JSON** when it is not an Inertia request and any of these holds: `isXmlHttpRequest()`, `getPreferredFormat(null) === 'json'`, or the route default `_format` is `json`. One function, `Middag\Framework\Http\Request\ExpectsJson::check(Request $request): bool`, decides it. The exception renderer (FW-010) calls the same function, and no other code in the framework detects JSON. `AbstractApiController` answers JSON on every request, whatever the function says (FW-010).
+A request **expects JSON** when it is not an Inertia request and any of these holds: `isXmlHttpRequest()`, the body is JSON (`Content-Type`), the `Accept` lists `application/problem+json`, `getPreferredFormat(null)` is `json` or a format built on it (`jsonld`, `jsonapi`, `problem`), or the route default `_format` is `json` (amendment of 2026-12-28: before, a program that sent JSON or asked for `application/problem+json` was taken for a browser and received the redirect to the login page). One function, `Middag\Framework\Http\Request\ExpectsJson::check(Request $request): bool`, decides it. The exception renderer (FW-010) calls the same function, and no other code in the framework detects JSON. `AbstractApiController` answers JSON on every request, whatever the function says (FW-010).
 
 ### 401 and `WWW-Authenticate`
 

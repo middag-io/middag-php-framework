@@ -2342,8 +2342,9 @@ which writes the body. Status, log and body are three separate steps:
   for a 500, the status text for any other 5xx), whatever the exception says,
   and no class and no trace. This holds for the envelope and for problem+json.
 - **JSON client.** `Http\Request\ExpectsJson::check()` is the one detection: an
-  Inertia visit is never JSON; any other request is JSON when it is XHR, when
-  its preferred format is `json` or when the route's `_format` is `json`. The
+  Inertia visit is never JSON; any other request is JSON when it is XHR, when it
+  sends JSON, when it asks for `application/problem+json`, when its preferred
+  format is JSON or built on it, or when the route's `_format` is `json`. The
   access gate, the renderer and `AbstractController::isJson()` call it.
   `AbstractApiController` always answers JSON.
 - **Debug** is the host's decision, the `kernel.debug` parameter set before

@@ -321,6 +321,17 @@ What to check:
   application a directory of its own. On Debian and Ubuntu the system sweeps with
   the value of `php.ini`: set it there too.
 
+**A program that has not signed in receives 401, and not the login page.** A
+request that sends JSON, or that asks for `application/problem+json`,
+`application/ld+json` or `application/vnd.api+json`, now counts as one of a
+program. Before, only XHR, `Accept: application/json` and a route with the
+format `json` did. An Inertia visit does not change.
+
+What to check: a client that sends JSON and counted on an answer for a browser.
+One rule decides three things, so they change together: the 401 in place of the
+303 to the login page, the body of an error in JSON, and a validation that
+answers 422 with the errors in place of the 303 back.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message
