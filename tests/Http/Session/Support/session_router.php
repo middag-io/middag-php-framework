@@ -48,7 +48,7 @@ $path = $request->getPathInfo();
 // The factory reads isSecure() from the request on this stack.
 $factoryStack = new RequestStack();
 $factoryStack->push($request);
-$factory = new SessionStorageFactory(SessionTarget::Standalone);
+$factory = new SessionStorageFactory(SessionTarget::Standalone, sessionLifetime: isset($_GET['lifetime']) ? (int) $_GET['lifetime'] : null);
 
 if ('/ini' === $path) {
     $storage = $factory->create($factoryStack);
@@ -61,6 +61,7 @@ if ('/ini' === $path) {
         'use_strict_mode' => \ini_get('session.use_strict_mode'),
         'use_only_cookies' => \ini_get('session.use_only_cookies'),
         'use_trans_sid' => \ini_get('session.use_trans_sid'),
+        'gc_maxlifetime' => \ini_get('session.gc_maxlifetime'),
         'cache_limiter' => \ini_get('session.cache_limiter'),
         'class' => $storage::class,
     ]);

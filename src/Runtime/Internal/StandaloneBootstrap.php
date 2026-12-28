@@ -30,6 +30,7 @@ use Middag\Framework\Database\Internal\DbalTransactionManager;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Auth\SessionCapabilityChecker;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\CapabilityCheckerInterface;
@@ -122,6 +123,9 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
 
     /** The parameter holding the root of the default filesystem (the `storageDirectory` option). */
     public const string STORAGE_DIRECTORY_PARAMETER = self::PREFIX . 'storage_directory';
+
+    /** The parameter holding the seconds a session lasts after the login (the `sessionLifetime` option). */
+    public const string SESSION_LIFETIME_PARAMETER = self::PREFIX . 'session_lifetime';
 
     /** The directory under the project that holds the cache and other runtime files. */
     public const string VAR_DIRECTORY = 'var';
@@ -318,6 +322,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         HttpKernelFactory::registerSession($builder, SessionTarget::Standalone, [
             'environment' => $this->environment,
             'allow_same_site_none' => Cookie::SAMESITE_NONE === $cookie['same_site'],
+            'lifetime' => $builder->getParameter(self::SESSION_LIFETIME_PARAMETER),
         ]);
 
         // The flash bag given as an option, a synthetic service, is the session's bag.
@@ -335,14 +340,23 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
      */
     private function registerAuthenticator(ContainerBuilder $builder): void
     {
-        if (null === $this->authenticatorClass) {
-            return;
+        if (null !== $this->authenticatorClass) {
+            $builder->register($this->authenticatorClass, $this->authenticatorClass)
+                ->setAutowired(true);
+
+            $builder->setAlias(AuthenticatorInterface::class, $this->authenticatorClass);
         }
 
-        $builder->register($this->authenticatorClass, $this->authenticatorClass)
-            ->setAutowired(true);
+        // Also the one that the project defines for an authenticator of its own
+        // to wrap: the option holds unless the definition says another time.
+        foreach ($builder->getDefinitions() as $id => $definition) {
+            $arguments = $definition->getArguments();
 
-        $builder->setAlias(AuthenticatorInterface::class, $this->authenticatorClass);
+            // The lifetime by name, or as the seventh argument.
+            if (SessionAuthenticator::class === ($definition->getClass() ?? $id) && !isset($arguments['$lifetime']) && !isset($arguments[6])) {
+                $definition->setArgument('$lifetime', '%' . self::SESSION_LIFETIME_PARAMETER . '%');
+            }
+        }
     }
 
     private function registerAccess(ContainerBuilder $builder): void

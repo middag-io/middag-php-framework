@@ -22,6 +22,7 @@ use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Http\Attribute\Cors;
+use Middag\Framework\Http\Auth\SessionAuthenticator;
 use Middag\Framework\Http\Contract\AuthenticatorInterface;
 use Middag\Framework\Http\Contract\ExceptionRendererInterface;
 use Middag\Framework\Http\DependencyInjection\CsrfServices;
@@ -126,6 +127,7 @@ final class StandaloneApp
      * @param null|RateLimitPolicy                                                        $rateLimit        on by default; null turns it off
      * @param null|InertiaConfiguration                                                   $inertia          the Inertia settings; null renders no Inertia page
      * @param null|string                                                                 $storageDirectory absolute root of the default filesystem; null is `<projectDir>/var/storage`
+     * @param int                                                                         $sessionLifetime  seconds from the login to the end of a session of `SessionAuthenticator`, even in use; 12 hours by default
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
@@ -156,6 +158,7 @@ final class StandaloneApp
         ?string $storageDirectory = null,
         array $delivery = [],
         string $scheduleTimezone = 'UTC',
+        int $sessionLifetime = SessionAuthenticator::DEFAULT_LIFETIME,
     ): self {
         $projectDir = self::projectDir($projectDir);
         $storageDirectory = null === $storageDirectory ? StandaloneBootstrap::storageDirectory($projectDir) : self::storageDirectory($storageDirectory);
@@ -167,6 +170,7 @@ final class StandaloneApp
         self::checkAccess($authenticated, $accessDefault);
         self::checkTrustedNetwork($debug, $trustedProxies, $trustedHosts);
         self::checkCookie($debug, $cookie);
+        self::checkSessionLifetime($sessionLifetime);
         self::checkTransports($resolved, $transports, $failureTransport, $databaseUrl);
         self::checkScheduleTimezone($scheduleTimezone);
         $applicationId = self::applicationId($projectDir);
@@ -192,6 +196,7 @@ final class StandaloneApp
             CsrfServices::XSRF_COOKIE_NAME_PARAMETER => $cookie->xsrfCookieName,
             // A literal % in the path is escaped, so the container reads it as written.
             StandaloneBootstrap::STORAGE_DIRECTORY_PARAMETER => str_replace('%', '%%', $storageDirectory),
+            StandaloneBootstrap::SESSION_LIFETIME_PARAMETER => $sessionLifetime,
             ComponentIdentity::PARAMETER => $applicationId,
             RecurringCommandPass::TIMEZONE_PARAMETER => $scheduleTimezone,
         ];
@@ -550,6 +555,13 @@ final class StandaloneApp
             new DateTimeZone($timezone);
         } catch (Exception $exception) {
             throw new InvalidArgumentException(sprintf('The "scheduleTimezone" option is not a time zone: "%s".', $timezone), 0, $exception);
+        }
+    }
+
+    private static function checkSessionLifetime(int $sessionLifetime): void
+    {
+        if ($sessionLifetime < 1) {
+            throw new InvalidArgumentException('The "sessionLifetime" option must be at least one second.');
         }
     }
 

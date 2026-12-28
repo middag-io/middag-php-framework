@@ -301,6 +301,26 @@ by Doctrine, and `rollBack()` ends it. Also, code that catches the failure of a
 statement and then runs another one: the outer call now throws the first failure,
 and not "The transaction has already failed".
 
+**With no host, a session ends 12 hours after the login, also while it is in
+use.** `SessionAuthenticator` writes the time of the login into the session, and
+the server refuses the session after that time and clears it. Before, only the
+cookie ended. Inside Moodle and WordPress nothing changes.
+
+What to do: to keep another time, pass it in seconds, such as
+`StandaloneApp::create(..., sessionLifetime: 8 * 3600)`, or as `lifetime` to a
+`SessionAuthenticator` that you build yourself.
+
+What to check:
+
+- A session that was open before the update does not say when it began, so it is
+  refused: everybody signs in again once.
+- The record of a session that nobody closed is erased one day after its last
+  use. The composition raises `session.gc_maxlifetime` to 86400, or to the
+  lifetime when it is longer. A larger value of your ini stays: lower it to erase
+  sooner. The sweep of PHP works on the whole `session.save_path`, so give each
+  application a directory of its own. On Debian and Ubuntu the system sweeps with
+  the value of `php.ini`: set it there too.
+
 ### To 2.0.0-rc.40
 
 **A lost delivery counts as a failed attempt.** With `doctrine://`, a message

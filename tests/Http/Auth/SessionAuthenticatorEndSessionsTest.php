@@ -107,7 +107,7 @@ final class SessionAuthenticatorEndSessionsTest extends TestCase
         $session = StandaloneSession::session();
         // The record of a login made with no store bound.
         StandaloneSession::authenticator($session)->login(7);
-        self::assertSame(['id' => 7, 'attributes' => []], $session->get(self::KEY));
+        self::assertArrayNotHasKey('generation', $session->get(self::KEY));
 
         $authenticator = StandaloneSession::authenticator($session, generations: $store);
         self::assertSame(7, $authenticator->id());

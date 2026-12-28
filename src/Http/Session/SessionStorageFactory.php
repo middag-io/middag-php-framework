@@ -45,6 +45,9 @@ use Symfony\Component\HttpFoundation\Session\Storage\SessionStorageInterface;
  */
 final readonly class SessionStorageFactory
 {
+    /** How long the record of a session that ended is kept: one day. */
+    private const int KEEP_ENDED_SECONDS = 86_400;
+
     /**
      * @param null|string             $environment       the composition's environment; `test` selects the mock storage
      * @param bool                    $mockStorage       the explicit option that selects the mock storage
@@ -53,6 +56,8 @@ final readonly class SessionStorageFactory
      * @param null|Closure(): int     $sessionStatus     probe of `session_status()`, for tests
      * @param null|Closure(): bool    $headersSent       probe of `headers_sent()`, for tests
      * @param null|string             $sapi              the SAPI name; `PHP_SAPI` when null
+     * @param null|int                $sessionLifetime   seconds a session lasts, for {@see SessionTarget::Standalone}: its record is kept until then and erased
+     *                                                   by the sweep of PHP one day after its last use, or after this time when it is longer; null leaves the ini as it is
      */
     public function __construct(
         private SessionTarget $target,
@@ -64,6 +69,7 @@ final readonly class SessionStorageFactory
         private ?Closure $sessionStatus = null,
         private ?Closure $headersSent = null,
         private ?string $sapi = null,
+        private ?int $sessionLifetime = null,
     ) {}
 
     /**
@@ -99,6 +105,8 @@ final readonly class SessionStorageFactory
             ini_set('session.' . $directive, $value);
         }
 
+        $this->keepRecordsLongEnough();
+
         // The Secure flag is decided when the session starts, from the main
         // request of the stack: the Session can be resolved before handle().
         return new RequestAwareNativeSessionStorage($this->resolver, $ini, $this->allowSameSiteNone, $requestStack);
@@ -117,6 +125,24 @@ final readonly class SessionStorageFactory
         return $storage instanceof HostSessionStorage
             ? new HostSession($storage, $attributeBag, $flashBag)
             : new Session($storage, $attributeBag, $flashBag);
+    }
+
+    /**
+     * PHP erases a record by the time since its last use, so a value below the
+     * lifetime ends a session early. A larger value of the ini stays: the
+     * directory may be shared with an application that needs it.
+     */
+    private function keepRecordsLongEnough(): void
+    {
+        if (null === $this->sessionLifetime) {
+            return;
+        }
+
+        $seconds = max($this->sessionLifetime, self::KEEP_ENDED_SECONDS);
+
+        if ((int) \ini_get('session.gc_maxlifetime') < $seconds) {
+            ini_set('session.gc_maxlifetime', (string) $seconds);
+        }
     }
 
     private function status(): int

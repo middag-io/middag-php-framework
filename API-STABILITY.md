@@ -1223,6 +1223,7 @@ StandaloneApp::create(
 | `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age. |
 | `inertia` | none | The Inertia settings; without them the Inertia request listener is not registered. |
 | `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
+| `sessionLifetime` | `43200` (12 hours) | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use, checked on the server; below 1 fails. |
 
 **Fixed order.** No step is replaceable. Higher priority runs first.
 
@@ -1717,6 +1718,11 @@ verification port. The framework does not use Symfony's security firewall.
   number is read once per request, and when it cannot be read nobody is let in.
   With no store bound, `endAllSessions()` throws a `LogicException` and nothing
   else changes.
+- **The end of a session.** With `SessionAuthenticator` a session ends a fixed
+  time after the login, even in use: 12 hours, or the `sessionLifetime` option of
+  `StandaloneApp`. The time of the login is in the session and the server checks
+  it, so the cookie does not decide. A session past its time, or that does not
+  say when it began, is invalidated whole. A host ends its own sessions.
 - **Same-origin.** `RequestOriginChecker` is added to the token and never
   replaces it. `Sec-Fetch-Site` decides when present (only `same-origin` is
   accepted); otherwise a present `Origin` decides alone, as Symfony's
@@ -1957,6 +1963,7 @@ removed, or when this table stops pointing to it.
 | The XSRF-TOKEN cookie is Secure on a secure request | `tests/Http/Inertia/XsrfCookieListenerTest::secureFollowsIsSecureNotTheScheme` |
 | Login regenerates the session id and the CSRF tokens | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::loginMigratesTheSessionAndClearsTheTokens` |
 | Logout invalidates the session | `tests/Http/Auth/SessionAuthenticatorCsrfRotationTest::logoutInvalidatesTheSessionAndClearsTheTokens` |
+| A session ends at a fixed time after the login, even in use | `tests/Integration/StandaloneEndSessionsTest::aSessionEndsTwelveHoursAfterTheLoginEvenInUse` |
 | Ending the sessions of a person refuses each one and nobody else's, with a store of generations bound | `tests/Integration/StandaloneEndSessionsTest::everySessionOfOnePersonEndsAndOnlyOfThatPerson` |
 | A response that used the session is Cache-Control private | `tests/Http/Session/SessionCacheControlListenerTest::aUsedSessionIsPrivateMustRevalidateMaxAgeZero` |
 | A server error shows no detail outside debug | `tests/Integration/StandaloneSecurityDefaultsTest::aServerErrorShowsNoDetailOutsideDebug` |

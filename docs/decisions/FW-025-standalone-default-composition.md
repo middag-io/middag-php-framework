@@ -64,6 +64,8 @@ final class StandaloneApp
         SecurityHeaders $securityHeaders = new SecurityHeaders(),
         ?InertiaConfiguration $inertia = null,      // Inertia pages; null renders none (FW-016)
         ?string $storageDirectory = null,            // root of the default filesystem; null is <projectDir>/var/storage
+        array $delivery = [],                        // array<class-string, Delivery> (FW-008)
+        int $sessionLifetime = 43200,                // seconds from the login to the end of a session (amendment of 2026-12-28)
     ): self;
 
     public function handle(Request $request): Response;       // kernel handle, catch on
@@ -108,6 +110,7 @@ Option table:
 | `securityHeaders` | `SecurityHeaders` | Final readonly value object, see "Security headers". |
 | `inertia` | `?InertiaConfiguration` | See above. Null renders no Inertia page. |
 | `storageDirectory` | `?string` | Absolute path, the root of the default `FilesystemInterface` (`LocalFilesystem`). It need not exist; the filesystem creates it on the first write. A relative or empty path fails `create()` naming the option. Null means `<projectDir>/var/storage`, beside the cache under `var/` as in Symfony. A project that binds its own `FilesystemInterface` ignores it. The default accepts none of the two risks of a write (amendment of 2026-12-28); a project on a disk that needs one binds `LocalFilesystem` with the declaration in `config/services.php`. |
+| `sessionLifetime` | `int` | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use (FW-020). Default 43200, 12 hours. Below 1 fails `create()`. See "The end of a session". Amendment of 2026-12-28. |
 
 `StandaloneApp::create()` fails early, with a message that names the option, in these cases:
 
@@ -212,6 +215,13 @@ final readonly class SessionCookieOptions
 - `xsrfCookieName` names that cookie, `XSRF-TOKEN` by default, the name the axios client reads. Change it only when two applications share an origin and a cookie path, where one cookie would overwrite the other, and give the client the same name (axios `xsrfCookieName`). It holds only letters, digits, `_` and `-`, and it cannot be the session cookie's name. A browser keeps a cookie whose name starts with `__Secure-` only with `Secure`, and one that starts with `__Host-` only with `Secure`, `Path=/` and no `Domain`. The composition does not check these prefixes: with such a name, set `secure: true`, keep `path` at `/` and leave `domain` null (for `__Host-`), or the browser drops the cookie and every unsafe request of the client is refused with `csrf_token_mismatch`. The session cookie name follows the same browser rule.
 - The composition layers these values over the current ini and passes them to the `SessionOptionsResolver` of FW-021, which never loosens a hardened ini value. `name` becomes the storage's session name. `secure: true` becomes the resolver's `$secure` argument. `secure: false` only means do not force the flag, and is refused unless `debug` is true.
 - The storage comes from `SessionStorageFactory` of FW-021: native on a web SAPI (the built-in server included), and `MockArraySessionStorage` only when the resolved environment is `test`. A request handled through `handle()` on the CLI SAPI in any other environment throws a `LogicException`, because one shared mock session would carry a user's data to the next request.
+
+### The end of a session
+
+Amendment of 2026-12-28. `SessionCookieOptions::$lifetime` says how long the browser keeps the cookie; the server decides when the session ends, with `sessionLifetime`.
+
+- The composition gives the option as `$lifetime` to every `SessionAuthenticator` definition that does not set one: the class given as `authenticator`, and one that the project defines for its own authenticator to wrap.
+- The record of a session that nobody closed is erased by the sweep of PHP. The composition raises `session.gc_maxlifetime` to one day, or to `sessionLifetime` when it is longer, so a record is never erased before its session ends and is erased at most that long after its last use. A larger value of the ini stays, because the applications of one `session.save_path` share one sweep. The composition does not turn the sweep on where `session.gc_probability` is 0: there the system does it, and PHP may not have the permission to list the directory.
 
 ### Trusted proxies and hosts
 

@@ -35,7 +35,7 @@ use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
 #[CoversClass(SessionUserContextResolver::class)]
 final class SessionAuthenticatorNoStartTest extends TestCase
 {
-    private const array RECORD = ['_sf2_attributes' => ['_middag_auth' => ['id' => 9, 'attributes' => ['role' => 'editor']]]];
+    private const array RECORD = ['_sf2_attributes' => ['_middag_auth' => ['id' => 9, 'attributes' => ['role' => 'editor'], 'logged_in_at' => 4_102_444_800]]];
 
     #[Test]
     public function withNoRequestTheIdentityIsNullAndNoSessionStarts(): void

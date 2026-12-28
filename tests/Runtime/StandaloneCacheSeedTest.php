@@ -70,6 +70,7 @@ final class StandaloneCacheSeedTest extends TestCase
             false,
             new ModuleLoader([]),
             [
+                StandaloneBootstrap::SESSION_LIFETIME_PARAMETER => 43_200,
                 StandaloneBootstrap::PREFIX . 'cookie' => (new SessionCookieOptions())->toArray(),
                 StandaloneBootstrap::PREFIX . 'security_headers' => (new SecurityHeaders())->toArray(),
                 StandaloneBootstrap::PREFIX . 'rate_limit' => (new RateLimitPolicy())->toArray(),
