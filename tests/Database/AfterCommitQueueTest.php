@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Database;
 
+use Closure;
 use Doctrine\DBAL\DriverManager;
 use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
@@ -57,6 +58,39 @@ final class AfterCommitQueueTest extends TestCase
         self::assertTrue($ran);
         self::assertCount(1, $this->log);
         self::assertSame($failure, $this->log[0][1]);
+    }
+
+    /**
+     * What the others count on runs before them, whoever asked first.
+     */
+    #[Test]
+    public function whatTheOthersCountOnRunsBeforeThem(): void
+    {
+        $queue = $this->queue();
+        $steps = [];
+        $step = static function (string $name) use (&$steps): Closure {
+            return static function () use ($name, &$steps): void {
+                $steps[] = $name;
+            };
+        };
+
+        $queue->open();
+        $queue->add(function () use ($queue, $step, &$steps): void {
+            $steps[] = 'job';
+            $queue->open();
+            $queue->add($step('job of the job'));
+            $queue->addFirst($step('clearing of the job'));
+            $queue->commit();
+        });
+        $queue->open();
+        $queue->add($step('inner job'));
+        $queue->addFirst($step('inner clearing'));
+        $queue->commit();
+        $queue->addFirst($step('clearing'));
+        $queue->commit();
+        $queue->addFirst($step('with nothing open'));
+
+        self::assertSame(['inner clearing', 'clearing', 'job', 'clearing of the job', 'inner job', 'job of the job', 'with nothing open'], $steps);
     }
 
     #[Test]

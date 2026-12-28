@@ -357,6 +357,25 @@ final class GuardedPoolTest extends TestCase
         self::assertFalse($this->pool->hasItem('course'), 'The value from before the transaction is still served.');
     }
 
+    /**
+     * The job was asked for before the value changed: it still reads the new one.
+     */
+    #[Test]
+    public function aWorkAfterTheCommitDoesNotReadTheValueOfBefore(): void
+    {
+        $this->read();
+        $seen = null;
+
+        $this->transaction->open();
+        $this->transaction->add(function () use (&$seen): void {
+            $seen = $this->read()[0];
+        });
+        $this->write('Geography');
+        $this->transaction->commit();
+
+        self::assertSame('Geography', $seen);
+    }
+
     #[Test]
     public function aWorkAfterTheCommitUsesTheCache(): void
     {

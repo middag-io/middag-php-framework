@@ -50,7 +50,8 @@ final class OpenTransaction
 
     /**
      * Whether a transaction is open, and the work given to
-     * {@see self::afterCommit()} runs after its commit.
+     * {@see self::afterCommit()} runs after its commit, before the one of the
+     * application, which may read the cache.
      */
     public function endIsSeen(): bool
     {
@@ -62,7 +63,7 @@ final class OpenTransaction
      */
     public function afterCommit(callable $work): void
     {
-        $this->queue()->add($work);
+        $this->queue()->addFirst($work);
     }
 
     private function queue(): AfterCommitQueue

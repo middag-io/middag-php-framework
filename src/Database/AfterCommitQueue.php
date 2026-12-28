@@ -35,7 +35,7 @@ use Throwable;
  */
 final class AfterCommitQueue
 {
-    /** @var list<list<callable(): void>> the work of each open boundary, the outermost first */
+    /** @var list<array{first: list<callable(): void>, then: list<callable(): void>}> the work of each open boundary, the outermost first */
     private array $boundaries = [];
 
     /** @var null|list<callable(): void> the list that runs now */
@@ -48,7 +48,7 @@ final class AfterCommitQueue
      */
     public function open(): void
     {
-        $this->boundaries[] = [];
+        $this->boundaries[] = ['first' => [], 'then' => []];
     }
 
     /**
@@ -69,12 +69,34 @@ final class AfterCommitQueue
         $innermost = array_key_last($this->boundaries);
 
         if ($innermost !== null) {
-            $this->boundaries[$innermost][] = $work;
+            $this->boundaries[$innermost]['then'][] = $work;
 
             return;
         }
 
-        $this->run([$work]);
+        $this->run([], [$work]);
+    }
+
+    /**
+     * Keep the work for the commit, before every one given to {@see self::add()}.
+     * It is for what the others count on, such as a cache that lets go of the
+     * value of before.
+     *
+     * @param callable(): void $work
+     *
+     * @internal
+     */
+    public function addFirst(callable $work): void
+    {
+        $innermost = array_key_last($this->boundaries);
+
+        if ($innermost !== null) {
+            $this->boundaries[$innermost]['first'][] = $work;
+
+            return;
+        }
+
+        $this->run([$work], []);
     }
 
     /**
@@ -82,16 +104,19 @@ final class AfterCommitQueue
      */
     public function commit(): void
     {
-        $work = array_pop($this->boundaries) ?? [];
+        $work = array_pop($this->boundaries) ?? ['first' => [], 'then' => []];
         $outer = array_key_last($this->boundaries);
 
         if ($outer !== null) {
-            $this->boundaries[$outer] = [...$this->boundaries[$outer], ...$work];
+            $this->boundaries[$outer] = [
+                'first' => [...$this->boundaries[$outer]['first'], ...$work['first']],
+                'then' => [...$this->boundaries[$outer]['then'], ...$work['then']],
+            ];
 
             return;
         }
 
-        $this->run($work);
+        $this->run($work['first'], $work['then']);
     }
 
     /**
@@ -111,16 +136,19 @@ final class AfterCommitQueue
         $this->logger->error('A work asked for after the commit does not run: ' . $reason);
     }
 
-    /** @param list<callable(): void> $work */
-    private function run(array $work): void
+    /**
+     * @param list<callable(): void> $first
+     * @param list<callable(): void> $then
+     */
+    private function run(array $first, array $then): void
     {
         if ($this->running !== null) {
-            $this->running = [...$this->running, ...$work];
+            $this->running = [...$first, ...$this->running, ...$then];
 
             return;
         }
 
-        $this->running = $work;
+        $this->running = [...$first, ...$then];
 
         try {
             while ($this->running !== []) {
