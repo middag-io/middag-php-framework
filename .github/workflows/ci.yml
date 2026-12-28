@@ -66,6 +66,8 @@ jobs:
       # - Sentry: the optional Sentry error reporter.
       # - Symfony\Component\ExpressionLanguage: route conditions and #[Cache]
       #   expressions, used only after a class_exists() guard.
+      # - Symfony\Component\Lock: the lock of a schedule with no host (a
+      #   require-dev and a suggest), given by the application that uses it.
       # - Composer\Autoload: the Composer runtime that the version guard reads.
       # - Middag\Ui and Cron: the namespaces of middag-io/ui and
       #   dragonmantank/cron-expression, runtime requires already in
@@ -104,6 +106,7 @@ jobs:
         PHPUnit\Framework
         Sentry
         Symfony\Component\ExpressionLanguage
+        Symfony\Component\Lock
       # Auto mode: while the latest tag is a release candidate, the @api breaks
       # are listed in the job summary and do not fail the run. Once the latest
       # tag is a stable release, a break fails it. The gate policy of the 2.0.0

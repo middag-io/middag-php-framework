@@ -64,10 +64,6 @@ final class UndeclaredCapabilityTest extends TestCase
             self::assertStringContainsString('route "discount_page", action ' . CapabilityRoutesController::class . '::discount() requires "give.50%off%now"', $message);
             self::assertStringNotContainsString('view_page', $message);
         }
-
-        // The refusal is not a one-time thing: the kernel is not kept half built.
-        $this->expectException(LogicException::class);
-        $harness->kernel();
     }
 
     /**

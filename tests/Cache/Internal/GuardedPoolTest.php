@@ -441,9 +441,9 @@ final class GuardedPoolTest extends TestCase
     #[Test]
     public function thePauseIsThirtySecondsAndTheApplicationMayChangeIt(): void
     {
-        foreach ([null => 30, 5 => 5] as $given => $seconds) {
+        foreach ([[null, 30], [5, 5]] as [$given, $seconds]) {
             $this->store->up = true;
-            $pool = $this->container($given === '' ? null : (int) $given)->get(Psr16::class);
+            $pool = $this->container($given)->get(Psr16::class);
             self::assertInstanceOf(Psr16::class, $pool);
             $pool->set('k', 'v');
             $this->store->up = false;
