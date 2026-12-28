@@ -14,10 +14,9 @@ namespace Middag\Framework\Http\EventListener;
 
 use Closure;
 use Middag\Framework\Http\Attribute\Cors;
-use Middag\Framework\Http\Routing\ControllerReflection;
+use Middag\Framework\Http\Routing\ActionPath;
 use Middag\Framework\Http\Routing\RedirectingUrlMatcher;
 use Psr\Container\ContainerInterface;
-use ReflectionMethod;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -249,21 +248,14 @@ final readonly class CorsListener
     }
 
     /**
-     * The `#[Cors]` of an action: the method's, else the class's, else the one of
-     * the nearest parent class that has it. An action answered by `__call` has no
-     * method to carry one.
+     * The `#[Cors]` of an action, the nearest one ({@see ActionPath::nearest()}).
+     * One that a child class lost would leave the action to the global policy,
+     * which may be wider. An action answered by `__call` has no method to carry
+     * one.
      */
     private function resolve(object|string $controller, string $method): ?Cors
     {
-        $attributes = method_exists($controller, $method)
-            ? (new ReflectionMethod($controller, $method))->getAttributes(Cors::class)
-            : [];
-
-        for ($class = ControllerReflection::of($controller); $attributes === [] && $class !== false; $class = $class->getParentClass()) {
-            $attributes = $class->getAttributes(Cors::class);
-        }
-
-        return $attributes === [] ? null : $attributes[0]->newInstance();
+        return (new ActionPath())->nearest($controller, $method, Cors::class);
     }
 
     /**

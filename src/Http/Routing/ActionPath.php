@@ -42,18 +42,7 @@ final class ActionPath
         $found = [];
 
         for ($current = $class; $current instanceof ReflectionClass; $current = $current->getParentClass()) {
-            if ($current->hasMethod($method)) {
-                $declaration = $current->getMethod($method);
-
-                // Read the method as its declaring class sees it, whether written
-                // there or copied from a trait: the union is idempotent, so a
-                // misjudged copy can only protect more, never less.
-                if (strcasecmp($declaration->getDeclaringClass()->getName(), $current->getName()) === 0) {
-                    $found[] = $declaration;
-                }
-            }
-
-            array_push($found, ...$this->traitMethodPrototypes($current, $method));
+            array_push($found, ...$this->methodPrototypesOf($current, $method));
         }
 
         return $found;
@@ -77,6 +66,44 @@ final class ActionPath
         }
 
         return $found;
+    }
+
+    /**
+     * The one declaration of an attribute that holds for an action, where the
+     * nearest wins and they do not add up. First the method that runs; then, for
+     * the concrete class and each parent class, the method that it replaced and
+     * the class itself, with their traits. A method that is written again without
+     * the attribute keeps the one it had.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $attribute
+     *
+     * @return null|T
+     */
+    public function nearest(object|string $controller, string $method, string $attribute): ?object
+    {
+        $class = ControllerReflection::of($controller);
+        $places = $class->hasMethod($method) ? [$class->getMethod($method)] : [];
+
+        for ($current = $class; $current instanceof ReflectionClass; $current = $current->getParentClass()) {
+            array_push(
+                $places,
+                ...$this->methodPrototypesOf($current, $method),
+                ...[$current],
+                ...$this->traitLineage($current),
+            );
+        }
+
+        foreach ($places as $place) {
+            $declared = $place->getAttributes($attribute);
+
+            if ($declared !== []) {
+                return $declared[0]->newInstance();
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -119,6 +146,33 @@ final class ActionPath
                 ));
             }
         }
+    }
+
+    /**
+     * The declarations of $method in one class: its body, then its traits.
+     *
+     * @param ReflectionClass<object> $class
+     *
+     * @return list<ReflectionMethod>
+     */
+    private function methodPrototypesOf(ReflectionClass $class, string $method): array
+    {
+        $found = [];
+
+        if ($class->hasMethod($method)) {
+            $declaration = $class->getMethod($method);
+
+            // Read the method as its declaring class sees it, whether written
+            // there or copied from a trait: the union is idempotent, so a
+            // misjudged copy can only protect more, never less.
+            if (strcasecmp($declaration->getDeclaringClass()->getName(), $class->getName()) === 0) {
+                $found[] = $declaration;
+            }
+        }
+
+        array_push($found, ...$this->traitMethodPrototypes($class, $method));
+
+        return $found;
     }
 
     /**

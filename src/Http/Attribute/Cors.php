@@ -17,8 +17,8 @@ use InvalidArgumentException;
 
 /**
  * Declares per-route CORS for a controller action (method- or class-level). The
- * one of the method wins; then the one of its class, and then the one of the
- * nearest parent class.
+ * one of the method wins; then, class by class from the concrete one up, the one
+ * of the method that it replaced and the one of the class, with their traits.
  *
  * The kernel answers a CORS preflight (an OPTIONS request with `Origin` and
  * `Access-Control-Request-Method`) only for a route that carries this

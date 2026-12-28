@@ -42,8 +42,8 @@ option of `StandaloneApp`.
 
 What to do: look for `#[Cors` and `new Cors(` without `origins`. Name the sites
 (`origins: ['https://app.example.com']`), or write `origins: ['*']` when any site
-may read it. The policy of a class also holds for the controllers that extend it,
-unless they have their own.
+may read it. The policy of a class, and of a method that a child class writes again,
+also holds for the child, unless it has its own.
 
 **A work that takes long keeps its message by itself.** Where PHP has `pcntl`,
 `messenger:consume` renews the message in hand at each minute, until the total
