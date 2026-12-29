@@ -126,6 +126,25 @@ final class StandaloneAppHttpTest extends TestCase
     }
 
     #[Test]
+    public function inProductionARequestInClearGoesToHttps(): void
+    {
+        $read = $this->request('https', 'GET', '/hello?a=1');
+        self::assertSame(301, $read['status']);
+        self::assertSame('https://127.0.0.1/hello?a=1', $this->header($read, 'Location'));
+        self::assertNull($this->cookie($read, '__Host-MIDDAGSESSID'));
+
+        $write = $this->request('https', 'POST', '/hello');
+        self::assertSame(308, $write['status']);
+
+        $untrusted = $this->request('https', 'GET', '/hello', ['X-Forwarded-Proto: https']);
+        self::assertSame(301, $untrusted['status'], 'Only a trusted proxy says that the request was encrypted.');
+
+        $trusted = $this->request('https-trusted', 'GET', '/hello', ['X-Forwarded-Proto: https']);
+        self::assertNotContains($trusted['status'], [301, 308]);
+        self::assertSame('max-age=31536000', $this->header($trusted, 'Strict-Transport-Security'));
+    }
+
+    #[Test]
     public function sameSiteNoneReachesTheSessionCookieAndTheXsrfCookie(): void
     {
         $response = $this->request('samesite-none', 'GET', '/session', ['X-Forwarded-Proto: https']);
@@ -244,6 +263,8 @@ final class StandaloneAppHttpTest extends TestCase
             'limited' => ['public/secure.php', ['FIXTURE_RATE_LIMIT' => '3']],
             'strict-cookie' => ['public/secure.php', ['FIXTURE_COOKIE' => 'strict']],
             'samesite-none' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1', 'FIXTURE_COOKIE' => 'none']],
+            'https' => ['public/secure.php', ['FIXTURE_HTTPS' => '1']],
+            'https-trusted' => ['public/secure.php', ['FIXTURE_HTTPS' => '1', 'FIXTURE_TRUST_PROXY' => '1']],
             'named-xsrf' => ['public/secure.php', ['FIXTURE_COOKIE' => 'named-xsrf']],
         };
 

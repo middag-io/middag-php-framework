@@ -89,6 +89,22 @@ address. Configure the final address there too.
 `https://user:secret@api.example.org`, also in `base_uri` and in a redirect. What to
 do: give them in the option `auth_basic`.
 
+**In production, an application with no host sends every request in clear to https.**
+A read receives a 301 and the rest a 308. It holds for `staging` too, and not for
+`dev` and `test`. Before, it was only with `redirectToHttps: true`.
+
+What to do before you update: behind a proxy that ends TLS, declare the address of the
+proxy in `trustedProxies`, and check that it sends `X-Forwarded-Proto: https`. Without
+that, the redirect repeats and no page opens. Where the server in front already does
+it, turn it off with
+`securityHeaders: new SecurityHeaders(redirectToHttps: false)`.
+"Production", in `docs/standalone.md`, has the lines for nginx.
+
+**The page to come back to after the login has more rules.** An address with a segment
+`.` or `..`, or longer than 2,048 bytes, is not kept, and the person goes to the
+default page. It holds for `redirectBack()` and for the return of a form with errors
+too. What to do: nothing, unless a page of yours has a longer query.
+
 **`like` compares as the server does.** This did not change, and is now written: in
 PostgreSQL `ana%` does not find `Ana`, and in SQLite, and in the usual collations of
 MySQL and MariaDB, it does. What to do for a search that finds both in every server:
@@ -1474,7 +1490,7 @@ that reads a `MockClock` by Symfony's contract, reads it by the PSR one.
 
 **An application with no host can send every request to https.**
 `new SecurityHeaders(redirectToHttps: true)` answers 301 to a read and 308 to
-anything else that came in clear. It is off by default. What to do: nothing.
+anything else that came in clear. It is off by default in this version.
 Behind a proxy that ends TLS, declare it in `trustedProxies` first, or the
 redirect repeats.
 

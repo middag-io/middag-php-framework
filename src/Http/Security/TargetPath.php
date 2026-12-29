@@ -35,6 +35,9 @@ final class TargetPath
     /** The session key that holds the target path. */
     public const string KEY = '_middag.target_path';
 
+    /** The longest path and query that is kept, in bytes. */
+    public const int MAX_LENGTH = 2048;
+
     private function __construct() {}
 
     /**
@@ -89,11 +92,21 @@ final class TargetPath
 
     /**
      * Whether `$path` is a path on this host: one leading `/`, not `//`, no
-     * backslash, no control character (raw or percent-encoded), no scheme.
+     * backslash, no control character (raw or percent-encoded), no scheme, no
+     * segment `.` or `..`, and at most {@see self::MAX_LENGTH} bytes. A browser
+     * takes `.` and `..` away before it asks, so a page never has them; what is
+     * left of `/a/..//name` would begin with `//`, which names a host.
      */
     public static function isLocalPath(string $path): bool
     {
-        if ('' === $path || '/' !== $path[0] || str_starts_with($path, '//') || str_contains($path, '\\')) {
+        if ('' === $path || '/' !== $path[0] || str_contains($path, '\\') || self::MAX_LENGTH < strlen($path)) {
+            return false;
+        }
+
+        // Decoded, because a server in front may decode it before it reads the segments.
+        $segments = rawurldecode(substr($path, 0, strcspn($path, '?#')));
+
+        if (1 === preg_match('#^/[/\\\]|/\.{1,2}(?:/|$)#', $segments)) {
             return false;
         }
 

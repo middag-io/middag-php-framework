@@ -100,6 +100,28 @@ final class TargetPathTest extends TestCase
         yield 'tab' => ["/ok\tmore"];
 
         yield 'empty' => [''];
+
+        yield 'a dot before a host' => ['/.//evil.example/x'];
+
+        yield 'two dots before a host' => ['/a/..//evil.example/x'];
+
+        yield 'encoded dots before a host' => ['/a/%2E%2e//evil.example/x'];
+
+        yield 'an encoded slash before a host' => ['/%2Fevil.example/x'];
+
+        yield 'an encoded backslash before a host' => ['/%5Cevil.example/x'];
+
+        yield 'dots at the end' => ['/a/..?page=2'];
+
+        yield 'longer than the limit' => ['/' . str_repeat('a', TargetPath::MAX_LENGTH)];
+    }
+
+    #[Test]
+    public function aPathWithDotsInANameOrInTheQueryIsLocal(): void
+    {
+        foreach (['/a/file.pdf', '/.well-known/x', '/a/...', '/a//b', '/a?next=/../b', '/%C3%A1rea', '/' . str_repeat('a', TargetPath::MAX_LENGTH - 1)] as $path) {
+            self::assertTrue(TargetPath::isLocalPath($path), $path);
+        }
     }
 
     #[Test]

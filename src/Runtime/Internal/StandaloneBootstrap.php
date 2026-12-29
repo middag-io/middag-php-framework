@@ -471,7 +471,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             ->setArguments([$headers['frame_ancestors'], $headers['referrer_policy'], $headers['hsts_max_age'], '%kernel.debug%'])
             ->addTag('kernel.event_listener', ['event' => 'kernel.response', 'method' => '__invoke', 'priority' => -200]);
 
-        if (true === $headers['redirect_to_https']) {
+        if ($headers['redirect_to_https'] ?? 'prod' === $this->environment) {
             // After the request id and the debug mark, before the rate limit and CORS.
             $builder->register(self::PREFIX . 'listener.https_redirect', HttpsRedirectListener::class)
                 ->addTag('kernel.event_listener', ['event' => 'kernel.request', 'method' => '__invoke', 'priority' => 300]);

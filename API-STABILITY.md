@@ -1297,7 +1297,7 @@ StandaloneApp::create(
 | `mailerDsn` | `null://null` | Symfony Mailer DSN. |
 | `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |
 | `rateLimit` | `new RateLimitPolicy()` (120 per minute per client IP) | `null` turns it off. |
-| `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age. |
+| `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age, and the redirect of a request in clear to https, which is on in production. |
 | `inertia` | none | The Inertia settings; without them the Inertia request listener is not registered. |
 | `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
 | `sessionLifetime` | `43200` (12 hours) | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use, checked on the server; below 1 fails. |
@@ -2370,7 +2370,7 @@ for a route closure.
   keep their own names. `redirectBack()` follows the `Referer` only when it is
   absolute and has the scheme, host and port of the request, and then only its
   path and query, which must be a local path (one leading `/`, no `//`, no `\`,
-  no control character); anything else goes to `$fallback`. The 303 after a
+  no control character, no segment `.` or `..`, at most 2,048 bytes); anything else goes to `$fallback`. The 303 after a
   failed validation applies the same rule, and its fallback is `/` with no base
   path. Behind a proxy that ends TLS without trusted proxies the request has the
   `http` scheme while the `Referer` has `https`, so every `Referer` goes to the

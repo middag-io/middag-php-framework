@@ -314,6 +314,7 @@ final readonly class SecurityHeaders
         public array $frameAncestors = ["'self'"],            // list<string>
         public ?string $referrerPolicy = 'strict-origin-when-cross-origin',
         public ?int $hstsMaxAge = 31536000,                   // seconds, null: no HSTS
+        public ?bool $redirectToHttps = null,                 // null: in production
     ) {}
 }
 ```
@@ -325,6 +326,8 @@ The listener sets, when the response does not already carry them:
 - `X-Frame-Options: SAMEORIGIN` when the list is exactly `['self']`, `DENY` when it is exactly `['none']`, and no `X-Frame-Options` for any other list, because the CSP then governs;
 - `Referrer-Policy`, when not null;
 - `Strict-Transport-Security: max-age=<n>`, only when `Request::isSecure()` is true and `debug` is false, and never with `includeSubDomains` or `preload`.
+
+In production, `staging` included, a request that came in clear is sent to the same address over https (amendment of 2026-12-29; until then only when the application asked): 301 for a read, and 308 for the rest. `redirectToHttps: false` turns it off, where the server in front already does it, and `true` turns it on in every environment. Behind a proxy that ends TLS, the scheme is what a proxy of `trustedProxies` says in `X-Forwarded-Proto`; one that is not declared there makes the redirect repeat.
 
 ### Rate limiter
 
@@ -487,6 +490,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Kernel/InfrastructureBindingsTest` (`theStandaloneHttpClientIsTheGuardedStack`), `tests/Http/Client/HttpClientSsrfTest`, `tests/Http/Client/DefaultDestinationGuardTest` | coded |
 | Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest`, `tests/Runtime/ComposedLoggerRedactionTest` (`theKernelErrorPathReachesTheInjectedLoggerRedacted`), `tests/Logging/RedactingLoggerTest` (`theTraceOfTheExceptionAndOfEachPreviousLosesItsArguments`) | coded |
+| In production a request in clear is sent to https, and only a trusted proxy says that it was encrypted (amendment of 2026-12-29) | `tests/Integration/StandaloneAppHttpTest` (`inProductionARequestInClearGoesToHttps`), `tests/Runtime/SecurityHeadersTest` | coded |
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | coded |
 | The detailed log of the default logger is on only while somebody turned it on, for up to one hour, and another process sees it | `tests/Runtime/StandaloneDebugLogTest`, `tests/Logging/DebugSwitchTest` | coded |
 | The answer and the lines of a request have one id; the version and the environment are the ones the application said; a new version leaves one mark | `tests/Runtime/StandaloneRequestIdTest`, `tests/Logging/LogTraceTest` | coded |
