@@ -21,7 +21,7 @@ return [
     ],
     'what was written is not compared' => [
         'by' => ['f05'],
-        [$store, 'return !$this->compareAfterWrite || ', 'return true || '],
+        [$store, 'if ($this->compareAfterWrite && ', 'if (false && '],
     ],
     'the write goes straight into the file' => [
         'by' => ['f02', 'f36'],
