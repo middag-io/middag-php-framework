@@ -23,6 +23,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\Translation\Loader\ArrayLoader;
@@ -118,6 +120,51 @@ final class TellingTranslatorTest extends TestCase
 
         self::assertSame(['Undo', 'svae'], [$texts->of(Translatable::of('undo', 'messages')), $texts->of(Translatable::of('svae', 'messages'))]);
         self::assertSame(['undo', 'svae'], array_column($this->told(), 'key'));
+    }
+
+    #[Test]
+    public function eachVersionSaysItOnceForAllTheRequests(): void
+    {
+        $pool = new ArrayAdapter();
+
+        foreach (['1.0', '1.0', '1.1'] as $version) {
+            foreach (['pt', 'es'] as $language) {
+                (new MissingTexts($this->log, $pool, $version))->nowhere('svae', 'messages', $language);
+            }
+        }
+
+        self::assertSame(['pt', 'es', 'pt', 'es'], array_column($this->told(), 'locale'));
+    }
+
+    #[Test]
+    public function aLanguageHalfDoneIsSaidInPartsAndEveryTextIsSaid(): void
+    {
+        $missing = new MissingTexts($this->log, new ArrayAdapter(), '1.0');
+
+        foreach ([21, 21, 5, 0] as $lines) {
+            $this->log->records = [];
+
+            for ($text = 0; $text < 45; ++$text) {
+                $missing->nowhere('text.' . $text, 'messages', 'pt');
+            }
+
+            self::assertCount($lines, $this->log->records);
+            $missing->reset();
+        }
+    }
+
+    #[Test]
+    public function withNoVersionItIsSaidAgainTheNextDay(): void
+    {
+        $clock = new MockClock();
+        $pool = new ArrayAdapter(clock: $clock);
+
+        foreach ([0, 3600, 86_400] as $later) {
+            $clock->sleep($later);
+            (new MissingTexts($this->log, $pool))->nowhere('svae', 'messages', 'pt');
+        }
+
+        self::assertCount(2, $this->told());
     }
 
     /**

@@ -12,24 +12,53 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Translation;
 
+use Middag\Framework\Logging\LogTrace;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Translation\MessageCatalogueInterface;
 use Symfony\Component\Translation\TranslatorBagInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
- * Says in the log each text that has no translation, once in the process.
+ * Says in the log each text that has no translation: once for each version of the
+ * application and each language, in what the requests and the servers share, which
+ * is the cache; when the version is not known, once a day; and with no cache, once
+ * in the process.
  *
  * @internal
  */
-final class MissingTexts
+final class MissingTexts implements ResetInterface
 {
-    /** What one process remembers of what it said, so the memory has an end. */
-    private const int MAX_TOLD = 1000;
+    /** How many texts one request says, so that a language half done does not fill the log. */
+    private const int MAX_LINES = 20;
 
-    /** @var array<string, true> */
+    private const int ONE_DAY = 86_400;
+
+    /** @var array<string, array<string, true>> what was said, by language */
     private array $told = [];
 
-    public function __construct(private readonly ?LoggerInterface $logger = null) {}
+    private int $lines = 0;
+
+    private bool $isFull = false;
+
+    public function __construct(
+        private readonly ?LoggerInterface $logger = null,
+        private readonly ?CacheItemPoolInterface $pool = null,
+        private readonly string $version = LogTrace::UNKNOWN,
+    ) {}
+
+    /**
+     * A new request: it may say more, and reads again what was said.
+     */
+    public function reset(): void
+    {
+        $this->lines = 0;
+        $this->isFull = false;
+
+        if ($this->pool instanceof CacheItemPoolInterface) {
+            $this->told = [];
+        }
+    }
 
     /**
      * The first language that has the text: the one that was asked for, or the
@@ -74,13 +103,54 @@ final class MissingTexts
 
     private function tell(string $message, string $key, string $domain, string $locale): void
     {
-        $mark = $locale . "\0" . $domain . "\0" . $key;
+        $mark = $domain . "\0" . $key;
+        $this->told[$locale] ??= $this->kept($locale);
 
-        if (isset($this->told[$mark]) || count($this->told) >= self::MAX_TOLD) {
+        if (isset($this->told[$locale][$mark]) || $this->isFull) {
             return;
         }
 
-        $this->told[$mark] = true;
+        if ($this->lines >= self::MAX_LINES) {
+            $this->isFull = true;
+            $this->logger?->warning('More texts have no translation than one request says. The next requests say the others, and `middag:translations:compare` lists all of them.');
+
+            return;
+        }
+
+        ++$this->lines;
+        $this->told[$locale][$mark] = true;
         $this->logger?->warning($message, ['key' => $key, 'domain' => $domain, 'locale' => $locale]);
+        $this->keep($locale);
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function kept(string $locale): array
+    {
+        $kept = $this->pool?->getItem($this->nameOf($locale))->get();
+
+        return is_array($kept) ? array_fill_keys(array_filter($kept, is_string(...)), true) : [];
+    }
+
+    private function keep(string $locale): void
+    {
+        if (!$this->pool instanceof CacheItemPoolInterface) {
+            return;
+        }
+
+        $item = $this->pool->getItem($this->nameOf($locale))->set(array_keys($this->told[$locale]));
+
+        // With no version, nobody knows when the texts changed.
+        if ($this->version === LogTrace::UNKNOWN) {
+            $item->expiresAfter(self::ONE_DAY);
+        }
+
+        $this->pool->save($item);
+    }
+
+    private function nameOf(string $locale): string
+    {
+        return 'texts.missing.' . hash('xxh128', $this->version . "\0" . $locale);
     }
 }

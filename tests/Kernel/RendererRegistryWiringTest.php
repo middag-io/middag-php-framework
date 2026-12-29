@@ -26,6 +26,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
 
 /**
  * The default renderer registry is fed by the `middag.form_renderer` tag.
@@ -75,7 +76,7 @@ final class RendererRegistryWiringTest extends TestCase
     {
         FrameworkDefaults::register($container);
 
-        $slim = new ContainerBuilder();
+        $slim = new ContainerBuilder(new ParameterBag($container->getParameterBag()->all()));
         foreach ([RendererRegistry::class, InertiaRenderer::class, InertiaFieldMapper::class, ScreenText::class, MissingTexts::class, HtmlFormRenderer::class, PropsFormRenderer::class] as $id) {
             if ($container->hasDefinition($id)) {
                 $slim->setDefinition($id, $container->getDefinition($id));

@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Translation;
 
 use LogicException;
+use Middag\Framework\Cache\CacheBindings;
+use Middag\Framework\Logging\LogTrace;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -92,8 +94,17 @@ final class StandaloneTranslator
     public static function registerMissingTexts(ContainerBuilder $container): void
     {
         if (!$container->has(MissingTexts::class)) {
+            if (!$container->hasParameter(LogTrace::VERSION_PARAMETER)) {
+                $container->setParameter(LogTrace::VERSION_PARAMETER, LogTrace::UNKNOWN);
+            }
+
             $container->register(MissingTexts::class, MissingTexts::class)
-                ->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
+                ->setArguments([
+                    new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                    new Reference(CacheBindings::SERVICE_ID, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                    '%' . LogTrace::VERSION_PARAMETER . '%',
+                ])
+                ->addTag('kernel.reset', ['method' => 'reset']);
         }
     }
 
