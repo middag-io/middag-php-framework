@@ -63,13 +63,13 @@ final readonly class LocalFilesystem implements FilesystemInterface
      *                                   same instant may lose one
      * @param bool   $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the
      *                                   contents that were given; one that differs is a {@see ContentsChangedException}. It costs one
-     *                                   more read of the file
+     *                                   more read of the file, and false turns it off
      */
     public function __construct(
         string $root,
         private bool $acceptNotWhole = false,
         private bool $acceptNotInOneStep = false,
-        private bool $compareAfterWrite = false,
+        private bool $compareAfterWrite = true,
     ) {
         // Collapse redundant separators before storing: resolve() normalises
         // every path lexically, so a root carrying "//" (e.g. a base dir that
@@ -239,8 +239,8 @@ final readonly class LocalFilesystem implements FilesystemInterface
     }
 
     /**
-     * The file holds what was given to write, when the application asked
-     * to compare. It proves what the system gives back to a read, which may
+     * The file holds what was given to write, unless the application turned the
+     * comparison off. It proves what the system gives back to a read, which may
      * still come from its memory and not from the disk.
      *
      * @throws ContentsChangedException when it holds something else

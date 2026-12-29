@@ -12,12 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Filesystem;
 
+use League\Flysystem\Config;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
 use League\Flysystem\FilesystemOperator;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\Framework\Filesystem\ContentsChangedException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\FlysystemFilesystem;
 use Middag\Framework\Filesystem\UnsafeStoreException;
@@ -140,6 +142,29 @@ final class FlysystemFilesystemTest extends TestCase
         }
 
         self::assertSame('first', $this->filesystem->read('a/report.txt'));
+    }
+
+    public function testAWriteThatTheStoreChangedIsRefusedUnlessTurnedOff(): void
+    {
+        $changing = new Filesystem(new class($this->root) extends LocalFilesystemAdapter {
+            public function write(string $path, string $contents, Config $config): void
+            {
+                parent::write($path, 'other', $config);
+            }
+        });
+        $store = new FlysystemFilesystem($changing, acceptNotInOneStep: true);
+
+        foreach (['new.txt' => false, 'replaced.txt' => true] as $path => $replace) {
+            try {
+                $store->write($path, 'given', $replace);
+                self::fail('The store gives back other contents.');
+            } catch (ContentsChangedException) {
+                self::assertSame($replace, $store->exists($path), 'A new file that is wrong does not stay.');
+            }
+        }
+
+        (new FlysystemFilesystem($changing, compareAfterWrite: false))->write('plain.txt', 'given', replace: true);
+        self::assertTrue($store->exists('plain.txt'));
     }
 
     public function testDeleteWrapsAFlysystemException(): void

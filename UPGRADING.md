@@ -32,6 +32,17 @@ is right, say how much, on the property or in `rules()`:
 
 An object that you give to the validator by yourself does not change.
 
+**What was written to a file store is compared with what was given, by default.**
+`LocalFilesystem` and `FlysystemFilesystem` read each file back and compare its SHA-256.
+One that differs is a `ContentsChangedException`, with the status 500. `LocalFilesystem`
+had it, off by default. It costs one more read of each file, which in a remote store of
+Flysystem is one more download.
+
+What to do: nothing. Where the cost does not pay, `compareAfterWrite: false` in the
+constructor turns it off. In Flysystem the comparison comes after the file has its name:
+a new file that is wrong is removed, and one that replaced another stays wrong, so write
+it again.
+
 ### To 2.0.0-rc.43
 
 **A mail transport or an HTTP client that `$container->set()` gives ready stops the
@@ -1715,8 +1726,8 @@ redirect repeats.
 
 **The local file store can compare what it wrote.**
 `new LocalFilesystem($root, compareAfterWrite: true)` reads each file back and
-fails the write when it differs from what was given. It is off by default. What
-to do: nothing.
+fails the write when it differs from what was given. It is off by default, and on
+since 2.0.0-rc.44. What to do: nothing.
 
 **An application with no host can be stopped for maintenance.**
 `StandaloneApp::create()` takes `maintenance:`, off by default. With

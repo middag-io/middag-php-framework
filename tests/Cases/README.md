@@ -31,8 +31,7 @@ nothing, so each rule has a break in `breaks.php`: with the rule gone from `src/
 a case has to fail. `'by'` names the cases that have to notice, for a case that
 another one could hide.
 
-In `f05` the adapter does more than turn a step into a call. It
-turns on `compareAfterWrite`, which is off by default in `LocalFilesystem`. And it gives
+In `f05` the adapter does more than turn a step into a call. It gives
 `contents_changed` the name `digest_mismatch`, because the cases have one word for what is
 not what was announced and for what changed on the way. It is the library that refuses.
 

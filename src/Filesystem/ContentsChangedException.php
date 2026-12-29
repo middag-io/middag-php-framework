@@ -21,7 +21,8 @@ use Middag\Framework\Filesystem\Contract\FilesystemInterface;
  * changed them, so the store is what somebody has to look at.
  *
  * A file that was there is as it was, except in a folder that accepts no new file
- * and whose risk the application accepted. `getErrorCode()` is `contents_changed`.
+ * and whose risk the application accepted, and in a store of Flysystem, where the
+ * wrong contents are in its place. `getErrorCode()` is `contents_changed`.
  * The status is 500, so the answer to a client keeps the code `server_error`.
  *
  * @api
