@@ -113,6 +113,7 @@ final class KernelPasses
         PersonalDataPass::register($container);
         $container->addCompilerPass(new ApplicationMailPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $container->addCompilerPass(new OutsideTransactionPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $container->addCompilerPass(new SyntheticDecorationPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, SyntheticDecorationPass::PRIORITY);
         self::registerHttpPasses($container);
         self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);

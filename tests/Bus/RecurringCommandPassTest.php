@@ -20,6 +20,7 @@ use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
+use Middag\Framework\Kernel\Container\SyntheticDecorationPass;
 use Middag\Framework\Tests\Bus\Fixture\HandlerLog;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\ArgumentCommand;
 use Middag\Framework\Tests\Bus\Fixture\Recurring\ComponentScheduleProvider;
@@ -43,6 +44,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
@@ -215,6 +217,19 @@ final class RecurringCommandPassTest extends TestCase
         $container->compile();
 
         self::assertSame([['name' => 'default']], $seen['tags']);
+    }
+
+    #[Test]
+    public function aComponentProviderThatIsGivenReadyStopsTheCompileAndTheErrorSaysWhatToDo(): void
+    {
+        $container = RecurringContainer::bare([NightlyComponentCommand::class]);
+        $container->register('app.schedule')->setSynthetic(true)->addTag('scheduler.schedule_provider', ['name' => 'component']);
+        $container->addCompilerPass(new SyntheticDecorationPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, SyntheticDecorationPass::PRIORITY);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The service "app.schedule" is synthetic, so set() gives it only after the compile, and nothing can be put around it: "middag.recurring_commands.component".');
+
+        $container->compile();
     }
 
     #[Test]
