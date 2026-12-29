@@ -1,0 +1,96 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Database\Matrix;
+
+use Closure;
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
+use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
+use Middag\Framework\Database\Internal\DriverFailure;
+use Middag\Framework\Database\PdoConnectionAdapter;
+use Middag\Framework\Exception\MiddagPersistenceException;
+use PDOException;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * What a real server says of a row does not leave the adapter, in the message
+ * nor in the cause that the log writes. Skipped without MIDDAG_TEST_DSN.
+ *
+ * @internal
+ */
+#[CoversClass(PdoConnectionAdapter::class)]
+#[CoversClass(DriverFailure::class)]
+final class FailureTextMatrixTest extends TestCase
+{
+    private const string VALUE = 'ana@example.org';
+
+    protected function tearDown(): void
+    {
+        if (MatrixConnection::dsn() !== null) {
+            (new PdoConnectionAdapter(MatrixConnection::pdo()))->execute('DROP TABLE IF EXISTS middag_told');
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    #[Test]
+    #[DataProvider('rows')]
+    public function theRowIsInNoText(array $row, string $state): void
+    {
+        MatrixConnection::requireDsn();
+
+        foreach (self::adapters() as $name => $open) {
+            $adapter = $open();
+            $adapter->execute('DROP TABLE IF EXISTS middag_told');
+            $adapter->execute('CREATE TABLE middag_told (id INTEGER NOT NULL PRIMARY KEY, email VARCHAR(50) NOT NULL UNIQUE, name VARCHAR(50) NOT NULL)');
+            $adapter->insert('middag_told', ['id' => 1, 'email' => self::VALUE, 'name' => 'x']);
+
+            foreach ([static fn (ConnectionAdapterInterface $c): int => $c->insert('middag_told', $row), static fn (ConnectionAdapterInterface $c): mixed => $c->transaction(static fn (ConnectionAdapterInterface $c): int => $c->insert('middag_told', $row))] as $write) {
+                try {
+                    $write($adapter);
+                    self::fail('The write was accepted.');
+                } catch (MiddagPersistenceException $failure) {
+                    $cause = $failure->getPrevious();
+                    self::assertInstanceOf(PDOException::class, $cause, $name);
+                    self::assertStringNotContainsString(self::VALUE, $failure . json_encode($cause->errorInfo, JSON_THROW_ON_ERROR), $name);
+                    self::assertStringNotContainsString('SQLSTATE', $failure->getMessage(), $name);
+                    self::assertStringStartsWith($state, (string) $cause->getCode(), $name);
+                }
+            }
+        }
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function rows(): iterable
+    {
+        yield 'an empty required field' => [['id' => 2, 'email' => self::VALUE, 'name' => null], '23'];
+
+        yield 'a repeated value' => [['id' => 2, 'email' => self::VALUE, 'name' => 'x'], '23'];
+    }
+
+    /**
+     * @return array<string, Closure(): ConnectionAdapterInterface>
+     */
+    private static function adapters(): array
+    {
+        return [
+            'over PDO' => static fn (): ConnectionAdapterInterface => new PdoConnectionAdapter(MatrixConnection::pdo()),
+            'standalone composition' => static fn (): ConnectionAdapterInterface => new DbalTransactionConnectionAdapter(MatrixConnection::dbal()),
+        ];
+    }
+}

@@ -149,9 +149,9 @@ final class TransactionFailureTest extends TestCase
     }
 
     #[Test]
-    public function aNestedTransactionThatFailedEndsTheWholeOne(): void
+    #[DataProvider('adapters')]
+    public function aNestedTransactionThatFailedEndsTheWholeOne(ConnectionAdapterInterface $adapter): void
     {
-        $adapter = self::composed();
         $this->fill($adapter);
         $received = null;
 
@@ -173,6 +173,59 @@ final class TransactionFailureTest extends TestCase
 
         $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 2 WHERE id = 2'));
         self::assertSame([0, 2], $this->values($adapter));
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function anExceptionOfTheNestedWorkEndsTheWholeOne(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $own = new DomainException('The receipt is already there.');
+
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($own): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            self::assertSame($own, $this->failureOf($c, static fn (): never => throw $own));
+        });
+
+        self::assertSame($own, $thrown);
+        self::assertSame([0, 0], $this->values($adapter));
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aNestedTransactionCommitsWithTheOuterOne(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+
+        $answer = $adapter->transaction(static function (ConnectionAdapterInterface $c): string {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            $inner = $c->transaction(static function (ConnectionAdapterInterface $c): string {
+                $c->execute('UPDATE t SET v = 2 WHERE id = 2');
+
+                return 'saved';
+            });
+            $c->execute('UPDATE t SET v = v + 1 WHERE id = 1');
+
+            return $inner;
+        });
+
+        self::assertSame('saved', $answer);
+        self::assertSame([2, 2], $this->values($adapter));
+    }
+
+    #[Test]
+    public function aTransactionBegunByHandOnThePdoIsRefused(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $adapter = new PdoConnectionAdapter($pdo);
+        $this->fill($adapter);
+        $pdo->beginTransaction();
+
+        $refused = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 1'));
+
+        self::assertSame('SQL begin failed.', $refused->getMessage());
+        $pdo->rollBack();
+        self::assertSame([0, 0], $this->values($adapter));
     }
 
     #[Test]

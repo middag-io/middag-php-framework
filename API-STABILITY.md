@@ -1063,7 +1063,8 @@ fallback for the old form.
   every host: the first failure ends the whole transaction, also when the code
   caught it. Inside an open boundary a failure rethrows the same Throwable, and
   the outermost call saves nothing and throws that first failure. The kit checks
-  it. `ConnectionInterface::transaction()` follows the same rule. Only the
+  it. `ConnectionInterface::transaction()` follows the same rule, also in a
+  `PdoConnectionAdapter` built by hand. Only the
   outermost `executeGraceful()` returns the Throwable, after the rollback. An operation must not return a Throwable. The Moodle and
   WordPress adapters implement it.
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
@@ -1080,6 +1081,10 @@ fallback for the old form.
   works as a claim. The conformance kit asserts it, inside and outside
   `transaction()`. An adapter whose host does not expose the count cannot pass
   the kit.
+  The message of a `MiddagPersistenceException` is fixed text, such as
+  `SQL execute failed.`, and is not the text of the database. Its cause is a
+  `PDOException` with the SQLSTATE, `errorInfo` and the names of the table, the
+  column or the key; the values of the row are not in it.
 - **`Persistence\Contract\ConditionCompilerInterface`**: unchanged.
 - **`Persistence\Contract\EntityInterface`**: unchanged.
 

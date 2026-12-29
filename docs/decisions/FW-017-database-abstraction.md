@@ -2,7 +2,7 @@
 title: 'Database abstraction'
 status: accepted
 date: 2026-11-04
-last-updated: 2026-12-28
+last-updated: 2026-12-29
 lang: en
 domains: [framework, database]
 deciders: [leadership]
@@ -87,6 +87,9 @@ Difference between 7.4 and 8.1: none in behaviour. `createTable()` moves five li
 | `execute()` returns the affected-row count the driver reports (0 for no match and for DDL; changed rows on MySQL-family drivers), also inside `transaction()`; there is no capability to opt out | src/Database/Conformance/ConnectionDialectConformanceTestCase (run by tests/Conformance/ConnectionDialectDefaultsTest on SQLite and tests/Database/Matrix/ConnectionDialectMatrixTest on PostgreSQL, MySQL and MariaDB) | coded |
 | In the standalone composition, `transaction()` opens the transaction on the DBAL connection: a `doctrine://` message sent inside it commits or rolls back with the fact | tests/Runtime/StandaloneTransactionTest; tests/Database/Matrix/QueueInTransactionMatrixTest on PostgreSQL, MySQL and MariaDB | coded |
 | `transaction()` never returns as if it had saved when a failed statement that the work caught left nothing saved; in `PdoConnectionAdapter` and in the standalone composition the first failure ends the transaction. Limit: when a statement outside the adapter loses a deadlock in MySQL and the work catches it, PDO learns it only at the next statement, which can be saved alone; `transaction()` still throws | src/Database/Conformance/ConnectionDialectConformanceTestCase; tests/Database/Matrix/TransactionEndMatrixTest | coded |
+| A `transaction()` inside another one is part of it, in `PdoConnectionAdapter` built by hand as in the standalone composition; one begun by hand on the PDO is refused (amendment of 2026-12-29) | tests/Database/TransactionFailureTest | coded |
+| The message of a failure has no text of the database; its cause is a `PDOException` with the SQLSTATE, the number of the driver and the names of the table, the column or the key, and no value of a row (amendment of 2026-12-29). Limit: a statement that the application runs on Doctrine by itself throws the exception of Doctrine, with its text | tests/Database/DriverFailureTest; tests/Database/Matrix/FailureTextMatrixTest | coded |
+| `like` compares as the server does: PostgreSQL tells upper case from lower case, SQLite does not for the letters of ASCII, and MySQL and MariaDB follow the collation of the column. The library does not change it, as Laravel's `where()` does not (limit, 2026-12-29) | none | documented |
 
 ## Consumer impact
 

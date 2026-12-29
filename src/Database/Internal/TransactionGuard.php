@@ -145,7 +145,7 @@ final class TransactionGuard
     public function refuseAfterAFailure(): void
     {
         if ($this->failure instanceof Throwable) {
-            $refusal = new MiddagPersistenceException('The transaction has already failed, and nothing else runs in it: ' . $this->failure->getMessage(), 0, $this->failure);
+            $refusal = new MiddagPersistenceException('The transaction has already failed, and nothing else runs in it.', 0, $this->failure);
             $this->refusals[$refusal] = true;
 
             throw $refusal;
@@ -170,7 +170,7 @@ final class TransactionGuard
             try {
                 $this->pdo->prepare('SELECT 1')->execute();
             } catch (PDOException $pdoException) {
-                throw new MiddagPersistenceException('A statement failed inside the transaction, which cannot commit: ' . $pdoException->getMessage(), 0, $pdoException);
+                throw new MiddagPersistenceException('A statement failed inside the transaction, which cannot commit.', 0, DriverFailure::withoutValues($pdoException));
             }
         }
 

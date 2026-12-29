@@ -52,6 +52,28 @@ change the level of that logger.
 **An object that has itself inside is written with `[circular]`** where it begins
 again, and it had `null`.
 
+**The message of a failure of the database no longer has the text of the server.** It
+is `SQL execute failed.`, and it had the text of the driver after it. That text can
+hold what a person wrote. The cause (`getPrevious()`) is still a `PDOException`, with
+the SQLSTATE in `getCode()`, `errorInfo` and the names of the table, the column or the
+key. The values of the row are not in it.
+
+What to do: look for code that reads the message of a `MiddagPersistenceException`.
+Catch `MiddagDuplicateRecordException` for a repeated key, and read the SQLSTATE of
+the cause for the rest. The failure of a cursor in the middle of the reading, of the
+beginning of a transaction and of its commit is a `MiddagPersistenceException` too,
+and it was a `PDOException`.
+
+**A `transaction()` inside another one works in a `PdoConnectionAdapter` built by
+hand.** It is part of the outer one: both are saved together, and the failure of the
+inner one undoes both. Before, the inner call was refused by PDO, and code that caught
+that error saved the rest.
+
+**`like` compares as the server does.** This did not change, and is now written: in
+PostgreSQL `ana%` does not find `Ana`, and in SQLite, and in the usual collations of
+MySQL and MariaDB, it does. What to do for a search that finds both in every server:
+`where(new Expression('LOWER(name)'), 'like', mb_strtolower($text) . '%')`.
+
 ### To 2.0.0-rc.41
 
 This version has many entries. An entry that starts with "With no host" does not
