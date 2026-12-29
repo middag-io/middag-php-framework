@@ -90,13 +90,14 @@ final class LoggedSecretsTest extends TestCase
             'password in an address' => ['mysql://root:s3cr3t@db.example/app', 'mysql://[REDACTED]@db.example/app'],
             'password pair' => ['failed: password=s3cr3t, retry', 'failed: password=[REDACTED], retry'],
             'json' => ['{"api_key":"s3cr3t","n":2}', '{"api_key":"[REDACTED]","n":2}'],
-            'signed address' => ['GET https://files.example/a?sig=s3cr3t%3D&sv=2 failed', 'GET https://files.example/a?sig=[REDACTED]&sv=2 failed'],
-            'moodle session key' => ['GET https://lms.example.org/a.php?id=2&sesskey=s3cr3t&x=1 failed', 'GET https://lms.example.org/a.php?id=2&sesskey=[REDACTED]&x=1 failed'],
+            'signed address' => ['GET https://files.example/a?sig=s3cr3t%3D&sv=2 failed', 'GET https://files.example/a?[REDACTED] failed'],
+            'moodle session key' => ['GET https://lms.example.org/a.php?id=2&sesskey=s3cr3t&x=1 failed', 'GET https://lms.example.org/a.php?[REDACTED] failed'],
             'session names' => ['PHPSESSID=s3cr3t; sessionKey: s3cr3t, sid=s3cr3t', 'PHPSESSID=[REDACTED]; sessionKey: [REDACTED], sid=[REDACTED]'],
-            'session and sign in an address' => ['https://a.example/b?session=s3cr3t&sign=s3cr3t&hmac=s3cr3t&design=1', 'https://a.example/b?session=[REDACTED]&sign=[REDACTED]&hmac=[REDACTED]&design=1'],
+            'session and sign in an address' => ['https://a.example/b?session=s3cr3t&sign=s3cr3t&hmac=s3cr3t&design=1', 'https://a.example/b?[REDACTED]'],
+            'parameters outside an address' => ['session=s3cr3t&sign=s3cr3t&hmac=s3cr3t&design=1', 'session=[REDACTED]&sign=[REDACTED]&hmac=[REDACTED]&design=1'],
             'session and sign in json' => ['{"session":"s3cr3t","sign":"s3cr3t","n":2}', '{"session":"[REDACTED]","sign":"[REDACTED]","n":2}'],
             'pairs next to a harmless name' => ['Author: Maria, auth=s3cr3t, author_token=s3cr3t, access_token=s3cr3t, token=s3cr3t', 'Author: Maria, auth=[REDACTED], author_token=[REDACTED], access_token=[REDACTED], token=[REDACTED]'],
-            'signature with a prefix' => ['GET https://files.example/a?X-Amz-Signature=s3cr3t&v=2 failed', 'GET https://files.example/a?X-Amz-Signature=[REDACTED]&v=2 failed'],
+            'signature with a prefix' => ['GET https://files.example/a?X-Amz-Signature=s3cr3t&v=2 failed', 'GET https://files.example/a?[REDACTED] failed'],
         ];
 
         foreach (['channel', 'composition'] as $way) {
@@ -138,7 +139,7 @@ final class LoggedSecretsTest extends TestCase
         $line = $this->write($way, $error->getMessage(), ['exception' => $error, 'error' => $error->getMessage(), 'url' => $response->getInfo('url')]);
 
         self::assertStringNotContainsString('s3cr3t', $line);
-        self::assertSame(4, substr_count($line, 'sig=[REDACTED]&sv=2'));
+        self::assertSame(4, substr_count($line, 'https://files.example/a?[REDACTED]'));
     }
 
     #[Test]

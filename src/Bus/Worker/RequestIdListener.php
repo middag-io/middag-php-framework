@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Bus\Worker;
 
 use Middag\Framework\Bus\Context\RequestIdStamp;
+use Middag\Framework\Logging\WorkInHand;
 use Middag\Framework\Observability\RequestId;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\Event\SendMessageToTransportsEvent;
@@ -21,6 +22,7 @@ use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\Event\WorkerStoppedEvent;
+use Symfony\Component\Scheduler\Messenger\ScheduledStamp;
 
 /**
  * Takes the id of the request to the queue and back (FW-008, The id of the request).
@@ -29,6 +31,8 @@ use Symfony\Component\Messenger\Event\WorkerStoppedEvent;
  * - **On the way in,** the id of the message is the one of the process until the
  *   worker goes on, so the lines about its failure have it too. A message with
  *   none, as one sent by a command, gets one of its own, and its retries keep it.
+ * - **While it is in hand,** {@see WorkInHand} says that the work came by the queue
+ *   or by a schedule.
  * - **After it,** the id of before is back: a worker can run inside a request.
  *
  * @internal
@@ -38,7 +42,10 @@ final class RequestIdListener implements EventSubscriberInterface
     /** @var null|array{null|string, null|string} what was there before the first message, while the worker is in one */
     private ?array $before = null;
 
-    public function __construct(private readonly RequestId $requestId) {}
+    public function __construct(
+        private readonly RequestId $requestId,
+        private readonly WorkInHand $work = new WorkInHand(),
+    ) {}
 
     public function onSend(SendMessageToTransportsEvent $event): void
     {
@@ -60,6 +67,7 @@ final class RequestIdListener implements EventSubscriberInterface
 
         $this->before ??= [$this->requestId->current(), $this->requestId->external()];
         $this->requestId->set($stamp->id());
+        $this->work->origin = $event->getEnvelope()->last(ScheduledStamp::class) instanceof ScheduledStamp ? 'cron' : 'task';
     }
 
     /**
@@ -79,6 +87,7 @@ final class RequestIdListener implements EventSubscriberInterface
     {
         if ($this->before !== null) {
             $this->requestId->set(...$this->before);
+            $this->work->origin = null;
             $this->before = null;
         }
     }

@@ -36,7 +36,8 @@ use Throwable;
  *   when the redactor replaces it. What {@see SecretTextRedactor}
  *   knows by its shape is replaced too. Symfony's `ErrorListener` puts the
  *   exception message in the log message, so a secret in an exception message
- *   is redacted there;
+ *   is redacted there. In a message that is not a fixed name, an e-mail address
+ *   and a phone that starts with `+` are replaced too;
  * - the throwable in `context['exception']` and each of its previous
  *   throwables lose the `args` of every frame of their trace, so a logged trace
  *   carries no argument values whatever `zend.exception_ignore_args` says, with
@@ -86,7 +87,7 @@ final class RedactingLogger extends AbstractLogger
             $this->stripArguments($exception);
         }
 
-        $text = $this->text->redact(UnreadableValue::text($message));
+        $text = $this->text->redactMessage(UnreadableValue::text($message));
         $context = $this->throwables->redactContext($this->redactor->redact(EndlessList::end($context)));
 
         try {

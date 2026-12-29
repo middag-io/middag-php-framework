@@ -66,6 +66,7 @@ use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\DebugSwitch;
 use Middag\Framework\Logging\FailSafeLogger;
@@ -353,6 +354,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->setDefinition(self::INNER_LOGGER_ID, $builder->getDefinition(LoggerInterface::class));
             $builder->removeDefinition(LoggerInterface::class);
         } elseif (!$this->injectedLogger) {
+            $builder->setParameter(DebugLogCommand::APP_PARAMETER, true);
             $builder->register(self::INNER_LOGGER_ID, Logger::class)
                 ->setArguments(['app', [new Definition(DebugSwitchHandler::class, [
                     new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, Level::Debug]),

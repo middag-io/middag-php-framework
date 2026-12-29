@@ -66,6 +66,7 @@ use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\Framework\Security\HmacSignatureVerifier;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\App\Support\GuestAuthenticator;
+use Middag\Framework\Translation\TellingTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -87,7 +88,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
-use Symfony\Component\Translation\Translator;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -398,7 +398,7 @@ final class StandaloneCompositionTest extends TestCase
             CacheAdapterInterface::class => GuardedPool::class,
             TransportInterface::class => DroppingTransport::class,
             HttpClientInterface::class => RequestIdHttpClient::class,
-            TranslatorInterface::class => Translator::class,
+            TranslatorInterface::class => TellingTranslator::class,
             RecurringCommandCatalog::class => RecurringCommandCatalog::class,
             ActorResolverInterface::class => NullActorResolver::class,
             OriginResolverInterface::class => NullOriginResolver::class,

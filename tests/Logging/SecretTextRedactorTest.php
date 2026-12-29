@@ -46,9 +46,23 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'url, password with an at sign' => ['redis://u:a@b@cache.example.org', 'redis://[REDACTED]@cache.example.org'];
 
-        yield 'url with no credentials' => ['GET https://api.example.org/v1?a=1 answered 500', 'GET https://api.example.org/v1?a=1 answered 500'];
+        yield 'url with no credentials' => ['GET https://api.example.org/v1?a=1 answered 500', 'GET https://api.example.org/v1?[REDACTED] answered 500'];
 
-        yield 'query parameter' => ['GET https://api.example.org/v1?access_token=abc&a=1', 'GET https://api.example.org/v1?access_token=[REDACTED]&a=1'];
+        yield 'query parameter' => ['GET https://api.example.org/v1?access_token=abc&a=1', 'GET https://api.example.org/v1?[REDACTED]'];
+
+        yield 'address with an encoded path' => ['GET https://api.example.org/a%20b?q=%41#top', 'GET https://api.example.org/a%20b?[REDACTED]#top'];
+
+        yield 'a question after an address' => ['Is https://api.example.org/v1 up? Yes', 'Is https://api.example.org/v1 up? Yes'];
+
+        yield 'a key in a sentence' => ['key k-111 refused', 'key [REDACTED] refused'];
+
+        yield 'a token in a sentence' => ['The token "ab12-cd" expired', 'The token "[REDACTED]" expired'];
+
+        yield 'a key that is a word or a number' => ['key order refused, key 42 missing, token expired', 'key order refused, key 42 missing, token expired'];
+
+        yield 'the key of a table or of a list' => ["Duplicate entry for key 'uq_mail_2', foreign key fk_order_1, array key \"item2\"", "Duplicate entry for key 'uq_mail_2', foreign key fk_order_1, array key \"item2\""];
+
+        yield 'an e-mail inside a field' => ['refused for ana@example.org', 'refused for ana@example.org'];
 
         yield 'authorization header' => ['Authorization: Bearer abc.def refused', 'Authorization: [REDACTED] refused'];
 
@@ -106,7 +120,7 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'json value with a quote in it' => ['{"password":"a\"b c","id":"9"}', '{"password":"[REDACTED]","id":"9"}'];
 
-        yield 'signature of an address' => ['https://files.example.org/a?sig=a%2Bb%3D&design=1', 'https://files.example.org/a?sig=[REDACTED]&design=1'];
+        yield 'signature of an address' => ['https://files.example.org/a?sig=a%2Bb%3D&design=1', 'https://files.example.org/a?[REDACTED]'];
 
         yield 'place of a line' => ['thrown at /srv/app/Auth.php:42', 'thrown at /srv/app/Auth.php:42'];
 
@@ -117,6 +131,37 @@ final class SecretTextRedactorTest extends TestCase
         yield 'call' => ['in TokenStore::read() line 7', 'in TokenStore::read() line 7'];
 
         yield 'no secret' => ['order 42 not found: status=open', 'order 42 not found: status=open'];
+    }
+
+    #[Test]
+    #[DataProvider('messages')]
+    public function theMessageOfALineNamesNobody(string $message, string $expected): void
+    {
+        self::assertSame($expected, (new SecretTextRedactor(new DefaultSecretRedactor()))->redactMessage($message));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function messages(): iterable
+    {
+        yield 'a fixed name' => ['order_created', 'order_created'];
+
+        yield 'e-mail' => ['order 42 of ana.b+1@school.example, late', 'order 42 of [REDACTED], late'];
+
+        yield 'e-mail after a name' => ['to:ana@school.example.', 'to:[REDACTED].'];
+
+        yield 'e-mail with an accent' => ['José@escola.example saiu', '[REDACTED] saiu'];
+
+        yield 'encoded e-mail' => ['user ana%40school.example left', 'user [REDACTED] left'];
+
+        yield 'phone' => ['call +1 202-555-0123.', 'call [REDACTED].'];
+
+        yield 'password of an address' => ['mysql://root:p4ss@db.example/app', 'mysql://[REDACTED]@db.example/app'];
+
+        yield 'what looks like one' => ['package a/b@2.1.0, at 10:00:00+0000, 1+1, @example.org', 'package a/b@2.1.0, at 10:00:00+0000, 1+1, @example.org'];
+
+        yield 'bytes that are no text' => ["ana@school.example \xff", "[REDACTED] \xff"];
     }
 
     #[Test]

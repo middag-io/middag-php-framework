@@ -15,8 +15,9 @@ namespace Middag\Framework\Logging\Contract;
 /**
  * Resolves the request origin for log lines.
  *
- * Adapters read host signals (CLI flags, remote address, queue runner context)
- * and return a short tag. When no origin can be determined, implementations
+ * Adapters read host signals (CLI flags, the kind of the request, queue runner
+ * context) and return a short tag. The network address of who asked is data of a
+ * person, so no default returns it. When no origin can be determined, implementations
  * should return `'system'`.
  *
  * @api
@@ -24,7 +25,7 @@ namespace Middag\Framework\Logging\Contract;
 interface OriginResolverInterface
 {
     /**
-     * @return non-empty-string Identifier such as `cli`, `ip:1.2.3.4`, or `system`.
+     * @return non-empty-string the way in, such as `web`, `rest`, `task`, `cron` or `cli`
      */
     public function resolve(): string;
 }

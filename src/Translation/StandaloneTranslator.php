@@ -13,8 +13,10 @@ declare(strict_types=1);
 namespace Middag\Framework\Translation;
 
 use LogicException;
+use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Translation\Loader\XliffFileLoader;
 use Symfony\Component\Translation\Translator;
@@ -25,7 +27,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * Builds and binds the standalone translator (FW-023): Symfony's `Translator`
  * with the locale `en`, fallback locales `['en']`, an `XliffFileLoader` under
  * the `xlf` format and one resource per `validators.<locale>.xlf` file of
- * symfony/validator, in the domain `validators`. Applications add their own
+ * symfony/validator, in the domain `validators`. In a container, it says in the
+ * log each text that has no translation, once in the process. Applications add their own
  * resources with a definition or a module's `build()`.
  *
  * @api
@@ -36,9 +39,9 @@ final class StandaloneTranslator
 
     public const string VALIDATORS_DOMAIN = 'validators';
 
-    public static function create(string $locale = self::DEFAULT_LOCALE): Translator
+    public static function create(string $locale = self::DEFAULT_LOCALE): TellingTranslator
     {
-        $translator = new Translator($locale);
+        $translator = new TellingTranslator($locale);
         $translator->setFallbackLocales([self::DEFAULT_LOCALE]);
         $translator->addLoader('xlf', new XliffFileLoader());
 
@@ -72,6 +75,25 @@ final class StandaloneTranslator
                     ->setArguments([new Reference(Translator::class)]);
                 $container->setAlias(TranslationProbeInterface::class, CatalogueTranslationProbe::class);
             }
+        }
+
+        // Also the one that an application registers to add its own files.
+        foreach ($container->getDefinitions() as $definition) {
+            if ($definition->getFactory() === [self::class, 'create']) {
+                self::registerMissingTexts($container);
+                $definition->addMethodCall('tellTo', [new Reference(MissingTexts::class)]);
+            }
+        }
+    }
+
+    /**
+     * @internal
+     */
+    public static function registerMissingTexts(ContainerBuilder $container): void
+    {
+        if (!$container->has(MissingTexts::class)) {
+            $container->register(MissingTexts::class, MissingTexts::class)
+                ->setArguments([new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
         }
     }
 

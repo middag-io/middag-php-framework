@@ -45,6 +45,7 @@ use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Resolver\LogChannelBinder;
+use Middag\Framework\Logging\WorkInHand;
 use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
@@ -57,6 +58,7 @@ use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
 use Middag\Framework\Translation\Console\CompareTranslationsCommand;
+use Middag\Framework\Translation\MissingTexts;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Middag\Framework\Translation\ScreenText;
 use Middag\Framework\Translation\StandaloneTranslator;
@@ -338,10 +340,11 @@ final class FrameworkDefaults
         }
 
         if (!$container->has(ScreenText::class)) {
+            StandaloneTranslator::registerMissingTexts($container);
             $container->register(ScreenText::class, ScreenText::class)->setArguments([
                 new Reference(TranslatorInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
                 new Reference(TranslationProbeInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
-                new Reference(LoggerInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new Reference(MissingTexts::class),
             ]);
         }
 
@@ -451,7 +454,12 @@ final class FrameworkDefaults
         }
 
         if (!$container->has(OriginResolverInterface::class)) {
-            $container->register(NullOriginResolver::class, NullOriginResolver::class);
+            if (!$container->has(WorkInHand::class)) {
+                $container->register(WorkInHand::class, WorkInHand::class);
+            }
+
+            $container->register(NullOriginResolver::class, NullOriginResolver::class)
+                ->setArguments([new Reference(WorkInHand::class)]);
             $container->setAlias(OriginResolverInterface::class, NullOriginResolver::class);
         }
 
@@ -492,6 +500,11 @@ final class FrameworkDefaults
             $container->setParameter('kernel.debug', false);
         }
 
+        // Only the composition with no host has a default logger that asks the switch.
+        if (!$container->hasParameter(DebugLogCommand::APP_PARAMETER)) {
+            $container->setParameter(DebugLogCommand::APP_PARAMETER, false);
+        }
+
         if (!$container->has(DebugSwitch::class)) {
             // A closure: the pool can itself need the logger.
             $container->register(DebugSwitch::class, DebugSwitch::class)
@@ -504,7 +517,7 @@ final class FrameworkDefaults
 
         if (class_exists(Command::class)) {
             $container->register('middag.command.log_debug', DebugLogCommand::class)
-                ->setArguments([new Reference(DebugSwitch::class), new Reference(LoggerFactory::class)])
+                ->setArguments([new Reference(DebugSwitch::class), new Reference(LoggerFactory::class), '%' . DebugLogCommand::APP_PARAMETER . '%'])
                 ->addTag('console.command', ['command' => DebugLogCommand::NAME])
                 ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
             $container->register('middag.command.translations_compare', CompareTranslationsCommand::class)

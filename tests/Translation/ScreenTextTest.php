@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Translation;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Translation\MissingTexts;
 use Middag\Framework\Translation\ScreenText;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
@@ -84,7 +85,7 @@ final class ScreenTextTest extends TestCase
         $translator = $this->translator();
         $translator->addResource('array', ['form.undo' => '', 'form.blank' => ' '], 'pt_BR', 'app');
         $translator->addResource('array', ['form.blank' => ''], 'en', 'app');
-        $texts = new ScreenText($translator, StandaloneTranslator::probe($translator), $log);
+        $texts = new ScreenText($translator, StandaloneTranslator::probe($translator), new MissingTexts($log));
 
         self::assertSame('Undo', $texts->of(Translatable::of('form.undo', 'app')));
         self::assertSame('form.blank', $texts->of(Translatable::of('form.blank', 'app')));
@@ -124,7 +125,7 @@ final class ScreenTextTest extends TestCase
             }
         };
 
-        $texts = new ScreenText($host, null, $log);
+        $texts = new ScreenText($host, null, new MissingTexts($log));
 
         self::assertSame('Your name', $texts->of(Translatable::of('Your name', 'my-plugin')));
         self::assertSame('Name', $texts->of(Translatable::of('Name', 'my-plugin')));
@@ -138,7 +139,7 @@ final class ScreenTextTest extends TestCase
     public function theMemoryOfWhatWasSaidHasAnEnd(): void
     {
         $log = $this->log();
-        $texts = new ScreenText($this->translator(), null, $log);
+        $texts = new ScreenText($this->translator(), null, new MissingTexts($log));
 
         for ($i = 0; $i < 1100; ++$i) {
             $texts->of(Translatable::of('form.undo', 'app'));

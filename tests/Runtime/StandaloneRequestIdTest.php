@@ -100,6 +100,7 @@ final class StandaloneRequestIdTest extends TestCase
         }
 
         self::assertCount(3, $this->logger->records);
+        self::assertSame(['warning'], array_values(array_unique(array_column($this->logger->records, 'level'))), 'the log of production has it');
     }
 
     private function serve(StandaloneApp $app, Request $request): Response

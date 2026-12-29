@@ -12,27 +12,30 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Logging;
 
+use Middag\Framework\Http\FatalErrorHandler;
 use Middag\Framework\Logging\Contract\OriginResolverInterface;
-use Symfony\Component\HttpFoundation\Exception\ConflictingHeadersException;
-use Symfony\Component\HttpFoundation\Request;
 
 /**
- * Null origin resolver — reports `cli` when running under CLI SAPI, `ip:<address>`
- * of who made the request when REMOTE_ADDR is available, otherwise `system`.
+ * Says by which way in the work of a line began, in an application with no host:
  *
- * Behind a proxy that the application trusts ({@see Request::setTrustedProxies()}),
- * it is the address that the proxy says, and not the one of the proxy. With no
- * trusted proxy, or with headers that disagree, it is REMOTE_ADDR: anybody can
- * write the header.
+ * - `web`, a page, and `rest`, a request that asks for data (JSON);
+ * - `task`, a work of the queue, and `cron`, one that a schedule started;
+ * - `cli`, a command.
+ *
+ * The network address of who asked is data of that person and is never in the
+ * line. An application that needs it binds an {@see OriginResolverInterface} of
+ * its own, and says for how long its log is kept.
  *
  * @api
  */
-final class NullOriginResolver implements OriginResolverInterface
+final readonly class NullOriginResolver implements OriginResolverInterface
 {
+    public function __construct(private ?WorkInHand $work = null) {}
+
     public function resolve(): string
     {
         // PHPUnit always runs under the cli SAPI (R-05).
-        return PHP_SAPI === 'cli' ? 'cli' : self::ofServer($_SERVER);
+        return $this->work->origin ?? (PHP_SAPI === 'cli' ? 'cli' : self::ofServer($_SERVER));
     }
 
     /**
@@ -44,20 +47,6 @@ final class NullOriginResolver implements OriginResolverInterface
      */
     public static function ofServer(array $server): string
     {
-        $remote = $server['REMOTE_ADDR'] ?? null;
-
-        if (!is_string($remote) || $remote === '') {
-            return 'system';
-        }
-
-        if (Request::getTrustedProxies() === []) {
-            return 'ip:' . $remote;
-        }
-
-        try {
-            return 'ip:' . ((new Request(server: $server))->getClientIp() ?? $remote);
-        } catch (ConflictingHeadersException) {
-            return 'ip:' . $remote;
-        }
+        return FatalErrorHandler::serverWantsJson($server) ? 'rest' : 'web';
     }
 }

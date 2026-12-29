@@ -2,7 +2,7 @@
 title: 'Standalone default composition: one final class, closed options, fixed listener order'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-28
+last-updated: 2026-12-29
 lang: en
 domains: [framework, runtime, security]
 deciders: [leadership]
@@ -348,7 +348,7 @@ The listener sets, when the response does not already carry them:
 - The logger chain is fixed, from the inside out: the injected or default Monolog logger, then `Logging\TraceLogger` (amendment of 2026-12-28), then `RedactingLogger`, then `Logging\FailSafeLogger`. FW-010 and FW-015 point here.
 - **The failure of a log never stops who writes it (amendment of 2026-12-28).** `LoggerInterface` is the whole chain, `FailSafeLogger` included, so a service, a worker and a listener are protected as the kernel's `ErrorListener` already was. A channel of `LoggerFactory` has the same protection through Monolog's exception handler, and stays a Monolog logger. A line that cannot be written leaves a short one in the PHP error log, with its level and the class of the failure: never its text, which nobody could hide any more.
 - `TraceLogger` adds one field, `_trace`, as the last one of the context: `requestId`, `version`, `environment` and `event`. The version is the option `version`; the environment is the one of the option as it was written, so `staging` is not logged as `prod`. A field of the application is never replaced. Where a person acts, it also has `actorId`, and `onBehalfOfId` when they act as another one (FW-015, amendment of 2026-12-28).
-- With `version`, the first request or worker of another version than the last one writes the line `version_started`, at the level `info`. The copies that share `cache.app` write it once.
+- With `version`, the first request or worker of another version than the last one writes the line `version_started`, at the level `warning`, so that the log of production has it. The copies that share `cache.app` write it once.
 - The guarantees pass checks the chain from `LoggerInterface` to `RedactingLogger`, so a module or `config/services.php` cannot replace the logger with an unredacted one.
 - A 500 shows no detail unless `debug` is true. A custom `renderer` must follow the same rule. The error envelope is the one of FW-010.
 

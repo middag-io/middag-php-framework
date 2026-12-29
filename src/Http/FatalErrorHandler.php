@@ -86,7 +86,7 @@ final readonly class FatalErrorHandler
             return;
         }
 
-        [$status, $contentType, $body] = $this->buildResponse($error, $code, $this->serverWantsJson($_SERVER));
+        [$status, $contentType, $body] = $this->buildResponse($error, $code, self::serverWantsJson($_SERVER));
 
         http_response_code($status);
         header('Content-Type: ' . $contentType);
@@ -151,7 +151,7 @@ final readonly class FatalErrorHandler
      *
      * @param array<string, mixed> $server the `$_SERVER` superglobal (or a stub in tests)
      */
-    public function serverWantsJson(array $server): bool
+    public static function serverWantsJson(array $server): bool
     {
         // Inertia visits expect an HTML reload on a hard failure, not raw JSON.
         if (isset($server['HTTP_X_INERTIA'])) {

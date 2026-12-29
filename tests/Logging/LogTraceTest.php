@@ -74,7 +74,7 @@ final class LogTraceTest extends TestCase
     {
         yield 'a name' => ['order_created', [], '[2026-07-08 09:30:00] [cli] [user:42] INFO: order_created'];
 
-        yield 'a sentence with fields' => ['order kept', ['orderId' => 'o-9', 'version' => '9'], '[2026-07-08 09:30:00] [cli] [user:42] INFO: order kept{"orderId":"o-9","version":"9"}'];
+        yield 'a sentence with fields' => ['order kept', ['orderId' => 'o-9'], '[2026-07-08 09:30:00] [cli] [user:42] INFO: order kept{"orderId":"o-9"}'];
     }
 
     #[Test]
@@ -94,18 +94,20 @@ final class LogTraceTest extends TestCase
     }
 
     #[Test]
-    public function aFieldOfTheCodeIsKeptAndDoesNotTakeThePlaceOfTheTrace(): void
+    public function aFieldWithANameOfTheTraceLeavesTheLine(): void
     {
         $handler = new TestHandler();
         $logger = new TraceLogger(new Logger('app', [$handler]), $this->trace('r-1'));
 
-        $fields = ['level' => 'info', 'event' => 'other', 'requestId' => 'r-9', 'version' => '9', 'environment' => 'production'];
+        $fields = ['level' => 'info', 'event' => 'other', 'requestId' => 'r-9', 'version' => '9', 'environment' => 'production', 'orderId' => 'o-1'];
         $logger->warning('order_created', $fields + ['_trace' => 'x']);
+        $logger->warning('The order was created', ['event' => 'order_created', 'orderId' => 'o-1']);
 
         $record = $handler->getRecords()[0];
         self::assertSame(Level::Warning, $record->level);
         self::assertSame('order_created', $record->message);
-        self::assertSame($fields + ['_trace' => ['requestId' => 'r-1', 'version' => '1.4.0', 'environment' => 'staging', 'event' => 'order_created']], $record->context);
+        self::assertSame(['event' => 'other', 'orderId' => 'o-1', '_trace' => ['requestId' => 'r-1', 'version' => '1.4.0', 'environment' => 'staging', 'event' => 'order_created']], $record->context);
+        self::assertSame(['orderId', '_trace'], array_keys($handler->getRecords()[1]->context), 'the event is in the trace');
     }
 
     #[Test]

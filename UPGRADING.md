@@ -9,6 +9,49 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.42
+
+**The line of a channel says the way in, and never the network address.** The part
+`[origin]` of a line of `LoggerFactory` had `ip:203.0.113.7` in a request. It now has
+`web` or `rest`, and `task` or `cron` for the work of a worker. A command goes on
+being `cli`. The address of who asked is data of that person.
+
+What to do: change what reads `ip:` in the log. An application that needs the
+address binds an `OriginResolverInterface` of its own, and says for how long the log
+is kept.
+
+**What follows the `?` of an address is not written in the log.** The line has
+`https://api.example.org/orders?[REDACTED]`, in the message and in a field. Before,
+only the value of a parameter with the name of a secret was hidden. What to do: log
+the parameter that you look for in a field of its own.
+
+**A message that is not a fixed name loses the e-mail address and the phone in it.**
+`order 42 of ana@example.org` becomes `order 42 of [REDACTED]`. In a field, the name
+of the field still says what is hidden. What to do: nothing. A line with a fixed
+name and fields (`order_failed`, `['orderId' => 42]`) is found more easily.
+
+**A word with letters and digits after `key` or `token` is hidden in a text,** as in
+`key k-111 refused`, also in the error that a command shows.
+
+**A field cannot have a name of the trace.** `level`, `requestId`, `version` and
+`environment` in the context of a line leave it, because the trace has them. `event`
+leaves when it is the name of the line. What to do: give another name to a field of
+yours, such as `documentVersion`.
+
+**Every text with no translation is said in the log,** once for each language, and
+not only the label of a field. It holds for the translator of an application with no
+host.
+
+**The mark of a new version has the level `warning`,** and it had `info`, which the
+log of production does not write.
+
+**`middag:log:debug app` is refused where it changed nothing:** in a host, and in an
+application that gives its own logger. What to do: name the module of a channel, or
+change the level of that logger.
+
+**An object that has itself inside is written with `[circular]`** where it begins
+again, and it had `null`.
+
 ### To 2.0.0-rc.41
 
 This version has many entries. An entry that starts with "With no host" does not

@@ -12,10 +12,13 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Worker;
 
+use DateTimeImmutable;
 use Middag\Framework\Bus\Context\RequestIdStamp;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Worker\RequestIdListener;
+use Middag\Framework\Logging\NullOriginResolver;
+use Middag\Framework\Logging\WorkInHand;
 use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\FlakyHandler;
 use Middag\Framework\Tests\Bus\Serializer\Fixture\RetryCommand;
@@ -27,6 +30,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
+use Symfony\Component\Scheduler\Generator\MessageContext;
+use Symfony\Component\Scheduler\Messenger\ScheduledStamp;
+use Symfony\Component\Scheduler\Trigger\CallbackTrigger;
 
 /**
  * The id of the request goes with the message, and comes back in the worker.
@@ -56,6 +62,7 @@ final class RequestIdOnTheQueueTest extends TestCase
             ),
             customize: static function (ContainerBuilder $container): void {
                 $container->getDefinition(RequestId::class)->setPublic(true);
+                $container->getDefinition(WorkInHand::class)->setPublic(true);
             },
         );
 
@@ -107,6 +114,26 @@ final class RequestIdOnTheQueueTest extends TestCase
         $this->work();
 
         self::assertSame(['own'], array_values(array_unique(array_column($this->seen, 1))));
+    }
+
+    #[Test]
+    public function aLineOfTheWorkSaysWhetherAScheduleStartedIt(): void
+    {
+        $work = $this->container->get(WorkInHand::class);
+        self::assertInstanceOf(WorkInHand::class, $work);
+        $origins = [];
+        $this->container->get('event_dispatcher')->addListener(WorkerMessageFailedEvent::class, static function () use ($work, &$origins): void {
+            $origins[] = (new NullOriginResolver($work))->resolve();
+        });
+        $trigger = new CallbackTrigger(static fn (): ?DateTimeImmutable => null);
+
+        $this->container->get('messenger.bus.default')->dispatch(new RetryCommand('x'), [new ScheduledStamp(new MessageContext('nightly', 'n1', $trigger, new DateTimeImmutable()))]);
+        $this->send();
+        $this->work();
+
+        sort($origins);
+        self::assertSame(['cron', 'cron', 'task', 'task'], $origins);
+        self::assertSame('cli', (new NullOriginResolver($work))->resolve(), 'the worker goes on');
     }
 
     private function send(): void

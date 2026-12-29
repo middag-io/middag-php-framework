@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Logging\Redactor;
 
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\LogTrace;
 use UnexpectedValueException;
 
 /**
@@ -20,8 +21,9 @@ use UnexpectedValueException;
  * message or a field of a log: the credentials of a URL, of an authorization or
  * a cookie header, a JSON Web Token, the prefixed keys of common providers, and
  * the value of each `key=value`, `key: value` or `"key":"value"` pair whose key
- * the {@see SecretRedactorInterface} takes for a secret. What a pattern added to
- * {@see DefaultSecretRedactor} matches is removed too.
+ * the {@see SecretRedactorInterface} takes for a secret, a word with letters and
+ * digits after `key` or `token`, and what follows the `?` of an address. What a
+ * pattern added to {@see DefaultSecretRedactor} matches is removed too.
  *
  * A secret with no known shape and no key beside it cannot be told from any
  * other word, so this text belongs in a log and never in a row or on a screen.
@@ -49,6 +51,16 @@ final readonly class SecretTextRedactor
         // A JSON Web Token, signed or encrypted, and the prefixed keys of common providers.
         '#\b(?<secret>eyJ[\w-]+(?:\.[\w-]*)+)#',
         '#\b(?<secret>(?:[spr]k_(?:live|test)_|gh[pousr]_|github_pat_|xox[abeprs]-|AKIA|ASIA)[\w-]{8,})#',
+        // `key k-111 refused`: letters and digits tell it from a word and from a number. The key of a table or of a list is a name.
+        '#(?<!foreign |primary |unique |for |array |cache |unexpected )\b(?i:key|token)\b["\']?\h*[:=]?\h*["\']?(?<secret>(?=[\w~+/=-]*\d)(?=[\w~+/=-]*[A-Za-z])[\w~+/=-]{5,})#',
+        // What follows the `?` of an address.
+        '#\b[A-Za-z][A-Za-z0-9+.-]{0,20}://[^\s?"\'<>]*+\?(?<secret>[^\s"\'<>\#]++)#',
+    ];
+
+    /** What identifies a person by its shape alone: an e-mail address, and a phone that starts with `+`. */
+    private const array PERSONAL = [
+        '#(?<![\w.%+-])(?<secret>[^\s@/:;,<>()"\'\\\\\[\]]{1,64}@(?:[\w\x80-\xff-]{1,63}\.)+[A-Za-z\x80-\xff][\w\x80-\xff-]+)#',
+        '#(?<![\w+])(?<secret>\+\d(?:[\h().-]?[\h().-]?\d){7,14})(?!\d)#',
     ];
 
     /** A pair of a JSON text that is itself inside a JSON string. */
@@ -68,7 +80,25 @@ final readonly class SecretTextRedactor
 
     public function __construct(private SecretRedactorInterface $redactor) {}
 
+    /**
+     * The message of a line. When it is a fixed name, it says nothing of anybody.
+     * Any other one can carry a value, and an e-mail address or a phone in it is
+     * hidden too. Inside a field, only the name of the field says that.
+     */
+    public function redactMessage(string $message): string
+    {
+        return $this->read($message, LogTrace::isEvent($message) ? [] : self::PERSONAL);
+    }
+
     public function redact(string $text): string
+    {
+        return $this->read($text);
+    }
+
+    /**
+     * @param list<string> $more shapes besides the ones of a secret
+     */
+    private function read(string $text, array $more = []): string
     {
         $cut = strlen($text) > self::MAX_LENGTH;
 
@@ -77,7 +107,14 @@ final readonly class SecretTextRedactor
 
             // Every secret is looked for in the text as it came: one replaced
             // first would hide the key or the shape of the next.
-            $ranges = [...$this->shapes($text), ...$this->additions($text), ...$this->escapedPairs($text), ...$this->pairs($text), ...$this->encoded($text)];
+            $ranges = [...$this->shapes($text, self::SHAPES), ...$this->additions($text), ...$this->escapedPairs($text), ...$this->pairs($text), ...$this->encoded($text, $more)];
+
+            // A password before the `@` of an address looks like the name of an e-mail, and the address stays.
+            foreach ($this->shapes($text, $more) as $found) {
+                if (array_filter($ranges, static fn (array $range): bool => $range[0] <= $found[0] && $found[0] < $range[1]) === []) {
+                    $ranges[] = $found;
+                }
+            }
         } catch (UnexpectedValueException) {
             // A text the engine cannot read is not shown unread.
             return DefaultSecretRedactor::REDACTED;
@@ -112,13 +149,15 @@ final readonly class SecretTextRedactor
     }
 
     /**
+     * @param list<string> $shapes
+     *
      * @return list<array{int, int, string}> offset, end, replacement
      */
-    private function shapes(string $text): array
+    private function shapes(string $text, array $shapes): array
     {
         $ranges = [];
 
-        foreach (self::SHAPES as $shape) {
+        foreach ($shapes as $shape) {
             for ($offset = 0; ($match = $this->match($shape, $text, $offset)) !== null;) {
                 [$secret, $start] = $match['secret'];
                 $offset = $start + strlen($secret);
@@ -234,25 +273,29 @@ final readonly class SecretTextRedactor
      * address inside a parameter, or the name of a nested one. Nothing decoded
      * reaches the log: the value of the run is hidden whole.
      *
+     * @param list<string> $more
+     *
      * @return list<array{int, int, string}> offset, end, replacement
      */
-    private function encoded(string $text): array
+    private function encoded(string $text, array $more): array
     {
         $ranges = [];
 
         for ($offset = 0; ($match = $this->match(self::ENCODED, $text, $offset)) !== null;) {
             [$run, $start] = $match['run'];
             $offset = $start + strlen($run);
+            // What follows the `?` of an address is hidden already, and the address stays.
+            $run = $this->match('#^[A-Za-z][A-Za-z0-9+.-]{0,20}://[^?]*+(?=\?)#', $run)[0][0] ?? $run;
             $decoded = rawurldecode($run);
 
-            if ($this->redact($decoded) === $decoded) {
+            if ($this->read($decoded, $more) === $decoded) {
                 continue;
             }
 
             // The name of the parameter stays, when it says nothing by itself.
             $name = strstr($run, '=', true);
-            $kept = $name === false || $this->redact(rawurldecode($name)) !== rawurldecode($name) ? 0 : strlen($name) + 1;
-            $ranges[] = [$start + $kept, $offset, DefaultSecretRedactor::REDACTED];
+            $kept = $name === false || $this->read(rawurldecode($name), $more) !== rawurldecode($name) ? 0 : strlen($name) + 1;
+            $ranges[] = [$start + $kept, $start + strlen($run), DefaultSecretRedactor::REDACTED];
         }
 
         return $ranges;
