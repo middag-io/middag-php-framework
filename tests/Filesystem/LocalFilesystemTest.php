@@ -411,6 +411,61 @@ final class LocalFilesystemTest extends TestCase
         self::assertSame(['b.txt'], $this->namesIn(''), 'No temporary file stays.');
     }
 
+    /** A folder that accepts no new file, with the risk accepted: the contents go into the file that is there. */
+    #[DataProvider('writesThatWentWrong')]
+    public function testAWriteThatWentWrongIsToldInAFolderThatAcceptsNoNewFileToo(string $function, string $expected): void
+    {
+        if (function_exists('posix_getuid') && posix_getuid() === 0) {
+            self::markTestSkipped('root bypasses file permissions');
+        }
+
+        $this->fs->write('closed/a.txt', 'before');
+        chmod($this->root . '/closed', 0o555);
+
+        try {
+            $process = $this->start(
+                sprintf('$store = new %s(%s, acceptNotWhole: true, compareAfterWrite: true);', LocalFilesystem::class, var_export($this->root, true))
+                . 'try { $store->write("closed/a.txt", "given", replace: true); echo "written"; } catch (Throwable $e) { echo (new ReflectionClass($e))->getShortName(); }',
+                prelude: "namespace Middag\\Framework\\Filesystem { {$function} }",
+            );
+
+            self::assertSame($expected, $this->answerOf($process));
+        } finally {
+            chmod($this->root . '/closed', 0o755);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function writesThatWentWrong(): iterable
+    {
+        yield 'what is there is not what was given' => ['function hash_file(): string { return "other"; }', 'ContentsChangedException'];
+
+        // As a full disk answers: fewer bytes, and no error.
+        yield 'a short write' => ['function file_put_contents(string $file, string $contents): int { return \file_put_contents($file, substr($contents, 1)); }', 'MiddagInfrastructureException'];
+
+        yield 'none' => ['', 'written'];
+    }
+
+    public function testAShortWriteIsNotTakenForAWholeOne(): void
+    {
+        $process = $this->start(
+            'echo $code(fn () => $fs->write("a.txt", "given")), " ", $fs->exists("a.txt") ? "there" : "absent";',
+            prelude: 'namespace Middag\Framework\Filesystem { function file_put_contents(string $file, string $contents): int { return \file_put_contents($file, substr($contents, 1)); } }',
+        );
+
+        self::assertSame('failed absent', $this->answerOf($process));
+    }
+
+    public function testANameOfATemporaryFileIsRefused(): void
+    {
+        $this->expectException(MiddagInfrastructureException::class);
+        $this->expectExceptionMessage('temporary file of the store');
+
+        $this->fs->write('folder/.write-0123456789abcdef.tmp', 'x');
+    }
+
     public function testAComparedWriteOfAGoodDiskGoesThrough(): void
     {
         $comparing = new LocalFilesystem($this->root, compareAfterWrite: true);
@@ -435,6 +490,11 @@ final class LocalFilesystemTest extends TestCase
         mkdir($this->root . '/.write-aaaaaaaaaaaaaaaa.tmp');
         touch($this->root . '/.write-aaaaaaaaaaaaaaaa.tmp', time() - 2 * 86_400);
 
+        $elsewhere = $this->root . '/kept.txt';
+        file_put_contents($elsewhere, 'x');
+        touch($elsewhere, time() - 2 * 86_400);
+        symlink($elsewhere, $this->root . '/.write-bbbbbbbbbbbbbbbb.tmp');
+
         // One write in a hundred looks.
         for ($write = 0; $write < 5000 && is_file($this->root . '/' . $old[0]); ++$write) {
             $this->fs->write('a.txt', 'x', replace: true);
@@ -442,7 +502,7 @@ final class LocalFilesystemTest extends TestCase
 
         $left = scandir($this->root) ?: [];
         self::assertNotContains($old[0], $left);
-        self::assertSame([], array_diff([...\array_slice($old, 1), $recent, '.write-aaaaaaaaaaaaaaaa.tmp'], $left));
+        self::assertSame([], array_diff([...\array_slice($old, 1), $recent, '.write-aaaaaaaaaaaaaaaa.tmp', '.write-bbbbbbbbbbbbbbbb.tmp', 'kept.txt'], $left));
     }
 
     public function testReadFailsWhenFileIsUnreadable(): void

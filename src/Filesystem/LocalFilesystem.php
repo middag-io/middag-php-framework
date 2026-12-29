@@ -46,6 +46,9 @@ use Middag\Framework\Filesystem\Contract\OpenFileInterface;
  */
 final readonly class LocalFilesystem implements FilesystemInterface
 {
+    /** The name of a temporary file of a write, which nobody else may use: it is removed. */
+    private const string TEMPORARY = '/^\.write-[0-9a-f]{16}\.tmp$/D';
+
     private const int SWEEP_ONE_IN = 100;
 
     private const int ONE_DAY = 86_400;
@@ -120,6 +123,10 @@ final readonly class LocalFilesystem implements FilesystemInterface
         DigestMismatchException::check($contents, $sha256);
 
         $resolved = $this->resolve($path);
+
+        if (preg_match(self::TEMPORARY, basename($resolved)) === 1) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" could not be written: the name is the one of a temporary file of the store, which is removed after a day.', $path));
+        }
 
         $directory = \dirname($resolved);
         if (!is_dir($directory) && !@mkdir($directory, 0o775, true) && !is_dir($directory)) {
@@ -322,12 +329,18 @@ final readonly class LocalFilesystem implements FilesystemInterface
             return;
         }
 
-        foreach (@scandir(\dirname($target)) ?: [] as $name) {
+        $folder = @opendir(\dirname($target));
+
+        while ($folder !== false && ($name = readdir($folder)) !== false) {
             $left = \dirname($target) . '/' . $name;
 
-            if (preg_match('/^\.write-[0-9a-f]{16}\.tmp$/D', $name) === 1 && !is_link($left) && is_file($left) && (int) @filemtime($left) < time() - self::ONE_DAY) {
+            if (preg_match(self::TEMPORARY, $name) === 1 && !is_link($left) && is_file($left) && (int) @filemtime($left) < time() - self::ONE_DAY) {
                 @unlink($left);
             }
+        }
+
+        if ($folder !== false) {
+            closedir($folder);
         }
     }
 
