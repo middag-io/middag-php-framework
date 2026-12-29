@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-rc.43](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.42...v2.0.0-rc.43) (2026-12-29)
+
+
+### Bug Fixes
+
+* **kernel:** say what to do about a decorated service that is given ready ([5a83243](https://github.com/middag-io/middag-php-framework/commit/5a8324370b89dd5ded1dbccc3617e7395d90f91f))
+
 ## [2.0.0-rc.42](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.41...v2.0.0-rc.42) (2026-12-29)
 
 
