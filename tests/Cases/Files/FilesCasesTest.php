@@ -17,9 +17,6 @@ use Middag\Framework\Tests\Cases\Known;
 use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 
-// Here, and not in the adapter: PHP chooses the function in the first call.
-require_once __DIR__ . '/store-faults.php';
-
 /** @internal */
 final class FilesCasesTest extends CaseTestCase
 {

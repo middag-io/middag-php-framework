@@ -35,8 +35,6 @@ use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-require_once __DIR__ . '/transport-clock.php';
-
 /**
  * Runs the steps on the queue of a standalone application: `doctrine://`, the
  * bus that a service receives, and `messenger:consume`.

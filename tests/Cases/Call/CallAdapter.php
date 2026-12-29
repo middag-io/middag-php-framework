@@ -25,8 +25,6 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Throwable;
 
-require_once __DIR__ . '/client-clock.php';
-
 /**
  * Makes the calls with the client of {@see HttpClientFactory}, repeats included,
  * over the network of the case.
