@@ -1,0 +1,8 @@
+{
+  "name": "example/user-interface",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\UserInterface\\App\\src\\": "src/"
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "example/internal-events",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\InternalEvents\\App\\src\\": "src/"
+    }
+  }
+}

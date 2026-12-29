@@ -1,0 +1,8 @@
+{
+  "name": "example/cache",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\Cache\\App\\src\\": "src/"
+    }
+  }
+}

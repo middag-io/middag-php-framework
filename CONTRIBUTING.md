@@ -59,6 +59,9 @@ An interface always ends in `*Interface` and never sits at the concern root.
   applicable.
 - Documented footguns (for example, the immutable query builder) **must** have a
   test that proves the behaviour.
+- `tests/Cases` runs the cases of `middag-io/test-cases` with `composer
+  test:cases`. A fix that makes a known case pass takes it out of `known()` in
+  the same change. See [`tests/Cases/README.md`](tests/Cases/README.md).
 
 ## Quality gates
 
@@ -67,6 +70,7 @@ Everything green before you push:
 ```bash
 composer check    # PHPStan (level 8) + PHP-CS-Fixer + Rector, all dry-run
 composer test     # PHPUnit
+composer test:cases # the cases of middag-io/test-cases
 composer fix      # auto-fix: PHP-CS-Fixer + Rector
 composer fix:all  # style → rector → style (re-settles formatting after Rector)
 ```
