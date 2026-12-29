@@ -62,9 +62,16 @@ final readonly class SentryErrorReporter implements ErrorReporterInterface
      */
     public function hasDestination(): bool
     {
-        /** @var string $getClient Sentry 5 has no hub, and this function in its place */
+        /** @var string $getClient of Sentry 5, which has no hub */
         $getClient = 'Sentry\getClient';
-        $client = is_callable($getClient) ? $getClient() : SentrySdk::getCurrentHub()->getClient();
+
+        /** @var string $getHub of Sentry 4 */
+        $getHub = SentrySdk::class . '::getCurrentHub';
+        $client = match (true) {
+            is_callable($getClient) => $getClient(),
+            is_callable($getHub) => $getHub()->getClient(),
+            default => null,
+        };
 
         return $client instanceof ClientInterface && $client->getOptions()->getDsn() instanceof Dsn;
     }
