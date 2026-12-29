@@ -40,8 +40,10 @@ final readonly class OutsideTransactionTransport implements TransportInterface
 
     public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
     {
-        if (($this->transactions)()->isInside()) {
-            throw new OutsideInTransactionException('An e-mail');
+        $transactions = ($this->transactions)();
+
+        if ($transactions->isInside()) {
+            throw new OutsideInTransactionException('An e-mail', $transactions->isOpen());
         }
 
         return $this->transport->send($message, $envelope);

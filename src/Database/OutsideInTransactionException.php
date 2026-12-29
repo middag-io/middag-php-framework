@@ -21,8 +21,9 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
  *
  * The transaction may still be undone, and what left does not come back. It also
  * keeps the rows locked while the other system answers. Do it after the commit,
- * with {@see Contract\TransactionManagerInterface::afterCommit()}, or send a
- * message to a queue that is in the same database (`doctrine://`), which is saved
+ * with {@see Contract\TransactionManagerInterface::afterCommit()}, when the library
+ * opened the transaction. When other code did, its end is not seen and that work
+ * does not run. A message goes in both cases, to a queue that is in the same database (`doctrine://`), which is saved
  * with the rest. Any other queue has the message at once, also when the transaction
  * is undone.
  *
@@ -36,11 +37,17 @@ final class OutsideInTransactionException extends MiddagException implements Unr
     public const string CODE = 'outside_in_transaction';
 
     /**
-     * @param string $what what was refused, with no address and no data of it
+     * @param string $what           what was refused, with no address and no data of it
+     * @param bool   $isOfTheLibrary whether the library opened the transaction, and so sees its commit
      */
-    public function __construct(string $what)
+    public function __construct(string $what, bool $isOfTheLibrary = true)
     {
-        parent::__construct(sprintf('%s cannot leave inside a transaction, which may still be undone. Do it in afterCommit() of the transaction manager, or send a message to a queue in the same database.', $what));
+        parent::__construct(sprintf(
+            $isOfTheLibrary
+                ? '%s cannot leave inside a transaction, which may still be undone. Do it in afterCommit() of the transaction manager, or send a message to a queue in the same database.'
+                : '%s cannot leave inside a transaction, which may still be undone. The host or other code opened it, so afterCommit() would not run: send a message to a queue in the same database.',
+            $what,
+        ));
     }
 
     public function getErrorCode(): string

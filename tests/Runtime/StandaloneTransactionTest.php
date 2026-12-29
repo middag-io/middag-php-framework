@@ -153,7 +153,8 @@ final class StandaloneTransactionTest extends TestCase
                         $leave();
                     });
                     self::fail('It left inside the transaction.');
-                } catch (OutsideInTransactionException) {
+                } catch (OutsideInTransactionException $refused) {
+                    self::assertStringContainsString('Do it in afterCommit()', $refused->getMessage());
                 }
 
                 self::assertSame([], $this->database->findAll('fact'));
@@ -180,7 +181,8 @@ final class StandaloneTransactionTest extends TestCase
                     try {
                         $leave();
                         self::fail('It left inside the call.');
-                    } catch (OutsideInTransactionException) {
+                    } catch (OutsideInTransactionException $refused) {
+                        self::assertStringContainsString('afterCommit() would not run: send a message to a queue in the same database', $refused->getMessage());
                     }
                 }
             });
