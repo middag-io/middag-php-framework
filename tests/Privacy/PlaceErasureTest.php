@@ -92,6 +92,9 @@ final class PlaceErasureTest extends TestCase
         foreach ([
             static fn (): PlaceErasure => PlaceErasure::of(erased: -1),
             static fn (): PlaceErasure => PlaceErasure::of(anonymized: -1),
+            static fn (): PlaceErasure => PlaceErasure::of(detached: -1),
+            static fn (): PlaceErasure => PlaceErasure::nothing()->withExpiring(0),
+            static fn (): PlaceErasure => PlaceErasure::nothing()->withExpiring(7, -1),
             static fn (): PlaceErasure => PlaceErasure::nothing()->withKept(KeepReason::Contract, -1),
         ] as $call) {
             try {
@@ -101,6 +104,6 @@ final class PlaceErasureTest extends TestCase
             }
         }
 
-        $this->assertSame(3, $refused);
+        $this->assertSame(6, $refused);
     }
 }

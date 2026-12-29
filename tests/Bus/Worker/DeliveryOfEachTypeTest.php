@@ -38,14 +38,17 @@ use Middag\Framework\Tests\Bus\Worker\Fixture\ProgrammedHandler;
 use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
+use stdClass;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Exception\RejectRedeliveredMessageException;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 
@@ -262,9 +265,11 @@ final class DeliveryOfEachTypeTest extends TestCase
     }
 
     #[Test]
-    public function theLastDeliveryThatIsLostSaysForEachMessageThatTheWorkMayHaveRun(): void
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function theLastDeliveryThatIsLostSaysForEachMessageThatTheWorkMayHaveRun(bool $isDeclared): void
     {
-        $this->delivery = new Delivery(OnLost::Repeat);
+        $this->delivery = $isDeclared ? new Delivery(OnLost::Repeat) : null;
         ProgrammedHandler::$program = $this->theProcessEnds();
         $this->dispatch();
 
@@ -277,7 +282,18 @@ final class DeliveryOfEachTypeTest extends TestCase
         $last = array_values(array_filter($this->logger->messages(), static fn (string $line): bool => str_contains($line, 'The last delivery of')));
         self::assertCount(1, $last);
         self::assertStringContainsString('the work may have run', $last[0]);
-        self::assertStringNotContainsString('#[Delivery]', $last[0], 'the type said what to do');
+        self::assertSame(!$isDeclared, str_contains($last[0], '#[Delivery]'), 'only a type that did not say what to do is asked');
+    }
+
+    /** Symfony's own exception, which a transport such as AMQP gives. */
+    #[Test]
+    public function aRedeliveryThatSymfonyRefusesIsALostOneToo(): void
+    {
+        $event = new WorkerMessageFailedEvent(new Envelope(new stdClass()), 'async', new RejectRedeliveredMessageException('refused'));
+        (new DeliveryListener(new DeliveryPolicies(), $this->logger))->onFailed($event);
+
+        self::assertCount(1, $this->logger->messages());
+        self::assertStringContainsString('The last delivery of', $this->logger->messages()[0]);
     }
 
     #[Test]

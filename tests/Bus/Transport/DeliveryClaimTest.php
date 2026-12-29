@@ -63,7 +63,7 @@ final class DeliveryClaimTest extends TestCase
         $claiming = (new ReflectionClass(ClaimingConnection::class))->newInstanceWithoutConstructor();
 
         try {
-            $guarded->invoke($claiming, static fn (): int => (int) $connection->executeStatement("DELETE FROM people WHERE name = 'ana' AND ana@example"));
+            $guarded->invoke($claiming, static fn (): int => (int) $connection->executeStatement("DELETE FROM people WHERE name = 'x' 'ana'"));
             self::fail('The statement was accepted.');
         } catch (TransportException $failure) {
             self::assertInstanceOf(SyntaxErrorException::class, $failure->getPrevious());

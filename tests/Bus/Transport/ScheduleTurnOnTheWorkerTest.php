@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Bus\Transport;
 
 use Closure;
+use Generator;
 use Middag\Framework\Bus\Schedule\PlaceHourTrigger;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Middag\Framework\Bus\Transport\ScheduleTransport;
@@ -21,6 +22,7 @@ use Middag\Framework\Bus\Worker\StopWorkerWhenIdleListener;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use RuntimeException;
@@ -198,6 +200,52 @@ final class ScheduleTurnOnTheWorkerTest extends TestCase
 
         self::assertEqualsWithDelta(3600, $left[0], 2);
         self::assertEqualsWithDelta(7200, $left[1], 2);
+    }
+
+    /**
+     * A worker of symfony/messenger 8 closes the transport, and one of 7.4 only
+     * leaves the reading.
+     */
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function aRunWithNoAnswerGivesTheTurnBackWhenTheWorkerLeaves(bool $closes): void
+    {
+        $process = $this->process('a');
+        $this->work($process);
+        $this->clock->modify('2026-05-01T00:15Z');
+
+        $read = function () use ($process, $closes): void {
+            $reading = $process->get();
+            self::assertInstanceOf(Generator::class, $reading);
+            self::assertTrue($reading->valid());
+            self::assertSame(1, (int) $this->database->query('SELECT COUNT(*) FROM lock_keys')->fetchColumn(), 'The run has the turn.');
+
+            if ($closes) {
+                $process->close();
+            }
+        };
+        $read();
+
+        self::assertTrue($this->turns()->take($this->schedule()));
+    }
+
+    /** The process that had the turn past its time asks for it again. */
+    #[Test]
+    public function aTurnPastItsTimeDoesNotHoldItsOwnProcess(): void
+    {
+        $turns = $this->turns();
+        self::assertTrue($turns->take($this->schedule()));
+        self::assertFalse($turns->take($this->schedule()));
+
+        $lock = (fn (): LockInterface => array_values($this->held)[0])->call($turns);
+        (function (): void {
+            $this->key->resetLifetime();
+            $this->key->reduceLifetime(-1);
+        })->call($lock);
+        $this->database->exec('UPDATE lock_keys SET key_expiration = 1');
+
+        self::assertTrue($turns->take($this->schedule()));
     }
 
     /**

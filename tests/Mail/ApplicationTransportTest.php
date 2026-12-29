@@ -143,6 +143,8 @@ final class ApplicationTransportTest extends TestCase
     {
         $email = static fn (): Email => (new Email())->from('desk@example.org')->to('ana@example.org')->subject('Receipt');
 
+        yield 'a carriage return alone in the subject' => [$email()->subject("Hi\rBcc: eva@example.org")->text('x'), UnsendableEmailException::LINE_BREAK];
+
         yield 'a line break in the subject' => [$email()->subject("Hi\r\nBcc: eva@example.org")->text('x'), UnsendableEmailException::LINE_BREAK];
 
         yield 'only a line feed' => [$email()->subject("Hi\nx")->text('x'), UnsendableEmailException::LINE_BREAK];
