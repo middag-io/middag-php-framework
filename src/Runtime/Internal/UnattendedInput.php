@@ -35,6 +35,8 @@ final class UnattendedInput implements StreamableInputInterface
 {
     private bool $answering = false;
 
+    private bool $refused = false;
+
     public function __construct(private readonly InputInterface $input) {}
 
     public function __toString(): string
@@ -50,6 +52,14 @@ final class UnattendedInput implements StreamableInputInterface
         return $this->answering = 'ask' === ($caller['function'] ?? '')
             && is_a($caller['class'] ?? '', QuestionHelper::class, true)
             && ($caller['args'][2] ?? null) instanceof ConfirmationQuestion;
+    }
+
+    /**
+     * Whether a question received a no because nobody could answer.
+     */
+    public function hasRefused(): bool
+    {
+        return $this->refused;
     }
 
     public function setInteractive(bool $interactive): void {}
@@ -74,6 +84,7 @@ final class UnattendedInput implements StreamableInputInterface
         }
 
         $this->answering = false;
+        $this->refused = true;
         $stream = fopen('php://memory', 'r+');
 
         if (false === $stream) {

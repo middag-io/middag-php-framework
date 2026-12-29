@@ -1520,10 +1520,12 @@ the log, so a `SecretRedactorInterface` of yours holds here too. What to do: not
 **With no host and no terminal, a yes or no question receives no.** Before, a command
 run by a schedule or by a script took the default of the question, which may be yes. A
 text sent through a pipe, such as `yes | bin/console ...`, does not answer either. The
-other questions keep their default.
+other questions keep their default. A command that asked, received no and ended with 0
+ends with 3, and the console names its `--yes` or `--force`.
 
 What to do: give the command an option that confirms, such as `--force`, and use it in
-the schedule. `messenger:failed:remove` of Symfony asks also with `--force` when it
+the schedule. A schedule or a script that looks at the code sees 3 where the work was
+not done. `messenger:failed:remove` of Symfony asks also with `--force` when it
 removes by `--class-filter`: in a schedule, use
 `--force` with the ids or with `--all`. A
 command that calls another one uses `$this->getApplication()->doRun($input, $output)`,
