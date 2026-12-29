@@ -32,6 +32,9 @@ final class MissingTexts implements ResetInterface
     /** How many texts one request says, so that a language half done does not fill the log. */
     private const int MAX_LINES = 20;
 
+    /** What is remembered of one language: a key that a value enters would never end. */
+    private const int MAX_TOLD = 1000;
+
     private const int ONE_DAY = 86_400;
 
     /** @var array<string, array<string, true>> what was said, by language */
@@ -106,13 +109,13 @@ final class MissingTexts implements ResetInterface
         $mark = $domain . "\0" . $key;
         $this->told[$locale] ??= $this->kept($locale);
 
-        if (isset($this->told[$locale][$mark]) || $this->isFull) {
+        if (isset($this->told[$locale][$mark]) || $this->isFull || count($this->told[$locale]) >= self::MAX_TOLD) {
             return;
         }
 
         if ($this->lines >= self::MAX_LINES) {
             $this->isFull = true;
-            $this->logger?->warning('More texts have no translation than one request says. The next requests say the others, and `middag:translations:compare` lists all of them.');
+            $this->logger?->warning('More texts have no translation than one request says. The next requests say the others, and the command that compares the languages lists all of them.');
 
             return;
         }

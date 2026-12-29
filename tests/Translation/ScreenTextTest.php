@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Translation;
 
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Kernel\FrameworkDefaults;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use Stringable;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Translation\Loader\ArrayLoader;
 use Symfony\Component\Translation\Translator;
@@ -167,6 +169,7 @@ final class ScreenTextTest extends TestCase
         $container->register(TranslatorInterface::class, Translator::class)->setSynthetic(true)->setPublic(true);
         $container->register(TranslationProbeInterface::class, TranslationProbeInterface::class)->setSynthetic(true)->setPublic(true);
         $container->register(LoggerInterface::class, LoggerInterface::class)->setSynthetic(true)->setPublic(true);
+        $container->register(CacheBindings::SERVICE_ID, ArrayAdapter::class);
         FrameworkDefaults::register($container);
         $container->getDefinition(InertiaFieldMapper::class)->setPublic(true);
         $container->compile();
