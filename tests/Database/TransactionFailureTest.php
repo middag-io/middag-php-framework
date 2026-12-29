@@ -28,6 +28,7 @@ use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Throwable;
@@ -418,6 +419,39 @@ final class TransactionFailureTest extends TestCase
         self::assertStringEndsWith('19 FOREIGN KEY constraint failed', (string) $thrown->getPrevious()?->getMessage());
         self::assertSame([], $adapter->fetchAll('SELECT * FROM child'));
         self::assertSame('ok', $adapter->transaction(static fn (): string => 'ok'), 'The connection still serves.');
+    }
+
+    /**
+     * As SQLite does when its disk is full: what runs next would be saved alone.
+     */
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function aTransactionThatTheDatabaseEndedByItselfSavesNothingAfterIt(bool $isLastStep): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $shared = $dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $shared);
+        $alone = new PDO('sqlite::memory:');
+
+        foreach ([[new DbalTransactionConnectionAdapter($dbal), $shared], [new PdoConnectionAdapter($alone), $alone]] as [$adapter, $pdo]) {
+            $this->fill($adapter);
+
+            $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($pdo, $isLastStep): void {
+                $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+                $pdo->exec('ROLLBACK');
+
+                if (!$isLastStep) {
+                    $c->execute('UPDATE t SET v = 1 WHERE id = 2');
+                }
+            });
+
+            self::assertSame('The database ended the transaction before its commit.', $thrown->getMessage());
+            self::assertNotContains(1, $this->values($adapter));
+
+            $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 2'));
+            self::assertContains(1, $this->values($adapter), 'The connection still serves.');
+        }
     }
 
     /**

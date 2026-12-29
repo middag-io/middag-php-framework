@@ -131,7 +131,7 @@ final class TransactionGuard
      */
     public function after(): void
     {
-        if ($this->open && !$this->pdo->inTransaction()) {
+        if ($this->open && $this->hasEnded()) {
             $ended = new MiddagPersistenceException('The database ended the transaction before its commit.');
             $this->fail($ended);
 
@@ -175,5 +175,28 @@ final class TransactionGuard
         }
 
         $this->after();
+    }
+
+    /**
+     * Whether the database ended the transaction by itself. Before PHP 8.4, PDO
+     * says of SQLite only what PDO did, so the database is asked: it opens a
+     * transaction only where there is none. The one that it opened by that answer
+     * is undone with the rest.
+     */
+    private function hasEnded(): bool
+    {
+        if (!$this->pdo->inTransaction()) {
+            return true;
+        }
+
+        if (PHP_VERSION_ID >= 80_400 || $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite') {
+            return false;
+        }
+
+        try {
+            return $this->pdo->exec('BEGIN') !== false;
+        } catch (PDOException) {
+            return false;
+        }
     }
 }
