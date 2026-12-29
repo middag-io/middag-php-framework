@@ -80,7 +80,7 @@ final readonly class AreaCache
 
             $entry = $this->entry($area, $loaded[0]);
             $save = $entry !== null;
-            $item->expiresAfter($area->seconds);
+            $item->expiresAfter(self::secondsOf($area, $loaded[0]));
 
             return $entry ?? '';
         };
@@ -148,6 +148,17 @@ final readonly class AreaCache
         $parts = array_map(static fn (int|string $part): string => strlen((string) $part) . ':' . $part, [$owner, ...(is_array($id) ? $id : [$id])]);
 
         return implode('.', [$area->name, $area->format, $area->isShared ? 'shared' : 'customer', hash('sha256', implode(',', $parts))]);
+    }
+
+    /**
+     * For how long this entry is kept: up to one tenth less than the period, at
+     * random. What does not exist has the shorter period of the area.
+     */
+    private static function secondsOf(CacheArea $area, mixed $value): int
+    {
+        $seconds = $value === null ? $area->absentSeconds : $area->seconds;
+
+        return $seconds - random_int(0, intdiv($seconds, 10));
     }
 
     /**

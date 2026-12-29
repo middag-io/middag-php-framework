@@ -620,6 +620,14 @@ $cache->remember(self::summary(), [$courseId, $locale], fn () => $this->read($co
 An owner that is empty or 0 is refused: it is what a customer that nobody found
 becomes, and then many would share one entry.
 
+The period is the maximum: each entry ends up to one tenth of it earlier, at random.
+An area that accepts `null` keeps what does not exist for one tenth of the period, or
+for the `absentSeconds` that you say:
+
+```php
+CacheArea::ofCustomer('course', seconds: 300, accepts: fn (mixed $value): bool => $value === null || is_array($value), absentSeconds: 60);
+```
+
 A host that extends `CacheAdapterConformanceTestCase` has one more clause, which
 needs nothing of the adapter.
 
