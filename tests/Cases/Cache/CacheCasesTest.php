@@ -36,7 +36,6 @@ final class CacheCasesTest extends CaseTestCase
     {
         return [
             'k06' => new Known(Outcome::Missing, 'The library keeps whatever the area accepts, and does not know a secret. Its documentation says not to keep one.', [2 => ['kept'], 3 => ['from', 'kept']]),
-            'k21' => new Known(Outcome::NotHere, 'Nobody runs it. An area has no group. With a pool that has tags, the application writes the name of the group, and the customer in it.', notRun: [1, 2, 3, 4, 5]),
             'k22' => new Known(Outcome::NotHere, 'Nobody runs it. An area has no group. The number of one is of the pool with tags that the application binds, which is of Symfony.', notRun: [1, 2, 3, 4, 5, 6]),
         ];
     }
