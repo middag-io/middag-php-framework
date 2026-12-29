@@ -16,18 +16,23 @@ use Closure;
 use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\OutsideInTransactionException;
 use Middag\Framework\Http\Client\OutsideTransactionHttpClient;
+use Middag\Framework\Kernel\Container\ApplicationMailPass;
 use Middag\Framework\Kernel\Container\OutsideTransactionPass;
+use Middag\Framework\Mail\Transport\ApplicationTransport;
 use Middag\Framework\Mail\Transport\OutsideTransactionTransport;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\ScopingHttpClient;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\Transport\NullTransport;
+use Symfony\Component\Mailer\Transport\RoundRobinTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 use Symfony\Component\Mime\Email;
@@ -81,6 +86,31 @@ final class OutsideTransactionPassTest extends TestCase
             $queue->commit();
             self::assertTrue($ran, $name . ' leaves after the commit.');
         }
+    }
+
+    /**
+     * The refusal is outside, then the rules of every message, then whatever the
+     * application puts around its transport, at any priority.
+     */
+    #[Test]
+    public function theRefusalIsAroundEverythingElse(): void
+    {
+        $container = $this->container();
+        $container->register('app.transport', RoundRobinTransport::class)
+            ->setDecoratedService(TransportInterface::class, null, -1024)
+            ->setArguments([[new Reference('.inner')]]);
+        $container->register(AfterCommitQueue::class, AfterCommitQueue::class)->setArguments([new Definition(NullLogger::class)]);
+        $container->addCompilerPass(new ApplicationMailPass());
+        $container->compile();
+
+        $order = [];
+
+        for ($service = $container->get(TransportInterface::class); $service instanceof OutsideTransactionTransport || $service instanceof ApplicationTransport; $service = (new ReflectionProperty($service, 'transport'))->getValue($service)) {
+            $order[] = $service::class;
+        }
+
+        self::assertSame([OutsideTransactionTransport::class, ApplicationTransport::class], $order);
+        self::assertInstanceOf(RoundRobinTransport::class, $service);
     }
 
     #[Test]

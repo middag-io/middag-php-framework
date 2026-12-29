@@ -85,6 +85,33 @@ final class FailureTextMatrixTest extends TestCase
     }
 
     /**
+     * PostgreSQL refuses everything after a failure that the adapter did not see.
+     */
+    #[Test]
+    public function aFailureOutsideTheAdapterRefusesTheCommitWithNoTextOfTheServer(): void
+    {
+        MatrixConnection::requireDsn();
+        $pdo = MatrixConnection::pdo();
+
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'pgsql') {
+            self::markTestSkipped('Only PostgreSQL ends the transaction.');
+        }
+
+        try {
+            (new PdoConnectionAdapter($pdo))->transaction(static function () use ($pdo): void {
+                try {
+                    $pdo->exec("SELECT CAST('" . self::VALUE . "' AS integer)");
+                } catch (PDOException) {
+                }
+            });
+            self::fail('It was committed.');
+        } catch (MiddagPersistenceException $failure) {
+            self::assertSame('A statement failed inside the transaction, which cannot commit.', $failure->getMessage());
+            self::assertStringNotContainsString(self::VALUE, (string) preg_replace('/^#.*$/m', '', (string) $failure));
+        }
+    }
+
+    /**
      * The text of a trigger is of who wrote it.
      */
     #[Test]

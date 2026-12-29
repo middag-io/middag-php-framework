@@ -88,8 +88,10 @@ runs inside a transaction, the listeners of model events too. Then choose one:
 
 - `$transactions->afterCommit(fn () => $mailer->send($email))`, when it may be lost if
   the process dies right after the commit;
-- a message to the queue, sent inside the transaction and saved with it, when it may
-  not be lost. The handler sends it;
+- a message to a queue in the same database (`doctrine://`), sent inside the
+  transaction and saved with it, when it may not be lost. The handler sends it. Any
+  other queue, such as Redis, has the message at once, also when the transaction is
+  undone: send it in `afterCommit()`;
 - the call before the transaction, when the row needs the answer of the other system.
 
 What to do, in an adapter that opens a transaction in `transaction()` or in
@@ -103,14 +105,15 @@ nobody called the library, that transaction does not count. Not seen: a client t
 
 **A redirect no longer sends a write to another address.** A POST, a PUT, a PATCH or
 a DELETE that got a 307 or a 308 was sent again, with its body, to whatever address
-the answer named. It now goes on only within the same scheme, host and port. To
-another, the call throws, the message says to which origin it was sent, and
+the answer named. It now goes on only within the same scheme, host and port. A GET or an
+OPTIONS that has a body follows the same rule. To another, the call throws, the message says to which origin it was sent, and
 `UnknownOutcomeException::isCauseOf($failure)` is true: the first server had the
 request, and nobody knows whether it was done. It is not repeated.
 
 What to do: configure the final address. When the other system really sends writes to
 a second address, name it, in the call or in the options of the client:
-`['extra' => ['redirect_origins' => ['https://eu.api.example.org']]]`. The
+`['extra' => ['redirect_origins' => ['https://eu.api.example.org']]]`. Write the whole
+name of the host: `*` is refused. The
 credentials do not go to it, as before.
 
 What to check: a POST that gets a 301, a 302 or a 303 becomes a GET with no body, as
@@ -130,6 +133,8 @@ proxy in `trustedProxies`, and check that it sends `X-Forwarded-Proto: https`. W
 that, the redirect repeats and no page opens. Where the server in front already does
 it, turn it off with
 `securityHeaders: new SecurityHeaders(redirectToHttps: false)`.
+`SecurityHeaders::$redirectToHttps` is a `?bool`, and it was a `bool`: null, the
+default, does it in production. Code that reads it handles null.
 "Production", in `docs/standalone.md`, has the lines for nginx.
 
 **The page to come back to after the login has more rules.** An address with a segment

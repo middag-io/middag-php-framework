@@ -22,7 +22,9 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
  * The transaction may still be undone, and what left does not come back. It also
  * keeps the rows locked while the other system answers. Do it after the commit,
  * with {@see Contract\TransactionManagerInterface::afterCommit()}, or send a
- * message to the queue, which is saved with the rest.
+ * message to a queue that is in the same database (`doctrine://`), which is saved
+ * with the rest. Any other queue has the message at once, also when the transaction
+ * is undone.
  *
  * It is a mistake of the code and not a failure of the network, so it is no
  * `TransportExceptionInterface`, and a worker does not try the message again.
@@ -38,7 +40,7 @@ final class OutsideInTransactionException extends MiddagException implements Unr
      */
     public function __construct(string $what)
     {
-        parent::__construct(sprintf('%s cannot leave inside a transaction, which may still be undone. Do it in afterCommit() of the transaction manager, or send a message to the queue.', $what));
+        parent::__construct(sprintf('%s cannot leave inside a transaction, which may still be undone. Do it in afterCommit() of the transaction manager, or send a message to a queue in the same database.', $what));
     }
 
     public function getErrorCode(): string

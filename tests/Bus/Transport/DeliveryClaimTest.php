@@ -14,13 +14,19 @@ namespace Middag\Framework\Tests\Bus\Transport;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\SyntaxErrorException;
 use Middag\Framework\Bus\Transport\ClaimingConnection;
 use Middag\Framework\Bus\Transport\ClaimingDoctrineTransport;
 use Middag\Framework\Bus\Transport\DeliveryClaim;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Tests\Bus\Support\DeliveryClaimCases;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
+use ReflectionMethod;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Throwable;
 
 /**
  * @internal
@@ -46,6 +52,26 @@ final class DeliveryClaimTest extends TestCase
     {
         $this->dbal?->close();
         $this->dbal = null;
+    }
+
+    #[Test]
+    public function aFailureOfTheDatabaseIsToldWithNoTextOfTheServer(): void
+    {
+        $connection = $this->dbal();
+        $connection->executeStatement('CREATE TABLE people (name TEXT)');
+        $guarded = new ReflectionMethod(ClaimingConnection::class, 'guarded');
+        $claiming = (new ReflectionClass(ClaimingConnection::class))->newInstanceWithoutConstructor();
+
+        try {
+            $guarded->invoke($claiming, static fn (): int => (int) $connection->executeStatement("DELETE FROM people WHERE name = 'ana' AND ana@example"));
+            self::fail('The statement was accepted.');
+        } catch (TransportException $failure) {
+            self::assertInstanceOf(SyntaxErrorException::class, $failure->getPrevious());
+
+            for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+                self::assertStringNotContainsString('ana', $cause->getMessage());
+            }
+        }
     }
 
     private function dbal(): Connection

@@ -377,6 +377,66 @@ final class TransactionFailureTest extends TestCase
     }
 
     /**
+     * The failure is in the second row, after the statement was accepted.
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aFailureInTheMiddleOfACursorEndsTheTransactionWithNoTextOfTheDatabase(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $read = 0;
+
+        $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use (&$read): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+
+            try {
+                foreach ($c->cursor("SELECT 1 AS n UNION ALL SELECT json_extract('ana', '$')") as $row) {
+                    ++$read;
+                }
+            } catch (MiddagPersistenceException) {
+            }
+        });
+
+        self::assertSame(1, $read);
+        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+        self::assertStringNotContainsString('JSON', $thrown->getMessage() . $thrown->getPrevious()?->getMessage());
+        self::assertSame(0, $this->values($adapter)[1]);
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aCommitThatTheDatabaseRefusesIsAFailureOfTheLibrary(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $adapter->execute('PRAGMA foreign_keys = ON');
+        $adapter->execute('CREATE TABLE child (id INTEGER PRIMARY KEY, t_id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)');
+
+        $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('INSERT INTO child (id, t_id) VALUES (1, 99)'));
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+        self::assertStringStartsWith('SQL commit failed', $thrown->getMessage());
+        self::assertStringEndsWith('19 FOREIGN KEY constraint failed', (string) $thrown->getPrevious()?->getMessage());
+        self::assertSame([], $adapter->fetchAll('SELECT * FROM child'));
+        self::assertSame('ok', $adapter->transaction(static fn (): string => 'ok'), 'The connection still serves.');
+    }
+
+    /**
+     * The text of a trigger, on SQLite, has the state of a broken constraint.
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function theCauseHasNoTextOfWhoWroteTheTrigger(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $adapter->execute("CREATE TRIGGER t_no BEFORE INSERT ON t BEGIN SELECT RAISE(ABORT, 'ana is not welcome'); END");
+
+        $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('INSERT INTO t (id, v) VALUES (77, 0)'));
+
+        self::assertStringNotContainsString('ana', $thrown->getMessage() . $thrown->getPrevious()?->getMessage());
+        self::assertStringStartsWith('SQLSTATE[', (string) $thrown->getPrevious()?->getMessage());
+    }
+
+    /**
      * @return iterable<string, array{ConnectionAdapterInterface}>
      */
     public static function adapters(): iterable

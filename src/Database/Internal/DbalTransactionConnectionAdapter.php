@@ -268,6 +268,11 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
                 if ($this->connection->isTransactionActive()) {
                     $this->connection->rollBack();
                 }
+
+                // SQLite does not, when a constraint waited for the commit.
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
             } catch (Throwable) {
                 // The caller needs the first failure, not the one of the rollback.
             }
