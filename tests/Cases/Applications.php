@@ -25,6 +25,19 @@ final class Applications
     /** @var null|Closure(string, array<string, mixed>): RunningApplication */
     public static ?Closure $host = null;
 
+    /** @var array<string, string> the file that a host starts, by the name of the set, in the place of the one of this library */
+    public static array $processes = [];
+
+    /**
+     * What a set starts in a process of its own, where {@see self::$host} does not
+     * reach: `server.php` of `access` and of `start`, and `console.php`. The file of
+     * a host takes the same arguments and the same variables, and loads the host.
+     */
+    public static function process(string $set, string $file): string
+    {
+        return self::$processes[$set] ?? $file;
+    }
+
     public static function start(string $projectDir, mixed ...$options): RunningApplication
     {
         return self::$host instanceof Closure

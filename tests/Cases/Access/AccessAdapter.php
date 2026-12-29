@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Cases\Access;
 use Doctrine\DBAL\DriverManager;
 use LogicException;
 use Middag\Framework\Http\Session\DatabaseSessionGenerationStore;
+use Middag\Framework\Tests\Cases\Applications;
 use Middag\Framework\Tests\Cases\DatabaseServer;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 use Symfony\Component\HttpFoundation\Response;
@@ -61,7 +62,7 @@ final class AccessAdapter
         $this->tell([]);
         $database = DatabaseServer::emptyDatabase($project->directory);
         DriverManager::getConnection($database->dbal)->executeStatement('CREATE TABLE ' . DatabaseSessionGenerationStore::TABLE . ' (person_key CHAR(64) NOT NULL PRIMARY KEY, generation INTEGER NOT NULL DEFAULT 0)');
-        $this->server = new WebServer(__DIR__ . '/server.php', $project->directory, ['CASE_FOLDER' => $project->directory, 'CASE_DATABASE' => $database->url]);
+        $this->server = new WebServer(Applications::process('access', __DIR__ . '/server.php'), $project->directory, ['CASE_FOLDER' => $project->directory, 'CASE_DATABASE' => $database->url]);
     }
 
     /**

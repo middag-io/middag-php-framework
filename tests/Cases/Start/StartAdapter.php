@@ -217,7 +217,7 @@ final class StartAdapter extends AbstractLogger
      */
     private function seen(array $step, TemporaryProject $project): array
     {
-        $server = new WebServer(__DIR__ . '/server.php', $project->directory, ['CASE_FOLDER' => $project->directory, 'CASE_STEP' => json_encode($step, JSON_THROW_ON_ERROR), 'CASE_API_KEY' => $step['settings']['api_key'] ?? 'none']);
+        $server = new WebServer(Applications::process('start', __DIR__ . '/server.php'), $project->directory, ['CASE_FOLDER' => $project->directory, 'CASE_STEP' => json_encode($step, JSON_THROW_ON_ERROR), 'CASE_API_KEY' => $step['settings']['api_key'] ?? 'none']);
 
         try {
             $fails = $server->request('GET', '/fails', ['Accept' => 'application/json']);

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\Console;
 
 use LogicException;
+use Middag\Framework\Tests\Cases\Applications;
 
 /**
  * Runs each command in a process of its own, with the console of a standalone
@@ -40,7 +41,7 @@ final readonly class ConsoleAdapter
         $environment = ['CASE_ORDERS' => $this->orders, 'CASE_DOWN' => $step['down'][0] ?? '', 'CASE_DEFAULT' => $step['default'] ?? '', 'COLUMNS' => '200']
             + (($step['terminal'] ?? false) ? ['CASE_ANSWER' => $step['answer'] . "\n"] : []);
         $process = proc_open(
-            [PHP_BINARY, __DIR__ . '/console.php', $this->folder, ...$step['args']],
+            [PHP_BINARY, Applications::process('console', __DIR__ . '/console.php'), $this->folder, ...$step['args']],
             [['file', '/dev/null', 'r'], ['file', "{$this->folder}/out", 'w'], ['file', "{$this->folder}/err", 'w']],
             $pipes,
             null,
