@@ -14,7 +14,7 @@ namespace Middag\Framework\Tests\Cases\PersonalData\App\src;
 
 use Middag\Framework\Privacy\PlaceErasure;
 
-final class PhotoPlace extends Place
+final class FacePhotoPlace extends Place
 {
     public static function name(): string
     {

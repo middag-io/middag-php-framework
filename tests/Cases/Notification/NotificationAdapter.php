@@ -21,7 +21,6 @@ use Middag\Framework\Tests\Cases\Notification\App\src\Services;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Mime\Email;
-use Throwable;
 
 /**
  * Sends one e-mail for each notice, from an application in the environment of the
@@ -72,37 +71,34 @@ final class NotificationAdapter
         $server = new SmtpServer("{$this->folder}/taken");
         Services::$received = null;
 
-        try {
-            $application = Applications::start(
-                projectDir: $this->folder,
-                debug: false,
-                authenticator: NoAuthenticator::None,
-                accessDefault: AccessDefault::Public,
-                environment: $this->environment,
-                trustedHosts: ['^localhost$'],
-                mailerDsn: $server->dsn,
-                rateLimit: null,
-            );
-        } catch (Throwable $refusal) {
-            // Nobody said the environment: the application does not start.
-            return ['sent' => [], 'to' => [], 'refused' => $refusal->getMessage()];
-        }
+        $application = Applications::start(
+            projectDir: $this->folder,
+            debug: false,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: $this->environment,
+            trustedHosts: ['^localhost$'],
+            mailerDsn: $server->dsn,
+            rateLimit: null,
+        );
 
         $console = $application->console();
         $console->setAutoExit(false);
         $output = new BufferedOutput();
         $console->run(new ArrayInput(['command' => 'services']), $output);
         $mailer = Services::$received->mailer ?? throw new LogicException('The service received nothing: ' . $output->fetch());
-        $sent = [];
-
         foreach ($this->waiting as $notice) {
-            $mailer->send((new Email())->from('hello@product.example')->to($this->suite['people'][$notice['person']]['address'])->subject('News')->text('Something is new'));
-            $sent[] = "email {$notice['kind']} {$notice['person']} 1";
+            $mailer->send((new Email())->from('hello@product.example')->to($this->suite['people'][$notice['person']]['address'])->subject("{$notice['kind']} {$notice['person']}")->text('Something is new'));
         }
+
         $this->waiting = [];
+        $taken = $server->taken();
+        $sent = array_count_values(array_map(static fn (array $message): string => preg_match('/^Subject: (.+)$/m', $message['data'], $match) === 1 ? trim($match[1]) : '', $taken));
 
-        $to = array_merge(...array_column($server->taken(), 'to'));
-
-        return ['sent' => $to === [] ? [] : $sent, 'to' => $to, 'dropped' => []];
+        // What the server took. The library has no word for a message that it would keep from going.
+        return [
+            'sent' => array_map(static fn (string $subject, int $times): string => "email {$subject} {$times}", array_keys($sent), $sent),
+            'to' => array_merge(...array_column($taken, 'to')),
+        ];
     }
 }

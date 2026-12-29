@@ -29,7 +29,7 @@ final class MailCasesTest extends CaseTestCase
         $this->project?->remove();
     }
 
-    /** What m09 has beyond the subject that is not refused: it writes no header. */
+    /** What m09 has beyond the subject that is not refused by SMTP: it writes no header. */
     #[Test]
     public function aLineBreakInTheSubjectWritesNoHeader(): void
     {
@@ -62,6 +62,19 @@ final class MailCasesTest extends CaseTestCase
         }
     }
 
+    /** Over the transport of a host, the case whose answer is another one. */
+    public static function cases(): iterable
+    {
+        yield from parent::cases();
+
+        yield 'm09 ' . MailAdapter::HOST => ['m09', MailAdapter::HOST];
+    }
+
+    protected static function paths(): array
+    {
+        return [MailAdapter::SERVER];
+    }
+
     protected static function set(): string
     {
         return 'mail';
@@ -70,12 +83,13 @@ final class MailCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'm03' => new Known(Outcome::Missing, 'A server that did not answer is the same exception as one that was not there.'),
-            'm09' => new Known(Outcome::Fails, 'In an address it is refused. In the subject it is not: Symfony encodes it, so it writes no header, and the message goes.'),
-            'm11' => new Known(Outcome::NotHere, 'The limit of files is of the server of a host. SMTP has none.'),
-            'm12' => new Known(Outcome::Missing, 'A message with only the page goes, and nothing asks for the plain text.'),
-            'm16' => new Known(Outcome::Missing, 'A message that was taken leaves no line in the log.'),
-            'm17' => new Known(Outcome::NotHere, 'The switch of the mail is of a host. With no server configured the message is dropped, with a line in the log each time.'),
+            'm02' => new Known(Outcome::Missing, 'The failure reaches the caller, and the next sending goes. No exception says if it is worth to send again.', [1 => ['again']]),
+            'm03' => new Known(Outcome::Missing, 'A server that did not answer is the same exception as one that was not there, and no exception says if it is worth to send again.', [1 => ['outcome', 'again']]),
+            'm09 server' => new Known(Outcome::Fails, 'In an address it is refused. In the subject, by SMTP, it is not: Symfony encodes it, so it writes no header, and the message goes. Over the transport of a host the three are refused.', [1 => ['error', 'sent']]),
+            'm11' => new Known(Outcome::NotHere, 'The limit of files is of the server of a host. SMTP has none.', [1 => ['error', 'sent']]),
+            'm12' => new Known(Outcome::Missing, 'A message with only the page goes, and nothing asks for the plain text.', [1 => ['error', 'sent']]),
+            'm16' => new Known(Outcome::Missing, 'A message that was taken leaves no line in the log.', [1 => ['log']]),
+            'm17' => new Known(Outcome::Fails, 'With the mail off, which is the server `null://null`, the message is dropped and the sending ends as one that was taken. Only the log says it, each time.', [1 => ['outcome', 'code', 'again', 'refused']]),
         ];
     }
 
@@ -83,7 +97,7 @@ final class MailCasesTest extends CaseTestCase
     {
         $this->project = TemporaryProject::from(__DIR__ . '/App');
 
-        return new MailAdapter($suite, $this->project->directory);
+        return new MailAdapter($suite, $this->project->directory, $path);
     }
 
     /**

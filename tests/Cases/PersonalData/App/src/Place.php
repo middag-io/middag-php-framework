@@ -22,10 +22,11 @@ abstract class Place implements PersonalDataPlaceInterface
 {
     public function export(int|string $person): iterable
     {
+        $this->failWhenAsked();
+
         foreach (Rows::of(static::name(), (string) $person) as $id => $row) {
             yield ['id' => $id, 'text' => $row['text']];
         }
-        $this->failWhenAsked();
     }
 
     public function erase(int|string $person): PlaceErasure

@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Cases\Database;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Schema\Column;
 use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
@@ -110,15 +111,10 @@ final class DatabaseAdapter
                 $this->steps($connection, $step['steps']);
             });
         } catch (Throwable $throwable) {
-            return ['result' => 'undone', 'called' => $this->called] + self::code($throwable);
+            return ['result' => 'undone'] + $this->called() + self::code($throwable);
         }
 
-        if (!$this->transactions instanceof TransactionManagerInterface) {
-            // Without the manager, who writes calls after transaction() returns.
-            array_map($this->callOutside(...), $step['then'] ?? []);
-        }
-
-        return ['result' => 'done', 'called' => $this->called];
+        return ['result' => 'done'] + $this->called();
     }
 
     /**
@@ -138,47 +134,39 @@ final class DatabaseAdapter
      */
     public function migrate(array $step): array
     {
-        $files = $step['files'];
-        sort($files);
-        $before = $this->version->getVersion();
-        $tables = [];
-        $steps = [];
+        $migrations = [];
 
-        foreach ($files as $file) {
-            foreach ($this->suite['migrations'][$file]['steps'] as $one) {
-                if ($one['do'] === 'add_table') {
-                    $tables[$one['table']] = $one['columns'];
-                } elseif ($one['do'] === 'add_column') {
-                    $tables[$one['table']][] = $one['column'];
-                }
-
-                if ((int) $file > $before) {
-                    $steps[] = $one;
-                }
-            }
+        foreach ($step['files'] as $file) {
+            $migrations[(int) $file] = $this->suite['migrations'][$file]['steps'];
         }
+
+        // The order of the code is of the application. The library says from which version, and if anything runs.
+        ksort($migrations);
 
         $builder = new SchemaBuilder();
 
-        foreach ($tables as $name => $columns) {
-            $builder->register(['name' => $name, 'keys' => [['type' => 'primary', 'fields' => ['id']]], 'columns' => [
+        foreach (self::columnsAfter($migrations) as $table => $columns) {
+            $builder->register(['name' => $table, 'keys' => [['type' => 'primary', 'fields' => ['id']]], 'columns' => [
                 ['name' => 'id', 'type' => 'varchar', 'length' => 64, 'notnull' => true],
                 ...array_map(static fn (string $column): array => ['name' => $column, 'type' => 'varchar', 'length' => 255], $columns),
             ]]);
         }
 
+        $runner = new CaseMigrations($builder, new DbalSchemaBuilderAdapter($this->dbal), $this->version, $this->connection, $migrations, $step['dies_after'] ?? null);
+        $before = $this->inPlace($step['files']);
         $error = null;
 
         try {
-            (new CaseMigrations($builder, new DbalSchemaBuilderAdapter($this->dbal), $this->version, $this->connection, $steps, $step['dies_after'] ?? null))
-                ->upgradeTo(max(array_map(intval(...), $files)));
+            $runner->upgradeTo(max(array_keys($migrations)));
         } catch (Refusal $refusal) {
             $error = $refusal->getMessage();
         }
 
-        $after = $this->version->getVersion();
+        $applied = array_values(array_diff($this->inPlace($step['files']), $before));
+        sort($applied);
 
-        return ['error' => $error, 'applied' => array_values(array_filter($files, static fn (string $file): bool => (int) $file > $before && (int) $file <= $after))];
+        // With everything in place, the library does not call the code of the application again.
+        return ['error' => $error, 'applied' => $applied === [] && $error === null && $runner->ran ? ['nothing new, and it ran'] : $applied];
     }
 
     /**
@@ -219,6 +207,49 @@ final class DatabaseAdapter
         $this->dbal = $services->dbal;
         $this->mailer = $services->mailer;
         $this->pdo = $services->dbal->getNativeConnection();
+    }
+
+    /**
+     * The migrations that the database has, and that the library recorded. The
+     * structure is read by DBAL, and not by the library.
+     *
+     * @param list<string> $files
+     *
+     * @return list<string>
+     */
+    private function inPlace(array $files): array
+    {
+        $schema = $this->dbal->createSchemaManager();
+
+        return array_values(array_filter($files, function (string $file) use ($schema): bool {
+            foreach (self::columnsAfter([$this->suite['migrations'][$file]['steps']]) as $table => $columns) {
+                if (!$schema->tablesExist([$table]) || array_diff($columns, array_map(static fn (Column $column): string => $column->getName(), $schema->listTableColumns($table))) !== []) {
+                    return false;
+                }
+            }
+
+            return $this->version->getVersion() >= (int) $file;
+        }));
+    }
+
+    /**
+     * @param array<int, list<array<string, mixed>>> $migrations
+     *
+     * @return array<string, list<string>> the columns that they bring, by table
+     */
+    private static function columnsAfter(array $migrations): array
+    {
+        $tables = [];
+
+        foreach (array_merge(...$migrations) as $step) {
+            $tables[$step['table']] = [...$tables[$step['table']] ?? [], ...match ($step['do']) {
+                'add_table' => $step['columns'],
+                'add_column' => [$step['column']],
+                default => [],
+            }];
+        }
+
+        return $tables;
     }
 
     /** @param list<array<string, mixed>> $steps */
@@ -303,7 +334,13 @@ final class DatabaseAdapter
     private function callOutside(string $name): void
     {
         $this->mailer?->send((new Email())->from('from@school.example')->to('to@school.example')->text($name));
-        $this->called[] = $name;
+        $this->called[] = $this->pdo->inTransaction() ? "{$name}, before the commit" : $name;
+    }
+
+    /** @return array{called?: list<string>} nothing on the path with no work for after the commit: there, who writes calls */
+    private function called(): array
+    {
+        return $this->transactions instanceof TransactionManagerInterface ? ['called' => $this->called] : [];
     }
 
     /**

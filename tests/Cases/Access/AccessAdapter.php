@@ -57,7 +57,6 @@ final class AccessAdapter
             'permissions' => array_map(static fn (array $customers): array => array_merge(...array_values($customers)), $world['permissions']),
             'customers' => array_map(static fn (array $customers): string => (string) array_key_first($customers), $world['permissions']),
             'contracts' => $world['contracts'],
-            'credentials' => $world['credentials'],
         ];
         $this->tell([]);
         $database = DatabaseServer::emptyDatabase($project->directory);
@@ -143,7 +142,9 @@ final class AccessAdapter
         $target = $step['path'];
         $headers = $this->whereFrom($from);
 
-        if ($from === 'app') {
+        // A page of another site does not have the token. It goes with the wrong origin all the same, so that the origin
+        // is what refuses; the request that says no origin goes without it, so that the token is.
+        if ($from !== 'nothing') {
             $cookies = $this->open($cookies);
             $headers += isset($cookies['XSRF-TOKEN']) ? ['X-XSRF-TOKEN' => $cookies['XSRF-TOKEN']] : [];
         }
@@ -167,18 +168,6 @@ final class AccessAdapter
             'code' => json_decode($answer['body'], true)['error'] ?? null,
             'cacheable' => !str_contains($kept, 'private') && !str_contains($kept, 'no-store'),
         ];
-    }
-
-    /**
-     * The library has nothing that creates a key.
-     *
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function create_key(array $step): array
-    {
-        return ['created' => false];
     }
 
     public function stop(): void

@@ -22,4 +22,8 @@ return [
     'a module of the application that fails is isolated' => [
         ["{$kernel}/Bootstrap/BootIsolateFailurePolicy.php", '$stops = $ours && !$this->isolateOurs;', '$stops = false;'],
     ],
+    'the way of a circle is told twice' => [
+        'by' => ['m03'],
+        ["{$kernel}/Module/ModuleLoader.php", '$cycle = [...\array_slice($path, (int) array_search($name, $path, true)), $name];', '$cycle = [...$path, ...$path, $name];'],
+    ],
 ];

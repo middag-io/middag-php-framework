@@ -32,17 +32,12 @@ final class NotificationCasesTest extends CaseTestCase
         return 'notification';
     }
 
-    protected static function elsewhere(): array
-    {
-        // It is of a host that says no environment.
-        return ['n56' => []];
-    }
-
     protected static function known(): array
     {
         return [
-            'n54' => new Known(Outcome::Missing, 'Nothing takes a safe destination: out of production, the mail goes to the server that is configured, and to the person.'),
-            'n55' => new Known(Outcome::Missing, 'As n54: with a server configured, the message goes to the person.'),
+            'n54' => new Known(Outcome::Missing, 'Nothing takes a safe destination: out of production, the mail goes to the server that is configured, and to the person.', [3 => ['to']]),
+            'n55' => new Known(Outcome::Missing, 'As n54: with a server configured, the message goes to the person.', [3 => ['sent', 'to', 'dropped']]),
+            'n56' => new Known(Outcome::Missing, 'Out of production, steps 4 to 6 are as n55: the message goes to the person. Nobody runs steps 1 to 3, which are of a host that says no environment: with no host, the application does not start without one.', [6 => ['sent', 'to']], notRun: [1, 2, 3]),
         ];
     }
 

@@ -19,4 +19,8 @@ return [
     'the replacement of a part does not reach who receives it' => [
         ["{$kernel}/Facade/AbstractFacade.php", 'self::registry($state[\'container\'], $accessor)->swap($accessor, $instance);', ''],
     ],
+    'who already asked for a part keeps the one of before' => [
+        'by' => ['i09'],
+        ["{$kernel}/Facade/FacadeSwapPass.php", '->setShared(false)', '->setShared(true)'],
+    ],
 ];

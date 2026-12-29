@@ -111,7 +111,7 @@ final class ModulesAdapter extends AbstractLogger
         $message = $error->getMessage();
 
         if (preg_match('/dependency cycle: (.+)\.$/', $message, $match) === 1) {
-            return ['code' => 'module_circular', 'who' => array_values(array_unique(explode(' -> ', $match[1])))];
+            return ['code' => 'module_circular', 'who' => array_slice(explode(' -> ', $match[1]), 0, -1)];
         }
 
         if (preg_match('/share the name "([^"]+)"/', $message, $match) === 1) {

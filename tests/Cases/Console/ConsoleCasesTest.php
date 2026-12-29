@@ -52,7 +52,9 @@ final class ConsoleCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'c04' => new Known(Outcome::Missing, 'Nothing is erased: with no terminal, the console answers no to the question, and the command ends as it does for any no, with 0. A refusal with its own code, and with the name of the option, is written by each command.'),
+            'c04' => new Known(Outcome::Fails, 'Decided: with no terminal, the question receives no. So nothing is erased, and the command ends as it does for any no, with 0 and with no error. The library does not refuse the call, and does not know which option confirms.', [1 => ['code', 'err']]),
+            'c05' => new Known(Outcome::NotHere, 'Nobody runs it. The library has no option that confirms: each command declares its own, and reads it.', notRun: [1]),
+            'c11' => new Known(Outcome::NotHere, 'Nobody runs it. The library does not know which option is a secret: a command that does not declare one refuses it as any other, and that is in c03.', notRun: [1]),
         ];
     }
 

@@ -20,6 +20,7 @@ use InvalidArgumentException;
 use LogicException;
 use Middag\Framework\Cache\AreaCache;
 use Middag\Framework\Cache\CacheArea;
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Tests\Cases\Applications;
@@ -30,7 +31,6 @@ use Middag\Framework\Tests\Cases\RunningApplication;
 use PDO;
 use ReflectionClass;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
-use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Cache\LockRegistry;
 use Symfony\Component\Cache\Marshaller\DefaultMarshaller;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -45,7 +45,8 @@ use Symfony\Contracts\Cache\TagAwareCacheInterface;
  * connection, over the same cache server.
  *
  * A list goes by the contract of Symfony, that the library also gives, because
- * an area has no group.
+ * an area has no group: here the library carries the clearing to the pool, and
+ * the name of the group is of the application.
  */
 final class CacheAdapter
 {
@@ -95,8 +96,10 @@ final class CacheAdapter
      */
     public function write(array $step): array
     {
-        $this->in($step, function (Services $services) use ($step): void {
-            $services->connection->execute('REPLACE INTO source (area, id, customer, content) VALUES (?, ?, ?, ?)', $this->row($step));
+        $rows = 0;
+
+        $this->in($step, function (Services $services) use ($step, &$rows): void {
+            $rows = $services->connection->execute('REPLACE INTO source (area, id, customer, content) VALUES (?, ?, ?, ?)', $this->row($step));
 
             if (($step['dies'] ?? null) === 'before_clear') {
                 return;
@@ -113,7 +116,8 @@ final class CacheAdapter
             }
         });
 
-        return isset($step['dies']) ? ['died' => true] : ['written' => true];
+        // Who died after the commit left the row, and cleared nothing.
+        return [isset($step['dies']) ? 'died' : 'written' => $rows > 0];
     }
 
     /**
@@ -147,7 +151,7 @@ final class CacheAdapter
     }
 
     /**
-     * Another application, in the same folder of the cache.
+     * The pool that the library makes for another application, in the same folder.
      *
      * @param array<string, mixed> $step
      *
@@ -157,7 +161,7 @@ final class CacheAdapter
     {
         $this->services(self::OUTSIDE)->pool->hasItem('is_it_there');
         $folders = glob("{$this->folder}/var/cache/*/pools/app") ?: glob("{$this->folder}/var/cache/pools/app") ?: throw new LogicException('Where is the pool of the library?');
-        $neighbour = new FilesystemAdapter('another-application', 0, $folders[0]);
+        $neighbour = CacheBindings::createFilesystemAdapter($folders[0], 'another-application');
 
         if ($step['put'] ?? false) {
             $neighbour->save($neighbour->getItem('theirs')->set('theirs'));
@@ -303,20 +307,6 @@ final class CacheAdapter
      *
      * @return array<string, mixed>
      */
-    public function lose_group(array $step): array
-    {
-        // What is not an entry of an area or a list is the number of a group.
-        $lost = array_filter(array_keys(Store::$entries), static fn (string $id): bool => str_contains($id, self::group($step['area'], $step['customer'])));
-        Store::$entries = array_diff_key(Store::$entries, array_flip($lost));
-
-        return [];
-    }
-
-    /**
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
     public function spoil(array $step): array
     {
         $ids = Store::of($step['area']) ?: throw new LogicException('There is no entry to spoil.');
@@ -373,9 +363,12 @@ final class CacheAdapter
     {
         Store::$waited = 0;
         $answers = 0;
+        $start = CaseClock::$now;
 
         for ($time = 0; $time < $step['times']; ++$time) {
             $answers += isset($this->read($step)['value']) ? 1 : 0;
+            // The readings are spread over the pause of the cases.
+            CaseClock::$now = $start + intdiv(($time + 1) * ($this->suite['pause_seconds'] - 1), $step['times']);
         }
 
         return ['answers' => $answers, 'waited_for_cache' => Store::$waited];
@@ -479,11 +472,14 @@ final class CacheAdapter
         return isset($step['vary']) ? $value[$step['vary']] ?? null : $value;
     }
 
-    /** What does not exist is kept too, as the areas of the cases say. */
+    /**
+     * What does not exist is kept too, as the areas of the cases say. A secret has
+     * a shape that the area takes: to be of another shape is not to be a secret.
+     */
     private function area(string $name): CacheArea
     {
         $area = $this->suite['areas'][$name];
-        $accepts = static fn (mixed $value): bool => $value === null || is_string($value);
+        $accepts = static fn (mixed $value): bool => $value === null || is_string($value) || isset($value['secret']);
 
         return $area['scope'] === 'shared'
             ? CacheArea::shared($name, $area['seconds'], $accepts, $this->format)

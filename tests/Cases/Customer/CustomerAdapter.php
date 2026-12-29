@@ -67,6 +67,9 @@ final readonly class CustomerAdapter
         foreach ($suite['data']['payment'] as [$customer, $id, $contract]) {
             $connection->insert('payment', ['id' => $id, 'customer' => $customer, 'contract' => $contract]);
         }
+
+        // A payment of another customer that names a contract of `a`: the key of the relation alone would bring it.
+        $connection->insert('payment', ['id' => 'pb2', 'customer' => 'b', 'contract' => 'a1']);
     }
 
     /**
@@ -140,18 +143,30 @@ final readonly class CustomerAdapter
     }
 
     /**
+     * Each text goes last once, because what is beside the filter is what the
+     * filter would hold if the alternatives were not one condition.
+     *
      * @param list<string> $titles
      *
      * @return list<string>
      */
     private function search(array $titles): array
     {
-        $query = Contract::query()->orderBy('id');
+        $found = [];
 
-        foreach ($titles as $title) {
-            $query->orWhere('title', $title);
+        foreach ($titles as $last) {
+            $query = Contract::query();
+
+            foreach ([...array_diff($titles, [$last]), $last] as $title) {
+                $query->orWhere('title', $title);
+            }
+
+            array_push($found, ...$query->pluck('id'));
         }
 
-        return $query->pluck('id');
+        $found = array_values(array_unique($found));
+        sort($found);
+
+        return $found;
     }
 }

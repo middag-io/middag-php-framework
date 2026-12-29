@@ -94,7 +94,7 @@ final class StartAdapter extends AbstractLogger
         }
 
         $rebuilt = count($this->filesOf($project)) > $before;
-        $leftOut = $this->leftOut($parts);
+        $leftOut = $this->leftOut($step, $application, $parts);
         $this->applications[$name]['application'] = $application;
 
         return [
@@ -316,16 +316,31 @@ final class StartAdapter extends AbstractLogger
         )) : [];
     }
 
-    /** @return list<string> */
-    private function leftOut(Parts $parts): array
+    /**
+     * Every part can be fetched from outside, so one that the application does not
+     * have was left out. The library says which ones in the log.
+     *
+     * @param array<string, mixed> $step
+     *
+     * @return list<string>
+     */
+    private function leftOut(array $step, RunningApplication $application, Parts $parts): array
     {
+        $told = [];
+
         foreach ($this->lines as [$line, $context]) {
             if (str_contains($line, 'Left out in production')) {
-                return array_map($parts->nameOf(...), explode(', ', $context['classes']));
+                $told = array_map($parts->nameOf(...), explode(', ', $context['classes']));
             }
         }
 
-        return [];
+        $missing = array_values(array_filter(array_column($step['parts'], 0), static fn (string $name): bool => !$application->container()->has($parts->classOf($name))));
+
+        if ($told !== $missing) {
+            throw new LogicException('The log says that it left out ' . json_encode($told) . ', and the application does not have ' . json_encode($missing) . '.');
+        }
+
+        return $missing;
     }
 
     /**

@@ -32,4 +32,33 @@ return [
     'an address that says nothing is open' => [
         ["{$http}/Security/AccessGate.php", '|| (AccessSource::Undeclared === $requirements->source && AccessDefault::RequireLogin === $this->default)', ''],
     ],
+    'the origin of a write is not looked at' => [
+        'by' => ['s06', 's07', 's08'],
+        ["{$http}/Security/AbstractCsrfTokenVerifier.php", 'if (false === RequestOriginChecker::check($request)) {', 'if (false) {'],
+    ],
+    'the token of a write is not looked at' => [
+        'by' => ['s06'],
+        ["{$http}/Security/AbstractCsrfTokenVerifier.php", 'if ($this->isTokenValid($request, $tokenId, $candidate)) {
+                return true;
+            }
+        }
+
+        return false;', 'if ($this->isTokenValid($request, $tokenId, $candidate)) {
+                return true;
+            }
+        }
+
+        return true;'],
+    ],
+    'an answer made with the session is left as the application wrote it' => [
+        'by' => ['s11'],
+        ["{$http}/Session/SessionCacheControlListener.php", 'if ($optedOut) {', 'if (true) {'],
+    ],
+    'any key opens an address of a session' => [
+        'by' => ['a10'],
+        ["{$http}/Security/AccessGate.php", 'private function authenticated(Request $request): bool
+    {', "private function authenticated(Request \$request): bool
+    {
+        if (\$request->headers->has('Authorization')) { return true; }"],
+    ],
 ];

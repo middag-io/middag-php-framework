@@ -74,7 +74,7 @@ final class LanguageAdapter
             $text = json_decode($page, true, 512, JSON_THROW_ON_ERROR)['props']['schema'][0]['props']['label'];
         }
 
-        return ['text' => $text, 'told' => $this->told->texts, 'error' => null];
+        return ['text' => $text, 'told' => $this->told->texts];
     }
 
     /**
@@ -91,18 +91,6 @@ final class LanguageAdapter
         $languages = array_column(json_decode($console->getDisplay(), true, 512, JSON_THROW_ON_ERROR)['different'], null, 'language');
 
         return $languages[self::locale($step['language'])] ?? [];
-    }
-
-    /**
-     * The instant goes to the screen as it is, and the browser writes the day.
-     *
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function day(array $step): array
-    {
-        return ['day' => null];
     }
 
     /**

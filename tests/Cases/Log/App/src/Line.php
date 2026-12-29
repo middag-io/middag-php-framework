@@ -23,6 +23,9 @@ final class Line
     /** @var list<string> the shapes that the product configures */
     public static array $shapes = [];
 
+    /** The place where the log goes cannot be written. */
+    public static bool $broken = false;
+
     public static string $level = '';
 
     public static string $message = '';

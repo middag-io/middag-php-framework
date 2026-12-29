@@ -45,7 +45,8 @@ final class LogCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'l29' => new Known(Outcome::Fails, 'The trace is right, and no field replaces it. The fields with its names stay in the line, beside it.'),
+            'l29' => new Known(Outcome::Fails, 'The trace is right, and no field replaces it. The fields with its names stay in the line, beside it.', [1 => ['fields']]),
+            'l30' => new Known(Outcome::Missing, 'A module has no way to declare such a field. The application gives the name and the shape to the redactor, for the whole log: see l08 and l28.', [1 => ['fields']]),
         ];
     }
 

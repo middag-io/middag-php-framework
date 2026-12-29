@@ -22,4 +22,20 @@ return [
     'a sender with an empty secret is accepted' => [
         [$verifier, "if ('' === \$secret) {", 'if (false) {'],
     ],
+    'a receiver may sign without the time' => [
+        'by' => ['r09'],
+        [$verifier, 'if ($buildPayload($other, $body) === $payload) {', 'if (false) {'],
+    ],
+    'a clock that is behind is not looked at' => [
+        'by' => ['r08'],
+        [$verifier, 'return abs($now - $timestamp) <= $toleranceSeconds;', 'return $now - $timestamp <= $toleranceSeconds;'],
+    ],
+    'a body that is not JSON is read as an empty one' => [
+        'by' => ['r18'],
+        ['src/Http/Request/RequestPayload.php', 'return $request->getPayload()->all() + $request->query->all();', "return (json_decode(\$request->getContent(), true) ?? ['value' => '']) + \$request->query->all();"],
+    ],
+    'nobody is stopped' => [
+        'by' => ['r19'],
+        ['src/Http/EventListener/RateLimitListener.php', 'if ($limit->isAccepted()) {', 'if (true) {'],
+    ],
 ];

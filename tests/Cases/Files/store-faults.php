@@ -16,7 +16,6 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Filesystem;
 
-use Middag\Framework\Tests\Cases\Files\Died;
 use Middag\Framework\Tests\Cases\Files\Disk;
 
 function file_put_contents(string $file, mixed $data): false|int
@@ -24,7 +23,8 @@ function file_put_contents(string $file, mixed $data): false|int
     if (Disk::$stops) {
         \file_put_contents($file, substr((string) $data, 0, 3));
 
-        throw new Died();
+        // The process ends here, as in a machine that turns off: nothing after this line runs.
+        posix_kill(posix_getpid(), SIGKILL);
     }
 
     if (Disk::$changesAByte) {

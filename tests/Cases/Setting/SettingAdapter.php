@@ -19,8 +19,8 @@ use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
  * of the environment, and then what the application gives as a file.
  *
  * The library has no declaration of a setting. The type and the default are said
- * by who reads, so they are here, and nothing is refused. With no host there is
- * no screen, and `load` answers no `ok` when a case saves something there.
+ * by who reads, so they are here. Nothing is refused, and nothing says that what
+ * was loaded is good. With no host there is no screen.
  */
 final class SettingAdapter
 {
@@ -49,8 +49,7 @@ final class SettingAdapter
         $file = array_filter($sources['file'], is_scalar(...));
         $this->resolver = new EnvConfigResolver(array_combine(array_map(strtoupper(...), array_keys($file)), array_map($this->text(...), array_values($file))));
 
-        // What a person saved has nowhere to go, so this load is not the one of the case.
-        return ['ok' => ($sources['screen'] ?? []) === [] ? true : null];
+        return [];
     }
 
     /**

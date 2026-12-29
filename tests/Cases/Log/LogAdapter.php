@@ -24,6 +24,7 @@ use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Tests\Cases\Applications;
 use Middag\Framework\Tests\Cases\Log\App\src\Line;
+use Middag\Framework\Tests\Cases\RunningApplication;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 use stdClass;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -48,8 +49,22 @@ final class LogAdapter
 
     private int $step = 0;
 
+    /** @var array<string, RunningApplication> by the configuration of the log */
+    private array $applications = [];
+
+    /** @var array<string, array{RequestId, LoggerFactory}> by the folder of the log */
+    private array $channels = [];
+
+    /** @var list<TemporaryProject> */
+    private array $copies = [];
+
     /** @param array<string, mixed> $suite */
     public function __construct(private readonly array $suite, private readonly string $path, private readonly TemporaryProject $project) {}
+
+    public function __destruct()
+    {
+        array_map(static fn (TemporaryProject $copy) => $copy->remove(), $this->copies);
+    }
 
     /**
      * @param array<string, mixed> $step
@@ -58,11 +73,8 @@ final class LogAdapter
      */
     public function write(array $step): array
     {
-        // The library has one way to say a national document: the configuration of
-        // the redactor. What a module declares arrives by it too.
-        $declared = $step['declared'] ?? [];
-        Line::$names = [...$step['also'] ?? [], ...array_column($declared, 'name')];
-        Line::$shapes = array_map(static fn (string $shape): string => "~{$shape}~", [...$step['shapes'] ?? [], ...array_column($declared, 'shape')]);
+        Line::$names = $step['also'] ?? [];
+        Line::$shapes = array_map(static fn (string $shape): string => "~{$shape}~", $step['shapes'] ?? []);
         Line::$level = $step['level'] === 'warn' ? 'warning' : $step['level'];
         Line::$message = $step['event'] ?? $step['text'];
         Line::$fields = $this->fields($step);
@@ -70,50 +82,28 @@ final class LogAdapter
         Line::$reached = false;
         Line::$written = '';
 
-        $folder = $this->project->directory . '/step-' . ++$this->step;
-        $broken = ($step['output'] ?? '') === 'broken';
-        $line = $this->path === self::CHANNEL ? $this->channel($folder, $broken) : $this->application($folder, $broken);
+        Line::$broken = ($step['output'] ?? '') === 'broken';
+        $line = $this->path === self::CHANNEL ? $this->channel() : $this->application();
 
         if (!Line::$reached) {
-            throw new LogicException('The service did not reach the log: ' . @file_get_contents($folder . '.log'));
+            throw new LogicException('The service did not reach the log: ' . @file_get_contents(Line::$file));
         }
 
-        $end = ['written' => $line !== '', 'broke' => !Line::$wentOn, 'has' => isset($step['look_for']) && str_contains($line, $step['look_for'])];
-
-        if ($line === '') {
-            return $end;
-        }
-
-        $read = $this->read($line);
-
-        return $end + $read + ['named' => preg_match('/^[a-z][a-z0-9_]*$/D', (string) ($read['event'] ?? '')) === 1];
+        return ['written' => $line !== '', 'broke' => !Line::$wentOn] + ($line === '' ? [] : $this->read($line));
     }
 
-    private function application(string $folder, bool $broken): string
+    /** The steps of a case with the same configuration are of the same application, one after the other. */
+    private function application(): string
     {
-        mkdir($folder);
-        $copy = TemporaryProject::from(__DIR__ . '/App');
-        $before = ini_get('error_log');
-        // The default logger writes to the log of PHP. Broken: its folder does not exist.
-        Line::$file = $broken ? $folder . '/missing/php.log' : $folder . '.log';
-        ini_set('error_log', Line::$file);
+        Line::$file = $this->project->directory . '/application-' . ++$this->step . '.log';
+        $before = ini_set('error_log', Line::$file);
 
         try {
-            $console = Applications::start(
-                projectDir: $copy->directory,
-                debug: false,
-                authenticator: NoAuthenticator::None,
-                accessDefault: AccessDefault::Public,
-                environment: $this->suite['environment'],
-                trustedHosts: ['^localhost$'],
-                rateLimit: null,
-                version: $this->suite['version'],
-            )->console();
+            $console = ($this->applications[$this->configuration()] ??= $this->start())->console();
             $console->setAutoExit(false);
             $console->run(new ArrayInput(['command' => 'write']), new NullOutput());
         } finally {
             ini_set('error_log', (string) $before);
-            $copy->remove();
         }
 
         // One line of the step; the start of the application writes its own.
@@ -122,32 +112,65 @@ final class LogAdapter
         return (string) end($lines);
     }
 
-    private function channel(string $folder, bool $broken): string
+    private function start(): RunningApplication
     {
-        // Broken: the folder of the log is a file.
-        $broken ? touch($folder) : mkdir($folder);
-        $requestId = new RequestId();
-        $requestId->set(Line::$request);
-        $before = ini_get('error_log');
-        ini_set('error_log', $folder . '.log');
+        $this->copies[] = $copy = TemporaryProject::from(__DIR__ . '/App');
 
-        try {
-            Line::write((new LoggerFactory(
+        return Applications::start(
+            projectDir: $copy->directory,
+            debug: false,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: $this->suite['environment'],
+            trustedHosts: ['^localhost$'],
+            rateLimit: null,
+            version: $this->suite['version'],
+        );
+    }
+
+    /** As the application: one factory for the steps with the same configuration, and one id that changes. */
+    private function channel(): string
+    {
+        $folder = $this->project->directory . '/channel-' . hash('xxh128', $this->configuration());
+
+        if (!isset($this->channels[$folder])) {
+            // Broken: the folder of the log is a file.
+            Line::$broken ? touch($folder) : mkdir($folder);
+            $id = new RequestId();
+            $this->channels[$folder] = [$id, new LoggerFactory(
                 $folder,
                 new NullActorResolver(),
                 new NullOriginResolver(),
                 redactor: new DefaultSecretRedactor(Line::$names, Line::$shapes),
-                trace: new LogTrace($requestId, $this->suite['version'], $this->suite['environment']),
-            ))->forChannel());
+                trace: new LogTrace($id, $this->suite['version'], $this->suite['environment']),
+            )];
+        }
+
+        [$requestId, $factory] = $this->channels[$folder];
+        $requestId->set(Line::$request);
+        Line::$file = $folder . '.log';
+        $before = ini_set('error_log', Line::$file);
+        $written = strlen($this->contents($folder));
+
+        try {
+            Line::write($factory->forChannel());
         } catch (Throwable) {
             // Line::$wentOn says that who wrote received the error.
         } finally {
             ini_set('error_log', (string) $before);
         }
 
-        $files = glob($folder . '/*/*/*.log') ?: [];
+        return rtrim(substr($this->contents($folder), $written));
+    }
 
-        return $files === [] ? '' : rtrim((string) file_get_contents($files[0]));
+    private function contents(string $folder): string
+    {
+        return implode('', array_map(static fn (string $file): string => (string) file_get_contents($file), glob($folder . '/*/*/*.log') ?: []));
+    }
+
+    private function configuration(): string
+    {
+        return json_encode([Line::$names, Line::$shapes, Line::$broken], JSON_THROW_ON_ERROR);
     }
 
     /**

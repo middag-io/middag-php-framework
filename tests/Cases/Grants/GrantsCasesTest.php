@@ -14,6 +14,8 @@ namespace Middag\Framework\Tests\Cases\Grants;
 
 use Middag\Framework\Tests\Cases\CaseSet;
 use Middag\Framework\Tests\Cases\CaseTestCase;
+use Middag\Framework\Tests\Cases\Known;
+use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -47,13 +49,15 @@ final class GrantsCasesTest extends CaseTestCase
 
     protected static function elsewhere(): array
     {
-        // Who has which role, and the list of what each person may change, are of a host.
-        return ['g17' => [4], 'g23' => []];
+        // Who has which role, and until when, is of a host.
+        return ['g23' => []];
     }
 
     protected static function known(): array
     {
-        return [];
+        return [
+            'g17' => new Known(Outcome::NotHere, 'The condition is of the application, in the action and in the list. The library gives the 409 to the refusal of a rule, and step 2 looks at it. Nobody runs steps 1, 3 and 4, where the application would answer to itself.', notRun: [1, 3, 4]),
+        ];
     }
 
     protected function adapter(array $suite, array $case, string $path): GrantsAdapter

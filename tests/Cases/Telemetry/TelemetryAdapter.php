@@ -57,6 +57,8 @@ final class TelemetryAdapter
      */
     public function debug_line(array $step): array
     {
+        $this->anotherProcess();
+
         return ['written' => $this->written(fn () => $this->services()->parts->forChannel($step['part'])->debug('detail')) !== []];
     }
 
@@ -69,6 +71,7 @@ final class TelemetryAdapter
      */
     public function debug_on(array $step): array
     {
+        $this->anotherProcess();
         $console = $this->console();
         $console->run(['command' => 'middag:log:debug', 'part' => $step['part']] + (isset($step['seconds']) ? ['--minutes' => (string) intdiv($step['seconds'], 60)] : []));
         $answer = trim($console->getDisplay());
@@ -103,10 +106,6 @@ final class TelemetryAdapter
      */
     public function signal(array $step): array
     {
-        if ($step['kind'] !== 'line') {
-            return [];
-        }
-
         return self::read($this->written(fn () => $this->logger('orders')->warning('order_paid'))[0] ?? '')['trace'];
     }
 
@@ -120,13 +119,19 @@ final class TelemetryAdapter
     public function start(array $step): array
     {
         $this->version = $step['version'];
-        $this->application = null;
-        $this->services = null;
+        $this->anotherProcess();
         $marks = $this->written(function (): void {
             $this->application()->handle(Request::create('/'));
         });
 
         return ['marked' => array_filter($marks, static fn (string $line): bool => str_contains($line, 'version_started')) !== []];
+    }
+
+    /** What one says to the application, the next one finds only in what the library keeps. */
+    private function anotherProcess(): void
+    {
+        $this->application = null;
+        $this->services = null;
     }
 
     private function logger(string $part): LoggerInterface

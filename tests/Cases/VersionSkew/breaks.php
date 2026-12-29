@@ -15,4 +15,8 @@ return [
         ['src/Http/Inertia/InertiaResponse.php', "&& \$this->request->headers->get('X-Inertia-Version') !== \$page['version']", '&& false'],
         ['src/Http/EventListener/InertiaResponseListener.php', "&& \$request->headers->get('X-Inertia-Version') !== InertiaVersionManager::getVersion();", '&& false;'],
     ],
+    'the save of an old page is refused' => [
+        'by' => ['k09'],
+        ['src/Http/EventListener/InertiaResponseListener.php', "return \$request->isMethod('GET')", 'return true'],
+    ],
 ];

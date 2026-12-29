@@ -56,10 +56,11 @@ final class SettingCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            's13' => new Known(Outcome::Missing, 'The library reads a text, and has no declaration of what is required. An empty text gives the default that the caller says.'),
-            's14' => new Known(Outcome::NotHere, 'With no host there is no screen where somebody saves a setting.'),
-            's15' => new Known(Outcome::NotHere, 'With no host there is no screen where somebody saves a setting. From the environment, zero and no are values: see the test below.'),
-            's32' => new Known(Outcome::NotHere, 'With no host there is no screen where somebody saves a setting. From the environment, a blank goes back to the default: see the test below.'),
+            's12' => new Known(Outcome::Missing, 'An empty text is the value where the reader takes one, and the origin is right. Nobody answers `ok`: the library has no declaration of the settings, so nothing says that what was loaded is good.', [1 => ['ok'], 3 => ['ok']]),
+            's13' => new Known(Outcome::Missing, 'Nobody runs it. The library reads a text, and has no declaration of what is required. An empty text gives the default that the caller says.', notRun: [1]),
+            's14' => new Known(Outcome::NotHere, 'Nobody runs it. With no host there is no screen where somebody saves a setting.', notRun: [1, 2]),
+            's15' => new Known(Outcome::NotHere, 'Nobody runs it. With no host there is no screen where somebody saves a setting. From the environment, zero and no are values: see the test above.', notRun: [1, 2, 3]),
+            's32' => new Known(Outcome::NotHere, 'Nobody runs it. With no host there is no screen where somebody saves a setting. From the environment, a blank goes back to the default: see the test above.', notRun: [1, 2]),
         ];
     }
 

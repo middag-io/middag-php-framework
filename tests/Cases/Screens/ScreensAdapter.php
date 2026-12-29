@@ -22,6 +22,7 @@ use Middag\Framework\Tests\Cases\TemporaryProject;
 use Middag\Ui\Action\ActionTarget;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * The library describes the page, and the browser draws it. So `draw` and `read`
@@ -33,27 +34,9 @@ final readonly class ScreensAdapter
     public function __construct(private TemporaryProject $project) {}
 
     /**
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function draw(array $step): array
-    {
-        return ['does' => null];
-    }
-
-    /**
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function read(array $step): array
-    {
-        return ['shows' => null];
-    }
-
-    /**
-     * The page of a first visit, where the text is inside the HTML.
+     * The page of a first visit, where the text is inside the HTML: the one that the
+     * library writes, and the one that an application writes with the attribute that
+     * the library gives it.
      *
      * @param array<string, mixed> $step
      *
@@ -62,30 +45,20 @@ final readonly class ScreensAdapter
     public function write(array $step): array
     {
         PageController::$typed = $step['text'];
-        $html = (string) Applications::start(
-            projectDir: $this->project->directory,
-            debug: false,
-            authenticator: NoAuthenticator::None,
-            accessDefault: AccessDefault::Public,
-            environment: 'test',
-            trustedHosts: ['^localhost$'],
-            rateLimit: null,
-            inertia: new InertiaConfiguration(),
-        )->handle(Request::create('/record'))->getContent();
 
-        if (preg_match('~<script type="application/json" data-page="app">(.*?)</script>~s', $html, $match) !== 1) {
-            throw new RuntimeException("The page has no data: {$html}");
-        }
-
-        $page = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
+        $script = $this->pageOf(new InertiaConfiguration(), '~<script type="application/json" data-page="app">(.*?)</script>~s');
+        $attribute = $this->pageOf(new InertiaConfiguration(htmlBootstrap: static fn (array $page, string $json, string $attribute): Response => new Response("<div id=\"app\" data-page=\"{$attribute}\"></div>")), '~^<div id="app" data-page="([^"]*)"></div>$~');
 
         return [
-            'runs' => str_contains($html, '<img'),
-            'reads' => $page['props']['contract']['layout']['regions']['content'][0]['data']['sections'][0]['fields'][0]['value'],
+            'runs' => str_contains($script['html'] . $attribute['html'], '<img'),
+            'reads' => implode(' | ', array_unique([self::textOf($script['data']), self::textOf(html_entity_decode($attribute['data'], ENT_QUOTES | ENT_HTML5, 'UTF-8'))])),
         ];
     }
 
     /**
+     * The library refuses an address when it writes the page. What it lets through
+     * goes to the browser, which decides.
+     *
      * @param array<string, mixed> $step
      *
      * @return array<string, mixed>
@@ -98,6 +71,32 @@ final readonly class ScreensAdapter
             return ['opens' => false];
         }
 
-        return ['opens' => null];
+        return ['opens' => 'the browser decides'];
+    }
+
+    /** @return array{html: string, data: string} the page, and what its expression finds in it */
+    private function pageOf(InertiaConfiguration $inertia, string $data): array
+    {
+        $html = (string) Applications::start(
+            projectDir: $this->project->directory,
+            debug: false,
+            authenticator: NoAuthenticator::None,
+            accessDefault: AccessDefault::Public,
+            environment: 'test',
+            trustedHosts: ['^localhost$'],
+            rateLimit: null,
+            inertia: $inertia,
+        )->handle(Request::create('/record'))->getContent();
+
+        if (preg_match($data, $html, $match) !== 1) {
+            throw new RuntimeException("The page has no data: {$html}");
+        }
+
+        return ['html' => $html, 'data' => $match[1]];
+    }
+
+    private static function textOf(string $json): string
+    {
+        return json_decode($json, true, 512, JSON_THROW_ON_ERROR)['props']['contract']['layout']['regions']['content'][0]['data']['sections'][0]['fields'][0]['value'];
     }
 }

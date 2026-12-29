@@ -30,6 +30,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Throwable;
 
 /**
  * Asks a standalone application, and reads the id in the answer,
@@ -46,6 +47,9 @@ final class SignalAdapter
 
     /** @var array<string, string> */
     private array $names = [];
+
+    /** @var list<string> the ids that came from outside */
+    private array $sent = [];
 
     /** @var list<TemporaryProject> the applications that only start */
     private array $others = [];
@@ -99,23 +103,17 @@ final class SignalAdapter
     public function fail(array $step): array
     {
         Application::$reports = ($step['reporter'] ?? '') === 'down' ? 'down' : 'somewhere';
-        $answer = $this->ask('/fail', $step);
-        $report = Application::$reported[0] ?? [];
 
-        if (isset($report['requestId'])) {
-            $report['requestId'] = $this->name($report['requestId']);
+        try {
+            $status = $this->ask('/fail', $step)->getStatusCode();
+        } catch (LogicException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            // What failed to report went on to who asked.
+            $status = null;
         }
 
-        if (($report['environment'] ?? null) === self::ENVIRONMENT) {
-            $report['environment'] = $this->suite['environment'];
-        }
-
-        // The library has one name for every unexpected error of a request.
-        if (($report['code'] ?? null) === 'server_error') {
-            $report['code'] = 'internal_error';
-        }
-
-        return ['status' => $answer->getStatusCode(), 'reports' => count(Application::$reported), 'report' => array_replace(array_flip(['code', 'requestId', 'version', 'environment']), $report), 'broke' => false];
+        return ['status' => $status, 'reports' => count(Application::$reported), 'broke' => $status === null];
     }
 
     /**
@@ -132,7 +130,7 @@ final class SignalAdapter
         };
         $project = $this->others[] = TemporaryProject::from(__DIR__ . '/App');
         $log = $project->directory . '/php.log';
-        $this->logged($log, fn () => $this->command($this->start($project->directory, $this->suite['environment']), ['command' => 'list']));
+        $this->logged($log, fn (): RunningApplication => $this->start($project->directory, $this->suite['environment']));
 
         return ['warning' => str_contains((string) @file_get_contents($log), 'The error reports go nowhere') ? 'no_error_destination' : null];
     }
@@ -141,6 +139,7 @@ final class SignalAdapter
     private function ask(string $path, array $step): Response
     {
         [Application::$step, Application::$seen, Application::$reported] = [$step, [], []];
+        $this->sent = [...$this->sent, ...isset($step['sent_id']) ? [$step['sent_id']] : []];
         $request = Request::create('http://localhost' . $path, server: ['REMOTE_ADDR' => '127.0.0.1'] + (isset($step['sent_id']) ? ['HTTP_X_REQUEST_ID' => $step['sent_id']] : []));
         file_put_contents($this->log, '');
 
@@ -226,8 +225,9 @@ final class SignalAdapter
         }));
     }
 
+    /** The ids of the library are of no use to a case, which counts them. What somebody sent is no id of it, and keeps its name. */
     private function name(?string $id): ?string
     {
-        return $id === null ? null : $this->names[$id] ??= 'r-' . (count($this->names) + 1);
+        return $id === null || in_array($id, $this->sent, true) ? $id : $this->names[$id] ??= 'r-' . (count($this->names) + 1);
     }
 }

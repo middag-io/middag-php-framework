@@ -48,7 +48,8 @@ final class AccessCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'a18' => new Known(Outcome::NotHere, 'The framework reads no key of another system, in a header or in the address. The application of these cases checks the key by itself.'),
+            'a10' => new Known(Outcome::NotHere, 'Nobody runs the steps with an external address: the framework reads no key of another system, so it is the application that takes one there. That a key opens no address of a session is checked.', notRun: [1, 2, 4]),
+            'a18' => new Known(Outcome::NotHere, 'Nobody runs it: the framework creates no key and reads none, in a header or in the address. The application does.', notRun: [1, 2, 3]),
         ];
     }
 

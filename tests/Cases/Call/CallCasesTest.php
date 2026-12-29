@@ -27,8 +27,9 @@ final class CallCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'h34' => new Known(Outcome::Missing, 'The library says the status, and gives no name to this end of a call.'),
-            'h37' => new Known(Outcome::Missing, 'The library says the status, and gives no name to this end of a call.'),
+            'h34' => new Known(Outcome::Fails, 'Decided: an answer whose status arrived is an answer, also when it is a 500. So the caller reads the status, and no exception says that nobody knows if the write was done.', [1 => ['outcome']]),
+            'h36' => new Known(Outcome::NotHere, 'The library gives the status. Which one is good is of the code that reads it, and the client takes no list of them.', [2 => ['outcome', 'code']]),
+            'h37' => new Known(Outcome::Fails, 'Decided: an answer whose status arrived is an answer. Content that cannot be read is the exception of Symfony for that, also for a write, and it does not say that nobody knows if the write was done.', [2 => ['outcome']]),
         ];
     }
 

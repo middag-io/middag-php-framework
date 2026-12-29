@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Cases\Notice\App\src;
 
+use Middag\Framework\Exception\MiddagAuthenticationException;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Csrf;
+use Middag\Framework\Http\Request\RequestPayload;
 use Middag\Framework\Security\Enum\SignatureEncoding;
 use Middag\Framework\Security\HmacSignatureVerifier;
 use Psr\Clock\ClockInterface;
@@ -24,12 +26,13 @@ use Symfony\Component\Routing\Attribute\Route;
 /** As an application writes it: the limit of calls came before, by the framework. */
 final class ReceiveController
 {
-    public const int LARGEST = 1_000_000;
-
     /** @var array<string, list<string>> the secrets of each sender, by its name */
     public static array $secrets = [];
 
     public static ?string $effect = null;
+
+    /** The receiver writes what is signed, and one may forget the time. */
+    public static bool $forgetsTheTime = false;
 
     public function __construct(private readonly ClockInterface $clock) {}
 
@@ -40,19 +43,12 @@ final class ReceiveController
     {
         $body = $request->getContent();
 
-        if (strlen($body) > self::LARGEST) {
-            return new Response('', 413);
-        }
-
         if (!$this->isSigned($source, $request, $body)) {
-            return new Response('', 401);
+            throw new MiddagAuthenticationException('The signature does not hold.');
         }
 
-        $notice = json_decode($body, true);
-
-        if (!is_array($notice)) {
-            return new Response('', 400);
-        }
+        // What is not JSON is answered by the library, as in any route.
+        $notice = RequestPayload::extract($request);
 
         self::$effect = $notice['value'];
 
@@ -73,7 +69,7 @@ final class ReceiveController
                     substr($signature, 3),
                     (int) $request->headers->get('webhook-timestamp'),
                     300,
-                    static fn (int $time, string $content): string => "{$id}.{$time}.{$content}",
+                    static fn (int $time, string $content): string => self::$forgetsTheTime ? "{$id}.{$content}" : "{$id}.{$time}.{$content}",
                 ) || $signed;
             }
         }

@@ -33,7 +33,6 @@ use Middag\Framework\Tests\Cases\DatabaseServer;
 use Middag\Framework\Tests\Cases\RunningApplication;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
-use Throwable;
 
 /**
  * A table declared with the attributes of the library, made by its builder,
@@ -96,9 +95,6 @@ final class DatabaseRowsAdapter
             Document::create($row);
         } catch (MiddagDuplicateRecordException) {
             return ['error' => 'repeated'];
-        } catch (Throwable $throwable) {
-            // The library has one class for every other refusal, and the kind is in the error of the driver.
-            return ['error' => preg_match('/not[ -]null|cannot be null|default value/i', $throwable->getPrevious()?->getMessage() ?? '') === 1 ? 'required' : $throwable->getMessage()];
         }
 
         return ['id' => Document::find($step['id'])?->id];

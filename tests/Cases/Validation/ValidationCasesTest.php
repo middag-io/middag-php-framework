@@ -40,7 +40,7 @@ final class ValidationCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'v04' => new Known(Outcome::Missing, 'An object read by `#[MapRequestPayload]` leaves an unknown field out, and nobody is told. A form can ask for the refusal: it is in f12 of `forms`.'),
+            'v04' => new Known(Outcome::Missing, 'An object read by `#[MapRequestPayload]` leaves an unknown field out, and nobody is told. A form can ask for the refusal: it is in f12 of `forms`.', [1 => ['ok', 'errors'], 2 => ['ok', 'errors']]),
         ];
     }
 

@@ -46,16 +46,11 @@ final class TelemetryCasesTest extends CaseTestCase
         return [TelemetryAdapter::APPLICATION, TelemetryAdapter::CHANNEL];
     }
 
-    protected static function elsewhere(): array
-    {
-        // The library writes lines, and has no numbers and no steps of a trace.
-        return ['t04' => [2, 3]];
-    }
-
     protected static function known(): array
     {
         return [
-            't05' => new Known(Outcome::Fails, 'The mark of a new version is written once for each one, at the level `info`, and the default logger of an application outside debug starts at `warning`. So no line has it.'),
+            't04' => new Known(Outcome::Missing, 'The library writes lines, and the line has both. It sends no number and no step of a trace, so nobody runs steps 2 and 3.', notRun: [2, 3]),
+            't05' => new Known(Outcome::Fails, 'The mark of a new version is written once for each one, at the level `info`, and the default logger of an application outside debug starts at `warning`. So no line has it.', [1 => ['marked'], 4 => ['marked']]),
         ];
     }
 

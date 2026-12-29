@@ -19,8 +19,10 @@ use Middag\Framework\Http\Client\SingleDeliveryHttpClient;
 use Middag\Framework\Http\Client\UnknownOutcomeException;
 use Middag\Framework\Http\HttpClientFactory;
 use ReflectionMethod;
+use ReflectionParameter;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Retry\GenericRetryStrategy;
+use Symfony\Contracts\HttpClient\Exception\DecodingExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Throwable;
@@ -47,11 +49,6 @@ final readonly class CallAdapter
      */
     public function call(array $step): array
     {
-        if (isset($step['follows_to'])) {
-            // To go on by itself is not to have been told to: the case is of what the code declared.
-            return ['code' => 'The client takes no address to which a write may go on.'];
-        }
-
         $network = new Network(($this->case['net']['names'] ?? []) + $this->suite['names'], $this->case['net']['answers'] ?? [], $step['credential'] ?? null);
         $start = CaseTime::$microseconds;
         $options = ['headers' => array_filter([
@@ -81,12 +78,21 @@ final readonly class CallAdapter
             $response = $this->client($network)->request($step['method'], $step['to'], $options);
             $status = $response->getStatusCode();
             $response->getContent(false);
-            $end = self::answered($status, $step['accepts'] ?? [200]);
+
+            // The library gives the status. Which one is good is said by who reads it, and not to the library.
+            $end = self::answered($status);
+
+            if ($end['outcome'] === 'done') {
+                $response->toArray(false);
+            }
+
             $after = $response->getHeaders(false)['retry-after'][0] ?? null;
 
             if ($after !== null) {
                 $end['retry_after'] = (int) $after;
             }
+        } catch (DecodingExceptionInterface $failure) {
+            $end = ['status' => $status, 'outcome' => UnknownOutcomeException::isCauseOf($failure) ? 'unknown' : 'failed', 'code' => 'answer_not_understood'];
         } catch (TransportExceptionInterface $failure) {
             $end = self::notAnswered($failure);
         }
@@ -106,28 +112,28 @@ final readonly class CallAdapter
             return ($this->client)($network, $this->case['trusts'] ?? []);
         }
 
-        ['hops' => $hops, 'tries' => $tries, 'waits_ms' => [$first, $second]] = $this->suite['rules'];
+        ['hops' => $hops, 'waits_ms' => [$first, $second]] = $this->suite['rules'];
         $transport = new SingleDeliveryHttpClient(new MockHttpClient($network->answer(...), null));
         // One internal host for each client, as the option of the factory.
         $guard = new DefaultDestinationGuard($network->resolve(...), $this->case['trusts'][0] ?? null);
         $guarded = (new ReflectionMethod(HttpClientFactory::class, 'guard'))->invoke(null, $transport, $guard, ['no_proxy' => '*', 'max_redirects' => $hops]);
+        // What a call to the factory with no number of repeats has.
+        $tries = new ReflectionParameter([HttpClientFactory::class, 'create'], 'maxRetries');
         // The codes that the documentation of the factory gives, for a write with a key.
         $strategy = new GenericRetryStrategy([0, 423, 425, 429, 500, 502, 503, 504], $first, $second / $first, 0, 0.0);
 
-        return (new ReflectionMethod(HttpClientFactory::class, 'retrying'))->invoke(null, $guarded, $strategy, $tries - 1);
+        return (new ReflectionMethod(HttpClientFactory::class, 'retrying'))->invoke(null, $guarded, $strategy, $tries->getDefaultValue());
     }
 
     /**
      * The library answers with the status, and the names are the ones of the cases.
      *
-     * @param list<int> $accepted
-     *
      * @return array<string, mixed>
      */
-    private static function answered(int $status, array $accepted): array
+    private static function answered(int $status): array
     {
         return ['status' => $status] + match (true) {
-            in_array($status, $accepted, true) => ['outcome' => 'done', 'code' => null],
+            $status === 200 => ['outcome' => 'done', 'code' => null],
             $status === 429 => ['outcome' => 'rejected', 'code' => 'rate_limited'],
             $status >= 500 => ['outcome' => 'failed', 'code' => 'system_unavailable'],
             $status >= 300 && $status < 400 => ['outcome' => 'failed', 'code' => 'too_many_redirects'],

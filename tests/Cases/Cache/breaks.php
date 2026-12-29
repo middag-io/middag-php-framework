@@ -25,6 +25,23 @@ return [
     'there is no pause after a failure' => [
         ["{$cache}/Internal/FailurePause.php", '$this->until = $this->now() + $this->seconds;', '$this->until = null;'],
     ],
+    'the pause after a failure is one second' => [
+        'by' => ['k27'],
+        ["{$cache}/CacheBindings.php", 'public const int DEFAULT_FAILURE_PAUSE = 30;', 'public const int DEFAULT_FAILURE_PAUSE = 1;'],
+    ],
+    'every application has the same namespace' => [
+        'by' => ['k03'],
+        ["{$cache}/CacheBindings.php", 'return new FilesystemAdapter($namespace, $defaultLifetime, $directory);', "return new FilesystemAdapter('', \$defaultLifetime, \$directory);"],
+    ],
+    'the clearing of a group does not reach the pool' => [
+        'by' => ['k20'],
+        ["{$cache}/Internal/TagAwareGuardedPool.php", 'static fn (): bool => $pool->invalidateTags($tags)', 'static fn (): bool => true'],
+    ],
+    'what the area does not accept is kept' => [
+        'by' => ['k24'],
+        ["{$cache}/AreaCache.php", 'if (!$area->accepts($value)) {', 'if (false) {'],
+        ["{$cache}/AreaCache.php", "array_key_exists('value', \$kept) && \$area->accepts(\$kept['value'])", "array_key_exists('value', \$kept)"],
+    ],
     'an entry has no period' => [
         ["{$cache}/AreaCache.php", '$item->expiresAfter($area->seconds);', ''],
     ],

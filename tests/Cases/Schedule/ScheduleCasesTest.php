@@ -41,7 +41,15 @@ final class ScheduleCasesTest extends CaseTestCase
             return [];
         }
 
-        return array_fill_keys(['t06', 't07', 't08', 't09', 't19'], new Known(Outcome::Fails, 'The turn ends before the work begins, so a second run starts beside the first, by the clock or by hand.'));
+        $reason = 'With symfony/messenger 8.1 or newer, the turn ends before the work begins, so a second run starts beside the first, by the clock or by hand. With 7.4 the case passes.';
+
+        return [
+            't06' => new Known(Outcome::Fails, $reason, [3 => ['started', 'skipped']]),
+            't07' => new Known(Outcome::Fails, $reason, [3 => ['skipped'], 4 => ['skipped']]),
+            't08' => new Known(Outcome::Fails, $reason, [3 => ['skipped']]),
+            't09' => new Known(Outcome::Fails, $reason, [5 => ['skipped']]),
+            't19' => new Known(Outcome::Fails, $reason, [3 => ['started', 'code']]),
+        ];
     }
 
     protected function adapter(array $suite, array $case, string $path): ScheduleAdapter

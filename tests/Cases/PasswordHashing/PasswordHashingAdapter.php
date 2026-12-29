@@ -25,8 +25,8 @@ use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 /**
  * Keeps and checks with the hasher that a service of a standalone application
  * receives. The rows are here, because the table of the accounts is of the
- * application, and so is the change of an old row: the library says when, with
- * `needsRehash()`, and makes the new one.
+ * application, and so is the change of an old row. The library says which one is
+ * old, with `needsRehash()`, and changes none.
  */
 final class PasswordHashingAdapter
 {
@@ -80,10 +80,6 @@ final class PasswordHashingAdapter
 
         if (!$this->hasher->verify(hashedPassword: $row, plainPassword: $password)) {
             return ['ok' => false, 'code' => 'wrong'];
-        }
-
-        if ($this->hasher->needsRehash($row)) {
-            $this->rows[$step['account']] = $this->hasher->hash($password);
         }
 
         return ['ok' => true];

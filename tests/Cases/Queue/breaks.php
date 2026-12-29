@@ -28,4 +28,12 @@ return [
     'any class is built from what arrives' => [
         ["{$framework}/Bus/Command/CommandSerializer.php", 'is_subclass_of($type, CommandInterface::class)', 'class_exists($type)'],
     ],
+    'a type is named at each failure' => [
+        'by' => ['q46'],
+        ["{$framework}/Bus/Worker/DeliveryListener.php", '$this->told[$class] = true;', ''],
+    ],
+    'a lost delivery is told as a known failure' => [
+        'by' => ['q46', 'q49'],
+        ["{$framework}/Bus/Worker/DeliveryListener.php", '$event->getThrowable() instanceof LostDeliveryException', 'false'],
+    ],
 ];

@@ -34,6 +34,18 @@ return [
     'a write with no key is repeated' => [
         ["{$client}/LimitedRetryHttpClient.php", '$repeatable = \in_array($method, self::READS, true) || self::hasKey($options[\'headers\'] ?? []);', '$repeatable = true;'],
     ],
+    'the call does not say how many repeats it wants' => [
+        'by' => ['h40'],
+        ["{$client}/LimitedRetryHttpClient.php", "min((int) (\$options['max_retries'] ?? \$this->maxRetries), self::MAX_ATTEMPTS - 1)", 'self::MAX_ATTEMPTS - 1'],
+    ],
+    'there are nine tries' => [
+        'by' => ['h30'],
+        ["{$client}/LimitedRetryHttpClient.php", 'public const int MAX_ATTEMPTS = 3;', 'public const int MAX_ATTEMPTS = 9;'],
+    ],
+    'the key of a write does not leave' => [
+        'by' => ['h39'],
+        ["{$client}/SingleDeliveryHttpClient.php", 'return $this->client->request($method, $url, $options);', "unset(\$options['normalized_headers']['idempotency-key']); \$options['headers'] = array_filter(\$options['headers'] ?? [], static fn (mixed \$line): bool => !str_contains(strtolower((string) json_encode(\$line)), 'idempotency-key')); return \$this->client->request(\$method, \$url, \$options);"],
+    ],
     'a wait that does not fit is made' => [
         ["{$client}/FinalRefusalRetryStrategy.php", '$shouldRetry = $wait <= self::timeLeft($context);', ''],
     ],

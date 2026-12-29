@@ -32,7 +32,7 @@ final class RateLimitAdapter
 {
     private readonly RunningApplication $application;
 
-    /** @var null|array{route: string, address: string, seconds: int} the last call that was refused, and the wait that it told */
+    /** @var null|array{route: string, address: string, until: float} the call that was refused, and the first moment that a refusal told it to come back */
     private ?array $refused = null;
 
     /** @param array<string, mixed> $suite */
@@ -63,10 +63,12 @@ final class RateLimitAdapter
         $wait = $response->headers->get('Retry-After');
 
         if ($response->getStatusCode() === Response::HTTP_TOO_MANY_REQUESTS) {
-            $this->refused = ['route' => $step['route'], 'address' => $step['address'], 'seconds' => (int) $wait];
+            // Every refusal says when to come back. If insisting made the wait longer, the first one would not hold.
+            $until = microtime(true) + (int) $wait;
+            $this->refused = ['route' => $step['route'], 'address' => $step['address'], 'until' => min($until, $this->refused['until'] ?? $until)];
         }
 
-        return ['status' => $response->getStatusCode(), 'tells_wait' => $wait !== null && (int) $wait > 0];
+        return ['status' => $response->getStatusCode()];
     }
 
     /**
@@ -89,7 +91,8 @@ final class RateLimitAdapter
     public function again(array $step): array
     {
         $refused = $this->refused ?? throw new LogicException('Nothing was refused.');
-        sleep($refused['seconds']);
+        usleep(max(0, (int) ceil(($refused['until'] - microtime(true)) * 1e6)));
+        $this->refused = null;
 
         return $this->call($refused);
     }

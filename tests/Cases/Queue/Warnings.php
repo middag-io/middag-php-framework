@@ -21,9 +21,6 @@ final class Warnings extends AbstractLogger
     /** @var list<array{type: string, mayHaveHappened: bool}> since the last time somebody read it */
     private array $new = [];
 
-    /** @var array<string, true> the types that already had a warning */
-    private array $known = [];
-
     public function log(mixed $level, string|Stringable $message, array $context = []): void
     {
         if ($level === 'warning' && str_contains((string) $message, 'declare it with #[Delivery]')) {
@@ -31,25 +28,20 @@ final class Warnings extends AbstractLogger
         }
     }
 
-    /** @return array{warned: list<string>, may_have_happened: list<string>} */
+    /**
+     * What the library said, with nothing taken out: the second warning of a type
+     * is there when the library gives it.
+     *
+     * @return array{warned: list<string>, may_have_happened: list<string>}
+     */
     public function read(): array
     {
-        $warned = [];
-        $happened = [];
-
-        foreach ($this->new as $warning) {
-            if (!isset($this->known[$warning['type']])) {
-                $warned[] = $warning['type'];
-                $this->known[$warning['type']] = true;
-            }
-
-            if ($warning['mayHaveHappened']) {
-                $happened[] = $warning['type'];
-            }
-        }
-
+        $new = $this->new;
         $this->new = [];
 
-        return ['warned' => $warned, 'may_have_happened' => $happened];
+        return [
+            'warned' => array_column($new, 'type'),
+            'may_have_happened' => array_column(array_filter($new, static fn (array $warning): bool => $warning['mayHaveHappened']), 'type'),
+        ];
     }
 }

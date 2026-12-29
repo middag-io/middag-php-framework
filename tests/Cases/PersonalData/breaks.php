@@ -22,4 +22,16 @@ return [
     'only the first place is called' => [
         [$data, 'return array_keys($this->places->getProvidedServices());', 'return array_slice(array_keys($this->places->getProvidedServices()), 0, 1);'],
     ],
+    'after a place that failed the others are not erased' => [
+        'by' => ['p11'],
+        [$data, "                \$places[\$place] = \$this->eraseFrom(\$place, \$person);\n            } catch (PlaceFailedException) {\n                \$failed[] = \$place;", "                \$places[\$place] = \$this->eraseFrom(\$place, \$person);\n            } catch (PlaceFailedException) {\n                \$failed[] = \$place;\n                break;"],
+    ],
+    'the reason of what stays is lost' => [
+        'by' => ['p08'],
+        ['src/Privacy/PlaceErasure.php', "        if (\$count === 0) {\n            return \$this;", "        if (true) {\n            return \$this;"],
+    ],
+    'what the other places gave does not count when one failed' => [
+        'by' => ['p03'],
+        [$data, "                \$exported[\$place] = \$count;\n            } catch (PlaceFailedException) {\n                \$failed[] = \$place;", "                \$exported[\$place] = \$count;\n            } catch (PlaceFailedException) {\n                \$failed[] = \$place;\n                break;"],
+    ],
 ];

@@ -28,6 +28,16 @@ return [
     'the patterns of the product are ignored' => [
         ["{$logging}/Redactor/DefaultSecretRedactor.php", 'return $this->additionalPatterns;', 'return [];'],
     ],
+    'the id of the first request stays' => [
+        'by' => ['l02 application', 'l02 channel'],
+        ['src/Observability/RequestId.php', '$this->current = $id;', '$this->current ??= $id;'],
+    ],
+    'who writes receives the failure of the log' => [
+        'by' => ['l24 application', 'l24 channel'],
+        ["{$logging}/FailSafeLogger.php", 'self::tellOfLostLine($level, $throwable);', 'throw $throwable;'],
+        ["{$logging}/Handler/RotatingStreamHandler.php", "error_log(sprintf('RotatingStreamHandler: %s; dropped log line: %s', \$reason, trim((string) \$record->formatted)));", 'throw new \RuntimeException($reason);'],
+        ["{$logging}/LoggerFactory.php", 'FailSafeLogger::tellOfLostLine($record->level->toPsrLogLevel(), $failure)', 'throw $failure'],
+    ],
     'the line has no id' => [
         ["{$logging}/LogTrace.php", "['requestId' => \$this->requestId->current()]", "['requestId' => null]"],
     ],

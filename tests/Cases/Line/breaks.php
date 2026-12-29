@@ -19,4 +19,8 @@ return [
     'a wait has no random part' => [
         ["{$bus}/Worker/ListedWaitsRetryStrategy.php", 'return $wait + random_int(0, (int) ($wait * $this->jitter));', 'return $wait;'],
     ],
+    'a wait is almost a second longer' => [
+        'by' => ['w09'],
+        ["{$bus}/Worker/ListedWaitsRetryStrategy.php", 'return $wait + random_int(', 'return $wait + 999 + random_int('],
+    ],
 ];

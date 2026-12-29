@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Cases\Signal\App\src;
 
 use Closure;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Throwable;
 
 /** What the application of the case is, and what was seen inside it. */
 final class Application
@@ -33,6 +34,6 @@ final class Application
     /** @var array<string, null|string> */
     public static array $seen = [];
 
-    /** @var list<array<string, mixed>> */
+    /** @var list<Throwable> */
     public static array $reported = [];
 }

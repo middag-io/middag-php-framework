@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\RateLimit;
 
 use Middag\Framework\Tests\Cases\CaseTestCase;
+use Middag\Framework\Tests\Cases\Known;
+use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\Symfony;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 
@@ -23,16 +25,12 @@ final class RateLimitCasesTest extends CaseTestCase
 
     protected function setUp(): void
     {
-        if (!Symfony::isAtLeast('7.4.22', 'symfony/rate-limiter')) {
-            self::markTestSkipped('The older limiter rounds down the wait that it tells, so a case passes or not by the moment of the call.');
-        }
-
         $this->project = TemporaryProject::from(__DIR__ . '/App');
     }
 
     protected function tearDown(): void
     {
-        ($this->project ?? null)?->remove();
+        $this->project->remove();
     }
 
     protected static function set(): string
@@ -42,7 +40,8 @@ final class RateLimitCasesTest extends CaseTestCase
 
     protected static function known(): array
     {
-        return [];
+        // From 7.4.22, the limiter of Symfony tells the whole wait.
+        return Symfony::isAtLeast('7.4.22', 'symfony/rate-limiter') ? [] : array_fill_keys(['r02', 'r03'], new Known(Outcome::Fails, 'With symfony/rate-limiter before 7.4.22, the wait that is told is shorter than the one that is needed, so who comes back then is refused again.', [2 => ['status']]));
     }
 
     protected function adapter(array $suite, array $case, string $path): RateLimitAdapter

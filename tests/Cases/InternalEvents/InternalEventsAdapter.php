@@ -18,6 +18,7 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Tests\Cases\Applications;
 use Middag\Framework\Tests\Cases\DatabaseServer;
+use Middag\Framework\Tests\Cases\InternalEvents\App\src\Filters;
 use Middag\Framework\Tests\Cases\InternalEvents\App\src\Happened;
 use Middag\Framework\Tests\Cases\InternalEvents\App\src\Later;
 use Middag\Framework\Tests\Cases\InternalEvents\App\src\LaterHandler;
@@ -53,10 +54,8 @@ final class InternalEventsAdapter extends AbstractLogger
     /** @var list<array{string, array<string, mixed>}> */
     private array $lines = [];
 
-    /** @var array<string, string> the filter of each hook that returns nothing: the library names its callback */
-    private array $silent = [];
-
-    public function __construct(string $folder)
+    /** @param array<string, mixed> $suite */
+    public function __construct(private readonly array $suite, string $folder)
     {
         LaterHandler::$done = [];
         LaterHandler::$failed = [];
@@ -149,11 +148,18 @@ final class InternalEventsAdapter extends AbstractLogger
             $end = ['saved' => false, 'error' => $throwable->getMessage()];
         }
 
+        $warned = $this->told('was not delivered: it was dispatched inside') !== [];
+
+        // Each listener of a circle is one more event: the library stops it where the suite says.
+        if ($warned && count($this->ran) !== $this->suite['world']['most_hops']) {
+            throw new LogicException('The circle was stopped after ' . count($this->ran) . ' events.');
+        }
+
         return $end + [
             'ran' => $this->ran,
             'after' => array_slice($this->after, $before),
             'lost' => $this->lost(),
-            'warned' => $this->told('was not delivered: it was dispatched inside') !== [],
+            'warned' => $warned,
         ];
     }
 
@@ -180,18 +186,16 @@ final class InternalEventsAdapter extends AbstractLogger
      */
     public function filter_with(array $step): array
     {
-        if (array_key_exists('returns', $step) && $step['returns'] === null) {
-            $this->silent[$step['hook']] = $step['name'];
-        }
-
-        $filter = static fn (?int $value): mixed => array_key_exists('returns', $step) ? $step['returns'] : $value * ($step['times'] ?? 1) - ($step['minus'] ?? 0);
+        $filter = array_key_exists('returns', $step)
+            ? [Filters::class, $step['name']]
+            : static fn (int $value): int => $value * ($step['times'] ?? 1) - ($step['minus'] ?? 0);
         isset($step['priority']) ? $this->services->hooks->addFilter($step['hook'], $filter, $step['priority']) : $this->services->hooks->addFilter($step['hook'], $filter);
 
         return [];
     }
 
     /**
-     * The library leaves no filter out. It tells who develops of one that returned nothing.
+     * The library names the filter that returned nothing by its class and its method.
      *
      * @param array<string, mixed> $step
      *
@@ -201,7 +205,7 @@ final class InternalEventsAdapter extends AbstractLogger
     {
         $value = $this->services->hooks->applyFilters($step['hook'], $step['value']);
 
-        return ['value' => $value, 'left_out' => [], 'told' => array_map(fn (array $context): string => $this->silent[$context['tag']], $this->told('returned nothing, and the value is lost'))];
+        return ['value' => $value, 'told' => array_map(static fn (array $context): string => str_replace(Filters::class . '::', '', $context['callback']), $this->told('returned nothing, and the value is lost'))];
     }
 
     /** @return list<array<string, mixed>> the context of each line with that text */

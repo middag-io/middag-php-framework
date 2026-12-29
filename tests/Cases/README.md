@@ -13,7 +13,8 @@ composer test:cases:break -- queue           # breaks the library on purpose, an
 
 They have a configuration of their own, `tests/Cases/phpunit.xml`, and are not in
 `composer test`: some sets replace the clock and the random numbers of PHP inside
-a namespace of Symfony, and that holds for the whole process.
+a namespace of Symfony, and that holds for the whole process. The extensions `pcntl`
+and `posix` are needed too, because a case ends the process in the middle of a write.
 
 ## What is in a folder
 
@@ -24,11 +25,43 @@ a namespace of Symfony, and that holds for the whole process.
 | `<Set>/App` | The application that the set starts, when it needs one. |
 | `<Set>/breaks.php` | The changes of `composer test:cases:break`, each with its name. It is not in the CI. |
 
-`known()` holds each case that does not pass, with the reason: it fails, the
-library does not have it, or it does not apply here. A case of that list that
-starts to pass makes the test fail, so take it out of the list in the same
-change. `elsewhere()` holds what only a browser or a host answers, and it does
-not run.
+The library has to be the one that answers. A program that writes the answer by
+itself, counts in the place of the library or gives a value another name proves
+nothing, so each rule has a break in `breaks.php`: with the rule gone from `src/`,
+a case has to fail. `'by'` names the cases that have to notice, for a case that
+another one could hide.
+
+## What does not pass
+
+`known()` holds each case that does not pass, with the reason and with where:
+
+- **Outcome.** `Fails`: the library does it in another way, by decision or not.
+  `Missing`: the library does not have it. `NotHere`: the application, the browser
+  or a host answers it.
+- **`differs`.** The step and the fields that are not as the case says. Everything
+  else of the case is checked. When one of these fields starts to be right, or
+  another one stops being, the test fails: correct the list in the same change.
+- **`notRun`.** The steps that nobody runs. Nothing tells when they start to pass,
+  so the reason says it, and says who answers them.
+
+An entry that depends on a version of PHP, of Symfony or on the database is there
+only with it, and the reason says which one.
+
+`elsewhere()` holds the steps that only a browser or a host answers, in a case
+where the others pass, or the whole case.
+
+`EverySetIsReadTest` compares both lists with the package, so a case, a step or a
+field that is not there fails. A skipped test fails too.
+
+## The database
+
+The sets run on SQLite. `DATABASE_SERVER` names a server, and each case makes a
+database of its own there. The CI runs the sets that write on MySQL and on
+PostgreSQL:
+
+```bash
+DATABASE_SERVER=mysql://root:secret@127.0.0.1:3306 composer test:cases -- --testsuite database,queue
+```
 
 ## In a library that builds on this one
 
@@ -37,13 +70,16 @@ in the development of your library:
 
 ```json
 {
-  "require-dev": { "middag-io/test-cases": "^0.1" },
+  "require-dev": { "middag-io/test-cases": "0.1.0" },
   "config": { "preferred-install": { "middag-io/framework": "source" } },
   "autoload-dev": {
     "psr-4": { "Middag\\Framework\\Tests\\Cases\\": "vendor/middag-io/framework/tests/Cases/" }
   }
 }
 ```
+
+The version of `middag-io/test-cases` is one, and not a range, so every job of the
+CI runs the same cases. Take the one that this library names.
 
 Then a test of yours extends `CaseTestCase` and uses the adapter of a set, or one
 of its own. Load `vendor/middag-io/framework/tests/Cases/bootstrap.php` before the

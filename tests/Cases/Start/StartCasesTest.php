@@ -34,8 +34,8 @@ final class StartCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'a05' => new Known(Outcome::Fails, '`debug` has no default, so an application that does not say it does not start. The second step, the environment, passes.'),
-            'a28' => new Known(Outcome::Fails, '`accessDefault` has no default, so an application that does not say it does not start. The second step passes: with a sign-in, the open one is refused.'),
+            'a05' => new Known(Outcome::Fails, '`debug` has no default, so an application that does not say it does not start. The second step, the environment, is as the case says.', [1 => ['started', 'details']]),
+            'a28' => new Known(Outcome::Fails, '`accessDefault` has no default, so an application that does not say it does not start. The second step is as the case says: with a sign-in, the open one is refused.', [1 => ['started', 'access']]),
         ];
     }
 

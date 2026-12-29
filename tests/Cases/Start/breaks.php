@@ -26,4 +26,12 @@ return [
     'an environment that nobody knows is production' => [
         [$application, ': throw new InvalidArgumentException(sprintf(\'The "environment" option "%s" is not dev, test, prod or one of their aliases.\', $environment));', ": 'prod';"],
     ],
+    'what serves to develop is left out in every environment' => [
+        'by' => ['a22'],
+        ["{$library}/Kernel/ServiceDiscovery.php", 'new PhpFileLoader($container, new FileLocator($projectRoot), Environment::getEnvironment());', "new PhpFileLoader(\$container, new FileLocator(\$projectRoot), 'prod');"],
+    ],
+    'with a sign-in, a route with no mark may be open' => [
+        'by' => ['a28'],
+        [$application, 'if ($authenticated && AccessDefault::Public === $accessDefault) {', 'if (false) {'],
+    ],
 ];

@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Cases\Mail;
 
 use LogicException;
 use Middag\Framework\Http\Security\AccessDefault;
+use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Mail\RefusedRecipientsException;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Tests\Cases\Applications;
@@ -29,17 +30,22 @@ use Symfony\Component\Mime\Exception\ExceptionInterface as MimeException;
 
 /**
  * Sends with the mailer that a service of a standalone application receives, to
- * a mail server of the test, by SMTP.
+ * a mail server of the test, by SMTP; or with the mailer that the library makes
+ * over the transport of a host.
  */
 final class MailAdapter
 {
+    public const string SERVER = 'server';
+
+    public const string HOST = 'host';
+
     /** The application stays alive as long as its mailer is used. */
     private ?RunningApplication $application = null;
 
     private readonly Lines $lines;
 
     /** @param array<string, mixed> $suite */
-    public function __construct(private readonly array $suite, private readonly string $folder)
+    public function __construct(private readonly array $suite, private readonly string $folder, private readonly string $path = self::SERVER)
     {
         $this->lines = new Lines();
     }
@@ -58,42 +64,44 @@ final class MailAdapter
             'off' => 'null://null',
             default => $server->dsn,
         };
+        $host = new HostTransport();
         $this->lines->written = [];
         $limit = ini_set('default_socket_timeout', '1');
 
         try {
-            $email = $this->email($step);
-            $this->mailer($dsn)->send($email);
+            $mailer = $this->path === self::HOST ? MailerFactory::over($host) : $this->mailer($dsn);
+            $mailer->send($this->email($step));
             $end = ['outcome' => 'accepted', 'code' => null];
         } catch (MimeException $refusal) {
-            return ['error' => 'line_break', 'sent' => $this->received($server), 'text' => $refusal->getMessage()];
+            return ['error' => 'line_break', 'sent' => [...$this->received($server), ...$host->to], 'text' => $refusal->getMessage()];
         } catch (RefusedRecipientsException $refusal) {
-            // With nobody refused, it is a server that did not take the message.
-            $end = $refusal->refused === [] ? ['outcome' => 'failed', 'again' => true, 'refused' => [], 'text' => $refusal->getMessage()] : ['outcome' => 'refused', 'refused' => array_map(static fn (Address $address): string => $address->getAddress(), $refusal->refused), 'text' => $refusal->getMessage()];
+            // The one that says who was refused. No exception says if it is worth to send again.
+            $end = ['outcome' => 'refused', 'refused' => array_map(static fn (Address $address): string => $address->getAddress(), $refusal->refused), 'text' => $refusal->getMessage()];
         } catch (TransportExceptionInterface $failure) {
             if (str_contains($failure->getMessage(), 'CR or LF')) {
-                return ['error' => 'line_break', 'sent' => $this->received($server), 'text' => $failure->getMessage()];
+                return ['error' => 'line_break', 'sent' => [...$this->received($server), ...$host->to], 'text' => $failure->getMessage()];
             }
 
             if (str_contains($failure->getMessage(), 'at most one attachment')) {
-                return ['error' => 'too_many_files', 'sent' => $this->received($server), 'text' => $failure->getMessage()];
+                return ['error' => 'too_many_files', 'sent' => [...$this->received($server), ...$host->to], 'text' => $failure->getMessage()];
             }
 
             // One class for a server that was not there and for one that did not answer.
-            $end = ['outcome' => 'failed', 'again' => true, 'refused' => [], 'text' => $failure->getMessage()];
+            $end = ['outcome' => 'failed', 'refused' => [], 'text' => $failure->getMessage()];
         } finally {
             ini_set('default_socket_timeout', (string) $limit);
         }
 
         $taken = $server->taken();
+        $data = $taken[0]['data'] ?? '';
 
         return $end + [
             'error' => null,
-            'message_id' => $step['id'],
-            'sent' => array_merge(...array_column($taken, 'to')),
-            'html' => $email->getHtmlBody(),
-            'data' => $taken[0]['data'] ?? '',
-            'log' => array_values(array_filter($this->lines->written, static fn (string $line): bool => str_contains($line, $step['id'])))[0] ?? null,
+            // What the server read, also when it did not answer.
+            'message_id' => preg_match('/^Message-ID: <(.+)@/mi', $data, $match) === 1 ? $match[1] : null,
+            'sent' => [...array_merge(...array_column($taken, 'to')), ...$host->to],
+            'data' => $data,
+            'log' => $this->told($step, $end['outcome']),
         ];
     }
 
@@ -101,6 +109,19 @@ final class MailAdapter
     public function lines(): array
     {
         return $this->lines->written;
+    }
+
+    /**
+     * The line about this message, in the words of the cases when it says neither to whom nor what.
+     *
+     * @param array<string, mixed> $step
+     */
+    private function told(array $step, string $outcome): ?string
+    {
+        $line = array_values(array_filter($this->lines->written, static fn (string $line): bool => str_contains($line, $step['id'])))[0] ?? null;
+        $isQuiet = $line !== null && !str_contains($line, $step['subject']) && array_filter($step['to'], static fn (string $address): bool => str_contains($line, $address)) === [];
+
+        return $isQuiet && $outcome === 'accepted' && !str_contains($line, 'dropped') ? "{$step['id']} accepted " . count($step['to']) : $line;
     }
 
     /** @param array<string, mixed> $step */

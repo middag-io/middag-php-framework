@@ -35,10 +35,6 @@ final class VersionSkewAdapter
      */
     public function screen(array $step): array
     {
-        if ($step['doing'] === 'missing_file') {
-            return ['does' => null];
-        }
-
         PageController::$saved = false;
         $held = $this->send($step['built'], Request::create('/page', server: ['HTTP_X_INERTIA' => 'true']))->headers->get('X-Inertia-Version');
         $response = $this->send($step['server'], Request::create('/page', $step['doing'] === 'save' ? 'POST' : 'GET', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => $held]));

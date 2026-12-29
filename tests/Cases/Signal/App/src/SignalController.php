@@ -22,6 +22,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Throwable;
 
 final readonly class SignalController
 {
@@ -60,11 +61,17 @@ final readonly class SignalController
         $this->through((Application::$step['passes_by'] ?? 1) - 1);
     }
 
-    /** Each layer catches the error and lets the same one go on. */
+    /** Each layer catches the error, writes it to the log, and lets the same one go on. */
     private function through(int $layers): never
     {
         if ($layers > 0) {
-            $this->through($layers - 1);
+            try {
+                $this->through($layers - 1);
+            } catch (Throwable $error) {
+                $this->logger->error('A layer saw an error.', ['exception' => $error]);
+
+                throw $error;
+            }
         }
 
         throw match (Application::$step['expected'] ?? null) {

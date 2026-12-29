@@ -47,7 +47,10 @@ final readonly class LineAdapter
         Draw::$percent = $step['draw'];
         $envelope = new Envelope(new stdClass(), $step['failures'] > 1 ? [new RedeliveryStamp($step['failures'] - 1)] : []);
 
-        return ['seconds' => intdiv(TransportOptions::defaultRetryStrategy()->getWaitingTime($envelope), 1000)];
+        $wait = TransportOptions::defaultRetryStrategy()->getWaitingTime($envelope);
+
+        // The library counts in milliseconds. A part of a second is not lost on the way.
+        return ['seconds' => $wait % 1000 === 0 ? intdiv($wait, 1000) : $wait / 1000];
     }
 
     /** @return array<string, mixed> */

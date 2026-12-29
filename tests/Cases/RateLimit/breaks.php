@@ -16,6 +16,10 @@ return [
     'the wait that is told is too short' => [
         [$listener, 'max(1, $wait)', '0'],
     ],
+    'insisting while refused makes the wait longer' => [
+        'by' => ['r03'],
+        [$listener, '->consume()', '->reserve()->getRateLimit()'],
+    ],
     'who is above the limit passes' => [
         [$listener, 'if ($limit->isAccepted()) {', 'if (true) {'],
     ],

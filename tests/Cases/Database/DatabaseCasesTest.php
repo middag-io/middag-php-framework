@@ -45,15 +45,18 @@ final class DatabaseCasesTest extends CaseTestCase
     protected static function known(): array
     {
         $known = [
-            'd09' => new Known(Outcome::NotHere, 'The library says how many rows changed. To compare, and the code of the wrong count, are of the application.'),
-            'd03 connection' => new Known(Outcome::Fails, 'This adapter refuses a transaction inside another, with an error of PDO, and the refusal does not end the outer one. Nothing stays.'),
-            'd04 connection' => new Known(Outcome::Fails, 'This adapter refuses a transaction inside another, and the refusal does not end the outer one. The code catches it, and the rest is saved.'),
-            'd24 connection' => new Known(Outcome::Fails, 'This adapter refuses a transaction inside another, and the refusal does not end the outer one. The code catches it, and the rest is saved.'),
+            'd09' => new Known(Outcome::NotHere, 'The library says how many rows changed. To compare, and the code of the wrong count, are of the application.', [1 => ['code']]),
+            'd12 connection' => new Known(Outcome::NotHere, 'Nobody runs the mail here: this adapter has no work for after the commit, and who writes sends it. The write is checked.', [2 => ['called']]),
+            'd13 connection' => new Known(Outcome::NotHere, 'Nobody runs the mail here: this adapter has no work for after the commit, and who writes sends it. That the write is undone is checked.', [1 => ['called']]),
+            'd03 connection' => new Known(Outcome::Fails, 'This adapter refuses a transaction inside another, with an error of PDO, and the refusal does not end the outer one. Nothing stays.', [2 => ['code']]),
+            'd04 connection' => new Known(Outcome::Fails, 'This adapter refuses a transaction inside another, and the refusal does not end the outer one. The code catches it, and the rest is saved.', [2 => ['result', 'code'], 3 => ['state'], 4 => ['missing']]),
+            'd24 connection' => new Known(Outcome::Fails, 'This adapter refuses a transaction inside another, and the refusal does not end the outer one. The code catches it, and the rest is saved.', [2 => ['result', 'code'], 3 => ['state']]),
         ];
+
         // From PHP 8.4, PDO asks SQLite if the transaction is still open. A database server says it on any PHP.
-        if (PHP_VERSION_ID < 80400 && getenv('DATABASE_SERVER') === false) {
-            $known['d06'] = new Known(Outcome::Fails, 'PDO of PHP 8.3 does not see that SQLite ended the transaction. The error is the one of the commit, and what came after the end is written.');
-            $known['d07'] = new Known(Outcome::Fails, 'PDO of PHP 8.3 does not see that SQLite ended the transaction. The error is the one of the commit, and nothing is written.');
+        if (PHP_VERSION_ID < 80400 && (getenv('DATABASE_SERVER') ?: '') === '') {
+            $known['d06'] = new Known(Outcome::Fails, 'Only on PHP 8.3 with SQLite: PDO does not see that the database ended the transaction. The error is the one of the commit, and what came after the end is written.', [2 => ['code'], 4 => ['missing']]);
+            $known['d07'] = new Known(Outcome::Fails, 'Only on PHP 8.3 with SQLite: PDO does not see that the database ended the transaction. The error is the one of the commit, and nothing is written.', [2 => ['code']]);
         }
 
         return $known;

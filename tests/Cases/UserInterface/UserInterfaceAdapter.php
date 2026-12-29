@@ -17,9 +17,11 @@ use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\SecurityHeaders;
 use Middag\Framework\Tests\Cases\Applications;
+use Middag\Framework\Tests\Cases\DatabaseServer;
 use Middag\Framework\Tests\Cases\RunningApplication;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 use Middag\Ui\Table\CrudBuilder;
+use PDO;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -81,16 +83,6 @@ final class UserInterfaceAdapter
     }
 
     /**
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function list(array $step): array
-    {
-        return ['address' => null, 'search_kept' => null];
-    }
-
-    /**
      * The library has its own names in the address: the ones of the case
      * become them.
      *
@@ -117,6 +109,7 @@ final class UserInterfaceAdapter
     {
         $this->application ??= Applications::start(
             projectDir: $this->project->directory,
+            databaseUrl: $this->database(),
             debug: false,
             authenticator: NoAuthenticator::None,
             accessDefault: AccessDefault::Public,
@@ -129,5 +122,19 @@ final class UserInterfaceAdapter
         $this->application->terminate($request, $response);
 
         return $response;
+    }
+
+    /** The rows of the list. */
+    private function database(): string
+    {
+        $database = DatabaseServer::emptyDatabase($this->project->directory);
+        $connection = new PDO(...$database->pdo);
+        $connection->exec('CREATE TABLE records (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(20) NOT NULL, state VARCHAR(20) NOT NULL, created_at INTEGER NOT NULL)');
+
+        foreach ($this->suite['world']['rows'] as ['id' => $id, 'state' => $state]) {
+            $connection->prepare('INSERT INTO records (id, name, state, created_at) VALUES (?, ?, ?, ?)')->execute([$id, "Record {$id}", $state, $id]);
+        }
+
+        return $database->url;
     }
 }

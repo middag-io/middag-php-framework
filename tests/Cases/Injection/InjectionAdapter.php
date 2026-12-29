@@ -69,7 +69,10 @@ final class InjectionAdapter
         foreach ($step['replace'] ?? [] as $name => $by) {
             $class = $this->parts->classOf($by);
 
-            ($this->parts->classOf($name) . 'Facade')::swap(new $class());
+            $facade = $this->parts->classOf($name) . 'Facade';
+            // Somebody already asked for the part, and sees the new one too.
+            $facade::getFacadeRoot();
+            $facade::swap(new $class());
         }
 
         return ['errors' => []];

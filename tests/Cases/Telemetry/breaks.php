@@ -16,6 +16,10 @@ return [
     'the detailed log of one part is the one of all' => [
         ["{$logging}/DebugSwitch.php", "'log.debug.' . hash('xxh128', \$part)", "'log.debug.all'"],
     ],
+    'the detailed log is on only for the process that turned it on' => [
+        'by' => ['t02'],
+        ["{$logging}/DebugSwitch.php", '$this->read[$part][1] = $this->until($part);', ''],
+    ],
     'the detailed log does not go off' => [
         ["{$logging}/DebugSwitch.php", 'return $this->read[$part][1] > $now;', 'return $this->read[$part][1] > 0;'],
     ],

@@ -69,14 +69,7 @@ final class FormsAdapter
      */
     public function condition(array $step): array
     {
-        $operator = ConditionOperator::tryFrom($step['is']);
-
-        if (!$operator instanceof ConditionOperator) {
-            // The list is an enum: a condition with another operator cannot be written.
-            return ['holds' => false];
-        }
-
-        World::$condition = new Condition($step['field'], $operator, $step['value']);
+        World::$condition = new Condition($step['field'], ConditionOperator::from($step['is']), $step['value']);
         World::$read = self::fieldFor($step['field'], $step['values'][$step['field']] ?? null);
         $body = json_encode($step['values'] + ['shown' => 'sent'], JSON_THROW_ON_ERROR);
         $answer = $this->send(Request::create('/condition', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: $body));

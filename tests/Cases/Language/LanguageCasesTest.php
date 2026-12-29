@@ -55,9 +55,9 @@ final class LanguageCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'l03 service' => new Known(Outcome::Fails, 'The key shows, and nobody is told. For a label, the log says it once.'),
-            'l13' => new Known(Outcome::NotHere, 'The library sends the instant and never writes a date. The browser does it, in the zone of the person.'),
-            'l20' => new Known(Outcome::NotHere, 'With no host there is no zone of a host, and the first step reads in UTC, as l21 asks. The two steps with a zone that the application chose are right.'),
+            'l03 service' => new Known(Outcome::Fails, 'The key shows, and nobody is told. For a label, the log says it once.', [1 => ['told'], 2 => ['told']]),
+            'l13' => new Known(Outcome::NotHere, 'Nobody runs it. The library sends the instant and never writes a date. The browser does it, in the zone of the person.', notRun: [1, 2]),
+            'l20' => new Known(Outcome::NotHere, 'With no host there is no zone of a host, and the first step reads in UTC, as l21 asks. The two steps with a zone that the application chose are right.', [1 => ['at']]),
         ];
     }
 

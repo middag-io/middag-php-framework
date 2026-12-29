@@ -28,7 +28,7 @@ final readonly class Session
     #[Route('/screen', methods: ['GET'])]
     public function screen(): Response
     {
-        return new Response('a screen', headers: ['Cache-Control' => 'public, max-age=60']);
+        return new Response('a screen');
     }
 
     #[Route('/sign-in', methods: ['POST'])]

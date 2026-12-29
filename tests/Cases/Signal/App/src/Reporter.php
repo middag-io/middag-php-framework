@@ -24,6 +24,6 @@ final class Reporter implements ErrorReporterInterface
             throw new RuntimeException('The tool does not answer.');
         }
 
-        Application::$reported[] = $context['error'] ?? [];
+        Application::$reported[] = $throwable;
     }
 }

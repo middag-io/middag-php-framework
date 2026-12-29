@@ -19,6 +19,14 @@ return [
     'the refusal of a server says the address' => [
         ["{$mail}/MailerFactory.php", '$transport instanceof SmtpTransport => new RecipientReportingTransport($transport),', ''],
     ],
+    'the transport of a host takes a line break' => [
+        'by' => ['m09 host'],
+        ["{$mail}/Transport/AbstractHostTransport.php", '$this->assertNoLineBreaks($original);', ''],
+    ],
+    'with the mail off, the sending is a failure' => [
+        'by' => ['m17'],
+        ["{$mail}/Transport/DroppingTransport.php", '$this->getLogger()->warning(', 'throw new \Symfony\Component\Mailer\Exception\TransportException(\'The mail is off.\'); $this->getLogger()->warning('],
+    ],
     'nothing is sent' => [
         ["{$mail}/Transport/RecipientReportingTransport.php", 'return $this->transport->send($message, $envelope);', 'return null;'],
     ],

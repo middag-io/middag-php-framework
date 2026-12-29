@@ -12,11 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Cases\UserInterface\App\src;
 
+use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Http\Attribute\Cors;
 use Middag\Framework\Http\Controller\AbstractController;
 use Middag\Framework\Persistence\Query\ListOrder;
+use Middag\Framework\Persistence\Query\ListReader;
+use Middag\Framework\Persistence\Query\QueryBuilder;
 use Middag\Ui\Table\CrudBuilder;
 use Middag\Ui\Table\FilterDefinition;
+use Middag\Ui\Table\Pagination;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,6 +31,8 @@ final class ScreenController extends AbstractController
 {
     /** The site of `read_from`, in the file of cases. */
     private const string PARTNER = 'https://partner.example';
+
+    public function __construct(private readonly ConnectionAdapterInterface $connection, private readonly ListReader $lists) {}
 
     #[Route('/screen', methods: ['GET'])]
     public function screen(): Response
@@ -53,6 +59,9 @@ final class ScreenController extends AbstractController
     {
         $state = $request->query->all(CrudBuilder::tableKey('records'));
         $order = (new ListOrder(['name' => 'name', 'date' => 'created_at'], 'date', 'desc'))->asked($state['sort'] ?? null, $state['direction'] ?? null);
+        $query = new QueryBuilder('records', $this->connection);
+        $filters = $state['filter'] ?? [];
+        $page = $this->lists->read($order->applyTo(isset($filters['state']) ? $query->where('state', $filters['state']) : $query), (int) $state['page'], 3);
 
         return new JsonResponse(CrudBuilder::for('Record', 'records')
             ->columns(['name', 'date'])
@@ -61,9 +70,10 @@ final class ScreenController extends AbstractController
             ->sort('date', 'desc')
             ->filters([new FilterDefinition(key: 'state', label: 'State')])
             ->build('index', [
-                'pagination' => ['page' => (int) $state['page'], 'perPage' => 3, 'total' => 8, 'lastPage' => 3],
+                'rows' => $page->items(),
+                'pagination' => new Pagination($page->page(), $page->perpage(), $page->total(), $page->pages()),
                 'sort' => $order->toArray(),
-                'filters' => $state['filter'] ?? [],
+                'filters' => $filters,
             ]));
     }
 

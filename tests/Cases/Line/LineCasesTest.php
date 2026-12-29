@@ -35,7 +35,7 @@ final class LineCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'w10' => new Known(Outcome::Fails, 'A longer time that is asked for is the time. A shorter one is too: 5 seconds in the place of 30.'),
+            'w10' => new Known(Outcome::Fails, 'A longer time that is asked for is the time. A shorter one is too: 5 seconds in the place of 30.', [2 => ['seconds']]),
         ];
     }
 

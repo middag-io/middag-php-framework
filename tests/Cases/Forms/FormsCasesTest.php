@@ -40,7 +40,8 @@ final class FormsCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'f07' => new Known(Outcome::Fails, 'Every error comes back, and what was typed too, without the password. Only the spaces are lost: a name with two spaces comes back empty, because the form keeps the text that it already trimmed.'),
+            'f07' => new Known(Outcome::Fails, 'Every error comes back, and what was typed too, without the password. Only the spaces are lost: a name with two spaces comes back empty, because the form keeps the text that it already trimmed.', [1 => ['kept']]),
+            'c07' => new Known(Outcome::NotHere, 'Nobody runs it. The operator of a condition is an enum of `middag-io/ui`, so a condition with one that is not in the list cannot be written.', notRun: [1]),
         ];
     }
 

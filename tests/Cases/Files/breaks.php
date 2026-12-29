@@ -20,12 +20,26 @@ return [
         [$store, 'return $this->takeFreeName($temporary, $target);', 'return @rename($temporary, $target);'],
     ],
     'what was written is not compared' => [
+        'by' => ['f05'],
         [$store, 'return !$this->compareAfterWrite || ', 'return true || '],
     ],
     'the write goes straight into the file' => [
+        'by' => ['f02', 'f36'],
         [$store, '$temporary = $this->temporaryBeside($target);' . "\n\n        try {", '$temporary = $target;' . "\n\n        try {"],
     ],
     'the type is the one that the name says' => [
         ["{$library}/Form/Validation/ServerConstraints.php", "'mime' => \$value->getMimeType(), 'name' => \$value->getClientOriginalName()", "'mime' => \\" . MimeTypes::class . '::getDefault()->getMimeTypes(pathinfo($value->getClientOriginalName(), PATHINFO_EXTENSION))[0], \'name\' => $value->getClientOriginalName()'],
+    ],
+    'the size of a file is not measured' => [
+        'by' => ['f01'],
+        [$store, "\$state['size']", '0'],
+    ],
+    'any type of the list is accepted' => [
+        'by' => ['f01'],
+        ["{$library}/Form/Validation/ServerConstraints.php", 'if ($accept !== [] && !self::accepted($info, $accept)) {', 'if (false) {'],
+    ],
+    'a file may be kept on the way' => [
+        [$library . '/Http/Response/FileResponse.php', "'private, no-store'", "'public, max-age=3600'"],
+        'by' => ['f23'],
     ],
 ];

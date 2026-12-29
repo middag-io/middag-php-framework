@@ -25,18 +25,24 @@ use Middag\Framework\Database\Schema\SchemaBuilder;
  */
 final class CaseMigrations extends MigrationRunner
 {
+    /** Whether the library called the code of the application. */
+    public bool $ran = false;
+
     /**
-     * @param list<array<string, mixed>> $steps     the steps after the ones that are applied
-     * @param null|int                   $diesAfter how many of these steps run before the process dies
+     * @param array<int, list<array<string, mixed>>> $migrations the steps of each version, in order
+     * @param null|int                               $diesAfter  how many of the missing steps run before the process dies
      */
-    public function __construct(SchemaBuilder $builder, SchemaBuilderAdapterInterface $adapter, VersionTrackerInterface $tracker, private readonly ConnectionAdapterInterface $connection, private readonly array $steps, private readonly ?int $diesAfter)
+    public function __construct(SchemaBuilder $builder, SchemaBuilderAdapterInterface $adapter, VersionTrackerInterface $tracker, private readonly ConnectionAdapterInterface $connection, private readonly array $migrations, private readonly ?int $diesAfter)
     {
         parent::__construct($builder, $adapter, $tracker);
     }
 
     protected function onUpgrade(int $oldVersion): void
     {
-        foreach ($this->steps as $index => $step) {
+        $this->ran = true;
+        $steps = array_merge(...array_filter($this->migrations, static fn (int $version): bool => $version > $oldVersion, ARRAY_FILTER_USE_KEY));
+
+        foreach ($steps as $index => $step) {
             if ($this->diesAfter !== null && $index >= $this->diesAfter) {
                 throw new Refusal('died');
             }

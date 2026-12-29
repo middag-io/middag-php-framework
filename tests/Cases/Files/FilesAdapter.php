@@ -47,11 +47,8 @@ final class FilesAdapter
 
     private readonly string $root;
 
-    /** @var array<string, array{customer: string, path: string, name: string}> */
-    private array $rows = [];
-
-    /** @var array<string, array<string, mixed>> what was announced and did not end */
-    private array $arriving = [];
+    /** @var array<string, string> path => the name that came with the file, which an application keeps in a row */
+    private array $names = [];
 
     /** @param array<string, mixed> $suite */
     public function __construct(private readonly array $suite, private readonly string $folder)
@@ -82,8 +79,7 @@ final class FilesAdapter
         $sent = $this->folder . '/sent-' . bin2hex(random_bytes(4));
         file_put_contents($sent, $step['body']);
         $upload = new UploadedFile($sent, $step['name'], test: true);
-        $field = FieldFactory::file('file')->label('File')->required()->accept(array_keys($this->suite['types']))->maxSize($this->suite['limit_bytes']);
-        $errors = $this->services->validator->validate([$field], ['file' => $upload]);
+        $errors = $this->errorsOf($upload, array_keys($this->suite['types']));
 
         if ($errors !== []) {
             $error = is_array($errors['file']) ? $errors['file'][0] : $errors['file'];
@@ -104,17 +100,17 @@ final class FilesAdapter
             return $answer;
         }
 
-        if (($step['dies'] ?? '') === 'row') {
-            return ['error' => 'died'];
-        }
+        $this->names[$path] = $upload->getClientOriginalName();
+        $kept = $this->services->files->open($path);
+        $size = $kept->size();
+        $kept->close();
 
-        $this->rows[$step['id']] = ['customer' => $step['customer'], 'path' => $path, 'name' => $upload->getClientOriginalName()];
-
-        return ['stored' => true, 'size' => $upload->getSize(), 'type' => $upload->getMimeType()];
+        return ['stored' => true, 'size' => $size, 'type' => $this->typeOf($upload)];
     }
 
     /**
-     * What a module can say is that this answer is a picture that the page shows.
+     * What a module can say is that this answer is a picture that the page shows, so
+     * it says it of a file of a type that it opens. The library decides if it is one.
      *
      * @param array<string, mixed> $step
      *
@@ -122,15 +118,16 @@ final class FilesAdapter
      */
     public function get(array $step): array
     {
-        $row = $this->rows[$step['id']] ?? null;
+        $path = "{$step['customer']}/{$step['id']}";
 
-        if ($row === null || $row['customer'] !== $step['customer']) {
+        if (!$this->services->files->exists($path)) {
             return ['error' => 'not_found'];
         }
 
-        $pictures = array_filter($step['module_opens'] ?? [], static fn (string $type): bool => str_starts_with($type, 'image/'));
-        $file = $this->services->files->open($row['path']);
-        $response = $pictures === [] ? FileResponse::download($file, $row['name']) : FileResponse::picture($file, $row['name']);
+        $file = $this->services->files->open($path);
+        $response = in_array($this->typeByName($this->names[$path]), $step['module_opens'] ?? [], true)
+            ? FileResponse::picture($file, $this->names[$path])
+            : FileResponse::download($file, $this->names[$path]);
         $body = '';
         // One buffer for the answer, and one that the answer empties after each piece.
         ob_start(static function (string $piece) use (&$body): string {
@@ -171,31 +168,6 @@ final class FilesAdapter
     }
 
     /**
-     * Nothing in the library announces a file, or receives it in parts. What is
-     * left is what a file passes when it enters.
-     *
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function start(array $step): array
-    {
-        $this->arriving[$step['id']] = $step;
-
-        return [];
-    }
-
-    /**
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function work(array $step): array
-    {
-        return [];
-    }
-
-    /**
      * @param array<string, mixed> $step
      *
      * @return array<string, mixed>
@@ -220,6 +192,30 @@ final class FilesAdapter
     }
 
     /**
+     * @param list<string> $types the types that the form accepts
+     *
+     * @return array<string, mixed>
+     */
+    private function errorsOf(UploadedFile $upload, array $types): array
+    {
+        $field = FieldFactory::file('file')->label('File')->required()->accept($types)->maxSize($this->suite['limit_bytes']);
+
+        return $this->services->validator->validate([$field], ['file' => $upload]);
+    }
+
+    /** The library says no type: it accepts the file for one or refuses it. So each one is asked for by itself. */
+    private function typeOf(UploadedFile $upload): string
+    {
+        return implode(', ', array_filter(array_keys($this->suite['types']), fn (string $type): bool => $this->errorsOf($upload, [$type]) === []));
+    }
+
+    /** What a module knows of a file that it opens: the type of the extension, in the file of cases. */
+    private function typeByName(string $name): ?string
+    {
+        return array_key_first(array_filter($this->suite['types'], static fn (array $type): bool => in_array(pathinfo($name, PATHINFO_EXTENSION), $type['extensions'], true)));
+    }
+
+    /**
      * @param array<string, mixed> $step
      *
      * @return array{error?: string}
@@ -229,20 +225,40 @@ final class FilesAdapter
         Disk::of($step);
 
         try {
+            if (Disk::$stops) {
+                return self::inAProcessThatDies($write);
+            }
+
             $write();
-        } catch (Died) {
-            return ['error' => 'died'];
         } catch (MiddagConflictException) {
             return ['error' => 'conflict'];
         } catch (UnsafeStoreException $exception) {
             return ['error' => $exception->getErrorCode()];
         } catch (MiddagInfrastructureException $exception) {
-            // What the store says when what it reads back is not what it was given.
-            return ['error' => $step['corrupted'] ?? false ? 'digest_mismatch' : $exception->getMessage()];
+            return ['error' => $exception->getMessage()];
         } finally {
             Disk::of([]);
         }
 
         return [];
+    }
+
+    /** @return array{error: string} */
+    private static function inAProcessThatDies(callable $write): array
+    {
+        $child = pcntl_fork();
+
+        if ($child === 0) {
+            try {
+                $write();
+            } finally {
+                // It did not die where the case says, and it is not the process of the tests.
+                posix_kill(posix_getpid(), SIGTERM);
+            }
+        }
+
+        pcntl_waitpid($child, $status);
+
+        return ['error' => pcntl_wifsignaled($status) && pcntl_wtermsig($status) === SIGKILL ? 'died' : 'it did not die'];
     }
 }

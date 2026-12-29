@@ -41,9 +41,13 @@ final readonly class PersonalDataAdapter
 
     private PersonalData $data;
 
+    /** @var array<string, array<string, mixed>> what the suite says of each source */
+    private array $sources;
+
     /** @param array<string, mixed> $suite */
     public function __construct(array $suite, string $folder)
     {
+        $this->sources = $suite['sources'];
         Rows::$all = [];
 
         foreach ($suite['data'] as [$source, , $id, $person, $text]) {
@@ -77,10 +81,8 @@ final readonly class PersonalDataAdapter
         Rows::$fails = $step['fails'] ?? null;
         $ids = [];
         $result = $this->data->export($step['person'], static function (string $place, array $item) use (&$ids): void {
-            $ids[] = [$place, $item['id']];
+            $ids[] = $item['id'];
         });
-        // What a place gave before it failed is not a whole answer of it.
-        $ids = array_column(array_filter($ids, static fn (array $one): bool => !in_array($one[0], $result->failed, true)), 1);
         sort($ids);
 
         return ['status' => $result->isComplete() ? 'done' : 'incomplete', 'failed' => $result->failed, 'ids' => $ids];
@@ -104,31 +106,30 @@ final readonly class PersonalDataAdapter
 
         /** @var ErasureResult $result */
         $result = $process->getReturn();
-        $end = ['deleted' => [], 'anonymized' => [], 'kept' => []];
+        // The library counts, and the case names: the rows of the places where the library says that something was erased.
+        $deleted = [];
 
         foreach ($result->places as $place => $erasure) {
-            $rows = array_keys(array_filter($before, static fn (array $row): bool => $row['source'] === $place && $row['person'] === $step['person']));
-            $changed = array_values(array_filter($rows, static fn (string $id): bool => ($before[$id] ?? null) !== (Rows::$all[$id] ?? null)));
+            $rows = array_filter($before, static fn (array $row): bool => $row['source'] === $place && $row['person'] === $step['person']);
+            $gone = array_keys(array_diff_key($rows, Rows::$all));
 
-            if ($erasure->erased > 0) {
-                array_push($end['deleted'], ...$changed);
+            if ($erasure->erased !== count($gone)) {
+                throw new LogicException("The library says {$erasure->erased} erased in {$place}, and it was " . count($gone) . '.');
             }
 
-            if ($erasure->anonymized > 0) {
-                array_push($end['anonymized'], ...$changed);
+            // What stays with the person in it comes back with the reason that the suite gives to its source.
+            $reason = $this->sources[$place]['reason'] ?? null;
+
+            if ($reason !== null && $rows !== [] && $erasure->kept !== [$reason => count($rows)]) {
+                throw new LogicException("The library does not say why the rows of {$place} stay: " . json_encode($erasure->kept));
             }
 
-            foreach (array_keys($erasure->kept) as $reason) {
-                array_push($end['kept'], ...array_map(static fn (string $id): array => [$id, $reason], $rows));
-            }
+            array_push($deleted, ...$gone);
         }
 
-        sort($end['deleted']);
-        sort($end['anonymized']);
-        // The library says a row that points to nobody as one that is anonymous.
-        $detached = $end['anonymized'] === [] ? ['detached' => []] : [];
+        sort($deleted);
 
-        return ['status' => $result->isComplete() ? 'done' : 'incomplete', 'failed' => $result->failed] + $end + $detached;
+        return ['status' => $result->isComplete() ? 'done' : 'incomplete', 'failed' => $result->failed, 'deleted' => $deleted];
     }
 
     /**
@@ -139,39 +140,6 @@ final readonly class PersonalDataAdapter
     public function get(array $step): array
     {
         return Rows::$all[$step['id']] ?? ['missing' => true];
-    }
-
-    /**
-     * A screen takes the name from the registration.
-     *
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function shown(array $step): array
-    {
-        $names = [];
-        $former = [];
-
-        foreach ($step['ids'] as $id) {
-            $person = (string) Rows::$all[$id]['person'];
-            $name = array_values(Rows::of('student', $person))[0]['text'] ?? null;
-            $name === null ? $former[$person] = true : $names[$name] = true;
-        }
-
-        return ['names' => array_keys($names), 'former' => count($former)];
-    }
-
-    /**
-     * Nothing in the library knows the tables of the application.
-     *
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function start(array $step): array
-    {
-        return ['ready' => true, 'error' => null];
     }
 
     /**

@@ -17,6 +17,7 @@ return [
         [$resolver, "(\$allowEmpty || (string) \$value !== '')", '($allowEmpty || !empty($value))'],
     ],
     'an empty value is never an answer' => [
+        'by' => ['s12'],
         [$resolver, "(\$allowEmpty || (string) \$value !== '')", "(string) \$value !== ''"],
     ],
 ];

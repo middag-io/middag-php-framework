@@ -22,4 +22,12 @@ return [
     'the failure of a listener does not reach who published' => [
         ["{$library}/Kernel/Container/LimitedEventDispatcher.php", 'return $this->inner->dispatch($event, $eventName);', "return \$this->inner->dispatch(\$event, \$eventName);\n        } catch (\\RuntimeException) {\n            return \$event;"],
     ],
+    'a circle is stopped too early' => [
+        'by' => ['s08'],
+        ["{$library}/Kernel/Container/LimitedEventDispatcher.php", 'public const int MAX_DEPTH = 16;', 'public const int MAX_DEPTH = 3;'],
+    ],
+    'the filter that returned nothing has no name' => [
+        'by' => ['s12'],
+        ["{$library}/Kernel/Manager/HookManager.php", "['callback' => \$name, 'tag' => \$tag],", "['callback' => '', 'tag' => \$tag],"],
+    ],
 ];

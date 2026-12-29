@@ -33,7 +33,7 @@ final class VersionSkewCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'k09' => new Known(Outcome::NotHere, 'Only the browser knows that something is typed. The server answers 409 to the old page, and accepts its save.'),
+            'k09' => new Known(Outcome::NotHere, 'Only the browser knows that something is typed, keeps it and tells the person: nobody runs steps 1 and 3, and nothing here says what is kept in step 2. The server accepts the save of the old page, and that is checked.', [2 => ['kept']], [1, 3]),
         ];
     }
 

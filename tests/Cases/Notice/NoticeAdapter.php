@@ -64,12 +64,36 @@ final readonly class NoticeAdapter
      */
     public function receive(array $step): array
     {
+        $answer = $this->arrive($step);
+
+        // With another time in the header, a receiver that signs without the time is refused as well.
+        return isset($step['says_at']) && $answer['effect'] === 'none' ? $this->arrive($step, forgetsTheTime: true) : $answer;
+    }
+
+    /**
+     * @param array<string, mixed> $step
+     *
+     * @return array<string, mixed>
+     */
+    public function sign(array $step): array
+    {
+        return ['signature' => 'v1,' . $this->signature(substr($step['secret'], strlen('whsec_')), $step['id'], $step['signed_at'], $step['body'])];
+    }
+
+    /**
+     * @param array<string, mixed> $step
+     *
+     * @return array{status: int, effect: string, value: ?string}
+     */
+    private function arrive(array $step, bool $forgetsTheTime = false): array
+    {
+        ReceiveController::$forgetsTheTime = $forgetsTheTime;
         CaseClock::$now = CaseClock::START + $step['at'];
         $body = (string) json_encode(array_intersect_key($step, ['id' => 1, 'type' => 1, 'version' => 1, 'value' => 1]));
         $body = ($step['malformed'] ?? false) ? '{half' : $body;
         $body = str_pad($body, $step['bytes'] ?? 0);
         $time = CaseClock::START + $step['signed_at'];
-        $signatures = array_map(fn (string $name): string => 'v1,' . $this->signature($this->secret($name), $step['id'], $time, $body), (array) $step['secret']);
+        $signatures = array_map(fn (string $name): string => 'v1,' . $this->signature($this->secret($name), $step['id'], $forgetsTheTime ? null : $time, $body), (array) $step['secret']);
 
         if ($step['tampered'] ?? false) {
             $body = str_replace('paid', 'free', $body);
@@ -92,19 +116,9 @@ final readonly class NoticeAdapter
         return ['status' => $status, 'effect' => ReceiveController::$effect === null ? 'none' : 'applied', 'value' => ReceiveController::$effect];
     }
 
-    /**
-     * @param array<string, mixed> $step
-     *
-     * @return array<string, mixed>
-     */
-    public function sign(array $step): array
+    private function signature(string $secret, string $id, ?int $time, string $body): string
     {
-        return ['signature' => 'v1,' . $this->signature(substr($step['secret'], strlen('whsec_')), $step['id'], $step['signed_at'], $step['body'])];
-    }
-
-    private function signature(string $secret, string $id, int $time, string $body): string
-    {
-        return $this->signer->computeSignature((string) base64_decode($secret, true), "{$id}.{$time}.{$body}");
+        return $this->signer->computeSignature((string) base64_decode($secret, true), $time === null ? "{$id}.{$body}" : "{$id}.{$time}.{$body}");
     }
 
     private function secret(string $name): string

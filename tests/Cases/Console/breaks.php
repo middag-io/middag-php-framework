@@ -16,6 +16,14 @@ return [
     'a wrong call ends as any failure' => [
         [$console, '$event->setExitCode(Command::INVALID);', ''],
     ],
+    'a failure while it works is told as a wrong call' => [
+        'by' => ['c02'],
+        [$console, 'if (0 === $error->getCode() && self::isWrongCall($error)) {', 'if (true) {'],
+    ],
+    'a person at a terminal is not heard' => [
+        'by' => ['c06'],
+        [$console, 'if (!$input instanceof UnattendedInput && !self::isAttended($input)) {', 'if (!$input instanceof UnattendedInput) {'],
+    ],
     'with no terminal the default of the question is taken' => [
         [$console, '$input = new UnattendedInput($input);', ''],
     ],
