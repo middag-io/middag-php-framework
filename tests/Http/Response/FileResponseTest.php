@@ -85,6 +85,25 @@ final class FileResponseTest extends TestCase
     }
 
     #[Test]
+    public function aPdfOpensOnlyWhereTheRouteDeclaresIt(): void
+    {
+        $response = FileResponse::pdf($this->file(["%PDF-1.7\n", 'page']), 'invoice.pdf');
+
+        self::assertSame('application/pdf', $response->headers->get('Content-Type'));
+        self::assertSame('inline; filename=invoice.pdf', $response->headers->get('Content-Disposition'));
+        self::assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        self::assertSame("%PDF-1.7\npage", $this->sent($response));
+
+        foreach (['<html>%PDF-1.7', (string) base64_decode(self::PNG, true), '<svg onload="steal()">', ''] as $content) {
+            $other = FileResponse::pdf($this->file([$content]), 'invoice.pdf');
+
+            self::assertSame('application/octet-stream', $other->headers->get('Content-Type'));
+            self::assertStringStartsWith('attachment;', (string) $other->headers->get('Content-Disposition'));
+        }
+    }
+
+    #[Test]
     #[DataProvider('names')]
     public function theNameCannotChangeTheAnswer(string $name, string $expected): void
     {

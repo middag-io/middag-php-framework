@@ -31,6 +31,7 @@ use Middag\Framework\Bus\Worker\FailureLogger;
 use Middag\Framework\Bus\Worker\RequestIdListener;
 use Middag\Framework\Bus\Worker\WorkerDeliveryTime;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
+use Middag\Framework\Logging\WorkInHand;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
 use Middag\Framework\Observability\RequestId;
 use Psr\Log\LoggerInterface;
@@ -336,8 +337,12 @@ final class MessengerDefinitions
             $container->register(RequestId::class, RequestId::class);
         }
 
+        if (!$container->has(WorkInHand::class)) {
+            $container->register(WorkInHand::class, WorkInHand::class);
+        }
+
         $container->register('middag.bus.request_id_listener', RequestIdListener::class)
-            ->setArguments([new Reference(RequestId::class)])
+            ->setArguments([new Reference(RequestId::class), new Reference(WorkInHand::class)])
             ->addTag(self::SUBSCRIBER_TAG);
 
         // The framework's own: the lines of a failure say who acted.

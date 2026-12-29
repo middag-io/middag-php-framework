@@ -180,6 +180,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Database
 
 - `Middag\Framework\Database\AfterCommitQueue`
+- `Middag\Framework\Database\OutsideInTransactionException`
 - `Middag\Framework\Database\Attribute\Column`
 - `Middag\Framework\Database\Attribute\Index`
 - `Middag\Framework\Database\Attribute\Key`
@@ -231,6 +232,8 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Filesystem\Contract\FilesystemInterface`
 - `Middag\Framework\Filesystem\Contract\OpenFileInterface`
 - `Middag\Framework\Filesystem\LocalFilesystem`
+- `Middag\Framework\Filesystem\ContentsChangedException`
+- `Middag\Framework\Filesystem\DigestMismatchException`
 - `Middag\Framework\Filesystem\UnsafeStoreException`
 
 ### Form
@@ -473,9 +476,11 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Mail
 
 - `Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase`
+- `Middag\Framework\Mail\MailDestination`
 - `Middag\Framework\Mail\MailerFactory`
 - `Middag\Framework\Mail\RefusedRecipientsException`
 - `Middag\Framework\Mail\Transport\AbstractHostTransport`
+- `Middag\Framework\Mail\UnsendableEmailException`
 
 ### Observability
 
@@ -946,9 +951,14 @@ The decisions and their tests are in
   (`validation.unknown_field`) under the name of each extra key. What the page
   sends for itself is not counted: `id`, `submit`, `cancel`, `save` and every
   name that begins with an underscore. A DTO mapped with
-  `#[MapRequestPayload]` drops what its class does not declare.
+  `#[MapRequestPayload]` drops what its class does not declare, unless the
+  attribute has `serializationContext: ['allow_extra_attributes' => false]`:
+  then each extra key is an error of the 422, with the same
+  `validation.unknown_field`, under its name (`address.planet` for one inside
+  another object).
 - **Invalid JSON is a 400 on any route**, never a 422 and never an empty
-  payload. A body that is not valid JSON raises a `JsonException`, which is a
+  payload. In an `AbstractController`, a body that cannot be read and says that it is
+  neither a form nor JSON is a 415. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with
   the envelope: through `#[MapRequestPayload]` and `#[MapQueryString]`,
   through `AbstractFormRequest`, and through a controller that reads the
@@ -1063,7 +1073,8 @@ fallback for the old form.
   every host: the first failure ends the whole transaction, also when the code
   caught it. Inside an open boundary a failure rethrows the same Throwable, and
   the outermost call saves nothing and throws that first failure. The kit checks
-  it. `ConnectionInterface::transaction()` follows the same rule. Only the
+  it. `ConnectionInterface::transaction()` follows the same rule, also in a
+  `PdoConnectionAdapter` built by hand. Only the
   outermost `executeGraceful()` returns the Throwable, after the rollback. An operation must not return a Throwable. The Moodle and
   WordPress adapters implement it.
 - **`Database\Contract\ConnectionAdapterInterface`**: no signature change.
@@ -1080,6 +1091,22 @@ fallback for the old form.
   works as a claim. The conformance kit asserts it, inside and outside
   `transaction()`. An adapter whose host does not expose the count cannot pass
   the kit.
+  An e-mail or a call to another system does not leave inside a transaction of the
+  library: the `TransportInterface` of the mail and the `HttpClientInterface` of the
+  container throw `Database\OutsideInTransactionException`, whose code is
+  `outside_in_transaction`. It is not a `TransportExceptionInterface`, and a worker
+  does not try the message again. `afterCommit()` and a message for a queue in the same
+  database are the two ways, and only the second where the host or the application opened
+  the transaction around it. Inside a call of the library nothing leaves, whoever opened the transaction
+  around it; one that the host or the application opened, with no such call, does not
+  count. There is no option to turn it off. It holds in every container that binds
+  `AfterCommitQueue`, as the standalone composition with a database, Moodle and
+  WordPress do.
+  The message of a `MiddagPersistenceException` is fixed text, such as
+  `SQL execute failed.`, and is not the text of the database. Its cause is a
+  `PDOException` with the SQLSTATE, `errorInfo` and, when the sentence of the server
+  is one that the library knows, the names of the table, the column or the key; the
+  values of the row are not in it.
 - **`Persistence\Contract\ConditionCompilerInterface`**: unchanged.
 - **`Persistence\Contract\EntityInterface`**: unchanged.
 
@@ -1262,9 +1289,7 @@ lists the events in order and where each piece of the framework runs.
 StandaloneApp::create(
     projectDir: dirname(__DIR__),            // absolute; holds src/, composer.json, optional config/services.php, var/
     environment: 'prod',                     // or said by APP_ENV; nobody saying it is refused
-    debug: false,                            // required, no default; true is refused in production
     authenticator: SessionAuthenticator::class, // an instance, a class, or NoAuthenticator::None written out
-    accessDefault: AccessDefault::RequireLogin, // Public with NoAuthenticator::None
     trustedHosts: ['^app\.example\.com$'], // required when debug is false
 )->run(Request::createFromGlobals());
 ```
@@ -1274,9 +1299,9 @@ StandaloneApp::create(
 | Option | Default | Rule |
 |---|---|---|
 | `projectDir` | required | Absolute, existing directory with `src/` and a `composer.json` that maps it (PSR-4). |
-| `debug` | required | A call without it is an `ArgumentCountError`; `true` in production fails. |
+| `debug` | `false` | Whether an error shows its details; `true` in production fails. |
 | `authenticator` | required | An `AuthenticatorInterface` instance; the class-string of a concrete one (`SessionAuthenticator::class`), registered as a private, autowired service with the composition's session and CSRF token storage; or `NoAuthenticator::None`. Any other string fails. |
-| `accessDefault` | required | `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`; any other pair fails. |
+| `accessDefault` | `RequireLogin` | `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`; any other pair fails. |
 | `environment` | what `MIDDAG_ENV` or `APP_ENV` says | `dev`, `test`, `prod` or an alias; nobody saying it fails, an unknown name in the option or in a variable fails, and so does a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment. |
 | `cookie` | `new SessionCookieOptions()` | Session cookie name (null, the default, is `<application id>_session`), lifetime, path, domain, `secure` (null follows the request), `sameSite`. Always `HttpOnly`; `none` needs `secure: true`; `secure: false` only with debug. |
 | `flashBag` | `new FlashBag()` | `new AutoExpireFlashBag()` for one-request messages. |
@@ -1290,9 +1315,10 @@ StandaloneApp::create(
 | `schedule` | none | `ScheduleOptions(LockFactory, CacheInterface)`: where the schedules keep their turn and their state. Without it, `messenger:consume scheduler_<name>` is refused with a message that says what to pass; nothing else changes. |
 | `databaseUrl` | none | DBAL URL of the one connection; the framework's `ConnectionAdapterInterface` wraps its native PDO. |
 | `mailerDsn` | `null://null` | Symfony Mailer DSN. |
+| `mailSafeAddress` | none | Out of production, the one address that receives every e-mail; without it nothing is sent there, with a warning in the log. No effect in production. |
 | `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |
 | `rateLimit` | `new RateLimitPolicy()` (120 per minute per client IP) | `null` turns it off. |
-| `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age. |
+| `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age, and the redirect of a request in clear to https, which is on in production. |
 | `inertia` | none | The Inertia settings; without them the Inertia request listener is not registered. |
 | `storageDirectory` | `<projectDir>/var/storage` | Absolute root of the default filesystem; a relative path fails. |
 | `sessionLifetime` | `43200` (12 hours) | Seconds from the login to the end of a session of `SessionAuthenticator`, even in use, checked on the server; below 1 fails. |
@@ -1347,7 +1373,7 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 - The composition is not a kernel to extend: extension goes through `modules` and `config/services.php`.
 - No allow-list for the SSRF guard, no wildcard trusted proxy, one global rate limit (see FW-025, Deliberate exceptions).
 - The console has `middag:rate-limiter:prune`, which deletes the expired entries of the rate limiter pool; an application schedules it, because a filesystem pool deletes an expired entry only when it reads it.
-- `middag:log:debug <part> --minutes=30` turns on the detailed log of one part, for up to 60 minutes; `--off` turns it off. The state is in `cache.app`, so a running worker sees it within five seconds.
+- `middag:log:debug <part> --minutes=30` turns on the detailed log of one part, for up to 60 minutes; `--off` turns it off. The state is in `cache.app`, so a running worker sees it within five seconds. The part `app` is the default logger of the composition, and is refused with the `logger` option, whose level is the one of that logger.
 
 ### Consumer breaks in `2.0.0`
 
@@ -1568,7 +1594,7 @@ form.
   `AccessRequirementReader::defaultCsrfTokenId()`.
 - `composer.json` declares conflict floors for the optional packages whose
   versions an `@api` type depends on: `doctrine/dbal <4.4.5`,
-  `sentry/sentry <4.0` and the Symfony messenger transports, `symfony/lock`
+  `sentry/sentry <4.0 || >=6.0` and the Symfony messenger transports, `symfony/lock`
   and `symfony/expression-language` outside `^7.4 || ^8.1`.
 - Break of this release candidate: in the standalone composition, two
   `#[EntityType]` classes that declare the same key fail the container
@@ -1995,8 +2021,14 @@ status), a credential does not follow. A key or a signature may be in a header o
 any name, so only the headers that describe the content go on (`Accept`,
 `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Content-*`, `Range`,
 `Transfer-Encoding` and `User-Agent`), and the client certificate stays behind.
-Within the same origin every header follows. A 307 or 308 sends the body again,
-as in Symfony and the Fetch standard. Tests:
+Within the same origin every header follows, and a 307 or 308 sends the body
+again. To another origin a write does not go on: a redirect that keeps its method
+ends the call, the message names both origins, and
+`UnknownOutcomeException::isCauseOf($failure)` is true. The option
+`extra.redirect_origins` of a call or of a client names the origins that it may go
+to. A POST that gets a 301, a 302 or a 303 becomes a GET with no body, as in
+Symfony, so the write does not reach the new address: configure the final one. An
+address with a user or a password inside is refused; `auth_basic` takes them. Tests:
 `tests/Http/Client/HttpClientSsrfTest` (over real HTTP),
 `tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest`,
 `tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest`,
@@ -2359,7 +2391,7 @@ for a route closure.
   keep their own names. `redirectBack()` follows the `Referer` only when it is
   absolute and has the scheme, host and port of the request, and then only its
   path and query, which must be a local path (one leading `/`, no `//`, no `\`,
-  no control character); anything else goes to `$fallback`. The 303 after a
+  no control character, no segment `.` or `..`, at most 2,048 bytes); anything else goes to `$fallback`. The 303 after a
   failed validation applies the same rule, and its fallback is `/` with no base
   path. Behind a proxy that ends TLS without trusted proxies the request has the
   `http` scheme while the `Referer` has `https`, so every `Referer` goes to the
@@ -2593,7 +2625,7 @@ received; `disabledWhen()` is of the client only.
 - **A hidden field is not required, and a value sent for it is left out.** It is
   not validated, and `AbstractForm::validated()` has no key for it, which says
   "leave it as it is". `AbstractForm::state()` keeps what was sent, to show the
-  form again after an error.
+  form again after an error, with each text as it was typed.
 - **Erasing the old value is asked for by the form.** `AbstractForm::clearedFields()`
   names the hidden fields that whoever saves should empty. It is an empty list
   unless the form overrides `clearsHiddenFields()` to return `true`, and while the
@@ -2607,6 +2639,10 @@ received; `disabledWhen()` is of the client only.
 
 The operators have these semantics:
 
+- `exists`: the field has a value that is not null. An empty text field has `''`
+  on the screen, so for a text `exists` always holds, on the client and on the
+  server. To ask whether something was typed, use `empty` the other way around:
+  `hiddenWhen('note', ConditionOperator::Empty, null)`.
 - `matches`: the value is a regular expression pattern in the subset that
   ECMAScript without flags and PCRE share, without delimiters or flags
   (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`). It reaches the wire unchanged. The
@@ -2940,7 +2976,8 @@ Each port is a Symfony contract; the decisions and their tests are in
   Every call has a limit of time and of size: 30 seconds in total, with its
   redirects and retries, and 10 MB. A call or a client says its own with
   `max_duration` (the total), `timeout` (the silence it accepts, and then no total
-  cuts it) and `extra.max_bytes`. When a write left and no answer came,
+  cuts it) and `extra.max_bytes`. When a write left and no answer came, or the
+  answer sent it to another origin,
   `UnknownOutcomeException::isCauseOf($failure)` is true: nobody knows whether the
   other system did it.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by

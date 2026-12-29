@@ -153,6 +153,37 @@ final class AbstractFormTest extends TestCase
     }
 
     #[Test]
+    public function withAnErrorATextComesBackAsItWasTyped(): void
+    {
+        $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()))) extends AbstractForm {
+            public function schema(): array
+            {
+                return [
+                    FieldFactory::text('name')->label('Name')->required(),
+                    FieldFactory::text('nick')->label('Nick'),
+                    FieldFactory::integer('age')->label('Age'),
+                    FieldFactory::text('fixed')->label('Fixed')->readonly(),
+                    FieldFactory::text('empty')->label('Empty'),
+                ];
+            }
+        };
+
+        $form->hydrate(['name' => '  ', 'nick' => ' ana ', 'age' => ' 7 ', 'fixed' => ' x ', 'empty' => '']);
+        self::assertSame(['name' => null, 'nick' => 'ana', 'age' => 7, 'empty' => null], $form->state()->values());
+
+        $form->validate();
+        self::assertSame(['name'], array_keys($form->errors()));
+        self::assertSame(['name' => '  ', 'nick' => ' ana ', 'age' => 7, 'empty' => null], $form->state()->values());
+        self::assertSame(['name' => null, 'nick' => 'ana', 'age' => 7, 'empty' => null], $form->validated());
+
+        $form->hydrate(['name' => ' Ana ']);
+        $form->validate();
+        self::assertSame([], $form->errors());
+        self::assertSame(['name' => 'Ana'], $form->state()->values());
+        self::assertSame(['name' => 'Ana'], $form->validated());
+    }
+
+    #[Test]
     public function undeclaredFieldsNeverComeBackInValidated(): void
     {
         $form = new class(new FormValidator(new ConditionEvaluator(), Validation::createValidator(), new ViolationMessages(new ViolationKeyMap()))) extends AbstractForm {

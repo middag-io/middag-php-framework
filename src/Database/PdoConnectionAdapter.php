@@ -16,6 +16,7 @@ use Generator;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\Enum\Capability;
+use Middag\Framework\Database\Internal\DriverFailure;
 use Middag\Framework\Database\Internal\TransactionGuard;
 use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
@@ -41,7 +42,12 @@ use Throwable;
  * that SQL from user input; pass values as parameters.
  *
  * Inside {@see self::transaction()} the first statement that fails ends the
- * transaction, also when the work catches the exception.
+ * transaction, also when the work catches the exception. A transaction() inside
+ * another one is part of it: both commit together, and its failure undoes both.
+ * One that was begun on the PDO by hand is not known here, and refuses it.
+ *
+ * The message of a failure never has the text of the database. Its cause is a
+ * PDOException with the SQLSTATE and the names, and with no value of a row.
  *
  * @api
  */
@@ -134,13 +140,22 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
     public function transaction(callable $work): mixed
     {
-        $this->pdo->beginTransaction();
+        if ($this->guard->isOpen()) {
+            return $this->nested($work);
+        }
+
+        try {
+            $this->pdo->beginTransaction();
+        } catch (PDOException $pdoException) {
+            throw $this->failure('SQL begin failed', $pdoException);
+        }
+
         $this->guard->open();
 
         try {
             $result = $work($this);
             $this->guard->assertCanCommit();
-            $this->pdo->commit();
+            $this->commit();
 
             return $result;
         } catch (Throwable $throwable) {
@@ -262,19 +277,51 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
             throw $this->failure('SQL cursor failed', $pdoException);
         }
 
-        $guard = $this->guard;
-
-        return (static function () use ($stmt, $guard): Generator {
-            try {
-                while (($row = $stmt->fetch()) !== false) {
-                    yield $row;
+        return (function () use ($stmt): Generator {
+            while (true) {
+                try {
+                    $row = $stmt->fetch();
+                } catch (PDOException $pdoException) {
+                    throw $this->failure('SQL cursor failed', $pdoException);
                 }
-            } catch (PDOException $pdoException) {
-                $guard->fail($pdoException);
 
-                throw $pdoException;
+                if ($row === false) {
+                    return;
+                }
+
+                yield $row;
             }
         })();
+    }
+
+    /**
+     * A part of the open transaction: it commits with it, and its failure ends
+     * it, also when the work of the outer one catches the exception.
+     */
+    private function nested(callable $work): mixed
+    {
+        $this->guard->refuseAfterAFailure();
+
+        try {
+            $result = $work($this);
+            $this->guard->assertCanCommit();
+
+            return $result;
+        } catch (Throwable $throwable) {
+            $failure = $this->guard->reasonOf($throwable);
+            $this->guard->fail($failure);
+
+            throw $failure;
+        }
+    }
+
+    private function commit(): void
+    {
+        try {
+            $this->pdo->commit();
+        } catch (PDOException $pdoException) {
+            throw $this->failure('SQL commit failed', $pdoException);
+        }
     }
 
     /**
@@ -289,9 +336,10 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
 
     private function failure(string $what, PDOException $pdoException): MiddagPersistenceException
     {
+        $cause = DriverFailure::withoutValues($pdoException);
         $failure = $this->repeatsAKey($pdoException)
-            ? new MiddagDuplicateRecordException($what . ': a record with this key is already there.', 0, $pdoException)
-            : new MiddagPersistenceException($what . ': ' . $pdoException->getMessage(), 0, $pdoException);
+            ? new MiddagDuplicateRecordException($what . ': a record with this key is already there.', 0, $cause)
+            : new MiddagPersistenceException($what . '.', 0, $cause);
         $this->guard->fail($failure);
 
         return $failure;

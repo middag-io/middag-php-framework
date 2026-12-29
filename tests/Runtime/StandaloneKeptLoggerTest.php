@@ -52,8 +52,8 @@ final class StandaloneKeptLoggerTest extends TestCase
         foreach ([1, 2] as $turn) {
             $app = StandaloneApp::create(
                 projectDir: __DIR__ . '/../Fixtures/App',
-                debug: false,
                 authenticator: NoAuthenticator::None,
+                debug: false,
                 accessDefault: AccessDefault::Public,
                 environment: 'test',
                 trustedHosts: ['^localhost$'],

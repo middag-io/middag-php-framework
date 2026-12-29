@@ -20,6 +20,7 @@ use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\Types;
+use Middag\Framework\Database\Internal\DriverFailure;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Exception\TransportException;
 
@@ -269,7 +270,9 @@ final class ClaimingConnection extends Connection
         try {
             return $query();
         } catch (DbalException $dbalException) {
-            throw new TransportException($dbalException->getMessage(), 0, $dbalException);
+            $failure = DriverFailure::ofDoctrine($dbalException);
+
+            throw new TransportException($failure->getMessage(), 0, $failure);
         }
     }
 }

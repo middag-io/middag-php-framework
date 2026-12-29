@@ -1,0 +1,8 @@
+{
+  "name": "example/screens",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\Screens\\App\\src\\": "src/"
+    }
+  }
+}

@@ -54,7 +54,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
-use Middag\Framework\Mail\Transport\DroppingTransport;
+use Middag\Framework\Mail\Transport\ApplicationTransport;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Persistence\Model;
@@ -66,6 +66,7 @@ use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\Framework\Security\HmacSignatureVerifier;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\App\Support\GuestAuthenticator;
+use Middag\Framework\Translation\TellingTranslator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -87,7 +88,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
-use Symfony\Component\Translation\Translator;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -109,9 +109,9 @@ final class StandaloneCompositionTest extends TestCase
     /** The parameter list of create(), name => required. */
     private const array OPTIONS = [
         'projectDir' => true,
-        'debug' => true,
         'authenticator' => true,
-        'accessDefault' => true,
+        'debug' => false,
+        'accessDefault' => false,
         'environment' => false,
         'cookie' => false,
         'flashBag' => false,
@@ -138,6 +138,7 @@ final class StandaloneCompositionTest extends TestCase
         'failurePolicy' => false,
         'maintenance' => false,
         'maintenanceCapability' => false,
+        'mailSafeAddress' => false,
     ];
 
     public static function setUpBeforeClass(): void
@@ -180,12 +181,23 @@ final class StandaloneCompositionTest extends TestCase
     }
 
     #[Test]
-    public function debugIsRequired(): void
+    public function whoSaysNothingHidesTheDetailsAndClosesTheRoutes(): void
+    {
+        $app = $this->create(projectDir: self::APP, authenticator: new GuestAuthenticator(), environment: 'test', trustedHosts: ['^localhost$']);
+        $container = $app->container();
+        self::assertInstanceOf(Container::class, $container);
+
+        self::assertFalse($container->getParameter('kernel.debug'));
+        self::assertSame(401, $app->handle(Request::create('https://localhost/dashboard', server: ['HTTP_ACCEPT' => 'application/json']))->getStatusCode());
+    }
+
+    #[Test]
+    public function theAuthenticatorIsRequired(): void
     {
         $this->expectException(ArgumentCountError::class);
 
         // @phpstan-ignore arguments.count (the missing argument is the point)
-        StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public);
+        StandaloneApp::create(projectDir: self::APP);
     }
 
     #[Test]
@@ -195,7 +207,7 @@ final class StandaloneCompositionTest extends TestCase
         $this->expectExceptionMessage('Unknown named parameter $csrf');
 
         // @phpstan-ignore argument.unknown (the unknown option is the point)
-        StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, csrf: false);
+        StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, csrf: false);
     }
 
     #[Test]
@@ -226,7 +238,7 @@ final class StandaloneCompositionTest extends TestCase
     #[Test]
     public function noneIsTheOnlyWayToRunWithoutAnAuthenticator(): void
     {
-        $authenticator = (new ReflectionMethod(StandaloneApp::class, 'create'))->getParameters()[2]->getType();
+        $authenticator = (new ReflectionMethod(StandaloneApp::class, 'create'))->getParameters()[1]->getType();
 
         self::assertSame('Middag\Framework\Http\Contract\AuthenticatorInterface|Middag\Framework\Runtime\NoAuthenticator|string', (string) $authenticator, 'an instance, a class-string or None; never an array');
         self::assertFalse($authenticator?->allowsNull());
@@ -396,9 +408,9 @@ final class StandaloneCompositionTest extends TestCase
             ConfigResolverInterface::class => EnvConfigResolver::class,
             MaintenanceGateInterface::class => NullMaintenanceGate::class,
             CacheAdapterInterface::class => GuardedPool::class,
-            TransportInterface::class => DroppingTransport::class,
+            TransportInterface::class => ApplicationTransport::class,
             HttpClientInterface::class => RequestIdHttpClient::class,
-            TranslatorInterface::class => Translator::class,
+            TranslatorInterface::class => TellingTranslator::class,
             RecurringCommandCatalog::class => RecurringCommandCatalog::class,
             ActorResolverInterface::class => NullActorResolver::class,
             OriginResolverInterface::class => NullOriginResolver::class,

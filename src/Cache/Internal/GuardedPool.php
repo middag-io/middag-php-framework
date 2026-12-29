@@ -17,10 +17,11 @@ use Psr\Cache\CacheItemInterface;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
-use ReflectionObject;
+use ReflectionClass;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\NullAdapter;
 use Symfony\Component\Cache\Adapter\ProxyAdapter;
+use Symfony\Component\Cache\Adapter\TagAwareAdapter;
 use Symfony\Component\Cache\Adapter\TagAwareAdapterInterface;
 use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Cache\PruneableInterface;
@@ -29,7 +30,9 @@ use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 use Symfony\Contracts\Cache\NamespacedPoolInterface;
 
+use function is_object;
 use function serialize;
+use function spl_object_id;
 
 /**
  * The bound pool, asked only when it is right to ask it.
@@ -41,8 +44,9 @@ use function serialize;
  *
  * A failure is what the pool tells to its logger ({@see FailureListener}). An
  * exception that the pool throws, such as the one of a wrong configuration,
- * reaches the caller and starts no pause. A pool that keeps other pools inside
- * tells only its own failures.
+ * reaches the caller and starts no pause. The two pools inside Symfony's
+ * `TagAwareAdapter` are heard too, because it says nothing of their failures; any
+ * other pool that keeps pools inside tells only its own.
  *
  * Inside a transaction the pool is neither read nor written, because what the
  * transaction wrote may be undone ({@see OpenTransaction}). Whoever clears an
@@ -67,8 +71,11 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
      */
     public static function over(CacheItemPoolInterface $pool, FailurePause $pause = new FailurePause(), ?OpenTransaction $transaction = null): self
     {
-        if ($pool instanceof LoggerAwareInterface) {
-            $pool->setLogger(new FailureListener($pause, self::loggerOf($pool)));
+        foreach ([$pool, ...self::insideOf($pool)] as $told) {
+            if ($told instanceof LoggerAwareInterface) {
+                $logger = self::propertyOf($told, $told, 'logger');
+                $told->setLogger(new FailureListener($pause, $logger instanceof LoggerInterface ? $logger : null));
+            }
         }
 
         if (!$pool instanceof AdapterInterface || !$pool instanceof CacheInterface) {
@@ -268,14 +275,33 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
     }
 
     /**
-     * The logger that the pool has: `LoggerAwareTrait` keeps it in a protected
-     * property, and gives no way to read it.
+     * The pool of the entries and the one of the tags, once when they are the same.
+     *
+     * @return array<int, object>
      */
-    private static function loggerOf(LoggerAwareInterface $pool): ?LoggerInterface
+    private static function insideOf(CacheItemPoolInterface $pool): array
     {
-        $class = new ReflectionObject($pool);
-        $logger = $class->hasProperty('logger') && $class->getProperty('logger')->isInitialized($pool) ? $class->getProperty('logger')->getValue($pool) : null;
+        $inside = [];
 
-        return $logger instanceof LoggerInterface ? $logger : null;
+        foreach ($pool instanceof TagAwareAdapter ? ['pool', 'tags'] : [] as $name) {
+            $kept = self::propertyOf($pool, TagAwareAdapter::class, $name);
+            $inside += $kept === null ? [] : [spl_object_id($kept) => $kept];
+        }
+
+        return $inside;
+    }
+
+    /**
+     * What Symfony keeps in a property and gives no way to read: the logger of
+     * `LoggerAwareTrait` and the pools of `TagAwareAdapter`.
+     *
+     * @param class-string|object $declaring
+     */
+    private static function propertyOf(object $pool, object|string $declaring, string $name): ?object
+    {
+        $class = new ReflectionClass($declaring);
+        $value = $class->hasProperty($name) && $class->getProperty($name)->isInitialized($pool) ? $class->getProperty($name)->getValue($pool) : null;
+
+        return is_object($value) ? $value : null;
     }
 }

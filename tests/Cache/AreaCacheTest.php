@@ -65,6 +65,81 @@ final class AreaCacheTest extends TestCase
     }
 
     #[Test]
+    public function whatDoesNotExistIsKeptForLessTime(): void
+    {
+        $accepts = static fn (mixed $value): bool => $value === null || is_string($value);
+
+        foreach ([[CacheArea::ofCustomer('course', 300, $accepts), 26, 31], [CacheArea::ofCustomer('course', 300, $accepts, absentSeconds: 100), 89, 101]] as [$area, $kept, $gone]) {
+            $clock = new MockClock();
+            $cache = new AreaCache(new ArrayAdapter(clock: $clock));
+
+            self::assertNull($cache->remember($area, 'c1', static fn (): ?string => null, 'a'));
+            $cache->remember($area, 'c2', static fn (): string => 'Art', 'a');
+            $clock->sleep($kept);
+            self::assertNull($cache->remember($area, 'c1', static fn (): string => 'History', 'a'));
+
+            $clock->sleep($gone - $kept);
+            self::assertSame('History', $cache->remember($area, 'c1', static fn (): string => 'History', 'a'));
+            self::assertSame('Art', $cache->remember($area, 'c2', static fn (): string => 'again', 'a'));
+        }
+    }
+
+    #[Test]
+    public function thePeriodOfWhatDoesNotExistIsOfAnAreaThatAcceptsNull(): void
+    {
+        $any = static fn (mixed $value): bool => true;
+        self::assertSame(1, CacheArea::shared('data', 5, $any)->absentSeconds);
+        self::assertSame(300, CacheArea::shared('data', 300, $any, absentSeconds: 300)->absentSeconds);
+
+        foreach ([[$any, 0], [$any, 301], [is_string(...), 30]] as [$accepts, $seconds]) {
+            foreach ([CacheArea::ofCustomer(...), CacheArea::shared(...)] as $declare) {
+                try {
+                    $declare('data', 300, $accepts, 1, $seconds);
+                } catch (InvalidArgumentException $exception) {
+                    self::assertStringContainsString('"data"', $exception->getMessage());
+
+                    continue;
+                }
+
+                self::fail('A period for what does not exist was accepted where it does not serve.');
+            }
+        }
+    }
+
+    #[Test]
+    public function entriesMadeTogetherDoNotEndTogetherAndNeverAfterThePeriod(): void
+    {
+        $clock = new MockClock();
+        $cache = new AreaCache(new ArrayAdapter(clock: $clock));
+        $area = CacheArea::shared('data', 1000, is_string(...));
+        $gone = function () use ($cache, $area): int {
+            $read = 0;
+
+            for ($id = 0; $id < 200; ++$id) {
+                $cache->remember($area, $id, static function () use (&$read): string {
+                    ++$read;
+
+                    return 'x';
+                });
+            }
+
+            return $read;
+        };
+
+        self::assertSame(200, $gone());
+        $clock->sleep(899);
+        self::assertSame(0, $gone(), 'At most one tenth earlier.');
+
+        $clock->sleep(50);
+        $half = $gone();
+        self::assertGreaterThan(0, $half);
+        self::assertLessThan(200, $half);
+
+        $clock->sleep(1001);
+        self::assertSame(200, $gone());
+    }
+
+    #[Test]
     public function oneCustomerNeverReadsTheEntryOfAnother(): void
     {
         $cache = new AreaCache(new ArrayAdapter());

@@ -470,6 +470,33 @@ final class GuardedPoolTest extends TestCase
     }
 
     #[Test]
+    public function aPoolWithTagsThatIsDownIsNotAskedForAWhileEither(): void
+    {
+        $tags = new RemoteStore($this->clock);
+        $pools = [
+            'one pool' => new TagAwareAdapter(new RemotePool($this->store)),
+            'a pool of the tags' => new TagAwareAdapter(new ArrayAdapter(), new RemotePool($tags)),
+        ];
+
+        foreach ($pools as $name => $bound) {
+            $store = $name === 'one pool' ? $this->store : $tags;
+            $pool = GuardedPool::over($bound, new FailurePause(30, $this->clock));
+            $compute = static fn (ItemInterface $item): string => $item->tag('courses')->getKey();
+            self::assertSame('kept', $pool->get('kept', $compute));
+
+            $store->up = false;
+            $pool->get('kept', $compute);
+            $asked = $store->asked;
+
+            for ($i = 0; $i < 20; ++$i) {
+                self::assertSame('kept', $pool->get('kept', $compute), $name);
+            }
+
+            self::assertSame($asked, $store->asked, $name);
+        }
+    }
+
+    #[Test]
     public function thePauseIsThirtySecondsAndTheApplicationMayChangeIt(): void
     {
         foreach ([[null, 30], [5, 5]] as [$given, $seconds]) {

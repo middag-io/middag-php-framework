@@ -134,7 +134,7 @@ final class StandaloneInertiaTest extends TestCase
         AbstractFacade::setFacadeContainer(null);
         Model::unsetEventDispatcher();
 
-        return StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', rateLimit: $rateLimit, inertia: $inertia);
+        return StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test', rateLimit: $rateLimit, inertia: $inertia);
     }
 
     /**

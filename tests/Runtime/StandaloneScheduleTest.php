@@ -115,8 +115,8 @@ final class StandaloneScheduleTest extends TestCase
     {
         return StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/ScheduleApp',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             logger: new NullLogger(),

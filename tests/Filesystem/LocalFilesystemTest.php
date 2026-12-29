@@ -400,15 +400,70 @@ final class LocalFilesystemTest extends TestCase
         $process = $this->start(
             sprintf('$comparing = new %s(%s, compareAfterWrite: true);', LocalFilesystem::class, var_export($this->root, true))
             . 'echo implode(" ", ['
-            . '$code(fn () => $comparing->write("a.txt", "given")),'
+            . '(function () use ($comparing) { try { $comparing->write("a.txt", "given"); } catch (Middag\Framework\Filesystem\ContentsChangedException $e) { return $e->getErrorCode(); } })(),'
             . '$comparing->exists("a.txt") ? "there" : "absent",'
             . '$code(fn () => $fs->write("b.txt", "given")),'
             . ']);',
             prelude: 'namespace Middag\Framework\Filesystem { function hash_file(): string { return "other"; } }',
         );
 
-        self::assertSame('failed absent written', $this->answerOf($process));
+        self::assertSame('contents_changed absent written', $this->answerOf($process));
         self::assertSame(['b.txt'], $this->namesIn(''), 'No temporary file stays.');
+    }
+
+    /** A folder that accepts no new file, with the risk accepted: the contents go into the file that is there. */
+    #[DataProvider('writesThatWentWrong')]
+    public function testAWriteThatWentWrongIsToldInAFolderThatAcceptsNoNewFileToo(string $function, string $expected): void
+    {
+        if (function_exists('posix_getuid') && posix_getuid() === 0) {
+            self::markTestSkipped('root bypasses file permissions');
+        }
+
+        $this->fs->write('closed/a.txt', 'before');
+        chmod($this->root . '/closed', 0o555);
+
+        try {
+            $process = $this->start(
+                sprintf('$store = new %s(%s, acceptNotWhole: true, compareAfterWrite: true);', LocalFilesystem::class, var_export($this->root, true))
+                . 'try { $store->write("closed/a.txt", "given", replace: true); echo "written"; } catch (Throwable $e) { echo (new ReflectionClass($e))->getShortName(); }',
+                prelude: "namespace Middag\\Framework\\Filesystem { {$function} }",
+            );
+
+            self::assertSame($expected, $this->answerOf($process));
+        } finally {
+            chmod($this->root . '/closed', 0o755);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function writesThatWentWrong(): iterable
+    {
+        yield 'what is there is not what was given' => ['function hash_file(): string { return "other"; }', 'ContentsChangedException'];
+
+        // As a full disk answers: fewer bytes, and no error.
+        yield 'a short write' => ['function file_put_contents(string $file, string $contents): int { return \file_put_contents($file, substr($contents, 1)); }', 'MiddagInfrastructureException'];
+
+        yield 'none' => ['', 'written'];
+    }
+
+    public function testAShortWriteIsNotTakenForAWholeOne(): void
+    {
+        $process = $this->start(
+            'echo $code(fn () => $fs->write("a.txt", "given")), " ", $fs->exists("a.txt") ? "there" : "absent";',
+            prelude: 'namespace Middag\Framework\Filesystem { function file_put_contents(string $file, string $contents): int { return \file_put_contents($file, substr($contents, 1)); } }',
+        );
+
+        self::assertSame('failed absent', $this->answerOf($process));
+    }
+
+    public function testANameOfATemporaryFileIsRefused(): void
+    {
+        $this->expectException(MiddagInfrastructureException::class);
+        $this->expectExceptionMessage('temporary file of the store');
+
+        $this->fs->write('folder/.write-0123456789abcdef.tmp', 'x');
     }
 
     public function testAComparedWriteOfAGoodDiskGoesThrough(): void
@@ -417,6 +472,37 @@ final class LocalFilesystemTest extends TestCase
         $comparing->write('a.txt', 'given');
 
         self::assertSame('given', $comparing->read('a.txt'));
+    }
+
+    public function testTheTemporaryFileOfAProcessThatDiedLeavesAfterADay(): void
+    {
+        $old = ['.write-0123456789abcdef.tmp', '.0123456789abcdef.tmp', '.write-other.tmp', 'write-0123456789abcdef.tmp', '.write-0123456789abcdee.tmp.bak'];
+        $recent = '.write-fedcba9876543210.tmp';
+
+        foreach ([...$old, $recent] as $name) {
+            file_put_contents($this->root . '/' . $name, 'x');
+        }
+
+        foreach ($old as $name) {
+            touch($this->root . '/' . $name, time() - 2 * 86_400);
+        }
+
+        mkdir($this->root . '/.write-aaaaaaaaaaaaaaaa.tmp');
+        touch($this->root . '/.write-aaaaaaaaaaaaaaaa.tmp', time() - 2 * 86_400);
+
+        $elsewhere = $this->root . '/kept.txt';
+        file_put_contents($elsewhere, 'x');
+        touch($elsewhere, time() - 2 * 86_400);
+        symlink($elsewhere, $this->root . '/.write-bbbbbbbbbbbbbbbb.tmp');
+
+        // One write in a hundred looks.
+        for ($write = 0; $write < 5000 && is_file($this->root . '/' . $old[0]); ++$write) {
+            $this->fs->write('a.txt', 'x', replace: true);
+        }
+
+        $left = scandir($this->root) ?: [];
+        self::assertNotContains($old[0], $left);
+        self::assertSame([], array_diff([...\array_slice($old, 1), $recent, '.write-aaaaaaaaaaaaaaaa.tmp', '.write-bbbbbbbbbbbbbbbb.tmp', 'kept.txt'], $left));
     }
 
     public function testReadFailsWhenFileIsUnreadable(): void

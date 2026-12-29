@@ -47,7 +47,7 @@ final readonly class UnconfinedFilesystem implements FilesystemInterface
         return new WholeOpenFile($this->root . '/' . $path);
     }
 
-    public function write(string $path, string $contents, bool $replace = false): void
+    public function write(string $path, string $contents, bool $replace = false, ?string $sha256 = null): void
     {
         $file = $this->root . '/' . $path;
         @mkdir(\dirname($file), 0o775, true);

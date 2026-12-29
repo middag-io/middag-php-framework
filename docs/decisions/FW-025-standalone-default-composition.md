@@ -2,7 +2,7 @@
 title: 'Standalone default composition: one final class, closed options, fixed listener order'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-28
+last-updated: 2026-12-29
 lang: en
 domains: [framework, runtime, security]
 deciders: [leadership]
@@ -43,9 +43,9 @@ final class StandaloneApp
 {
     public static function create(
         string $projectDir,
-        bool $debug,
         AuthenticatorInterface|string|NoAuthenticator $authenticator, // string: class-string<AuthenticatorInterface>
-        AccessDefault $accessDefault,
+        bool $debug = false,
+        AccessDefault $accessDefault = AccessDefault::RequireLogin,
         ?string $environment = null,
         SessionCookieOptions $cookie = new SessionCookieOptions(),
         FlashBagInterface $flashBag = new FlashBag(),
@@ -70,6 +70,9 @@ final class StandaloneApp
         int $sessionLifetime = 43200,                // seconds from the login to the end of a session (amendment of 2026-12-28)
         ?string $version = null,                     // the version of the application, in each line of the log (amendment of 2026-12-28)
         ?BootFailurePolicyInterface $failurePolicy = null, // a module that fails; null stops the start (amendment of 2026-12-28)
+        ?MaintenanceGateInterface $maintenance = null, // null is never in maintenance
+        ?string $maintenanceCapability = null,       // who goes in during the maintenance
+        ?string $mailSafeAddress = null,             // out of production, the one address that receives every e-mail (amendment of 2026-12-29)
     ): self;
 
     public function handle(Request $request): Response;       // kernel handle, catch on
@@ -91,9 +94,9 @@ Option table:
 | Option | Type | Rule |
 |---|---|---|
 | `projectDir` | `string` | Absolute, existing directory. Holds `src/`, optional `config/services.php` and `var/`. |
-| `debug` | `bool`, no default | Required. A call without it is a PHP `ArgumentCountError`. It follows Symfony's kernel, where debug is a mandatory constructor argument. True is refused when the environment is production; a staging environment, which is not the production (FW-022), may use it. Amendment of 2026-12-28. |
+| `debug` | `bool`, default `false` | Whether an error shows its details. Hidden by default (amendment of 2026-12-29; before, it had no default). True is refused when the environment is production; a staging environment, which is not the production (FW-022), may use it. Amendment of 2026-12-28. |
 | `authenticator` | `AuthenticatorInterface\|class-string<AuthenticatorInterface>\|NoAuthenticator` | Required. An instance, or the class of a concrete authenticator (`SessionAuthenticator::class`), which the composition registers as a private, autowired service. `NoAuthenticator::None` is the only way to run without one, and it is a case of a single-case enum. Any other string fails `create()`. |
-| `accessDefault` | `AccessDefault` (enum: `RequireLogin`, `Public`) | Required. It is the explicit access default of FW-020 for a route without `#[Auth]`. With an authenticator it must be `RequireLogin`; with `NoAuthenticator::None` it must be `Public`. |
+| `accessDefault` | `AccessDefault` (enum: `RequireLogin`, `Public`), default `RequireLogin` | Closed by default (amendment of 2026-12-29; before, it had no default). It is the explicit access default of FW-020 for a route without `#[Auth]`. With an authenticator it must be `RequireLogin`; with `NoAuthenticator::None` it must be `Public`, written out. |
 | `environment` | `?string` | The raw value is passed to `DiscoveryConditions::normalize()` (FW-022), so its aliases are accepted and an unknown value fails `create()`. Null or an empty value reads it from `MIDDAG_ENV` or `APP_ENV`; when nobody says it, `create()` fails, because no value is safe for everybody (amendment of 2026-12-28; before, null meant `dev` when `debug` was true and `prod` otherwise). A variable with an unknown name fails `create()` too; before, it counted as `prod`. The resolved value sets `kernel.environment`, the cache directory, the session storage, the route `env` and the transport checks. The name as it was said is also reported to `Environment::reportHostHint()`. The composition's environment decides: when the `PHPUNIT_TEST` constant or a `MIDDAG_ENV` / `APP_ENV` value (from the process environment, `$_SERVER` or `$_ENV`, where a dotenv loader writes it) names another environment (`ci` and `testing` count as `test`), `create()` throws an `InvalidArgumentException` before anything is composed. The hint is reported only once every option passed, so a refused composition leaves none behind. `#[When]` in discovery, the dump class name, `kernel.environment` and the test-services locator therefore always see one environment. A variable that agrees, or none, is accepted. |
 | `cookie` | `SessionCookieOptions` | Final readonly value object, see "Cookies". |
 | `flashBag` | `Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface` | Default `FlashBag` (a message lives until it is read). `new AutoExpireFlashBag()` is the Symfony choice for exactly one request (FW-021). |
@@ -110,6 +113,7 @@ Option table:
 | `schedule` | `?ScheduleOptions` | A `LockFactory` of `symfony/lock` and a cache: the turn and the state of the schedules (FW-008, Scheduler, amendment of 2026-12-28). Default null: a schedule does not start, and the error names this option. `symfony/lock` stays a suggested package. |
 | `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. Needs `doctrine/dbal` (a suggest); without the option the composition loads no Doctrine DBAL class, so the package may be absent. |
 | `mailerDsn` | `string` | Default `null://null`. |
+| `mailSafeAddress` | `?string` | Out of production, the one address that receives every e-mail (FW-023, Mail). Default null: out of production nothing is sent, with a warning in the log for each message. In production it has no effect. `staging` is not production. What is not an address fails `create()`. Amendment of 2026-12-29. |
 | `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only, never answers a preflight, and leaves alone the answer that a route gives to one (see "CORS"). Null means no global policy. |
 | `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
 | `securityHeaders` | `SecurityHeaders` | Final readonly value object, see "Security headers". |
@@ -278,7 +282,7 @@ CORS has one implementation, the listener `Middag\Framework\Http\EventListener\C
 It is `Runtime\Internal\StandaloneConsole` (`@internal`, amendment of 2026-12-28; until then it was Symfony's class), with two rules of its own:
 
 - **A command called wrong ends with 2** (`Command::INVALID`), and one that fails while it works ends with 1. Whoever schedules a command tells the two apart: the first never passes by itself. Wrong is a name, an option or an argument that does not exist or is missing, and a value refused with the console's `InvalidArgumentException`. A `console.error` listener of the application may still choose another code.
-- **With no terminal, a yes or no question receives no**, also when its default is yes: nobody read the question. A command that may run unattended has an option that confirms. The other questions keep their default. `SymfonyStyle` builds its own question helper, so the rule is in the input (`Runtime\Internal\UnattendedInput`), the one object that every question passes through.
+- **With no terminal, a yes or no question receives no**, also when its default is yes: nobody read the question. The command then ends with 3 where it would end with 0, and the console names its `--yes` or `--force` (amendment of 2026-12-29): a schedule that reads 0 takes the work as done. A command that may run unattended has an option that confirms. The other questions keep their default. `SymfonyStyle` builds its own question helper, so the rule is in the input (`Runtime\Internal\UnattendedInput`), the one object that every question passes through.
 
 The commands of Messenger and the Scheduler are Symfony's own classes, registered as they are: no subclass, no wrapper, no renamed command.
 
@@ -314,6 +318,7 @@ final readonly class SecurityHeaders
         public array $frameAncestors = ["'self'"],            // list<string>
         public ?string $referrerPolicy = 'strict-origin-when-cross-origin',
         public ?int $hstsMaxAge = 31536000,                   // seconds, null: no HSTS
+        public ?bool $redirectToHttps = null,                 // null: in production
     ) {}
 }
 ```
@@ -326,6 +331,8 @@ The listener sets, when the response does not already carry them:
 - `Referrer-Policy`, when not null;
 - `Strict-Transport-Security: max-age=<n>`, only when `Request::isSecure()` is true and `debug` is false, and never with `includeSubDomains` or `preload`.
 
+In production, `staging` included, a request that came in clear is sent to the same address over https (amendment of 2026-12-29; until then only when the application asked): 301 for a read, and 308 for the rest. `redirectToHttps: false` turns it off, where the server in front already does it, and `true` turns it on in every environment. Behind a proxy that ends TLS, the scheme is what a proxy of `trustedProxies` says in `X-Forwarded-Proto`; one that is not declared there makes the redirect repeat.
+
 ### Rate limiter
 
 - `RateLimitPolicy` is a final readonly value object: `int $limit = 120`, `string $interval = '1 minute'`. It builds a `symfony/rate-limiter` factory with the `sliding_window` policy.
@@ -337,7 +344,7 @@ The listener sets, when the response does not already carry them:
 ### HTTP client, mailer and cache
 
 - The only `Symfony\Contracts\HttpClient\HttpClientInterface` service is the standalone stack of `HttpClientFactory::create()` (FW-023): `GuardedHttpClient` with `DefaultDestinationGuard` over `HttpClient::create()`, with no retry decorator unless a module adds one. A PSR-18 `Psr18Client` is registered over it. There is no option to turn the guard off and no allow-list option (see Deliberate exceptions). The guarantees pass checks the chain from `HttpClientInterface` to that guarded client.
-- The mailer is `symfony/mailer` on `mailerDsn`. The default `null://null` sends nothing, and leaves one warning in the log for each message (amendment of 2026-12-28; FW-023).
+- The mailer is `symfony/mailer` on `mailerDsn`. The default `null://null` sends nothing, and leaves one warning in the log for each message (amendment of 2026-12-28; FW-023). Out of production every message goes to `mailSafeAddress`, or nowhere (amendment of 2026-12-29; FW-023).
 - The cache is the PSR-16 and Cache Contracts layer of FW-023 over a `FilesystemAdapter` in `<projectDir>/var/cache/<environment>/pools/app`, and an `ArrayAdapter` in the `test` environment, as FW-023 sets. The namespace, translation resources and similar service settings are not options: an application changes them with a definition in `config/services.php` or in a module's `build()`.
 
 ### Logging and rendering
@@ -348,7 +355,7 @@ The listener sets, when the response does not already carry them:
 - The logger chain is fixed, from the inside out: the injected or default Monolog logger, then `Logging\TraceLogger` (amendment of 2026-12-28), then `RedactingLogger`, then `Logging\FailSafeLogger`. FW-010 and FW-015 point here.
 - **The failure of a log never stops who writes it (amendment of 2026-12-28).** `LoggerInterface` is the whole chain, `FailSafeLogger` included, so a service, a worker and a listener are protected as the kernel's `ErrorListener` already was. A channel of `LoggerFactory` has the same protection through Monolog's exception handler, and stays a Monolog logger. A line that cannot be written leaves a short one in the PHP error log, with its level and the class of the failure: never its text, which nobody could hide any more.
 - `TraceLogger` adds one field, `_trace`, as the last one of the context: `requestId`, `version`, `environment` and `event`. The version is the option `version`; the environment is the one of the option as it was written, so `staging` is not logged as `prod`. A field of the application is never replaced. Where a person acts, it also has `actorId`, and `onBehalfOfId` when they act as another one (FW-015, amendment of 2026-12-28).
-- With `version`, the first request or worker of another version than the last one writes the line `version_started`, at the level `info`. The copies that share `cache.app` write it once.
+- With `version`, the first request or worker of another version than the last one writes the line `version_started`, at the level `warning`, so that the log of production has it. The copies that share `cache.app` write it once.
 - The guarantees pass checks the chain from `LoggerInterface` to `RedactingLogger`, so a module or `config/services.php` cannot replace the logger with an unredacted one.
 - A 500 shows no detail unless `debug` is true. A custom `renderer` must follow the same rule. The error envelope is the one of FW-010.
 
@@ -433,7 +440,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 
 - **A class, not a kernel.** Symfony's kernel is a base class an application extends. Here the class is final and takes typed options, because an inheritable kernel would let an application replace the listener order, and the order carries the security guarantees. Extension goes through modules and `config/services.php`.
 - **No options array.** Laravel and Symfony take configuration arrays or files. A free array lets a typo disable a guarantee silently. Typed parameters fail at the call.
-- **Debug is mandatory, with no default.** Symfony's kernel also requires it. There is no environment-variable fallback.
+- **Debug has a default, and it is off.** Symfony's kernel requires it. Here who says nothing gets the safe value (amendment of 2026-12-29), and there is no environment-variable fallback.
 - **No wildcard trusted proxy.** Laravel's `TrustProxies` accepts `*`, and Symfony accepts `REMOTE_ADDR`. Both trust whoever connects and let a client spoof its address and the scheme. The composition refuses them.
 - **Trusted hosts are required when debug is off.** Symfony and Laravel leave host validation off by default. A standalone application has no other layer in front of it, so the composition makes the choice explicit. This is a default the framework adds beyond Symfony and Laravel.
 - **Static state for proxies and hosts.** `Request::setTrustedProxies()` and `setTrustedHosts()` are process-wide in HttpFoundation. The composition sets them once and refuses a conflicting second call. This is a bounded use of statics under FW-016.
@@ -453,7 +460,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 
 | Clause | Test | State |
 |---|---|---|
-| `create()` takes exactly the documented options (`flashBag` included); no array of free options; `debug`, `authenticator` and `accessDefault` are required | `tests/Runtime/StandaloneCompositionTest` (`options`) | coded |
+| `create()` takes exactly the documented options (`flashBag` included); no array of free options; `projectDir` and `authenticator` are required, `debug` is off and a route with no mark is closed by default | `tests/Runtime/StandaloneCompositionTest` (`options`) | coded |
 | `RequireLogin` with `NoAuthenticator::None` fails; `Public` with an authenticator fails; `#[Auth]` route with `None` fails naming route and class | `tests/Runtime/StandaloneCompositionTest` (`access`) | coded |
 | The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | coded |
 | An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | coded |
@@ -481,12 +488,13 @@ Differences between 7.4 and 8.1 that shape this ADR:
 | No second CORS code path in `src/` | `tests/Architecture/SingleCorsImplementationTest` | coded |
 | Only `ServiceDiscovery` scans directories; routes come from `routing.controller` services; a module directory inside `src/` is registered once | `tests/Architecture/SingleDiscoveryPointTest`, `tests/Runtime/StandaloneModuleOwnershipTest` (`eachHookRunsOnceFromTheModuleThatOwnsIt`) | coded |
 | Console lists the Messenger and Scheduler commands, each the exact Symfony class | `tests/Runtime/StandaloneConsoleTest` | coded |
-| A command called wrong ends with 2 and one that fails ends with 1; with no terminal a yes or no question receives no, and the other questions keep their default | `tests/Runtime/StandaloneConsoleRulesTest` | coded |
+| A command called wrong ends with 2 and one that fails ends with 1; with no terminal a yes or no question receives no and the command ends with 3, and the other questions keep their default | `tests/Runtime/StandaloneConsoleRulesTest` | coded |
 | Outside prod, a failure transport that keeps nothing gives one warning in the console | `tests/Runtime/StandaloneTransportsTest` (`outsideProdAPlaceForFailuresThatKeepsNothingIsToldOnce`) | coded |
 | Transports: DSN resolution, failure transport required, `in-memory://` refused in prod, `sync://` refused in prod as the failure transport of a queue, `doctrine://` needs `databaseUrl` and the packages | `tests/Runtime/StandaloneTransportsTest` (`aRefusedQueueOptionFailsEarly`, `aSyncFailureTransportThatNoQueueUsesInProdCompiles`) | coded |
 | The only `HttpClientInterface` is the guarded one: loopback and metadata addresses refused | `tests/Kernel/InfrastructureBindingsTest` (`theStandaloneHttpClientIsTheGuardedStack`), `tests/Http/Client/HttpClientSsrfTest`, `tests/Http/Client/DefaultDestinationGuardTest` | coded |
 | Injected logger gets records with `password` and `token` redacted, on every composition log path | `tests/Runtime/ComposedLoggerRedactionTest` | coded |
 | A 5xx through the composed kernel logs a record redacted by `SecretRedactorInterface`, and the trace carries no argument values | `tests/Http/EventListener/ErrorListenerRedactionTest`, `tests/Runtime/ComposedLoggerRedactionTest` (`theKernelErrorPathReachesTheInjectedLoggerRedacted`), `tests/Logging/RedactingLoggerTest` (`theTraceOfTheExceptionAndOfEachPreviousLosesItsArguments`) | coded |
+| In production a request in clear is sent to https, and only a trusted proxy says that it was encrypted (amendment of 2026-12-29) | `tests/Integration/StandaloneAppHttpTest` (`inProductionARequestInClearGoesToHttps`), `tests/Runtime/SecurityHeadersTest` | coded |
 | Redacting logger decorator | `tests/Logging/RedactingLoggerTest` | coded |
 | The detailed log of the default logger is on only while somebody turned it on, for up to one hour, and another process sees it | `tests/Runtime/StandaloneDebugLogTest`, `tests/Logging/DebugSwitchTest` | coded |
 | The answer and the lines of a request have one id; the version and the environment are the ones the application said; a new version leaves one mark | `tests/Runtime/StandaloneRequestIdTest`, `tests/Logging/LogTraceTest` | coded |
@@ -537,4 +545,4 @@ Differences between 7.4 and 8.1 that shape this ADR:
 - **Boilerplates:**
   - the Moodle and WordPress boilerplates are not affected beyond the `CorsListener` above;
   - the README quickstart is the executable hello world of this class, and `tests/Fixtures/App` is its fixture;
-  - a standalone quickstart passes `debug`, `authenticator` or `NoAuthenticator::None`, and `accessDefault` explicitly, and shows `trustedHosts` for production.
+  - a standalone quickstart passes `authenticator` or `NoAuthenticator::None` explicitly, `accessDefault` where nobody signs in, and shows `trustedHosts` for production.

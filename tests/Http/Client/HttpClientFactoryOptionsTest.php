@@ -136,6 +136,22 @@ final class HttpClientFactoryOptionsTest extends TestCase
     }
 
     #[Test]
+    public function theOriginsThatAWriteMayFollowToComeFromTheOptions(): void
+    {
+        $url = $this->server->url('/redirect?code=307&to=' . rawurlencode($this->server->url('/ok', 'hop.pin.invalid')), 'api.pin.invalid');
+
+        try {
+            $this->stack([])->request('POST', $url, ['body' => 'x'])->getStatusCode();
+            self::fail('The write went to another origin.');
+        } catch (TransportExceptionInterface) {
+            self::assertCount(1, $this->server->requests());
+        }
+
+        $named = $this->stack(['extra' => ['redirect_origins' => ['https://hop.pin.invalid:' . $this->server->port()]]]);
+        self::assertSame(200, $named->request('POST', $url, ['body' => 'x'])->getStatusCode());
+    }
+
+    #[Test]
     public function aDefaultHeaderIsSentAndDoesNotFollowARedirectToAnotherOrigin(): void
     {
         $client = $this->stack(['headers' => ['X-Api-Key' => 's3cret']]);

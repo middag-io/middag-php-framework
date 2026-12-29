@@ -58,7 +58,7 @@ final class StandaloneTestSessionTest extends TestCase
     public function theFlashAndTheErrorsReachTheNextRequest(): void
     {
         AbstractFacade::setFacadeContainer(null);
-        $app = StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
+        $app = StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test');
 
         $redirect = $this->send($app, Request::create('/remember'));
         self::assertSame(302, $redirect->getStatusCode());
@@ -81,7 +81,7 @@ final class StandaloneTestSessionTest extends TestCase
     public function aRequestWithoutTheCookieHasNoPreviousSession(): void
     {
         AbstractFacade::setFacadeContainer(null);
-        $app = StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
+        $app = StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test');
 
         $this->send($app, Request::create('/remember'));
         $body = json_decode((string) $this->send($app, Request::create('/recall'))->getContent(), true);

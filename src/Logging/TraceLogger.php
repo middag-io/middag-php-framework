@@ -18,9 +18,9 @@ use Stringable;
 
 /**
  * PSR-3 decorator that gives each record what {@see LogTrace} says, as the last
- * field of the context, under `_trace`. Nothing else of the record changes: a
- * field of the code with the name `version` stays, and is not the version of the
- * application. It goes inside {@see RedactingLogger}, which reads what the code
+ * field of the context, under `_trace`. A field of the code with a name of the
+ * trace (`level`, `requestId`, `version` or `environment`) leaves the line, so
+ * that nobody reads it as the one of the application. It goes inside {@see RedactingLogger}, which reads what the code
  * wrote.
  *
  * @api
@@ -43,6 +43,6 @@ final class TraceLogger extends AbstractLogger
         unset($context[self::FIELD]);
         $text = UnreadableValue::text($message);
 
-        $this->inner->log($level, $text, $context + [self::FIELD => $this->trace->of($text, $context)]);
+        $this->inner->log($level, $text, LogTrace::withoutItsNames($text, $context) + [self::FIELD => $this->trace->of($text, $context)]);
     }
 }

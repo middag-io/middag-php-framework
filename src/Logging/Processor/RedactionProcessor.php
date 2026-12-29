@@ -51,7 +51,7 @@ final readonly class RedactionProcessor implements ProcessorInterface
     public function __invoke(LogRecord $record): LogRecord
     {
         return $record->with(
-            message: $this->text->redact($record->message),
+            message: $this->text->redactMessage($record->message),
             context: $this->throwables->redactContext($this->redactor->redact(EndlessList::end($record->context))),
         );
     }

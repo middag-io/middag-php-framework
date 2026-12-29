@@ -72,8 +72,8 @@ final class StandaloneConsoleTest extends TestCase
     {
         $console = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         )->console();
@@ -99,8 +99,8 @@ final class StandaloneConsoleTest extends TestCase
     {
         $console = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             modules: [ConsoleEventsModule::class],
@@ -153,8 +153,8 @@ final class StandaloneConsoleTest extends TestCase
 
         StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             scheduleTimezone: 'Mars/Olympus',

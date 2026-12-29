@@ -1,0 +1,8 @@
+{
+  "name": "example/telemetry",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\Telemetry\\App\\src\\": "src/"
+    }
+  }
+}

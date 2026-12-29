@@ -22,6 +22,7 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\Event\SendMessageToTransportsEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
+use Symfony\Component\Messenger\Exception\RejectRedeliveredMessageException;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 
 /**
@@ -37,6 +38,8 @@ use Symfony\Component\Messenger\Stamp\DelayStamp;
  * - **On a failure that is tried again,** a type that did not say what to do
  *   with a lost delivery ({@see Delivery}) is named in the log, once for each
  *   process.
+ * - **On the last attempt, when it was lost,** the log says for each message
+ *   that the work may have run, because nothing else will run it.
  *
  * {@see RejectLostDeliveryMiddleware} is who ends the work.
  *
@@ -73,6 +76,16 @@ final class DeliveryListener implements EventSubscriberInterface
     public function onFailed(WorkerMessageFailedEvent $event): void
     {
         $class = $event->getEnvelope()->getMessage()::class;
+
+        if (!$event->willRetry() && ($event->getThrowable() instanceof LostDeliveryException || $event->getThrowable() instanceof RejectRedeliveredMessageException)) {
+            $this->logger?->warning(
+                'The last delivery of {class} on transport {transport} was lost, and it does not run again by itself; the work may have run. Check the effect before you repeat it.'
+                    . ($this->policies->of($class)->onLostDeclared ? '' : ' The type does not say what to do with a lost delivery: declare it with #[Delivery].'),
+                ['class' => $class, 'transport' => $event->getReceiverName()],
+            );
+
+            return;
+        }
 
         if (!$event->willRetry() || isset($this->told[$class]) || $this->policies->of($class)->onLostDeclared) {
             return;

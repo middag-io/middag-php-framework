@@ -2,7 +2,7 @@
 title: 'Access and security invariant'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-28
+last-updated: 2026-12-29
 lang: en
 domains: [framework, http, security]
 deciders: [leadership]
@@ -236,7 +236,7 @@ final class TargetPath
 ```
 
 - `save()` runs for a safe method that is not an XML HTTP request (an Inertia visit is saved: its URL is the page URL), and only when the request has a session. It stores `getRequestUri()`, the path and query without host.
-- `pull()` removes the value and returns it only when it is a path that starts with a single `/` (not `//`, no `\`, no control character). Anything else gives `$default`. The login controller of an application ends with `redirect(TargetPath::pull($session))`.
+- `pull()` removes the value and returns it only when it is a path that starts with a single `/` (not `//`, no `\`, no control character, and since the amendment of 2026-12-29 no segment `.` or `..` and at most 2,048 bytes). Anything else gives `$default`. The login controller of an application ends with `redirect(TargetPath::pull($session))`.
 - Login and logout rotate the session and the CSRF token in `SessionAuthenticator` (see Ports and FW-021).
 
 ### `redirectBack()`

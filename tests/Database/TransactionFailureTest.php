@@ -28,6 +28,7 @@ use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Throwable;
@@ -149,9 +150,9 @@ final class TransactionFailureTest extends TestCase
     }
 
     #[Test]
-    public function aNestedTransactionThatFailedEndsTheWholeOne(): void
+    #[DataProvider('adapters')]
+    public function aNestedTransactionThatFailedEndsTheWholeOne(ConnectionAdapterInterface $adapter): void
     {
-        $adapter = self::composed();
         $this->fill($adapter);
         $received = null;
 
@@ -173,6 +174,59 @@ final class TransactionFailureTest extends TestCase
 
         $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 2 WHERE id = 2'));
         self::assertSame([0, 2], $this->values($adapter));
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function anExceptionOfTheNestedWorkEndsTheWholeOne(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $own = new DomainException('The receipt is already there.');
+
+        $thrown = $this->failureOf($adapter, function (ConnectionAdapterInterface $c) use ($own): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            self::assertSame($own, $this->failureOf($c, static fn (): never => throw $own));
+        });
+
+        self::assertSame($own, $thrown);
+        self::assertSame([0, 0], $this->values($adapter));
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aNestedTransactionCommitsWithTheOuterOne(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+
+        $answer = $adapter->transaction(static function (ConnectionAdapterInterface $c): string {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            $inner = $c->transaction(static function (ConnectionAdapterInterface $c): string {
+                $c->execute('UPDATE t SET v = 2 WHERE id = 2');
+
+                return 'saved';
+            });
+            $c->execute('UPDATE t SET v = v + 1 WHERE id = 1');
+
+            return $inner;
+        });
+
+        self::assertSame('saved', $answer);
+        self::assertSame([2, 2], $this->values($adapter));
+    }
+
+    #[Test]
+    public function aTransactionBegunByHandOnThePdoIsRefused(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $adapter = new PdoConnectionAdapter($pdo);
+        $this->fill($adapter);
+        $pdo->beginTransaction();
+
+        $refused = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 1'));
+
+        self::assertSame('SQL begin failed.', $refused->getMessage());
+        $pdo->rollBack();
+        self::assertSame([0, 0], $this->values($adapter));
     }
 
     #[Test]
@@ -321,6 +375,99 @@ final class TransactionFailureTest extends TestCase
         ]);
 
         self::assertSame([['x' => 1], ['x' => '/* b */ COMMIT']], $rows);
+    }
+
+    /**
+     * The failure is in the second row, after the statement was accepted.
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aFailureInTheMiddleOfACursorEndsTheTransactionWithNoTextOfTheDatabase(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $read = 0;
+
+        $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use (&$read): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+
+            try {
+                foreach ($c->cursor("SELECT 1 AS n UNION ALL SELECT json_extract('ana', '$')") as $row) {
+                    ++$read;
+                }
+            } catch (MiddagPersistenceException) {
+            }
+        });
+
+        self::assertSame(1, $read);
+        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+        self::assertStringNotContainsString('JSON', $thrown->getMessage() . $thrown->getPrevious()?->getMessage());
+        self::assertSame(0, $this->values($adapter)[1]);
+    }
+
+    #[Test]
+    #[DataProvider('adapters')]
+    public function aCommitThatTheDatabaseRefusesIsAFailureOfTheLibrary(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $adapter->execute('PRAGMA foreign_keys = ON');
+        $adapter->execute('CREATE TABLE child (id INTEGER PRIMARY KEY, t_id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)');
+
+        $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('INSERT INTO child (id, t_id) VALUES (1, 99)'));
+
+        self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
+        self::assertStringStartsWith('SQL commit failed', $thrown->getMessage());
+        self::assertStringEndsWith('19 FOREIGN KEY constraint failed', (string) $thrown->getPrevious()?->getMessage());
+        self::assertSame([], $adapter->fetchAll('SELECT * FROM child'));
+        self::assertSame('ok', $adapter->transaction(static fn (): string => 'ok'), 'The connection still serves.');
+    }
+
+    /**
+     * As SQLite does when its disk is full: what runs next would be saved alone.
+     */
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function aTransactionThatTheDatabaseEndedByItselfSavesNothingAfterIt(bool $isLastStep): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $shared = $dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $shared);
+        $alone = new PDO('sqlite::memory:');
+
+        foreach ([[new DbalTransactionConnectionAdapter($dbal), $shared], [new PdoConnectionAdapter($alone), $alone]] as [$adapter, $pdo]) {
+            $this->fill($adapter);
+
+            $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($pdo, $isLastStep): void {
+                $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+                $pdo->exec('ROLLBACK');
+
+                if (!$isLastStep) {
+                    $c->execute('UPDATE t SET v = 1 WHERE id = 2');
+                }
+            });
+
+            self::assertSame('The database ended the transaction before its commit.', $thrown->getMessage());
+            self::assertNotContains(1, $this->values($adapter));
+
+            $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 2'));
+            self::assertContains(1, $this->values($adapter), 'The connection still serves.');
+        }
+    }
+
+    /**
+     * The text of a trigger, on SQLite, has the state of a broken constraint.
+     */
+    #[Test]
+    #[DataProvider('adapters')]
+    public function theCauseHasNoTextOfWhoWroteTheTrigger(ConnectionAdapterInterface $adapter): void
+    {
+        $this->fill($adapter);
+        $adapter->execute("CREATE TRIGGER t_no BEFORE INSERT ON t BEGIN SELECT RAISE(ABORT, 'ana is not welcome'); END");
+
+        $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('INSERT INTO t (id, v) VALUES (77, 0)'));
+
+        self::assertStringNotContainsString('ana', $thrown->getMessage() . $thrown->getPrevious()?->getMessage());
+        self::assertStringStartsWith('SQLSTATE[', (string) $thrown->getPrevious()?->getMessage());
     }
 
     /**

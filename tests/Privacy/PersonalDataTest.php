@@ -110,7 +110,7 @@ final class PersonalDataTest extends TestCase
         $this->assertSame(2, $result->places['notes']->erased);
         $this->assertTrue($result->places['photos']->nothingToErase());
         $this->assertSame(
-            '{"places":{"notes":{"erased":2,"anonymized":0,"kept":[]},"photos":{"erased":0,"anonymized":0,"kept":[]}},"failed":[]}',
+            '{"places":{"notes":{"erased":2,"anonymized":0,"kept":[],"detached":0,"expiring":[]},"photos":{"erased":0,"anonymized":0,"kept":[],"detached":0,"expiring":[]}},"failed":[]}',
             json_encode($result),
         );
         $this->assertSame(['notes' => 1, 'photos' => 0], $data->export('bia', static function (): void {})->exported);
@@ -194,7 +194,7 @@ final class PersonalDataTest extends TestCase
         $this->assertSame([
             'info Personal data was exported from a place. {"place":"notes","items":1}',
             'error A place of personal data failed. {"operation":"export","place":"photos","exception_class":"RuntimeException"}',
-            'info Personal data was erased in a place. {"place":"notes","erased":1,"anonymized":0,"kept":[]}',
+            'info Personal data was erased in a place. {"place":"notes","erased":1,"anonymized":0,"kept":[],"detached":0,"expiring":[]}',
             'error A place of personal data failed. {"operation":"erase","place":"photos","exception_class":"RuntimeException"}',
         ], $this->log);
     }
@@ -278,10 +278,10 @@ final class PersonalDataTest extends TestCase
     public function whatIsKeptGoesToTheLogByItsCode(): void
     {
         $place = $this->createStub(PersonalDataPlaceInterface::class);
-        $place->method('erase')->willReturn(PlaceErasure::nothing()->withKept(KeepReason::Contract, 2));
+        $place->method('erase')->willReturn(PlaceErasure::of(detached: 3)->withKept(KeepReason::Contract, 2)->withExpiring(7));
 
         $this->assertTrue($this->data(['notes' => $place])->erase('ana')->isComplete(), 'To keep with a reason is to do its part.');
-        $this->assertSame(['info Personal data was erased in a place. {"place":"notes","erased":0,"anonymized":0,"kept":{"contract":2}}'], $this->log);
+        $this->assertSame(['info Personal data was erased in a place. {"place":"notes","erased":0,"anonymized":0,"kept":{"contract":2},"detached":3,"expiring":{"7":1}}'], $this->log);
     }
 
     /**

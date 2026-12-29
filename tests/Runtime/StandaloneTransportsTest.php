@@ -71,8 +71,8 @@ final class StandaloneTransportsTest extends TestCase
 
         StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: 'prod' !== $environment,
             authenticator: NoAuthenticator::None,
+            debug: 'prod' !== $environment,
             accessDefault: AccessDefault::Public,
             environment: $environment,
             trustedHosts: ['^localhost$'],
@@ -129,8 +129,8 @@ final class StandaloneTransportsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             transports: $transports + ['failed' => 'in-memory://'],
@@ -165,8 +165,8 @@ final class StandaloneTransportsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: 'prod' !== $environment,
             authenticator: NoAuthenticator::None,
+            debug: 'prod' !== $environment,
             accessDefault: AccessDefault::Public,
             environment: $environment,
             trustedHosts: ['^localhost$'],
@@ -216,8 +216,8 @@ final class StandaloneTransportsTest extends TestCase
         };
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             logger: $logger,
@@ -252,8 +252,8 @@ final class StandaloneTransportsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             transports: [
@@ -283,8 +283,8 @@ final class StandaloneTransportsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         );
@@ -302,8 +302,8 @@ final class StandaloneTransportsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         );

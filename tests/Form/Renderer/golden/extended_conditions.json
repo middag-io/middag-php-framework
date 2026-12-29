@@ -5,7 +5,7 @@
             "key": "age",
             "component": "int",
             "props": {
-                "label": "",
+                "label": "Age",
                 "required": false
             }
         },
@@ -14,7 +14,7 @@
             "key": "reason",
             "component": "text",
             "props": {
-                "label": "",
+                "label": "Reason",
                 "required": false,
                 "visibleWhen": {
                     "field": "age",

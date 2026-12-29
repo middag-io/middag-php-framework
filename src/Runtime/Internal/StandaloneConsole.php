@@ -23,6 +23,7 @@ use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Exception\RuntimeException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\StreamableInputInterface;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Throwable;
@@ -36,7 +37,9 @@ use Throwable;
  *   the console's `InvalidArgumentException`. A command that fails while it
  *   works still ends with 1.
  * - With no terminal, nobody answers: a yes or no question receives no, also
- *   when its default is yes ({@see UnattendedInput}).
+ *   when its default is yes ({@see UnattendedInput}). The command then ends with
+ *   3, so that a schedule sees that the work was not done, and the console says
+ *   which option confirms.
  *
  * @internal
  */
@@ -44,6 +47,9 @@ final class StandaloneConsole extends Application
 {
     /** The id of the redactor of the errors that the console shows. */
     public const string ERROR_REDACTOR_ID = 'middag.standalone.console.error_redactor';
+
+    /** The code of a command that asked with nobody to answer, and ended as if it were well. */
+    public const int NOT_CONFIRMED = 3;
 
     /** Before the listeners of the application, so one of them may choose another code. */
     private const int PRIORITY = 1024;
@@ -76,6 +82,23 @@ final class StandaloneConsole extends Application
     public function renderThrowable(Throwable $e, OutputInterface $output): void
     {
         parent::renderThrowable($this->errors->redact($e), $output);
+    }
+
+    protected function doRunCommand(Command $command, InputInterface $input, OutputInterface $output): int
+    {
+        $code = parent::doRunCommand($command, $input, $output);
+
+        if ($code !== Command::SUCCESS || !$input instanceof UnattendedInput || !$input->hasRefused()) {
+            return $code;
+        }
+
+        // One that was given did not confirm this question.
+        $options = array_filter(['yes', 'force'], static fn (string $option): bool => $command->getDefinition()->hasOption($option) && $input->getOption($option) === false);
+        $how = $options === [] ? 'run it in a terminal' : 'confirm with --' . reset($options);
+        ($output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output)
+            ->writeln(sprintf('<error>Nobody can answer here, so the answer was no: %s.</error>', $how));
+
+        return self::NOT_CONFIRMED;
     }
 
     private static function onError(ConsoleErrorEvent $event): void

@@ -191,6 +191,53 @@ final class StandaloneConsoleRulesTest extends TestCase
         self::assertSame(['yes by default' => true, 'no by default' => true, 'text' => 'Rui', 'choice' => 'phone', 'again' => true, 'interactive' => true, 'id' => 'o-9', 'to' => 'nobody'], $this->answers($input));
     }
 
+    /**
+     * @param list<string> $options
+     */
+    #[Test]
+    #[DataProvider('refusals')]
+    public function aCommandThatAskedWithNobodyToAnswerEndsWithThree(array $options, bool $asks, int $code, int $expected, ?string $told): void
+    {
+        $this->withoutATerminal();
+        $command = new Command('order:erase');
+
+        foreach ($options as $option) {
+            $command->addOption($option, null, InputOption::VALUE_NONE);
+        }
+
+        $command->setCode(static function (InputInterface $input, OutputInterface $output) use ($asks, $code): int {
+            if ($asks) {
+                self::assertFalse((new SymfonyStyle($input, $output))->confirm('Erase?'));
+            }
+
+            return $code;
+        });
+        $console = new StandaloneConsole('app', new EventDispatcher());
+        $console->setAutoExit(false);
+        $console->addCommand($command);
+        $output = new BufferedOutput();
+
+        self::assertSame($expected, $console->run(new ArrayInput(['command' => 'order:erase']), $output));
+        $shown = $output->fetch();
+        $told === null ? self::assertStringNotContainsString('Nobody can answer', $shown) : self::assertStringContainsString($told, $shown);
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, bool, int, int, null|string}>
+     */
+    public static function refusals(): iterable
+    {
+        yield 'with an option that confirms' => [['yes'], true, Command::SUCCESS, 3, 'confirm with --yes.'];
+
+        yield 'with the option of Symfony' => [['force'], true, Command::SUCCESS, 3, 'confirm with --force.'];
+
+        yield 'with none' => [[], true, Command::SUCCESS, 3, 'run it in a terminal.'];
+
+        yield 'a command that has a code of its own' => [['yes'], true, 7, 7, null];
+
+        yield 'a command that asks nothing' => [['yes'], false, Command::SUCCESS, Command::SUCCESS, null];
+    }
+
     #[Test]
     public function whoSaysNoInteractionReceivesNoToo(): void
     {
@@ -205,8 +252,8 @@ final class StandaloneConsoleRulesTest extends TestCase
     {
         $console = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         )->console();
@@ -238,7 +285,7 @@ final class StandaloneConsoleRulesTest extends TestCase
             return Command::SUCCESS;
         });
 
-        self::assertSame(Command::SUCCESS, $status);
+        self::assertSame($answers['interactive'] ? Command::SUCCESS : StandaloneConsole::NOT_CONFIRMED, $status);
 
         return $answers;
     }

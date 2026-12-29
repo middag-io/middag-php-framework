@@ -5,7 +5,7 @@
             "key": "type",
             "component": "text",
             "props": {
-                "label": "",
+                "label": "Type",
                 "required": false
             }
         },
@@ -14,7 +14,7 @@
             "key": "detail",
             "component": "text",
             "props": {
-                "label": "",
+                "label": "Detail",
                 "required": false,
                 "visibleWhen": {
                     "field": "type",

@@ -24,6 +24,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
@@ -90,6 +91,20 @@ final class StandaloneDebugLogTest extends TestCase
     }
 
     /**
+     * A logger that the application gives has its own level, as the one of a host has.
+     */
+    #[Test]
+    public function theCommandRefusesAppWhenTheDefaultLoggerIsNotOurs(): void
+    {
+        $app = $this->command(['part' => 'app', '--minutes' => '30'], new NullLogger());
+
+        self::assertSame(Command::INVALID, $app->getStatusCode());
+        self::assertStringNotContainsString('is on until', $app->getDisplay());
+        self::assertSame(Command::SUCCESS, $this->command(['part' => 'orders', '--minutes' => '30'], new NullLogger())->getStatusCode());
+        $this->command(['part' => 'orders', '--off' => true]);
+    }
+
+    /**
      * @param array<string, string> $input
      */
     #[Test]
@@ -119,9 +134,9 @@ final class StandaloneDebugLogTest extends TestCase
     /**
      * @param array<string, mixed> $input
      */
-    private function command(array $input): CommandTester
+    private function command(array $input, ?LoggerInterface $logger = null): CommandTester
     {
-        $tester = new CommandTester($this->app()->console()->find('middag:log:debug'));
+        $tester = new CommandTester($this->app($logger)->console()->find('middag:log:debug'));
         $tester->execute($input);
 
         return $tester;
@@ -135,17 +150,18 @@ final class StandaloneDebugLogTest extends TestCase
         return $logger;
     }
 
-    private function app(): StandaloneApp
+    private function app(?LoggerInterface $logger = null): StandaloneApp
     {
         $this->release();
 
         return StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: false,
             authenticator: NoAuthenticator::None,
+            debug: false,
             accessDefault: AccessDefault::Public,
             environment: 'prod',
             trustedHosts: ['^localhost$'],
+            logger: $logger,
         );
     }
 

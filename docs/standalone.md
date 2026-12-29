@@ -55,7 +55,7 @@ StandaloneApp::create(
 )->run(Request::createFromGlobals());
 ```
 
-`debug`, `authenticator` and `accessDefault` have no default: a call without one of them does not run. The environment has to be said too, with the option `environment` or with the variable `APP_ENV`: `dev`, `test` or `prod`. A name that nobody knows is refused, and so is `debug: true` in production. The options are typed named parameters, so a misspelled option is a PHP error at the call, never a guarantee that silently turns off. The entry script is the only place that reads the PHP globals.
+`authenticator` has no default: a call without it does not run. An error hides its details unless `debug` is true, and a route with no mark asks for a login unless `accessDefault` is `Public`, which goes only with `NoAuthenticator::None`. The environment has to be said too, with the option `environment` or with the variable `APP_ENV`: `dev`, `test` or `prod`. A name that nobody knows is refused, and so is `debug: true` in production. The options are typed named parameters, so a misspelled option is a PHP error at the call, never a guarantee that silently turns off. The entry script is the only place that reads the PHP globals.
 
 A controller is any class under `src/` with Symfony's `#[Route]`:
 
@@ -326,7 +326,7 @@ exit(StandaloneApp::create(
 
 The console lists Symfony's own Messenger and Scheduler commands (`messenger:consume`, `messenger:failed:show`, `messenger:failed:retry`, `messenger:failed:remove`, `messenger:setup-transports`, `messenger:stats`, `messenger:stop-workers`, `debug:scheduler`), the framework's commands, and any class with `#[AsCommand]` under `src/` or in a module. Build the console with the same options as the web entry, so both read one container.
 
-A command called wrong ends with 2, and one that fails while it works ends with 1. With no terminal, as in a schedule, a yes or no question receives no: give the command an option that confirms.
+A command called wrong ends with 2, and one that fails while it works ends with 1. With no terminal, as in a schedule, a yes or no question receives no, and the command ends with 3 instead of 0: give it an option that confirms, `--yes` or `--force`, and the console names it.
 
 ## 8. A queue
 
@@ -366,12 +366,18 @@ StandaloneApp::create(
 )->run(Request::createFromGlobals());
 ```
 
-- `environment: 'staging'` builds the same application as `prod`, and `Environment::isProduction()` answers false there. Ask it before you charge somebody or write to real people.
+- `environment: 'staging'` builds the same application as `prod`, and `Environment::isProduction()` answers false there. Ask it before you charge somebody.
+- Out of production, every e-mail goes to `mailSafeAddress`, and to nobody else. Without it nothing is sent, and the log says it.
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
 - `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
+- In production, a request that came in clear goes to the same address over https: 301 for a read, 308 for the rest. The browser is also told to remember it for one year (`Strict-Transport-Security`). What the server in front has to do:
+  - when it ends TLS and speaks HTTP to PHP, it sets `X-Forwarded-Proto` itself, in place of what the client sent, and its address is in `trustedProxies`. Without the two, every request looks like one in clear, and the redirect repeats. In nginx: `proxy_set_header X-Forwarded-Proto $scheme;`;
+  - when PHP receives the request by FastCGI from the server that ends TLS, it passes `HTTPS`. In nginx: `fastcgi_param HTTPS $https if_not_empty;`;
+  - a check of health that asks by `http://`, inside the network, receives a 301. Send `X-Forwarded-Proto: https` with it, from a trusted address.
+- `securityHeaders: new SecurityHeaders(redirectToHttps: false)` turns the redirect off, where the server in front already does it. Begin with a short `hstsMaxAge`, such as 300, when you are not sure that every page answers over https: a browser does not forget before the time ends.
 - The injected logger is wrapped in the redacting logger: a `password`, a `token` or another secret in a record's context or message never reaches it.
 - Each request has an id. It is in the answer (`X-Request-Id`), in the lines of the log, in the messages that the request sends, also while a worker handles them, and in the calls of the HTTP client. To show it on a page of error, inject `Middag\Framework\Observability\RequestId` and read `current()`.
-- Each line of the log ends with a field `_trace`: the id, the `version` and the `environment` you passed, and the name of the event. The event is the message when it is a name in `snake_case`, as in `$logger->info('order_created', ['orderId' => $id])`, or the field `event` beside a sentence; any other line has `library_message`. With `version`, the line `version_started` (level `info`) marks each change of version.
+- Each line of the log ends with a field `_trace`: the id, the `version` and the `environment` you passed, and the name of the event. The event is the message when it is a name in `snake_case`, as in `$logger->info('order_created', ['orderId' => $id])`, or the field `event` beside a sentence; any other line has `library_message`. With `version`, the line `version_started` (level `warning`) marks each change of version.
 - The field `_trace` also says who acted, as `actorId`, from the moment the application knows the person: on a page that asks for a login, from the check of the access on. When a person acts as another one, `actorId` is who acts and `onBehalfOfId` is the other person; bind your own `UserContextResolverInterface`, whose `getImpersonation()` says so. Both are ids of your application: an id that is an e-mail or has a space is left out. A line about the work of a message has the person who sent it. Writing a line never opens a session.
 - To investigate in production, turn on the detailed log of one part, for up to 60 minutes: `bin/console middag:log:debug app --minutes=30`. It turns itself off, and `--off` does it before. `app` is the default logger, which otherwise writes from `warning` up; a channel of `LoggerFactory` is turned on by the name of its module. The state is in `cache.app`, so run the command with the user of the web server, on each server that has a cache of its own. An injected logger keeps its own level.
 - To send the unexpected errors to a tool, bind it to `Middag\Framework\Observability\Contract\ErrorReporterInterface` in `config/services.php`; `SentryErrorReporter` is ready for `sentry/sentry`. It is told of each answer of 500 or more, each command that failed and each queued work that is not tried again, with `code`, `requestId`, `version` and `environment`, and with the secrets hidden. The start warns when Sentry has no DSN. The tool can add the full address and the headers of the request by itself: filter them in its own configuration.

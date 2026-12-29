@@ -70,6 +70,10 @@ final class HttpClientFactory
      * says its own: `max_duration` for the total, `timeout` for the silence it
      * accepts (and then no total cuts it), and `extra.max_bytes` for the size.
      *
+     * A write that is redirected to another scheme, host or port stops there,
+     * with an outcome that nobody knows. `extra.redirect_origins` names the
+     * origins that it may go to, as `['https://eu.api.example.org']`.
+     *
      * Nothing is repeated unless a `$retry` strategy is given. With one, retry is
      * Symfony's `RetryableHttpClient`, with three limits. A request is sent at
      * most 3 times. A write (any method but GET, HEAD, OPTIONS and TRACE) is
@@ -181,8 +185,10 @@ final class HttpClientFactory
             }
         }
 
-        if (isset($options['extra']['max_bytes'])) {
-            $guardOptions['extra']['max_bytes'] = $options['extra']['max_bytes'];
+        foreach (['max_bytes', 'redirect_origins'] as $key) {
+            if (isset($options['extra'][$key])) {
+                $guardOptions['extra'][$key] = $options['extra'][$key];
+            }
         }
 
         return (new GuardedHttpClient($client, $guard))->withOptions($guardOptions);

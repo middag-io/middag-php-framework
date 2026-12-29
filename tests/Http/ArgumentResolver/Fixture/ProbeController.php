@@ -88,6 +88,13 @@ final class ProbeController
         return new Response('ok');
     }
 
+    public function payloadStrict(#[MapRequestPayload(serializationContext: ['allow_extra_attributes' => false])] StrictDto $dto): Response
+    {
+        $this->received = [$dto];
+
+        return new Response('ok');
+    }
+
     public function payloadStatus(#[MapRequestPayload(validationFailedStatusCode: 400)] PayloadDto $dto): Response
     {
         $this->received = [$dto];

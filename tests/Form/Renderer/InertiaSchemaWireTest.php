@@ -76,32 +76,32 @@ final class InertiaSchemaWireTest extends TestCase
         return match ($name) {
             'flat_fields' => [
                 (new TextField('title'))->label('Title')->default('Untitled'),
-                new TextareaField('body'),
-                new GenericField('flag', FieldType::Checkbox),
+                (new TextareaField('body'))->label('Body'),
+                (new GenericField('flag', FieldType::Checkbox))->label('Flag'),
             ],
             'nested_layout' => [
                 Section::of('outer')->label('Outer')->fields(
-                    new TextField('a'),
+                    (new TextField('a'))->label('A'),
                     Group::of('row')->fields(
-                        new TextField('b'),
-                        Section::of('inner')->label('Inner')->fields(new IntField('c')),
+                        (new TextField('b'))->label('B'),
+                        Section::of('inner')->label('Inner')->fields((new IntField('c'))->label('C')),
                     ),
                 ),
                 Group::of('empty')->fields(),
-                new TextField('loose'),
+                (new TextField('loose'))->label('Loose'),
             ],
             'validation_and_options' => [
-                (new TextField('code'))->required()->min(2)->max(8)->pattern('^[A-Z]+$')->placeholder('ph_code')->help('help_code'),
-                (new TextareaField('notes'))->rows(5)->min(1)->max(500),
-                (new IntField('qty'))->min(1)->max(10)->step(1)->readonly(),
-                (new SelectField('kind'))->options(['a' => 'Alpha', 'b' => 'Beta']),
-                (new SelectField('lazy'))->optionsFrom(static fn (): array => [['value' => 1, 'label' => 'One']]),
-                (new FileField('doc'))->accept(['image/*', '.pdf'])->maxSize(1024),
-                (new EntityPickerField('owner'))->displayField('name')->autocompleteHref('/api/users')->minChars(2),
+                (new TextField('code'))->label('Code')->required()->min(2)->max(8)->pattern('^[A-Z]+$')->placeholder('ph_code')->help('help_code'),
+                (new TextareaField('notes'))->label('Notes')->rows(5)->min(1)->max(500),
+                (new IntField('qty'))->label('Qty')->min(1)->max(10)->step(1)->readonly(),
+                (new SelectField('kind'))->label('Kind')->options(['a' => 'Alpha', 'b' => 'Beta']),
+                (new SelectField('lazy'))->label('Lazy')->optionsFrom(static fn (): array => [['value' => 1, 'label' => 'One']]),
+                (new FileField('doc'))->label('Doc')->accept(['image/*', '.pdf'])->maxSize(1024),
+                (new EntityPickerField('owner'))->label('Owner')->displayField('name')->autocompleteHref('/api/users')->minChars(2),
             ],
             'conditions' => [
-                (new TextField('type'))->default('x'),
-                (new TextField('detail'))
+                (new TextField('type'))->label('Type')->default('x'),
+                (new TextField('detail'))->label('Detail')
                     ->visibleWhen('type', ConditionOperator::Eq, 'x')
                     ->hiddenWhen('type', ConditionOperator::In, ['y', 'z'])
                     ->requiredWhen('type', ConditionOperator::Neq, 3)
@@ -112,18 +112,18 @@ final class InertiaSchemaWireTest extends TestCase
                 (new DurationField('grace'))->label('Grace'),
             ],
             'extended_conditions' => [
-                (new IntField('age'))->default(21),
-                (new TextField('reason'))
+                (new IntField('age'))->label('Age')->default(21),
+                (new TextField('reason'))->label('Reason')
                     ->visibleWhen('age', ConditionOperator::Gte, 18)
                     ->hiddenWhen('age', ConditionOperator::Empty, null)
                     ->requiredWhen('reason', ConditionOperator::Matches, '^[a-z]+$')
                     ->disabledWhen('age', ConditionOperator::Truthy, null),
             ],
             'translatable_section' => [
-                Section::of('t')->label(Translatable::of('sec_t', 'core'))->fields(new TextField('x')),
+                Section::of('t')->label(Translatable::of('sec_t', 'core'))->fields((new TextField('x'))->label('X')),
             ],
             'unlabelled_section' => [
-                Section::of('u')->fields(new TextField('x')),
+                Section::of('u')->fields((new TextField('x'))->label('X')),
             ],
             default => [],
         };

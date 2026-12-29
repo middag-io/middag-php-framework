@@ -14,6 +14,7 @@ namespace Middag\Framework\Database\Internal;
 
 use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception as DbalException;
 use Generator;
 use LogicException;
 use Middag\Framework\Database\AfterCommitQueue;
@@ -166,10 +167,10 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         return (function () use ($rows): Generator {
             try {
                 yield from $rows;
-            } catch (PDOException $pdoException) {
-                $this->guard->fail($pdoException);
+            } catch (MiddagPersistenceException $middagPersistenceException) {
+                $this->guard->fail($middagPersistenceException);
 
-                throw $pdoException;
+                throw $middagPersistenceException;
             }
         })();
     }
@@ -251,10 +252,10 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         $this->afterCommit->open();
 
         try {
-            $result = $work($this);
+            $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel(1);
-            $this->connection->commit();
+            $this->commit();
 
             return $result;
         } catch (Throwable $throwable) {
@@ -267,6 +268,11 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
                 if ($this->connection->isTransactionActive()) {
                     $this->connection->rollBack();
                 }
+
+                // SQLite does not, when a constraint waited for the commit.
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
             } catch (Throwable) {
                 // The caller needs the first failure, not the one of the rollback.
             }
@@ -274,6 +280,21 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             throw $this->guard->reasonOf($throwable);
         } finally {
             $this->guard->close();
+        }
+    }
+
+    private function commit(): void
+    {
+        try {
+            $this->connection->commit();
+        } catch (DbalException $dbalException) {
+            $cause = $dbalException;
+
+            while ($cause instanceof Throwable && !$cause instanceof PDOException) {
+                $cause = $cause->getPrevious();
+            }
+
+            throw new MiddagPersistenceException('SQL commit failed.', 0, $cause instanceof PDOException ? DriverFailure::withoutValues($cause) : $dbalException);
         }
     }
 
@@ -298,7 +319,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         }
 
         try {
-            $result = $work($this);
+            $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel($level);
         } catch (Throwable $throwable) {

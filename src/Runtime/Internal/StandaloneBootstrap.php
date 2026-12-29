@@ -66,6 +66,7 @@ use Middag\Framework\Kernel\Contract\MaintenanceGateInterface;
 use Middag\Framework\Kernel\Module\AbstractModule;
 use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\ServiceDiscovery;
+use Middag\Framework\Logging\Console\DebugLogCommand;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\DebugSwitch;
 use Middag\Framework\Logging\FailSafeLogger;
@@ -75,6 +76,7 @@ use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Middag\Framework\Logging\TraceLogger;
+use Middag\Framework\Mail\MailDestination;
 use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
 use Middag\Framework\Runtime\Container\RouteTablePass;
@@ -353,6 +355,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             $builder->setDefinition(self::INNER_LOGGER_ID, $builder->getDefinition(LoggerInterface::class));
             $builder->removeDefinition(LoggerInterface::class);
         } elseif (!$this->injectedLogger) {
+            $builder->setParameter(DebugLogCommand::APP_PARAMETER, true);
             $builder->register(self::INNER_LOGGER_ID, Logger::class)
                 ->setArguments(['app', [new Definition(DebugSwitchHandler::class, [
                     new Definition(ErrorLogHandler::class, [ErrorLogHandler::OPERATING_SYSTEM, Level::Debug]),
@@ -469,7 +472,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
             ->setArguments([$headers['frame_ancestors'], $headers['referrer_policy'], $headers['hsts_max_age'], '%kernel.debug%'])
             ->addTag('kernel.event_listener', ['event' => 'kernel.response', 'method' => '__invoke', 'priority' => -200]);
 
-        if (true === $headers['redirect_to_https']) {
+        if ($headers['redirect_to_https'] ?? 'prod' === $this->environment) {
             // After the request id and the debug mark, before the rate limit and CORS.
             $builder->register(self::PREFIX . 'listener.https_redirect', HttpsRedirectListener::class)
                 ->addTag('kernel.event_listener', ['event' => 'kernel.request', 'method' => '__invoke', 'priority' => 300]);
@@ -507,6 +510,11 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                     (new Definition(HttpClientInterface::class))->setFactory([HttpClientFactory::class, 'create']),
                     new Reference(RequestId::class),
                 ]);
+        }
+
+        if (!$builder->has(MailDestination::class)) {
+            $builder->register(MailDestination::class, MailDestination::class)
+                ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'mailDestination']);
         }
 
         if (!$builder->has(MailerTransportInterface::class)) {

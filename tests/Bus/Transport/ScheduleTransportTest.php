@@ -156,11 +156,11 @@ final class ScheduleTransportTest extends TestCase
 
         $this->clock->modify('2026-05-01T00:15Z');
 
-        foreach ($one->get() as $_) {
+        foreach ($one->get() as $envelope) {
             $this->clock->modify('2026-05-01T00:46Z');
 
             // The process stops as soon as this run ends.
-            break;
+            $one->ack($envelope);
         }
 
         // The process ended, and its locks with it.
@@ -234,12 +234,16 @@ final class ScheduleTransportTest extends TestCase
 
         $ran = [];
 
-        foreach ($process->get() as $envelope) {
-            $ran[] = (string) $envelope->last(ScheduledStamp::class)?->messageContext->triggeredAt->format('Y-m-d\TH:i');
+        // As a worker does: it reads, runs, answers, and reads again until there is nothing.
+        while ([] !== $envelopes = [...$process->get()]) {
+            self::assertCount(1, $envelopes);
+            $ran[] = (string) $envelopes[0]->last(ScheduledStamp::class)?->messageContext->triggeredAt->format('Y-m-d\TH:i');
 
             if ($work instanceof Closure) {
                 $work();
             }
+
+            $process->ack($envelopes[0]);
         }
 
         return $ran;

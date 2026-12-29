@@ -46,6 +46,13 @@ use Middag\Framework\Filesystem\Contract\OpenFileInterface;
  */
 final readonly class LocalFilesystem implements FilesystemInterface
 {
+    /** The name of a temporary file of a write, which nobody else may use: it is removed. */
+    private const string TEMPORARY = '/^\.write-[0-9a-f]{16}\.tmp$/D';
+
+    private const int SWEEP_ONE_IN = 100;
+
+    private const int ONE_DAY = 86_400;
+
     private string $root;
 
     /**
@@ -55,7 +62,7 @@ final readonly class LocalFilesystem implements FilesystemInterface
      * @param bool   $acceptNotInOneStep accept that, on a disk with no hard links, two writes of one new path at the
      *                                   same instant may lose one
      * @param bool   $compareAfterWrite  read each file back after it is written and compare its SHA-256 with the
-     *                                   contents that were given; one that differs fails the write. It costs one
+     *                                   contents that were given; one that differs is a {@see ContentsChangedException}. It costs one
      *                                   more read of the file
      */
     public function __construct(
@@ -111,9 +118,15 @@ final readonly class LocalFilesystem implements FilesystemInterface
         return new StreamOpenFile($stream, $state['size']);
     }
 
-    public function write(string $path, string $contents, bool $replace = false): void
+    public function write(string $path, string $contents, bool $replace = false, ?string $sha256 = null): void
     {
+        DigestMismatchException::check($contents, $sha256);
+
         $resolved = $this->resolve($path);
+
+        if (preg_match(self::TEMPORARY, basename($resolved)) === 1) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" could not be written: the name is the one of a temporary file of the store, which is removed after a day.', $path));
+        }
 
         $directory = \dirname($resolved);
         if (!is_dir($directory) && !@mkdir($directory, 0o775, true) && !is_dir($directory)) {
@@ -168,13 +181,16 @@ final readonly class LocalFilesystem implements FilesystemInterface
             return $this->putInPlace($target, $contents, $replace);
         }
 
+        $this->sweepBeside($target);
         $temporary = $this->temporaryBeside($target);
 
         try {
             // A short write returns fewer bytes and no error.
-            if (@file_put_contents($temporary, $contents) !== \strlen($contents) || !$this->arrived($temporary, $contents)) {
+            if (@file_put_contents($temporary, $contents) !== \strlen($contents)) {
                 return false;
             }
+
+            $this->assertArrived($temporary, $contents);
 
             if (!$replace) {
                 return $this->takeFreeName($temporary, $target);
@@ -213,17 +229,27 @@ final readonly class LocalFilesystem implements FilesystemInterface
             return false;
         }
 
-        return @file_put_contents($target, $contents) === \strlen($contents) && $this->arrived($target, $contents);
+        if (@file_put_contents($target, $contents) !== \strlen($contents)) {
+            return false;
+        }
+
+        $this->assertArrived($target, $contents);
+
+        return true;
     }
 
     /**
-     * Whether the file holds what was given to write, when the application asked
+     * The file holds what was given to write, when the application asked
      * to compare. It proves what the system gives back to a read, which may
      * still come from its memory and not from the disk.
+     *
+     * @throws ContentsChangedException when it holds something else
      */
-    private function arrived(string $path, string $contents): bool
+    private function assertArrived(string $path, string $contents): void
     {
-        return !$this->compareAfterWrite || @hash_file('sha256', $path) === hash('sha256', $contents);
+        if ($this->compareAfterWrite && @hash_file('sha256', $path) !== hash('sha256', $contents)) {
+            throw new ContentsChangedException();
+        }
     }
 
     /**
@@ -288,7 +314,34 @@ final readonly class LocalFilesystem implements FilesystemInterface
 
     private function temporaryBeside(string $target): string
     {
-        return sprintf('%s/.%s.tmp', \dirname($target), bin2hex(random_bytes(8)));
+        return sprintf('%s/.write-%s.tmp', \dirname($target), bin2hex(random_bytes(8)));
+    }
+
+    /**
+     * A process that dies in the middle of a write leaves its temporary file. One
+     * write in a hundred looks for the ones of more than a day in its own folder,
+     * because the look reads the whole folder. Only a plain file with the exact
+     * name that a write gives is removed.
+     */
+    private function sweepBeside(string $target): void
+    {
+        if (random_int(1, self::SWEEP_ONE_IN) !== 1) {
+            return;
+        }
+
+        $folder = @opendir(\dirname($target));
+
+        while ($folder !== false && ($name = readdir($folder)) !== false) {
+            $left = \dirname($target) . '/' . $name;
+
+            if (preg_match(self::TEMPORARY, $name) === 1 && !is_link($left) && is_file($left) && (int) @filemtime($left) < time() - self::ONE_DAY) {
+                @unlink($left);
+            }
+        }
+
+        if ($folder !== false) {
+            closedir($folder);
+        }
     }
 
     /**

@@ -52,8 +52,8 @@ final class StandaloneWithoutDbalTest extends TestCase
 
         $app = StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         );
@@ -83,8 +83,8 @@ final class StandaloneWithoutDbalTest extends TestCase
 
         $app = StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         );

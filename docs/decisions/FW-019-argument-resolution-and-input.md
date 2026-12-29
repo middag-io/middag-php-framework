@@ -2,7 +2,7 @@
 title: 'Argument resolution and request input on the Symfony ArgumentResolver'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-28
+last-updated: 2026-12-29
 lang: en
 domains: [framework, http, forms]
 deciders: [leadership]
@@ -147,7 +147,7 @@ Differences between the two lines in this resolver, which the framework accepts 
 - **Listener priority.** The listener runs on `kernel.controller_arguments` at priority 0 in 7.4 (`getSubscribedEvents()` `:194-199`) and at -10100 in 8.1 (`:211-218`). Neither line runs it before the framework's gate, which is on `kernel.controller`. A component listener on `kernel.controller_arguments` sees mapped arguments on 7.4 and unmapped ones on 8.1 when its priority is between 0 and -10100.
 - **Files in a payload.** 8.1 merges `$request->files` into a form payload (`mergeParamsAndFiles()` `:303-323`). 7.4 does not. A DTO that holds an `UploadedFile` property works on 8.1 only, and the framework uses `#[MapUploadedFile]` for uploads.
 - **Empty bodies and variadics.** `mapWhenEmpty` exists on 8.1 only, and 7.4 refuses every variadic argument that is not an upload (`:83-85`) where 8.1 refuses only `#[MapQueryString]` (`:89-91`). Controllers that must run on both lines use neither.
-- **Extra attributes and header mapping.** 8.1 reports extra attributes as violations (`RequestPayloadValueResolver.php:151-157`, through `PartialDenormalizationException::getExtraAttributesError()` at `:62`) and has `#[MapRequestHeader]`. 7.4 has neither. The report matters only when a DTO sets `allow_extra_attributes: false` in `serializationContext`, because the object normalizer ignores extra keys by default.
+- **Extra attributes and header mapping.** 8.1 can report extra attributes as violations (`RequestPayloadValueResolver.php:151-157`, through `PartialDenormalizationException::getExtraAttributesError()` at `:62`) and has `#[MapRequestHeader]`. 7.4 has neither. The report matters only when a DTO sets `allow_extra_attributes: false` in `serializationContext`, because the object normalizer ignores extra keys by default. The payload resolver of 8.x does not ask for that report, so with that option both lines stopped with an exception that is no answer. The framework collects them on both (amendment of 2026-12-29): `UnknownFieldDenormalizer` (`@internal`) puts the unknown fields beside the type errors, and the answer is a 422 with `validation.unknown_field` under the name of each.
 
 Uploads use POST. `Request::createFromGlobals()` parses a PUT, PATCH or DELETE body that is not urlencoded only on PHP 8.4 and later (`Request.php` 7.4 `:304-321`: below PHP 8.4 it reads only an urlencoded body, from `:316` it calls `request_parse_body()`; 8.1 `:346-351` always calls it, and `http-foundation` 8.1 requires PHP 8.4.1).
 
@@ -161,6 +161,7 @@ Uploads use POST. `Request::createFromGlobals()` parses a PUT, PATCH or DELETE b
   - an Inertia or browser client with a session gets the errors stored in `FlashedErrors` (FW-021) and a redirect back with status 303, which the Inertia client follows with GET. The bag name comes from `X-Inertia-Error-Bag`;
   - a request with no session gets the 422.
 - A status other than 422 keeps its status, headers and code and renders as the plain `HttpException`, but the listener replaces it with one whose message is the status text and that has no previous, because Symfony built both messages from the posted value. `#[MapQueryString]` therefore answers 404 by default, as in Symfony. A component that wants the field-level shape for a query DTO sets `validationFailedStatusCode: 422`, and the listener then converts it.
+- An `AbstractController` reads the body before the arguments are resolved. A body that says that it is neither a form nor JSON, and is not JSON, is a 415 there too (amendment of 2026-12-29).
 - A 400 (malformed JSON, `+xml` that cannot be decoded), a 415 and an `HttpFoundation` `JsonException` (a `RequestExceptionInterface`, which the kernel turns into a 400, `HttpKernel.php` 7.4 `:83`, 8.1 `:86`) are not validation failures and are never converted.
 
 ### Dates from a form

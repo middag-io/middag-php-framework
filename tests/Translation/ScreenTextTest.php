@@ -12,11 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Translation;
 
+use Middag\Framework\Cache\CacheBindings;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Translation\MissingTexts;
 use Middag\Framework\Translation\ScreenText;
 use Middag\Framework\Translation\StandaloneTranslator;
+use Middag\Framework\Translation\TellingTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Shared\ValueObject\Translatable;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use Stringable;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Translation\Loader\ArrayLoader;
 use Symfony\Component\Translation\Translator;
@@ -84,7 +88,7 @@ final class ScreenTextTest extends TestCase
         $translator = $this->translator();
         $translator->addResource('array', ['form.undo' => '', 'form.blank' => ' '], 'pt_BR', 'app');
         $translator->addResource('array', ['form.blank' => ''], 'en', 'app');
-        $texts = new ScreenText($translator, StandaloneTranslator::probe($translator), $log);
+        $texts = new ScreenText($translator, StandaloneTranslator::probe($translator), new MissingTexts($log));
 
         self::assertSame('Undo', $texts->of(Translatable::of('form.undo', 'app')));
         self::assertSame('form.blank', $texts->of(Translatable::of('form.blank', 'app')));
@@ -124,7 +128,7 @@ final class ScreenTextTest extends TestCase
             }
         };
 
-        $texts = new ScreenText($host, null, $log);
+        $texts = new ScreenText($host, null, new MissingTexts($log));
 
         self::assertSame('Your name', $texts->of(Translatable::of('Your name', 'my-plugin')));
         self::assertSame('Name', $texts->of(Translatable::of('Name', 'my-plugin')));
@@ -138,7 +142,7 @@ final class ScreenTextTest extends TestCase
     public function theMemoryOfWhatWasSaidHasAnEnd(): void
     {
         $log = $this->log();
-        $texts = new ScreenText($this->translator(), null, $log);
+        $texts = new ScreenText($this->translator(), null, new MissingTexts($log));
 
         for ($i = 0; $i < 1100; ++$i) {
             $texts->of(Translatable::of('form.undo', 'app'));
@@ -148,7 +152,7 @@ final class ScreenTextTest extends TestCase
         self::assertLessThanOrEqual(1000, count($log->lines));
     }
 
-    private function translator(): Translator
+    private function translator(): TellingTranslator
     {
         $translator = StandaloneTranslator::create('pt_BR');
         $translator->addLoader('array', new ArrayLoader());
@@ -165,6 +169,7 @@ final class ScreenTextTest extends TestCase
         $container->register(TranslatorInterface::class, Translator::class)->setSynthetic(true)->setPublic(true);
         $container->register(TranslationProbeInterface::class, TranslationProbeInterface::class)->setSynthetic(true)->setPublic(true);
         $container->register(LoggerInterface::class, LoggerInterface::class)->setSynthetic(true)->setPublic(true);
+        $container->register(CacheBindings::SERVICE_ID, ArrayAdapter::class);
         FrameworkDefaults::register($container);
         $container->getDefinition(InertiaFieldMapper::class)->setPublic(true);
         $container->compile();

@@ -102,7 +102,7 @@ final class StandalonePortsTest extends TestCase
         $storage = realpath(self::COMPOSED) . '/var/elsewhere';
 
         // @phpstan-ignore argument.type (the fixture modules extend AbstractModule)
-        $app = StandaloneApp::create(projectDir: self::COMPOSED, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', storageDirectory: $storage . '/');
+        $app = StandaloneApp::create(projectDir: self::COMPOSED, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test', storageDirectory: $storage . '/');
 
         self::assertSame(200, $app->handle(Request::create('/ports'))->getStatusCode());
         self::assertFileExists($storage . '/probe.txt');
@@ -114,7 +114,7 @@ final class StandalonePortsTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('The "storageDirectory" option must be an absolute path: got "var/storage".');
 
-        StandaloneApp::create(projectDir: self::COMPOSED, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', storageDirectory: 'var/storage');
+        StandaloneApp::create(projectDir: self::COMPOSED, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test', storageDirectory: 'var/storage');
     }
 
     #[Test]
@@ -167,7 +167,7 @@ final class StandalonePortsTest extends TestCase
     private function app(string $projectDir, array $modules): StandaloneApp
     {
         // @phpstan-ignore argument.type (the fixture modules extend AbstractModule)
-        return StandaloneApp::create(projectDir: $projectDir, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', modules: $modules);
+        return StandaloneApp::create(projectDir: $projectDir, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test', modules: $modules);
     }
 
     private function releaseSlots(): void

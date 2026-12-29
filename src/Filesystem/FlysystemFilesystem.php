@@ -88,8 +88,10 @@ final readonly class FlysystemFilesystem implements FilesystemInterface
         }
     }
 
-    public function write(string $path, string $contents, bool $replace = false): void
+    public function write(string $path, string $contents, bool $replace = false, ?string $sha256 = null): void
     {
+        DigestMismatchException::check($contents, $sha256);
+
         if (!$replace && !$this->acceptNotInOneStep) {
             throw UnsafeStoreException::notInOneStep();
         }

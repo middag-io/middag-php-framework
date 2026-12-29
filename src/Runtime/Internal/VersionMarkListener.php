@@ -60,7 +60,8 @@ final class VersionMarkListener implements EventSubscriberInterface
 
         // A mark that cannot be kept would come back at each request.
         if ($this->pool->save($item->set($this->version))) {
-            $this->logger->info('version_started');
+            // A warning, so the log of production has it.
+            $this->logger->warning('version_started');
         }
     }
 

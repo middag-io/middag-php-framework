@@ -12,6 +12,8 @@
     <testsuites>
         <testsuite name="Unit">
             <directory>tests</directory>
+            <!-- They replace functions of PHP for the whole process: composer test:cases. -->
+            <exclude>tests/Cases</exclude>
         </testsuite>
     </testsuites>
     <source ignoreSuppressionOfDeprecations="true">

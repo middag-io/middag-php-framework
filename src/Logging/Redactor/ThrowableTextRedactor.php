@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Logging\Redactor;
 
+use BackedEnum;
 use Error;
 use Exception;
+use JsonSerializable;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\UnreadableValue;
 use Psr\Http\Message\MessageInterface;
@@ -27,6 +29,8 @@ use Throwable;
 /**
  * Gives the log a context whose texts went through {@see SecretTextRedactor}:
  * each string in it, and the message of each throwable and of its previous ones.
+ * An e-mail address and a phone leave the message of a throwable too, and what an
+ * object says of itself as a text, because neither has a name to be hidden by.
  *
  * The throwable of the application is never changed: a caller can still catch
  * it, read it or show it. When a message holds a secret, the log gets a copy of
@@ -36,6 +40,9 @@ use Throwable;
  */
 final readonly class ThrowableTextRedactor
 {
+    /** In the place of an object, inside itself. */
+    public const string CIRCULAR = '[circular]';
+
     private const string STREAM = '[stream]';
 
     private SecretTextRedactor $text;
@@ -81,7 +88,7 @@ final readonly class ThrowableTextRedactor
 
         // From the first cause up, so each copy receives the one before it.
         foreach (array_reverse($chain) as $link) {
-            $message = $this->text->redact($link->getMessage());
+            $message = $this->text->redactMessage($link->getMessage());
             $changed = $changed || $message !== $link->getMessage();
             $previous = $changed ? $this->copy($link, $message, $previous) : $link;
         }
@@ -104,6 +111,12 @@ final readonly class ThrowableTextRedactor
 
         try {
             $encoded = json_encode($value, JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+            // JSON would write null where the object holds itself.
+            if (json_last_error() === JSON_ERROR_RECURSION) {
+                return $this->redactContext($this->redactor->redact(['object' => self::withoutCircle($value)]))['object'];
+            }
+
             $data = $encoded === false ? null : json_decode($encoded, true);
             $text = $value instanceof Stringable ? (string) $value : null;
         } catch (Throwable) {
@@ -122,9 +135,39 @@ final readonly class ThrowableTextRedactor
             return $value;
         }
 
-        $hidden = $this->text->redact($text);
+        $hidden = $this->text->redactMessage($text);
 
         return $hidden === $text ? $value : $hidden;
+    }
+
+    /**
+     * What JSON reads of an object, with a mark in the place of each object that
+     * is already being read.
+     *
+     * @param array<int, true> $open the objects that are being read, from the outside in
+     */
+    private static function withoutCircle(mixed $value, array $open = []): mixed
+    {
+        if (is_object($value)) {
+            $id = spl_object_id($value);
+
+            if (isset($open[$id])) {
+                return self::CIRCULAR;
+            }
+
+            $open[$id] = true;
+            $value = match (true) {
+                $value instanceof JsonSerializable => $value->jsonSerialize(),
+                $value instanceof BackedEnum => $value->value,
+                default => EndlessList::end(get_object_vars($value)),
+            };
+
+            if (is_object($value)) {
+                return self::withoutCircle($value, $open);
+            }
+        }
+
+        return is_array($value) ? array_map(static fn (mixed $each): mixed => self::withoutCircle($each, $open), $value) : $value;
     }
 
     private function copy(Throwable $throwable, string $message, ?Throwable $previous): Throwable

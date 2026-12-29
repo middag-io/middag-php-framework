@@ -214,8 +214,8 @@ final class StandaloneModuleOwnershipTest extends TestCase
     {
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: $debug,
             authenticator: NoAuthenticator::None,
+            debug: $debug,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             trustedHosts: ['^localhost$'],

@@ -93,8 +93,8 @@ final class StandaloneUserContextTest extends TestCase
         // dev: the native session storage, which the CLI SAPI refuses to build.
         $app = StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: SessionAuthenticator::class,
+            debug: true,
             accessDefault: AccessDefault::RequireLogin,
             environment: 'dev',
             transports: ['async' => 'in-memory://', 'failed' => 'in-memory://'],
@@ -211,8 +211,8 @@ final class StandaloneUserContextTest extends TestCase
 
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: $authenticator,
+            debug: true,
             accessDefault: $access,
             environment: 'test',
             modules: null === $resolver ? $modules : [...$modules, ThrowingResolverModule::class],

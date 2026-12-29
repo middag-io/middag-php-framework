@@ -2,7 +2,7 @@
 title: 'Personal data: each module declares its places, and one step exports or erases in all of them'
 status: accepted
 date: 2026-12-28
-last-updated: 2026-12-28
+last-updated: 2026-12-29
 lang: en
 domains: [framework, kernel, adapters]
 deciders: [leadership]
@@ -29,7 +29,7 @@ Moodle and WordPress each have a privacy tool of their own, with a contract of t
 
 - `name()` is static, so the container compiles the list of names without building a place. Two places with one name, and a name that is not a code, fail the compile.
 - `export()` gives one item at a time, in an order that does not change, so a large export does not fill the memory and a host can ask for it by pages.
-- `erase()` answers with a `PlaceErasure`: how many things were erased, made anonymous or kept. What is kept has a reason, which is a case of an enum of the module with a code as its value. The framework declares no reason.
+- `erase()` answers with a `PlaceErasure`: how many things were erased, made anonymous or kept. What is kept has a reason, which is a case of an enum of the module with a code as its value. The framework declares no reason. It also says how many things of others no longer point to the person, and how many are gone by themselves, within how many days (amendment of 2026-12-29). To detach is work done; what is kept or ends by itself is in the answer each time.
 - `$person` is only the identifier. The order of the places is not promised, so a place never depends on what another one holds.
 
 The places are collected as the hook registers are (FW-012, FW-022): autoconfiguration adds the tag `middag.personal_data_place`, and a compiler pass builds a locator.
@@ -72,6 +72,7 @@ Neither has an equivalent. The collection of the services follows Symfony's tagg
 |---|---|---|
 | Every place is called, a failure stops nobody and is named, and calling again completes the request | `tests/Privacy/PersonalDataTest` | coded |
 | The log and the exception have nothing of the person | `tests/Privacy/PersonalDataTest` (`theLogHasThePlaceAndTheResultAndNothingOfThePerson`, `theFailureOfOnePlaceNamesItAndItsClassOnly`) | coded |
+| What is detached is work done; what ends by itself is said with the days, the same each time | `tests/Privacy/PlaceErasureTest`, `tests/Conformance/PersonalDataPlaceThatEndsByItselfTest` | coded |
 | A reason to keep is a code | `tests/Privacy/PlaceErasureTest` | coded |
 | Places are found by the contract or the tag; two with one name fail the compile | `tests/Privacy/PersonalDataPassTest` | coded |
 | The places of the application and of its enabled modules answer, also from the dumped container; the one of a module that is switched off does not | `tests/Runtime/StandalonePersonalDataTest` | coded |

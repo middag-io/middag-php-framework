@@ -19,7 +19,8 @@ use Symfony\Component\HttpKernel\Event\RequestEvent;
 /**
  * Sends a request that came in clear to the same address over https, before the
  * application reads it. Behind a proxy, the scheme is what a trusted proxy says.
- * The standalone composition registers it only when the application asks.
+ * The standalone composition registers it in production, unless the application
+ * says otherwise.
  *
  * @internal
  */

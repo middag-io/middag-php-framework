@@ -16,6 +16,7 @@ use Closure;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Form\Validation\ViolationPrivacy;
 use Middag\Framework\Http\Request\AbstractFormRequest;
+use Middag\Framework\Http\Serializer\UnknownFieldDenormalizer;
 use Middag\Framework\Translation\MessageWithDefault;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use ReflectionNamedType;
@@ -86,6 +87,10 @@ final readonly class ValidationErrorBag
      */
     public function messageFor(ConstraintViolationInterface $violation, ?Closure $wireName = null): MessageWithDefault
     {
+        if (self::isUnknownField($violation)) {
+            return new MessageWithDefault('validation.unknown_field', 'validators', [], $this->translator?->trans(UnknownFieldDenormalizer::MESSAGE, [], 'validators') ?? UnknownFieldDenormalizer::MESSAGE);
+        }
+
         // Symfony's payload resolver reports a type mismatch found while
         // denormalizing as a violation with no constraint and no code.
         if (!$violation->getConstraint() instanceof Constraint && null === $violation->getCode()
@@ -235,6 +240,16 @@ final readonly class ValidationErrorBag
         $prefix = $this->fieldName($parent, $nameConverter, $class) . '.';
 
         return str_starts_with($full, $prefix) ? substr($full, strlen($prefix)) : $full;
+    }
+
+    /**
+     * Whether the violation is of a field that the object does not have: by the
+     * text of Symfony 8.1, or by ours, which the resolver carries as a hint.
+     */
+    private static function isUnknownField(ConstraintViolationInterface $violation): bool
+    {
+        return !$violation->getConstraint() instanceof Constraint && null === $violation->getCode()
+            && ($violation->getMessageTemplate() === 'This attribute was not expected.' || ($violation->getParameters()['hint'] ?? null) === UnknownFieldDenormalizer::MESSAGE);
     }
 
     /**

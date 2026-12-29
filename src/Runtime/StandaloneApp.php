@@ -41,6 +41,7 @@ use Middag\Framework\Kernel\Module\ModuleLoader;
 use Middag\Framework\Kernel\StartErrors;
 use Middag\Framework\Logging\LogTrace;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
+use Middag\Framework\Mail\MailDestination;
 use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Runtime\Internal\ConsoleEntryPass;
 use Middag\Framework\Runtime\Internal\StandaloneBootstrap;
@@ -123,9 +124,9 @@ final class StandaloneApp
      * Build the application.
      *
      * @param string                                                                      $projectDir            absolute, existing directory with `src/` and a `composer.json` that maps it
-     * @param bool                                                                        $debug                 required, as for Symfony's kernel; true is refused in production
      * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator         an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
-     * @param AccessDefault                                                               $accessDefault         `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
+     * @param bool                                                                        $debug                 whether an error shows its details; hidden by default, and true is refused in production
+     * @param AccessDefault                                                               $accessDefault         a route with no mark asks for a login, by default; `Public` only with `NoAuthenticator::None`, where it has to be written out
      * @param null|string                                                                 $environment           `dev`, `test`, `prod` or an alias; null reads it from `MIDDAG_ENV` or `APP_ENV`, and nobody saying it is refused; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
      * @param list<string>                                                                $trustedProxies        IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
      * @param int                                                                         $trustedHeaders        a `Request::HEADER_*` bit set
@@ -146,14 +147,15 @@ final class StandaloneApp
      * @param null|BootFailurePolicyInterface                                             $failurePolicy         what happens when a module fails in `register()` or `boot()`; null stops the start
      * @param null|MaintenanceGateInterface                                               $maintenance           when it says so, every route answers 503 and `messenger:consume` takes no message; `new FileMaintenanceGate($path)` brings `maintenance:on` and `:off`; null has no maintenance
      * @param null|string                                                                 $maintenanceCapability who holds it, signed in, still uses the application during a maintenance; it needs `maintenance` and an authenticator
+     * @param null|string                                                                 $mailSafeAddress       out of production, where every e-mail goes; null sends none; in production it has no effect
      *
      * @throws InvalidArgumentException|LogicException with a message that names the option
      */
     public static function create(
         string $projectDir,
-        bool $debug,
         AuthenticatorInterface|NoAuthenticator|string $authenticator,
-        AccessDefault $accessDefault,
+        bool $debug = false,
+        AccessDefault $accessDefault = AccessDefault::RequireLogin,
         ?string $environment = null,
         SessionCookieOptions $cookie = new SessionCookieOptions(),
         FlashBagInterface $flashBag = new FlashBag(),
@@ -182,6 +184,8 @@ final class StandaloneApp
         ?BootFailurePolicyInterface $failurePolicy = null,
         ?MaintenanceGateInterface $maintenance = null,
         ?string $maintenanceCapability = null,
+        #[SensitiveParameter]
+        ?string $mailSafeAddress = null,
     ): self {
         // Every option is checked before the first error is thrown, so all of
         // them are told at once. An empty value counts as one not given.
@@ -196,6 +200,7 @@ final class StandaloneApp
         $applicationId = '' === $projectDir ? '' : $errors->attempt(static fn (): string => self::applicationId($projectDir), '');
         $environment = $errors->attempt(static fn (): string => self::environment($environment), '');
         $resolved = (string) DiscoveryConditions::normalize($environment);
+        $isProduction = Environment::ENV_PROD === $resolved && !DiscoveryConditions::isStaging($environment);
         self::checkEnvironment($errors, $resolved);
         $errors->attempt(static fn () => self::checkDebug($debug, $environment));
 
@@ -207,6 +212,7 @@ final class StandaloneApp
         $errors->attempt(static fn () => self::checkSessionLifetime($sessionLifetime));
         self::checkTransports($errors, $resolved, $transports, $failureTransport, $databaseUrl);
         $errors->attempt(static fn () => self::checkMailerDsn($mailerDsn));
+        $safeMail = $errors->attempt(static fn (): MailDestination => MailDestination::only($mailSafeAddress), MailDestination::only(null));
         $errors->attempt(static fn () => self::checkScheduleTimezone($scheduleTimezone));
 
         $maintenanceCapability = '' === trim((string) $maintenanceCapability) ? null : $maintenanceCapability;
@@ -285,7 +291,7 @@ final class StandaloneApp
             StandaloneSecrets::SERVICE_ID => new StandaloneSecrets($databaseUrl, $mailerDsn, array_map(
                 static fn (string|TransportOptions $transport): string => $transport instanceof TransportOptions ? $transport->dsn : $transport,
                 $transports,
-            )),
+            ), $isProduction ? MailDestination::everyone() : $safeMail),
             StandaloneBootstrap::FLASH_BAG_ID => $flashBag,
         ];
 
@@ -619,7 +625,7 @@ final class StandaloneApp
     private static function checkAccess(bool $authenticated, AccessDefault $accessDefault): void
     {
         if (!$authenticated && AccessDefault::RequireLogin === $accessDefault) {
-            throw new InvalidArgumentException('The "accessDefault" option is RequireLogin but "authenticator" is NoAuthenticator::None: nothing could log in. Use AccessDefault::Public.');
+            throw new InvalidArgumentException('The "accessDefault" option is RequireLogin but "authenticator" is NoAuthenticator::None: nothing could log in. Pass AccessDefault::Public, which opens every route.');
         }
 
         if ($authenticated && AccessDefault::Public === $accessDefault) {

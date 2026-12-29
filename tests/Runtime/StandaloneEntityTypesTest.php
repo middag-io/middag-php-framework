@@ -57,7 +57,7 @@ final class StandaloneEntityTypesTest extends TestCase
     public function theDiscoveredEntityTypesAreRegistered(): void
     {
         AbstractFacade::setFacadeContainer(null);
-        $app = StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
+        $app = StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test');
 
         $response = $app->handle(Request::create('/entity-types'));
 

@@ -35,8 +35,14 @@ final class DebugLogCommand extends Command
 {
     public const string NAME = 'middag:log:debug';
 
-    public function __construct(private readonly DebugSwitch $switch, private readonly ?LoggerFactory $channels = null)
-    {
+    /** The parameter that says whether the default logger of the container asks the switch, for the part `app`. */
+    public const string APP_PARAMETER = 'middag.log.app_part';
+
+    public function __construct(
+        private readonly DebugSwitch $switch,
+        private readonly ?LoggerFactory $channels = null,
+        private readonly bool $appIsAPart = true,
+    ) {
         parent::__construct();
     }
 
@@ -58,6 +64,12 @@ final class DebugLogCommand extends Command
             $output->writeln(sprintf('The detailed log of "%s" is off.', $part));
 
             return Command::SUCCESS;
+        }
+
+        if (DebugSwitch::APP === $part && !$this->appIsAPart) {
+            $output->writeln('<error>The default logger of this application does not have a part of its own: the host, or the application, says its level. Name the module of a channel.</error>');
+
+            return Command::INVALID;
         }
 
         $minutes = $input->getOption('minutes');

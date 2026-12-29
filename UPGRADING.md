@@ -9,6 +9,291 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.42
+
+**`StandaloneApp::create()` is closed when you say nothing.** `debug` is `false` and
+`accessDefault` is `RequireLogin` by default; both were required. `authenticator` comes
+second, before `debug`. What to do: a call with named options needs nothing. A call that
+passes them by position has to swap the second and the third.
+
+**Out of production, no e-mail goes to a real person.** With no host, in every
+environment that is not production, `staging` too, each message goes to the address of
+the new option `mailSafeAddress` and to nobody else. Without the option nothing is sent,
+and the log has a warning for each message. In Moodle and in WordPress nothing changes:
+a host that says nothing is a production. Two ways go around it: a mailer that you build
+by hand with `MailerFactory`, and a listener of `MessageEvent` that gives the message
+another envelope.
+
+What to do: pass `mailSafeAddress` in the environments where somebody reads the
+messages. In a test that looks at who receives a message, bind
+`Middag\Framework\Mail\MailDestination::everyone()` over a transport that only keeps
+it. What to do, in an adapter: when the host declares an environment that is not
+production, bind `MailDestination::only($address)`.
+
+**The line of a channel says the way in, and never the network address.** The part
+`[origin]` of a line of `LoggerFactory` had `ip:203.0.113.7` in a request. It now has
+`web` or `rest`, and `task` or `cron` for the work of a worker. A command goes on
+being `cli`. The address of who asked is data of that person.
+
+What to do: change what reads `ip:` in the log. An application that needs the
+address binds an `OriginResolverInterface` of its own, and says for how long the log
+is kept.
+
+**What follows the `?` of an address is not written in the log.** The line has
+`https://api.example.org/orders?[REDACTED]`, in the message and in a field. Before,
+only the value of a parameter with the name of a secret was hidden. What to do: log
+the parameter that you look for in a field of its own.
+
+**A message that is not a fixed name loses the e-mail address in it, and the phone that
+begins with `+`.** `order 42 of ana@example.org` becomes `order 42 of [REDACTED]`. The
+same holds for the message of an exception and of each one before it. A phone with no
+`+` is not told from another number, and stays. In a field, the name
+of the field still says what is hidden. What to do: nothing. A line with a fixed
+name and fields (`order_failed`, `['orderId' => 42]`) is found more easily.
+
+**A word with letters and digits after `key` or `token` is hidden in a text,** as in
+`key k-111 refused`, also in the error that a command shows.
+
+**A field cannot have a name of the trace.** `level`, `requestId`, `version` and
+`environment` in the context of a line leave it, because the trace has them. `event`
+leaves when it is the name of the line. What to do: give another name to a field of
+yours, such as `documentVersion`.
+
+**Every text with no translation is said in the log,** once for each version of the
+application and each language, and not only the label of a field. With no `version`, it
+is said once a day. One request says at most 20, and one line more says that there are
+others. After 1,000 texts of one language, the rest of that version is not said. It holds for the translator of an application with no
+host.
+
+**The mark of a new version has the level `warning`,** and it had `info`, which the
+log of production does not write.
+
+**`middag:log:debug app` is refused where it changed nothing:** in a host, and in an
+application that gives its own logger. What to do: name the module of a channel, or
+change the level of that logger.
+
+**An object that has itself inside is written with `[circular]`** where it begins
+again, and it had `null`.
+
+**The message of a failure of the database no longer has the text of the server.** It
+is `SQL execute failed.`, and it had the text of the driver after it. That text can
+hold what a person wrote. The cause (`getPrevious()`) is still a `PDOException`, with
+the SQLSTATE in `getCode()` and in `errorInfo`. Its text, and `errorInfo[2]`, keep the
+names of the table, the column or the key when the sentence of the server is one that
+the library knows. Any other sentence leaves whole, and `errorInfo[2]` is null: the text
+of a trigger, a server in another language, a column that does not exist. The number of
+the error stays in `errorInfo[1]`.
+
+What to do: look for code that reads the message of a `MiddagPersistenceException`.
+Catch `MiddagDuplicateRecordException` for a repeated key, and read the SQLSTATE of
+the cause for the rest. The failure of a cursor in the middle of the reading, of the
+beginning of a transaction and of its commit is a `MiddagPersistenceException` too,
+and it was a `PDOException`.
+
+**A `transaction()` inside another one works in a `PdoConnectionAdapter` built by
+hand.** It is part of the outer one: both are saved together, and the failure of the
+inner one undoes both. Before, the inner call was refused by PDO, and code that caught
+that error saved the rest.
+
+**An e-mail or a call to another system is refused inside a transaction.** It holds for
+`transaction()`, `executeAtomic()` and `executeGraceful()` of the services of the
+container, with no host, in Moodle and in WordPress, and not for a `PdoConnectionAdapter`
+that you build by hand. The mailer and the HTTP client of the container throw
+`OutsideInTransactionException`, nothing leaves, and the transaction is undone unless
+your code catches it. A worker does not try such a message again: it goes to the
+failure transport.
+
+What to do: look for `send()` of the mailer and for `request()` of the client in what
+runs inside a transaction, the listeners of model events too. When the library opened
+the transaction, choose one:
+
+- `$transactions->afterCommit(fn () => $mailer->send($email))`, when it may be lost if
+  the process dies right after the commit;
+- a message to a queue in the same database (`doctrine://`), sent inside the
+  transaction and saved with it, when it may not be lost. The handler sends it. Any
+  other queue, such as Redis, has the message at once, also when the transaction is
+  undone: send it in `afterCommit()`;
+- the call before the transaction, when the row needs the answer of the other system.
+
+When the host or other code had opened a transaction around the call of the library, the
+library does not see how that one ends, and the work of `afterCommit()` does not run:
+only a line of the log says it. Use the queue in the same database, which in Moodle is
+`moodle-adhoc://`. The message of the exception says which of the two it is.
+
+What to do, in an adapter that opens a transaction in `transaction()` or in
+`executeAtomic()`: run the work with `AfterCommitQueue::during($work, ...)`, also when
+the host already has one open. The refusal asks `AfterCommitQueue::isInside()`.
+
+There is no option to turn it off. Inside `transaction()` and `executeAtomic()` nothing
+leaves, also when Moodle, WordPress or your code had opened a transaction before. Where
+nobody called the library, that transaction does not count. Not seen: a client that you build by hand,
+`wp_mail()` and `email_to_user()` called directly, and the writing of a file.
+
+**A redirect no longer sends a write to another address.** A POST, a PUT, a PATCH or
+a DELETE that got a 307 or a 308 was sent again, with its body, to whatever address
+the answer named. It now goes on only within the same scheme, host and port. A GET or an
+OPTIONS that has a body follows the same rule. To another, the call throws, the message says to which origin it was sent, and
+`UnknownOutcomeException::isCauseOf($failure)` is true: the first server had the
+request, and nobody knows whether it was done. It is not repeated.
+
+What to do: configure the final address. When the other system really sends writes to
+a second address, name it, in the call or in the options of the client:
+`['extra' => ['redirect_origins' => ['https://eu.api.example.org']]]`. Write the whole
+name of the host: `*` is refused. The
+credentials do not go to it, as before.
+
+What to check: a POST that gets a 301, a 302 or a 303 becomes a GET with no body, as
+before and as in Symfony. The call ends well, and the write did not reach the new
+address. Configure the final address there too.
+
+**An address with a user or a password inside is refused,** as in
+`https://user:secret@api.example.org`, also in `base_uri` and in a redirect. What to
+do: give them in the option `auth_basic`.
+
+**In production, an application with no host sends every request in clear to https.**
+A read receives a 301 and the rest a 308. It holds for `staging` too, and not for
+`dev` and `test`. Before, it was only with `redirectToHttps: true`.
+
+What to do before you update: behind a proxy that ends TLS, declare the address of the
+proxy in `trustedProxies`, and check that it sends `X-Forwarded-Proto: https`. Without
+that, the redirect repeats and no page opens. Where the server in front already does
+it, turn it off with
+`securityHeaders: new SecurityHeaders(redirectToHttps: false)`.
+`SecurityHeaders::$redirectToHttps` is a `?bool`, and it was a `bool`: null, the
+default, does it in production. Code that reads it handles null.
+"Production", in `docs/standalone.md`, has the lines for nginx.
+
+**The page to come back to after the login has more rules.** An address with a segment
+`.` or `..`, or longer than 2,048 bytes, is not kept, and the person goes to the
+default page. It holds for `redirectBack()` and for the return of a form with errors
+too. What to do: nothing, unless a page of yours has a longer query.
+
+**An e-mail with a line break in the subject, or with a page and no plain text, is
+refused.** It throws `Middag\Framework\Mail\UnsendableEmailException`, nothing leaves,
+and a worker does not try it again. What to do: take the line breaks out of a subject
+that has a text somebody typed, and call `text()` beside `html()`.
+
+**Each e-mail that is accepted leaves a line in the log**, of level info, with the id
+of the message and the number of recipients. What to do: nothing.
+
+**A command that asked with nobody to answer ends with 3.** With no host and no terminal,
+a yes or no question receives no. A command that asked, received no and ended with 0
+now ends with 3. The console names its `--yes` or `--force`, and a command with neither
+is told to run in a terminal. What to do: a schedule
+or a script that looks at the code sees 3 where the work was not done.
+
+**An area of the cache keeps an entry for a little less, and what does not exist for much
+less.** The period is the maximum: each entry ends up to one tenth of it earlier, at
+random. An area that accepts `null` keeps what does not exist for one tenth of the
+period, or for the `absentSeconds` that you say:
+
+```php
+CacheArea::ofCustomer('course', seconds: 300, accepts: fn (mixed $value): bool => $value === null || is_array($value), absentSeconds: 60);
+```
+
+It is refused when it is shorter than 1 second or longer than the period, and in an area
+that does not accept `null`.
+
+**A PDF opens in the browser where the route says it.** `FileResponse::pdf()` does it,
+and its content is checked: what is not a PDF is a download there too. In the other
+routes a PDF is a download, as before.
+
+**A write that the store changed has an exception of its own.** With
+`compareAfterWrite: true`, it is a `ContentsChangedException`, which is a
+`MiddagInfrastructureException` as the other failures are.
+
+**The temporary file of a process that died in the middle of a write leaves after a day.**
+Its name is `.write-<16 letters and digits>.tmp`, and one write in a hundred looks for
+them in its folder. A disk whose clock is more than a day away from the one of PHP can
+lose the temporary file of a write that is going on, and that write fails. `write()` refuses a path with such a name. What to do: remove by hand
+the ones that a version before this one left, `.<16 letters and digits>.tmp`.
+
+**A file can be checked before it is written.** `FilesystemInterface::write()` has a
+fourth argument, `?string $sha256 = null`: the digest that the sender says. Contents
+with another one are refused with a `DigestMismatchException` (status 400, code
+`digest_mismatch`), and nothing is written or replaced. A digest that is not 64
+hexadecimal digits is an `InvalidArgumentException`: check what a client sends first.
+
+What to do: a call of `write()` changes nothing. A class that implements
+`FilesystemInterface` adds the argument, or PHP stops when it loads the class, and
+begins `write()` with `DigestMismatchException::check($contents, $sha256)`:
+
+- **Moodle** (`MoodledataFilesystem`): it hands the call to `LocalFilesystem`, so it
+  only passes the argument on, and that one checks.
+- **WordPress** (`WpPrivateFilesystem`): it writes by itself, so it calls the check
+  first, before it resolves the path or creates the temporary file.
+
+`FilesystemConformanceTestCase` has a clause for it.
+
+**The erasure of a person says two things more.** `PlaceErasure` has `detached`, for a
+thing of others that no longer points to the person, and `expiring`, for what is gone
+by itself, by the number of days. Both are in the answer as JSON and in the log.
+
+`nothingToErase()` is false when something was detached, and stays true when things only
+expire.
+
+What to do: nothing breaks in a place. One that counted a detached thing as anonymous
+moves to `PlaceErasure::of(detached: 1)`, and one that gave a reason such as "ends by
+itself" moves to `withExpiring(days: 7)`. A test that compares the whole answer has the
+two new fields. The adapter of a host shows them: in WordPress the eraser counts
+`detached` as removed and says what expires in a message, as it does for what is kept;
+in Moodle the tool of the host shows no numbers, so nothing changes.
+
+**A field that a request does not have can be refused.** With
+`#[MapRequestPayload(serializationContext: ['allow_extra_attributes' => false])]`, an
+extra field is a 422 with `validation.unknown_field` under its name, and
+it was a 500. Without that context nothing changes: the field is left out.
+
+**A body in XML is a 415 in an `AbstractController`,** and it was a 400. It holds for each
+body that says that it is neither a form nor JSON, when it cannot be read as JSON. One
+that can is read, as before. What to do: a client that looks at the
+400 for this looks at the 415.
+
+**A form with an error shows each text as it was typed.** `AbstractForm::state()` has the
+spaces that the person typed, so a name with only spaces no longer comes back empty.
+`validated()` is as it was, without them. What to check: code of yours that saves from
+`state()->values()`. It reads `validated()`.
+
+**A form whose field has no label does not open.** The page is not built, and the error
+says the form and each field. A hidden field and a static text go without one. Before,
+the field appeared with no name, and a screen reader said nothing about it.
+
+What to do: open each form once, or look for a field with no `label()`, and for a
+`#[Field]` with no `label`. The library does not make a label from the name of the
+field: nobody chose that text for a person.
+
+**`middag-io/ui` is required from 2.0.0-rc.16.** A table shows as active only an order
+that it declares: a sortable column, or the default of `CrudBuilder::sort()`. Give it the
+same default as the list:
+
+```php
+$order = (new ListOrder(['name' => 'name', 'since' => 'created_at'], 'since', 'desc'))->asked($sort, $direction);
+CrudBuilder::for(Order::class, 'orders')->sort('since', 'desc')->build('index', ['sort' => $order->toArray(), 'rows' => $page->items()]);
+```
+
+**`symfony/rate-limiter` is required from 7.4.23, or from 8.1.11.** What to do: update it
+with this library.
+
+**`sentry/sentry` 5 works too,** beside the 4. The 6 is refused until it is tested. What to
+do: nothing.
+
+**With no host, a schedule has its turn until the work ends.** With symfony/messenger 8,
+the turn ended before the work began, so a second run could start beside the first, by
+the clock or by hand. It now ends when the work ends, well or not. A time that comes
+meanwhile is skipped, with a warning, as this guide already said.
+
+What to check: a task that takes longer than its own interval. It ran twice at the
+same time, and now the second time is skipped.
+
+**The last attempt of a message, when it is lost, says that the work may have run.**
+The log has one line for each message. What to do: check the effect before you repeat
+it with `messenger:failed:retry`.
+
+**`like` compares as the server does.** This did not change, and is now written: in
+PostgreSQL `ana%` does not find `Ana`, and in SQLite, and in the usual collations of
+MySQL and MariaDB, it does. What to do for a search that finds both in every server:
+`where(new Expression('LOWER(name)'), 'like', mb_strtolower($text) . '%')`.
+
 ### To 2.0.0-rc.41
 
 This version has many entries. An entry that starts with "With no host" does not

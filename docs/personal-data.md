@@ -79,7 +79,11 @@ What `erase()` answers, in numbers and never with a value:
 |---|---|
 | The row or the file is gone | `PlaceErasure::of(erased: 3)` |
 | The row stays and no longer leads to the person: the fields that say who it is are empty, or it points to nobody | `PlaceErasure::of(anonymized: 2)` |
+| Something of others stays and no longer points to the person, such as a course whose teacher was erased | `PlaceErasure::of(detached: 1)` |
 | It stays with the person in it, for a reason | `->withKept(OrderKept::TaxLaw, 1)` |
+| It stays with the person in it, and is gone by itself within some days, such as a delivery that you clear each week | `->withExpiring(days: 7, count: 1)` |
+
+The days are the whole period, and not what is left of it: called again, the place gives the same answer. The framework clears nothing by itself, so the period has to be true in your application.
 
 ## The call
 
@@ -107,14 +111,14 @@ The answer names every place:
 ```json
 {
     "places": {
-        "shop.orders": {"erased": 2, "anonymized": 0, "kept": {"tax_law": 1}}
+        "shop.orders": {"erased": 2, "anonymized": 0, "kept": {"tax_law": 1}, "detached": 0, "expiring": []}
     },
     "failed": ["shop.photos"]
 }
 ```
 
 - **A place that fails does not stop the others.** It is in `failed`, and `isComplete()` is false.
-- **To complete it, call `erase()` again.** The places that are done answer that there is nothing to erase.
+- **To complete it, call `erase()` again.** The places that are done answer that there is nothing to erase. What is kept and what ends by itself are in the answer each time.
 - Do not call it inside a transaction: one place that fails would undo the others.
 - An empty identifier, and 0, are refused before any place is called.
 
@@ -194,7 +198,7 @@ final class OrderPlaceTest extends PersonalDataPlaceConformanceTestCase
 }
 ```
 
-Write a second class with a `store()` that creates what the place keeps, here an order with an invoice.
+Write a second class with a `store()` that creates what the place keeps, here an order with an invoice, and one more for what ends by itself.
 
 ## Inside Moodle and WordPress
 

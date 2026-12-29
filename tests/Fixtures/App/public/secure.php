@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Runtime\RateLimitPolicy;
+use Middag\Framework\Runtime\SecurityHeaders;
 use Middag\Framework\Runtime\SessionCookieOptions;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Tests\Fixtures\App\Module\ReportsModule;
@@ -34,10 +35,14 @@ $cookie = match (getenv('FIXTURE_COOKIE')) {
     default => new SessionCookieOptions(),
 };
 
+// The test server speaks HTTP. FIXTURE_HTTPS=1 keeps the default of production,
+// which sends a request in clear to https.
+$headers = '1' === getenv('FIXTURE_HTTPS') ? new SecurityHeaders() : new SecurityHeaders(redirectToHttps: false);
+
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
-    debug: false,
     authenticator: new GuestAuthenticator(),
+    debug: false,
     accessDefault: AccessDefault::RequireLogin,
     environment: 'prod',
     cookie: $cookie,
@@ -45,4 +50,5 @@ StandaloneApp::create(
     trustedHosts: ['^127\.0\.0\.1$', '^localhost$'],
     modules: [ReportsModule::class],
     rateLimit: new RateLimitPolicy($limit),
+    securityHeaders: $headers,
 )->run(Request::createFromGlobals());

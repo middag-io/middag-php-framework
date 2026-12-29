@@ -89,6 +89,40 @@ final class LogTrace
     }
 
     /**
+     * The fields of the code, without the ones that have a name of the trace: a
+     * line has one version, and it is the one of the application. `event` leaves
+     * only when it is the name of the line, which the trace has.
+     *
+     * @param array<array-key, mixed> $context
+     *
+     * @return array<array-key, mixed>
+     *
+     * @internal
+     */
+    public static function withoutItsNames(string $message, array $context): array
+    {
+        unset($context['level'], $context['requestId'], $context['version'], $context['environment']);
+
+        if (!self::isEvent($message) && self::isEvent($context['event'] ?? null)) {
+            unset($context['event']);
+        }
+
+        return $context;
+    }
+
+    /**
+     * Whether a message is a fixed name, and not a sentence.
+     *
+     * @phpstan-assert-if-true =string $name
+     *
+     * @internal
+     */
+    public static function isEvent(mixed $name): bool
+    {
+        return is_string($name) && strlen($name) <= 100 && preg_match(self::EVENT, $name) === 1;
+    }
+
+    /**
      * @return array{actorId?: int|string, onBehalfOfId?: int|string}
      */
     private function who(): array
@@ -118,7 +152,7 @@ final class LogTrace
     private function event(string $message, mixed $field): string
     {
         foreach ([$message, $field] as $name) {
-            if (is_string($name) && strlen($name) <= 100 && preg_match(self::EVENT, $name) === 1) {
+            if (self::isEvent($name)) {
                 return $name;
             }
         }

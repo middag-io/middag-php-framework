@@ -29,6 +29,7 @@ use Middag\Framework\Tests\Fixtures\App\ErrorReports\ReportingModule;
 use Middag\Framework\Tests\Fixtures\App\SentryReports\SentryModule;
 use Middag\Framework\Tests\Fixtures\MaintenanceApp\src\Note;
 use Middag\Framework\Tests\Fixtures\MaintenanceApp\src\NoteHandler;
+use Middag\Framework\Tests\Observability\Support\SentryClient;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
 use Monolog\LogRecord;
@@ -38,8 +39,6 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use RuntimeException;
 use Sentry\ClientBuilder;
-use Sentry\SentrySdk;
-use Sentry\State\Hub;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Filesystem\Filesystem;
@@ -155,23 +154,18 @@ final class StandaloneErrorReportsTest extends TestCase
     #[Test]
     public function theStartWarnsOnceOfAToolWithNoDestination(): void
     {
-        $before = SentrySdk::getCurrentHub();
-
-        try {
-            foreach ([[null, 1], ['https://public@sentry.invalid/1', 0]] as [$dsn, $expected]) {
-                SentrySdk::setCurrentHub(new Hub(ClientBuilder::create(['dsn' => $dsn, 'default_integrations' => false])->getClient()));
+        foreach ([[null, 1], ['https://public@sentry.invalid/1', 0]] as [$dsn, $expected]) {
+            SentryClient::during(ClientBuilder::create(['dsn' => $dsn, 'default_integrations' => false])->getClient(), function () use ($expected): void {
                 $this->clean();
                 $this->lines->clear();
                 $this->app([SentryModule::class])->console();
                 self::assertCount($expected, $this->said('The error reports go nowhere'));
-            }
-
-            $this->clean();
-            $this->app([])->console();
-            self::assertCount(0, $this->said('The error reports go nowhere'), 'with no tool there is nothing to say');
-        } finally {
-            SentrySdk::setCurrentHub($before);
+            });
         }
+
+        $this->clean();
+        $this->app([])->console();
+        self::assertCount(0, $this->said('The error reports go nowhere'), 'with no tool there is nothing to say');
     }
 
     /**
@@ -189,8 +183,8 @@ final class StandaloneErrorReportsTest extends TestCase
     {
         return StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/' . $fixture,
-            debug: false,
             authenticator: NoAuthenticator::None,
+            debug: false,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             trustedHosts: ['^localhost$'],

@@ -139,7 +139,7 @@ final class RateLimitPolicyTest extends TestCase
     {
         $this->releaseSlots();
 
-        return StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', logger: new NullLogger(), rateLimit: $policy);
+        return StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test', logger: new NullLogger(), rateLimit: $policy);
     }
 
     /**

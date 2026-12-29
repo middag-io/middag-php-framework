@@ -35,6 +35,9 @@ final class TargetPath
     /** The session key that holds the target path. */
     public const string KEY = '_middag.target_path';
 
+    /** The longest path and query that is kept, in bytes. */
+    public const int MAX_LENGTH = 2048;
+
     private function __construct() {}
 
     /**
@@ -89,15 +92,27 @@ final class TargetPath
 
     /**
      * Whether `$path` is a path on this host: one leading `/`, not `//`, no
-     * backslash, no control character (raw or percent-encoded), no scheme.
+     * backslash, no control character (raw or percent-encoded), no scheme, no
+     * segment `.` or `..`, and at most {@see self::MAX_LENGTH} bytes. A browser
+     * takes `.` and `..` away before it asks, so a page never has them; what is
+     * left of `/a/..//name` would begin with `//`, which names a host.
      */
     public static function isLocalPath(string $path): bool
     {
-        if ('' === $path || '/' !== $path[0] || str_starts_with($path, '//') || str_contains($path, '\\')) {
+        if ('' === $path || '/' !== $path[0] || str_contains($path, '\\') || self::MAX_LENGTH < strlen($path)) {
             return false;
         }
 
-        return 1 !== preg_match('/[\x00-\x1F\x7F]/', $path)
-            && 1 !== preg_match('/[\x00-\x1F\x7F]/', rawurldecode($path));
+        // Decoded until nothing changes, because the servers in front may decode it,
+        // each once, before they read the segments.
+        for ($segments = substr($path, 0, strcspn($path, '?#')), $all = $path, $before = null; $before !== $all;) {
+            $before = $all;
+            $segments = rawurldecode($segments);
+            $all = rawurldecode($all);
+        }
+
+        // A backslash separates as a slash does, and `;`, `?` and `#` end a segment.
+        return 1 !== preg_match('#^[/\\\]{2}|[/\\\]\.{1,2}(?:[/\\\;?\#]|$)#D', $segments)
+            && 1 !== preg_match('/[\x00-\x1F\x7F]/', $path . $all);
     }
 }

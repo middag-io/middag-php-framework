@@ -109,6 +109,35 @@ final class AfterCommitQueueTest extends TestCase
     }
 
     #[Test]
+    public function theWorkOfACallIsInsideWithNoBoundaryOpenAlsoWhenItFails(): void
+    {
+        $queue = $this->queue();
+        self::assertFalse($queue->isInside());
+
+        self::assertSame('ab', $queue->during(static function (string $a, string $b) use ($queue): string {
+            self::assertTrue($queue->isInside());
+            self::assertFalse($queue->isOpen());
+            $queue->during(static fn (): bool => true);
+            self::assertTrue($queue->isInside());
+
+            return $a . $b;
+        }, 'a', 'b'));
+        self::assertFalse($queue->isInside());
+
+        try {
+            $queue->during(static fn (): never => throw new RuntimeException('x'));
+        } catch (RuntimeException) {
+        }
+
+        self::assertFalse($queue->isInside());
+
+        $queue->open();
+        self::assertTrue($queue->isInside());
+        $queue->rollback();
+        self::assertFalse($queue->isInside());
+    }
+
+    #[Test]
     public function inATransactionOpenedOnTheNativeConnectionTheWorkDoesNotRunAndTheLogSaysIt(): void
     {
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);

@@ -111,6 +111,8 @@ final class KernelPasses
         HttpKernelFactory::register($container);
         self::registerHookLocator($container);
         PersonalDataPass::register($container);
+        $container->addCompilerPass(new ApplicationMailPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $container->addCompilerPass(new OutsideTransactionPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         self::registerHttpPasses($container);
         self::registerMessengerPasses($container);
         EventDispatcherRegistrar::register($container);

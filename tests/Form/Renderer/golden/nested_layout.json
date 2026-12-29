@@ -10,7 +10,7 @@
                     "key": "a",
                     "component": "text",
                     "props": {
-                        "label": "",
+                        "label": "A",
                         "required": false
                     }
                 },
@@ -23,7 +23,7 @@
                             "key": "b",
                             "component": "text",
                             "props": {
-                                "label": "",
+                                "label": "B",
                                 "required": false
                             }
                         },
@@ -37,7 +37,7 @@
                                     "key": "c",
                                     "component": "int",
                                     "props": {
-                                        "label": "",
+                                        "label": "C",
                                         "required": false
                                     }
                                 }
@@ -57,7 +57,7 @@
             "key": "loose",
             "component": "text",
             "props": {
-                "label": "",
+                "label": "Loose",
                 "required": false
             }
         }

@@ -32,13 +32,17 @@ final readonly class PlaceErasure
      * @param int                $erased     things that are gone
      * @param int                $anonymized things that stay, and no longer lead to the person
      * @param array<string, int> $kept       code of the reason => how many things stay, with the person in them
+     * @param int                $detached   things of others that stay, and no longer point to the person
+     * @param array<int, int>    $expiring   days => how many things stay, with the person in them, and are gone by themselves within these days
      */
     private function __construct(
         public int $erased,
         public int $anonymized,
         public array $kept = [],
+        public int $detached = 0,
+        public array $expiring = [],
     ) {
-        if ($erased < 0 || $anonymized < 0) {
+        if ($erased < 0 || $anonymized < 0 || $detached < 0) {
             throw new InvalidArgumentException('An erasure cannot count fewer than 0 things.');
         }
     }
@@ -46,12 +50,13 @@ final readonly class PlaceErasure
     /**
      * @param int $erased     things that are gone
      * @param int $anonymized things that stay, and no longer lead to the person
+     * @param int $detached   things of others that stay, and no longer point to the person, such as a course whose teacher was erased
      *
      * @throws InvalidArgumentException when a number is negative
      */
-    public static function of(int $erased = 0, int $anonymized = 0): self
+    public static function of(int $erased = 0, int $anonymized = 0, int $detached = 0): self
     {
-        return new self($erased, $anonymized);
+        return new self($erased, $anonymized, detached: $detached);
     }
 
     /**
@@ -87,15 +92,47 @@ final readonly class PlaceErasure
         $kept = $this->kept;
         $kept[$reason->value] = ($kept[$reason->value] ?? 0) + $count;
 
-        return new self($this->erased, $this->anonymized, $kept);
+        return new self($this->erased, $this->anonymized, $kept, $this->detached, $this->expiring);
     }
 
     /**
-     * Whether there was nothing to erase and nothing to make anonymous. What was
-     * kept does not count: it is kept again each time.
+     * The same answer, with things that stay with the person in them and that
+     * are gone by themselves, such as the delivery of an e-mail that the
+     * application clears each week. The number is the whole period, and not what
+     * is left of it, so calling the erasure again gives the same answer. With a
+     * count of 0, nothing is added.
+     *
+     * @param int $days within how many days they are gone, 1 or more
+     *
+     * @throws InvalidArgumentException when the days are fewer than 1, or the count is negative
+     */
+    public function withExpiring(int $days, int $count = 1): self
+    {
+        if ($days < 1) {
+            throw new InvalidArgumentException('What ends by itself says within how many days, 1 or more.');
+        }
+
+        if ($count < 0) {
+            throw new InvalidArgumentException('An erasure cannot leave fewer than 0 things to end by themselves.');
+        }
+
+        if ($count === 0) {
+            return $this;
+        }
+
+        $expiring = $this->expiring;
+        $expiring[$days] = ($expiring[$days] ?? 0) + $count;
+
+        return new self($this->erased, $this->anonymized, $this->kept, $this->detached, $expiring);
+    }
+
+    /**
+     * Whether there was nothing to erase, to make anonymous or to detach. What
+     * was kept and what ends by itself do not count: they are there again each
+     * time.
      */
     public function nothingToErase(): bool
     {
-        return $this->erased === 0 && $this->anonymized === 0;
+        return $this->erased === 0 && $this->anonymized === 0 && $this->detached === 0;
     }
 }

@@ -12,18 +12,22 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Client;
 
+use InvalidArgumentException;
 use Middag\Framework\Http\Client\DefaultDestinationGuard;
 use Middag\Framework\Http\Client\DestinationGuardInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\Client\ProxyResolvingDestinationGuardInterface;
+use Middag\Framework\Http\Client\UnknownOutcomeException;
 use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 
 /**
  * FW-023: the rules of each hop that are not Symfony's or that Symfony leaves
@@ -146,17 +150,140 @@ final class GuardedHttpClientHopRulesTest extends TestCase
     }
 
     #[Test]
-    public function aMethodPreservingRedirectToAnotherOriginSendsTheBodyAgainAndDropsTheCredentials(): void
+    #[DataProvider('writesSentElsewhere')]
+    public function aWriteIsNotSentToAnotherOriginByARedirect(string $method, int $code, string $to, array $accepted = []): void
     {
-        $client = $this->client(['one.example' => 'https://two.example/b'], 307);
+        $failure = null;
 
-        $client->request('POST', 'https://one.example/a', ['body' => 'payload', 'headers' => ['Authorization' => 'Bearer s3cret', 'X-Api-Key' => 'k']])->getStatusCode();
+        try {
+            $this->client(['one.example' => $to], $code)->request($method, 'https://one.example/a?k=s3cret', ['body' => 'payload', 'extra' => ['redirect_origins' => $accepted]])->getStatusCode();
+        } catch (TransportExceptionInterface $transportException) {
+            $failure = $transportException;
+        }
 
-        self::assertCount(2, $this->reached);
-        self::assertSame('payload', $this->reached[1][1]['body']);
-        $headers = implode("\n", (array) $this->reached[1][1]['headers']);
-        self::assertStringNotContainsStringIgnoringCase('authorization:', $headers);
-        self::assertStringNotContainsStringIgnoringCase('x-api-key', $headers);
+        self::assertNotNull($failure);
+        self::assertCount(1, $this->reached);
+        self::assertTrue(UnknownOutcomeException::isCauseOf($failure));
+        self::assertStringContainsString('sends the ' . $method . ' to "' . strstr($to, '/b', true) . '"', $failure->getMessage());
+        self::assertStringNotContainsString('s3cret', $failure->getMessage());
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: int, 2: string, 3?: list<string>}>
+     */
+    public static function writesSentElsewhere(): iterable
+    {
+        yield 'a 307 to another host' => ['POST', 307, 'https://two.example/b?k=s3cret'];
+
+        yield 'a 308 to another port' => ['POST', 308, 'https://one.example:8443/b'];
+
+        yield 'a 307 to HTTP' => ['POST', 307, 'http://one.example/b'];
+
+        yield 'a PUT keeps its method on a 302' => ['PUT', 302, 'https://two.example/b'];
+
+        yield 'a GET with a body' => ['GET', 307, 'https://two.example/b'];
+
+        yield 'a GET with a body, on a 302' => ['GET', 302, 'https://two.example/b'];
+
+        yield 'an OPTIONS with a body' => ['OPTIONS', 307, 'https://two.example/b'];
+
+        yield 'to an origin that is not one of the named' => ['POST', 307, 'https://two.example/b', ['https://three.example', 'https://two.example:8443']];
+
+        yield 'a DELETE keeps its method on a 301' => ['DELETE', 301, 'https://two.example/b'];
+    }
+
+    #[Test]
+    public function aReadingWithNoBodyFollowsToAnotherOrigin(): void
+    {
+        foreach (['GET', 'HEAD', 'OPTIONS'] as $method) {
+            self::assertSame(200, $this->client(['one.example' => 'https://two.example/b'], 307)->request($method, 'https://one.example/a')->getStatusCode(), $method);
+        }
+    }
+
+    #[Test]
+    #[TestWith(['https://one.example/a', 'https://one.example:443/b'])]
+    #[TestWith(['https://one.example:443/a', 'https://one.example/b'])]
+    #[TestWith(['https://one.example/a', 'https://One.Example/b'])]
+    #[TestWith(['https://one.example/a', 'https://one.example./b'])]
+    #[TestWith(['https://one.example./a', 'https://one.example/b'])]
+    public function oneOriginWrittenInAnotherWayIsTheSame(string $from, string $to): void
+    {
+        $headers = [];
+        $client = new GuardedHttpClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$headers, $to): MockResponse {
+            $headers[] = implode("\n", $options['headers']);
+
+            return 1 === \count($headers) ? new MockResponse('', ['http_code' => 307, 'redirect_url' => $to]) : new MockResponse('ok');
+        }), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+
+        self::assertSame('ok', $client->request('POST', $from, ['body' => 'payload', 'headers' => ['X-Api-Key' => 'k']])->getContent());
+        self::assertStringContainsStringIgnoringCase('x-api-key: k', $headers[1]);
+    }
+
+    #[Test]
+    public function aWriteFollowsARedirectWithinItsOrigin(): void
+    {
+        $reached = [];
+        $client = new GuardedHttpClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$reached): MockResponse {
+            $reached[] = $method . ' ' . $url . ' ' . $options['body'];
+
+            return 1 === \count($reached) ? new MockResponse('', ['http_code' => 308, 'redirect_url' => 'https://one.example/b']) : new MockResponse('ok');
+        }), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+
+        self::assertSame('ok', $client->request('POST', 'https://one.example/a', ['body' => 'payload'])->getContent());
+        self::assertSame(['POST https://one.example/a payload', 'POST https://one.example/b payload'], $reached);
+    }
+
+    #[Test]
+    public function aWriteFollowsToAnOriginThatTheCallNamesAndTheCredentialsStay(): void
+    {
+        $given = ['extra' => ['redirect_origins' => ['https://Two.example:443']]];
+        $request = ['body' => 'payload', 'headers' => ['Authorization' => 'Bearer s3cret', 'X-Api-Key' => 'k']];
+
+        foreach ([fn (): ResponseInterface => $this->client(['one.example' => 'https://two.example/b'], 307)->request('POST', 'https://one.example/a', $request + $given), fn (): ResponseInterface => $this->client(['one.example' => 'https://two.example/b'], 307)->withOptions($given)->request('POST', 'https://one.example/a', $request)] as $call) {
+            self::assertSame(200, $call()->getStatusCode());
+            self::assertCount(2, $this->reached);
+            self::assertSame('payload', $this->reached[1][1]['body']);
+            $headers = implode("\n", (array) $this->reached[1][1]['headers']);
+            self::assertStringNotContainsStringIgnoringCase('authorization:', $headers);
+            self::assertStringNotContainsStringIgnoringCase('x-api-key', $headers);
+        }
+    }
+
+    #[Test]
+    public function anOriginThatIsNotOneIsRefusedBeforeAnyRequest(): void
+    {
+        foreach ([['two.example'], ['https://*.example'], ['https://*'], ['http://two.example'], ['https://two.example/b'], ['https://a:b@two.example'], 'https://', [7]] as $origins) {
+            try {
+                $this->client([])->request('POST', 'https://one.example/a', ['extra' => ['redirect_origins' => $origins]]);
+                self::fail(json_encode($origins, \JSON_THROW_ON_ERROR) . ' was accepted.');
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                self::assertStringContainsString('extra.redirect_origins', $invalidArgumentException->getMessage());
+            }
+        }
+
+        self::assertSame([], $this->reached);
+    }
+
+    #[Test]
+    public function aCredentialInTheAddressIsRefused(): void
+    {
+        $calls = [
+            [fn (): ResponseInterface => $this->client([])->request('GET', 'https://robot:s3cret@one.example/a'), 0],
+            [fn (): ResponseInterface => $this->client([])->withOptions(['base_uri' => 'https://robot:s3cret@one.example/'])->request('GET', 'a'), 0],
+            [fn (): ResponseInterface => $this->client(['one.example' => 'https://robot:s3cret@two.example/b'])->request('GET', 'https://one.example/a'), 1],
+        ];
+
+        foreach ($calls as [$call, $arrived]) {
+            try {
+                $call()->getStatusCode();
+                self::fail('The address was accepted.');
+            } catch (TransportExceptionInterface $failure) {
+                self::assertStringContainsString('has a user or a password inside', $failure->getMessage());
+                self::assertStringNotContainsString('s3cret', $failure->getMessage());
+            }
+
+            self::assertCount($arrived, $this->reached);
+        }
     }
 
     /**
@@ -208,7 +335,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
         $guard = new ScriptedGuard(['public.example' => self::PUBLIC_IP]);
         $client = new GuardedHttpClient($this->inner([]), $guard);
 
-        $client->request('GET', 'https://us%65r@PUBLIC.ex%61mple:8080/a%2Fb')->getStatusCode();
+        $client->request('GET', 'https://PUBLIC.ex%61mple:8080/a%2Fb')->getStatusCode();
 
         self::assertSame(['public.example'], $guard->pinned);
         self::assertSame(self::PUBLIC_IP, $this->reached[0][1]['resolve']['public.example'] ?? null);

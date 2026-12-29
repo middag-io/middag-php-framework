@@ -153,8 +153,8 @@ final class StandaloneCapabilitySourceTest extends TestCase
 
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: 'prod' !== $environment,
             authenticator: SessionAuthenticator::class,
+            debug: 'prod' !== $environment,
             accessDefault: AccessDefault::RequireLogin,
             environment: $environment,
             trustedHosts: ['^localhost$'],

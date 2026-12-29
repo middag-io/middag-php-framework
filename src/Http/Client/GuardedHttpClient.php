@@ -38,8 +38,17 @@ use Symfony\Contracts\Service\ResetInterface;
  * `max_redirects` 0 and the redirects are followed here, through
  * {@see AsyncContext::replaceRequest()}, so every hop passes the guard. The rules
  * are Symfony's: 303 turns any method into GET (HEAD stays HEAD), 301 and 302
- * turn POST into GET, the body and its headers go with the method (a 307 or
- * 308 to another origin sends the body again). Two rules are not Symfony's.
+ * turn POST into GET, the body and its headers go with the method. Three rules
+ * are not Symfony's.
+ *
+ * A write does not go to another scheme, host or port because an answer said so:
+ * a redirect that keeps the method and the body, as 307 and 308 do, is followed
+ * only within the origin of the request, or to one that the call names in the
+ * option `extra.redirect_origins`. To any other the call ends, the message says
+ * which origin it was, and the failure has an {@see UnknownOutcomeException}
+ * among the previous ones, because the first server had the request. A POST that
+ * a 301, a 302 or a 303 turns into GET changes nothing at the new address: a
+ * write that has to reach it is configured with the final address.
  *
  * A credential does not leave the original scheme, host and port. A key or a
  * signature travels in a header of any name, so only the headers that describe
@@ -175,6 +184,10 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         // from a base_uri is normalized again below.
         [$url] = self::normalizeUrlHost($url);
 
+        // Read before Symfony too, which turns a user and a password into the header `Authorization`.
+        $addresses = array_map(static fn (mixed $address): string => \is_array($address) ? implode('', $address) : (string) $address, [$url, $options['base_uri'] ?? null, $this->defaultOptions['base_uri'] ?? null]);
+        $withCredential = array_filter($addresses, static fn (string $address): bool => null !== parse_url($address, \PHP_URL_USER));
+
         [$url, $options] = self::prepareRequest($method, $url, $options, $this->defaultOptions, true);
 
         $maxBytes = $options['extra']['max_bytes'] ?? self::DEFAULT_MAX_BYTES;
@@ -183,7 +196,9 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             throw new InvalidArgumentException('The option "extra.max_bytes" must be a number of bytes above 0.');
         }
 
-        unset($options['extra']['max_bytes']);
+        $acceptedOrigins = self::acceptedOrigins($options['extra']['redirect_origins'] ?? []);
+
+        unset($options['extra']['max_bytes'], $options['extra']['redirect_origins']);
 
         if (!isset($givenOptions['timeout']) && !isset($givenOptions['max_duration']) && !isset($this->configuredOptions['timeout']) && !isset($this->configuredOptions['max_duration'])) {
             $givenOptions['max_duration'] = $options['max_duration'] = self::DEFAULT_MAX_DURATION;
@@ -207,14 +222,17 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         if ($host !== $parsedHost) {
             // The transport gets the host the guard checked, not its percent-encoded form.
-            $at = strrpos($url['authority'], '@');
-            $url['authority'] = false === $at ? '//' . $host . substr($url['authority'], 2 + \strlen($parsedHost)) : substr($url['authority'], 0, $at + 1) . $host . substr($url['authority'], $at + 1 + \strlen($parsedHost));
+            $url['authority'] = '//' . $host . substr($url['authority'], 2 + \strlen($parsedHost));
         }
 
         $url = implode('', $url);
 
         if (!self::isHttps($url)) {
             throw new TransportException(\sprintf('The address "%s" is not HTTPS, and only HTTPS is allowed. Change it to "https://" where it is configured.', self::origin($url)));
+        }
+
+        if ([] !== $withCredential) {
+            throw self::credentialInAddress(reset($withCredential));
         }
 
         $guard = $this->guard;
@@ -271,9 +289,10 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $bodyOffset = \is_resource($options['body']) && stream_get_meta_data($options['body'])['seekable'] ? ftell($options['body']) : false;
 
         $noAuthOptions = $this->noAuthOptions;
+        $initialOrigin = self::comparableOrigin($url);
         $redirectCount = 0;
 
-        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, $limited, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
+        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, $limited, $acceptedOrigins, $initialOrigin, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
             if (null !== $chunk->getError()) {
                 yield from self::unanswered($method, $chunk, $context);
 
@@ -296,13 +315,27 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
                 return;
             }
 
+            // Do like curl and browsers: turn POST to GET on 301, 302 and 303.
+            $turnsIntoGet = 303 === $statusCode || 'POST' === $method && \in_array($statusCode, [301, 302], true);
+
             try {
+                [$url, $hopHost] = self::normalizeUrlHost($url);
+                $sameOrigin = self::comparableOrigin($url) === $initialOrigin;
+                // A reading that has a body carries data too.
+                $isWrite = !\in_array($method, LimitedRetryHttpClient::READS, true) || !\in_array($options['body'] ?? '', ['', []], true);
+
+                if (!$sameOrigin && !$turnsIntoGet && $isWrite && !\in_array(self::comparableOrigin($url), $acceptedOrigins, true)) {
+                    throw new UnknownOutcomeException(new TransportException(\sprintf('The answer %d of "%s" sends the %s to "%s", and a write, or a call with a body, does not go to another address by itself. Ask the other system whether it did it, and configure the final address, or name the origin in the option "extra.redirect_origins".', $statusCode, self::origin((string) $context->getInfo('url')), $method, self::origin($url))));
+                }
+
+                if (null !== parse_url($url, \PHP_URL_USER)) {
+                    throw self::credentialInAddress($url);
+                }
+
                 // A hop never leaves HTTPS for HTTP, not even on the same host (FW-023, Deliberate exceptions).
                 if (!self::isHttps($url)) {
                     throw new TransportException(\sprintf('The redirect from "%s" to "%s" leaves HTTPS for HTTP and is refused.', self::origin((string) $context->getInfo('url')), self::origin($url)));
                 }
-
-                [$url, $hopHost] = self::normalizeUrlHost($url);
 
                 // Every hop passes the guard and pins the address it checked.
                 $self->pinDestination($hopHost, $url, $options, $pinnedProxy);
@@ -311,8 +344,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
                 throw new RefusedDestinationException($refusal);
             }
 
-            // Do like curl and browsers: turn POST to GET on 301, 302 and 303.
-            if (303 === $statusCode || 'POST' === $method && \in_array($statusCode, [301, 302], true)) {
+            if ($turnsIntoGet) {
                 $method = 'HEAD' === $method ? 'HEAD' : 'GET';
                 unset($options['body'], $options['json']);
 
@@ -327,8 +359,6 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
             }
 
             // A credential does not follow, except within the initial scheme, host and port.
-            $port = parse_url($url, \PHP_URL_PORT);
-            $sameOrigin = parse_url($url, \PHP_URL_SCHEME) . ':' === $redirectHeaders['scheme'] && $redirectHeaders['host'] === $hopHost && ($redirectHeaders['port'] ?? null) === $port;
             $options['headers'] = $sameOrigin ? $redirectHeaders['with_auth'] : $redirectHeaders['no_auth'];
 
             $context->setInfo('redirect_count', ++$redirectCount);
@@ -730,6 +760,32 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         };
     }
 
+    /**
+     * @return list<string> the origins as {@see self::comparableOrigin()} writes them
+     */
+    private static function acceptedOrigins(mixed $origins): array
+    {
+        $accepted = [];
+
+        foreach (\is_array($origins) ? $origins : [$origins] as $origin) {
+            $parts = \is_string($origin) ? parse_url(strtolower($origin)) : false;
+            $isName = 1 === preg_match('/^(?:[a-z0-9._\x80-\xFF-]+|\[[0-9a-f:.]+\])$/D', $parts['host'] ?? '');
+
+            if (false === $parts || 'https' !== ($parts['scheme'] ?? '') || !$isName || [] !== array_diff_key($parts, ['scheme' => true, 'host' => true, 'port' => true])) {
+                throw new InvalidArgumentException('The option "extra.redirect_origins" must be a list of addresses with the scheme and the whole name of the host only, such as "https://eu.api.example.org".');
+            }
+
+            $accepted[] = self::comparableOrigin($origin);
+        }
+
+        return $accepted;
+    }
+
+    private static function credentialInAddress(string $url): TransportException
+    {
+        return new TransportException(\sprintf('The address "%s" has a user or a password inside, and it would be written wherever the address is. Give them in the option "auth_basic".', self::origin($url)));
+    }
+
     private static function isHttps(string $url): bool
     {
         return 'https' === strtolower((string) parse_url($url, \PHP_URL_SCHEME));
@@ -748,6 +804,19 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         }
 
         return ($parts['scheme'] ?? '') . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
+    }
+
+    /**
+     * The same text for each way to write one origin: `HTTPS://One.example.:443`
+     * and `https://one.example`.
+     */
+    private static function comparableOrigin(string $url): string
+    {
+        $parts = parse_url(strtolower($url)) ?: [];
+        $scheme = $parts['scheme'] ?? '';
+        $port = $parts['port'] ?? (['http' => 80, 'https' => 443][$scheme] ?? 0);
+
+        return $scheme . '://' . rtrim($parts['host'] ?? '', '.') . ':' . $port;
     }
 
     private function bypassesProxy(mixed $noProxy, string $destinationHost): bool

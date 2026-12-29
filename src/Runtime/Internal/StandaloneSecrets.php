@@ -18,6 +18,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
 use LogicException;
 use Middag\Framework\Database\Internal\FailureReportingMiddleware;
+use Middag\Framework\Mail\MailDestination;
 use Middag\Framework\Mail\MailerFactory;
 use Psr\Log\LoggerInterface;
 use SensitiveParameter;
@@ -50,7 +51,15 @@ final readonly class StandaloneSecrets
         /** @var array<string, string> transport name => DSN */
         #[SensitiveParameter]
         private array $transportDsns = [],
+        /** It has the address of a person. */
+        #[SensitiveParameter]
+        private ?MailDestination $mailDestination = null,
     ) {}
+
+    public function mailDestination(): MailDestination
+    {
+        return $this->mailDestination ?? MailDestination::only(null);
+    }
 
     /**
      * The Messenger transport `$name`, built by the transport factory from the

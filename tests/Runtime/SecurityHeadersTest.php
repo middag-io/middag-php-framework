@@ -95,7 +95,7 @@ final class SecurityHeadersTest extends TestCase
     public function theBoundaryValuesAreAccepted(): void
     {
         self::assertSame(
-            ['frame_ancestors' => ["'none'"], 'referrer_policy' => null, 'hsts_max_age' => 0, 'redirect_to_https' => false],
+            ['frame_ancestors' => ["'none'"], 'referrer_policy' => null, 'hsts_max_age' => 0, 'redirect_to_https' => null],
             (new SecurityHeaders(["'none'"], null, 0))->toArray(),
         );
     }
@@ -147,7 +147,7 @@ final class SecurityHeadersTest extends TestCase
     }
 
     #[Test]
-    public function aRequestInClearGoesToHttpsOnlyWhenTheApplicationAsks(): void
+    public function outsideProductionARequestInClearGoesToHttpsWhenTheApplicationAsks(): void
     {
         self::assertSame(200, $this->plain(new SecurityHeaders(), 'GET')->getStatusCode());
 
@@ -183,8 +183,8 @@ final class SecurityHeadersTest extends TestCase
 
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: false,
             authenticator: NoAuthenticator::None,
+            debug: false,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             trustedHosts: ['^localhost$'],
