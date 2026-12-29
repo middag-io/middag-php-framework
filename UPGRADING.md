@@ -25,8 +25,10 @@ is kept.
 only the value of a parameter with the name of a secret was hidden. What to do: log
 the parameter that you look for in a field of its own.
 
-**A message that is not a fixed name loses the e-mail address and the phone in it.**
-`order 42 of ana@example.org` becomes `order 42 of [REDACTED]`. In a field, the name
+**A message that is not a fixed name loses the e-mail address in it, and the phone that
+begins with `+`.** `order 42 of ana@example.org` becomes `order 42 of [REDACTED]`. The
+same holds for the message of an exception and of each one before it. A phone with no
+`+` is not told from another number, and stays. In a field, the name
 of the field still says what is hidden. What to do: nothing. A line with a fixed
 name and fields (`order_failed`, `['orderId' => 42]`) is found more easily.
 
@@ -38,8 +40,10 @@ name and fields (`order_failed`, `['orderId' => 42]`) is found more easily.
 leaves when it is the name of the line. What to do: give another name to a field of
 yours, such as `documentVersion`.
 
-**Every text with no translation is said in the log,** once for each language, and
-not only the label of a field. It holds for the translator of an application with no
+**Every text with no translation is said in the log,** once for each version of the
+application and each language, and not only the label of a field. With no `version`, it
+is said once a day. One request says at most 20, and one line more says that there are
+others. It holds for the translator of an application with no
 host.
 
 **The mark of a new version has the level `warning`,** and it had `info`, which the
@@ -55,8 +59,11 @@ again, and it had `null`.
 **The message of a failure of the database no longer has the text of the server.** It
 is `SQL execute failed.`, and it had the text of the driver after it. That text can
 hold what a person wrote. The cause (`getPrevious()`) is still a `PDOException`, with
-the SQLSTATE in `getCode()`, `errorInfo` and the names of the table, the column or the
-key. The values of the row are not in it.
+the SQLSTATE in `getCode()` and in `errorInfo`. Its text, and `errorInfo[2]`, keep the
+names of the table, the column or the key when the sentence of the server is one that
+the library knows. Any other sentence leaves whole, and `errorInfo[2]` is null: the text
+of a trigger, a server in another language, a column that does not exist. The number of
+the error stays in `errorInfo[1]`.
 
 What to do: look for code that reads the message of a `MiddagPersistenceException`.
 Catch `MiddagDuplicateRecordException` for a repeated key, and read the SQLSTATE of
@@ -85,8 +92,13 @@ runs inside a transaction, the listeners of model events too. Then choose one:
   not be lost. The handler sends it;
 - the call before the transaction, when the row needs the answer of the other system.
 
-There is no option to turn it off. A transaction that Moodle, WordPress or your code
-opened by itself does not count. Not seen: a client that you build by hand,
+What to do, in an adapter that opens a transaction in `transaction()` or in
+`executeAtomic()`: run the work with `AfterCommitQueue::during($work, ...)`, also when
+the host already has one open. The refusal asks `AfterCommitQueue::isInside()`.
+
+There is no option to turn it off. Inside `transaction()` and `executeAtomic()` nothing
+leaves, also when Moodle, WordPress or your code had opened a transaction before. Where
+nobody called the library, that transaction does not count. Not seen: a client that you build by hand,
 `wp_mail()` and `email_to_user()` called directly, and the writing of a file.
 
 **A redirect no longer sends a write to another address.** A POST, a PUT, a PATCH or

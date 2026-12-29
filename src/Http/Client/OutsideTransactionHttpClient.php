@@ -37,7 +37,7 @@ final class OutsideTransactionHttpClient implements HttpClientInterface, ResetIn
 
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
-        if (($this->transactions)()->isOpen()) {
+        if (($this->transactions)()->isInside()) {
             throw new OutsideInTransactionException('A call to another system');
         }
 

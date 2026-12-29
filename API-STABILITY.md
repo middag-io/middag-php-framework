@@ -1094,14 +1094,16 @@ fallback for the old form.
   container throw `Database\OutsideInTransactionException`, whose code is
   `outside_in_transaction`. It is not a `TransportExceptionInterface`, and a worker
   does not try the message again. `afterCommit()` and a message for the queue are the
-  two ways. A transaction that the host or the application opened by itself does not
+  two ways. Inside a call of the library nothing leaves, whoever opened the transaction
+  around it; one that the host or the application opened, with no such call, does not
   count. There is no option to turn it off. It holds in every container that binds
   `AfterCommitQueue`, as the standalone composition with a database, Moodle and
   WordPress do.
   The message of a `MiddagPersistenceException` is fixed text, such as
   `SQL execute failed.`, and is not the text of the database. Its cause is a
-  `PDOException` with the SQLSTATE, `errorInfo` and the names of the table, the
-  column or the key; the values of the row are not in it.
+  `PDOException` with the SQLSTATE, `errorInfo` and, when the sentence of the server
+  is one that the library knows, the names of the table, the column or the key; the
+  values of the row are not in it.
 - **`Persistence\Contract\ConditionCompilerInterface`**: unchanged.
 - **`Persistence\Contract\EntityInterface`**: unchanged.
 

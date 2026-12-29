@@ -252,7 +252,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         $this->afterCommit->open();
 
         try {
-            $result = $work($this);
+            $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel(1);
             $this->commit();
@@ -314,7 +314,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         }
 
         try {
-            $result = $work($this);
+            $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel($level);
         } catch (Throwable $throwable) {

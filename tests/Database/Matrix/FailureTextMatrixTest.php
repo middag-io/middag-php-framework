@@ -18,6 +18,7 @@ use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
 use Middag\Framework\Database\Internal\DriverFailure;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -81,6 +82,34 @@ final class FailureTextMatrixTest extends TestCase
         yield 'an empty required field' => [['id' => 2, 'email' => self::VALUE, 'name' => null], '23'];
 
         yield 'a repeated value' => [['id' => 2, 'email' => self::VALUE, 'name' => 'x'], '23'];
+    }
+
+    /**
+     * The text of a trigger is of who wrote it.
+     */
+    #[Test]
+    public function theTextOfATriggerIsInNoText(): void
+    {
+        MatrixConnection::requireDsn();
+        $pdo = MatrixConnection::pdo();
+        $adapter = new PdoConnectionAdapter($pdo);
+        $adapter->execute('DROP TABLE IF EXISTS middag_told');
+        $adapter->execute('CREATE TABLE middag_told (id INTEGER NOT NULL PRIMARY KEY, email VARCHAR(50) NOT NULL)');
+
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql') {
+            $pdo->exec("CREATE OR REPLACE FUNCTION middag_told_no() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION '% is not welcome', NEW.email; END $$ LANGUAGE plpgsql");
+            $pdo->exec('CREATE TRIGGER middag_told_no BEFORE INSERT ON middag_told FOR EACH ROW EXECUTE FUNCTION middag_told_no()');
+        } else {
+            $pdo->exec("CREATE TRIGGER middag_told_no BEFORE INSERT ON middag_told FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = NEW.email");
+        }
+
+        try {
+            $adapter->insert('middag_told', ['id' => 1, 'email' => self::VALUE]);
+            self::fail('The write was accepted.');
+        } catch (MiddagPersistenceException $failure) {
+            self::assertInstanceOf(PDOException::class, $cause = $failure->getPrevious());
+            self::assertStringNotContainsString(self::VALUE, $failure . json_encode($cause->errorInfo, JSON_THROW_ON_ERROR));
+        }
     }
 
     /**

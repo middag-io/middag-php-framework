@@ -169,8 +169,23 @@ final class StandaloneTransactionTest extends TestCase
         });
         self::assertSame(1, $sent);
 
-        // One that somebody opened by hand is not of the library.
+        // One that somebody opened by hand is not of the library, and a call of
+        // the library inside it is.
         $this->dbal->beginTransaction();
+        $mailer->send($email);
+
+        foreach ([fn (callable $work): mixed => $this->database->transaction($work), fn (callable $work): mixed => $this->manager->executeAtomic($work)] as $write) {
+            $write(static function () use ($mailer, $email, $client): void {
+                foreach ([static fn () => $mailer->send($email), static fn (): ResponseInterface => $client->request('GET', 'https://api.example.org/')] as $leave) {
+                    try {
+                        $leave();
+                        self::fail('It left inside the call.');
+                    } catch (OutsideInTransactionException) {
+                    }
+                }
+            });
+        }
+
         $mailer->send($email);
         $this->dbal->rollBack();
     }

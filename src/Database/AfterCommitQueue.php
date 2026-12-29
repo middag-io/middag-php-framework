@@ -31,6 +31,11 @@ use Throwable;
  *   the list of a transaction that a work opened, after its commit.
  * - A work that fails is told to the log. Nothing is thrown, and the others run.
  *
+ * It also knows whether the code that runs now is inside a call of the library that
+ * opens a transaction ({@see self::during()}). The two are not the same: in a
+ * transaction that somebody else opened, the call is inside one, and no boundary
+ * is open here, because its end is not seen.
+ *
  * @api
  */
 final class AfterCommitQueue
@@ -40,6 +45,9 @@ final class AfterCommitQueue
 
     /** @var null|list<callable(): void> the list that runs now */
     private ?array $running = null;
+
+    /** How many calls of the library are running their work. */
+    private int $depth = 0;
 
     public function __construct(private readonly LoggerInterface $logger) {}
 
@@ -57,6 +65,36 @@ final class AfterCommitQueue
     public function isOpen(): bool
     {
         return $this->boundaries !== [];
+    }
+
+    /**
+     * Run the work of a call that opens a transaction, or joins one that is open,
+     * whoever opened it. While it runs, nothing leaves ({@see self::isInside()}).
+     *
+     * @template T
+     *
+     * @param callable(mixed...): T $work
+     *
+     * @return T
+     */
+    public function during(callable $work, mixed ...$arguments): mixed
+    {
+        ++$this->depth;
+
+        try {
+            return $work(...$arguments);
+        } finally {
+            --$this->depth;
+        }
+    }
+
+    /**
+     * Whether the code that runs now is inside a transaction of the library: in
+     * the work of a call, or before the commit of a boundary.
+     */
+    public function isInside(): bool
+    {
+        return $this->depth > 0 || $this->isOpen();
     }
 
     /**
