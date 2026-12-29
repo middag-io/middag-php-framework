@@ -15,6 +15,7 @@ namespace Middag\Framework\Http\Request;
 use LogicException;
 use Middag\Framework\Exception\MiddagValidationException;
 use Middag\Framework\Http\Contract\FormRequestInterface;
+use Middag\Framework\Http\Validation\InputLimits;
 use Middag\Framework\Http\Validation\ValidationErrorBag;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use ReflectionMethod;
@@ -133,11 +134,14 @@ abstract class AbstractFormRequest implements FormRequestInterface
             $rules,
         );
 
-        $violations = $this->validator()->validate($data, $tracker->instrument(new Assert\Collection(
-            fields: $fields,
-            allowExtraFields: true,
-            allowMissingFields: false,
-        )));
+        $declared = new Assert\Collection(fields: $fields, allowExtraFields: true, allowMissingFields: false);
+        $violations = InputLimits::complete(
+            $this->validator()->validate($data, $tracker->instrument($declared)),
+            $this->validator(),
+            $data,
+            [$declared],
+            dropsUndeclared: true,
+        );
 
         if (count($violations) > 0) {
             throw new MiddagValidationException('Validation failed', (new ValidationErrorBag($this->keyMap ?? throw new LogicException(sprintf('Form request "%s" has no key map: call useValidator() first.', static::class)), $this->translator))->fromViolations($violations));

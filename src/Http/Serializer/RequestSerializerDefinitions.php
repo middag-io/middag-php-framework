@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Serializer;
 
 use Middag\Framework\Http\Validation\ContainerConstraintValidatorFactory;
+use Middag\Framework\Http\Validation\MappedInputValidator;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Translation\StandaloneTranslator;
 use Psr\Container\ContainerInterface;
@@ -61,6 +62,9 @@ final class RequestSerializerDefinitions
     /** The id of the validator service. */
     public const string VALIDATOR_ID = 'validator';
 
+    /** The id of the validator of a mapped input: the one above, with a limit for each text and list that says none. */
+    public const string MAPPED_INPUT_VALIDATOR_ID = 'middag.mapped_input_validator';
+
     /** The tag of a constraint validator that is a service. */
     public const string VALIDATOR_TAG = 'validator.constraint_validator';
 
@@ -100,6 +104,9 @@ final class RequestSerializerDefinitions
         if (!$container->has(ValidatorInterface::class)) {
             $container->setAlias(ValidatorInterface::class, self::VALIDATOR_ID);
         }
+
+        $container->register(self::MAPPED_INPUT_VALIDATOR_ID, MappedInputValidator::class)
+            ->setArguments([new Reference(self::VALIDATOR_ID)]);
 
         $container->registerForAutoconfiguration(ConstraintValidatorInterface::class)
             ->addTag(self::VALIDATOR_TAG);

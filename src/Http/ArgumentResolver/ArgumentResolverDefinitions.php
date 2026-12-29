@@ -147,7 +147,7 @@ final class ArgumentResolverDefinitions
         $container->register('argument_resolver.request_payload', RequestPayloadValueResolver::class)
             ->setArguments([
                 new Reference(RequestSerializerDefinitions::SERIALIZER_ID),
-                new Reference(RequestSerializerDefinitions::VALIDATOR_ID),
+                new Reference(RequestSerializerDefinitions::MAPPED_INPUT_VALIDATOR_ID),
                 null,
             ])
             ->addTag(self::TAG_TARGETED, ['name' => RequestPayloadValueResolver::class])

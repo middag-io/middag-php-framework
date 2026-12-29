@@ -9,6 +9,29 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.44
+
+**A text and a list that a DTO reads have a limit too: 10,000 characters and 1,000
+items.** An input with no declared limit now has one, the same as a field of a form.
+It holds for a DTO of `#[MapRequestPayload]` or `#[MapQueryString]` and for what a form
+request declares, also in a list inside a list, in a map and in an object inside the
+DTO. Characters are counted, not bytes. Over the limit the answer is the 422 of every
+other error, with the path of the value, such as `tags.3`; `#[MapQueryString]` keeps its
+own status, a 404 when the attribute says no other.
+
+What to do, **before you update: look for the long texts and lists**, such as the body
+of a message, a rich text, a file sent as base64 or an import of many rows. Where more
+is right, say how much, on the property or in `rules()`:
+
+- `#[Assert\Length(max: 100_000)]` on a text;
+- `#[Assert\Count(max: 5000)]` on a list or a map;
+- `#[Assert\All([new Assert\Length(max: 100_000)])]` for each text of a list;
+- `max: PHP_INT_MAX` where there is no limit to say;
+- a body that is itself a list, `#[MapRequestPayload(type: Row::class)] array $rows`, has
+  no place to say it. With more than 1,000 rows, read a DTO with the list in a property.
+
+An object that you give to the validator by yourself does not change.
+
 ### To 2.0.0-rc.43
 
 **A mail transport or an HTTP client that `$container->set()` gives ready stops the
