@@ -103,14 +103,16 @@ final class TargetPath
             return false;
         }
 
-        // Decoded, because a server in front may decode it before it reads the segments.
-        $segments = rawurldecode(substr($path, 0, strcspn($path, '?#')));
-
-        if (1 === preg_match('#^/[/\\\]|/\.{1,2}(?:/|$)#', $segments)) {
-            return false;
+        // Decoded until nothing changes, because the servers in front may decode it,
+        // each once, before they read the segments.
+        for ($segments = substr($path, 0, strcspn($path, '?#')), $all = $path, $before = null; $before !== $all;) {
+            $before = $all;
+            $segments = rawurldecode($segments);
+            $all = rawurldecode($all);
         }
 
-        return 1 !== preg_match('/[\x00-\x1F\x7F]/', $path)
-            && 1 !== preg_match('/[\x00-\x1F\x7F]/', rawurldecode($path));
+        // A backslash separates as a slash does, and `;`, `?` and `#` end a segment.
+        return 1 !== preg_match('#^[/\\\]{2}|[/\\\]\.{1,2}(?:[/\\\;?\#]|$)#D', $segments)
+            && 1 !== preg_match('/[\x00-\x1F\x7F]/', $path . $all);
     }
 }

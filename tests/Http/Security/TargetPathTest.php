@@ -81,37 +81,47 @@ final class TargetPathTest extends TestCase
      */
     public static function notLocal(): iterable
     {
-        yield 'foreign url' => ['https://evil.example/x'];
+        yield 'foreign url' => ['https://elsewhere.example/x'];
 
-        yield 'protocol-relative' => ['//evil.example/x'];
+        yield 'protocol-relative' => ['//elsewhere.example/x'];
 
-        yield 'backslash host' => ['/\evil.example'];
+        yield 'backslash host' => ['/\elsewhere.example'];
 
-        yield 'double backslash' => ['\\\evil.example'];
+        yield 'double backslash' => ['\\\elsewhere.example'];
 
         yield 'no leading slash' => ['orders'];
 
         yield 'javascript' => ['javascript:alert(1)'];
 
-        yield 'carriage return' => ["/ok\r\nLocation: https://evil.example"];
+        yield 'carriage return' => ["/ok\r\nLocation: https://elsewhere.example"];
 
-        yield 'encoded line break' => ['/ok%0d%0aLocation:%20https://evil.example'];
+        yield 'encoded line break' => ['/ok%0d%0aLocation:%20https://elsewhere.example'];
 
         yield 'tab' => ["/ok\tmore"];
 
         yield 'empty' => [''];
 
-        yield 'a dot before a host' => ['/.//evil.example/x'];
+        yield 'a dot before a host' => ['/.//elsewhere.example/x'];
 
-        yield 'two dots before a host' => ['/a/..//evil.example/x'];
+        yield 'two dots before a host' => ['/a/..//elsewhere.example/x'];
 
-        yield 'encoded dots before a host' => ['/a/%2E%2e//evil.example/x'];
+        yield 'encoded dots before a host' => ['/a/%2E%2e//elsewhere.example/x'];
 
-        yield 'an encoded slash before a host' => ['/%2Fevil.example/x'];
+        yield 'an encoded slash before a host' => ['/%2Felsewhere.example/x'];
 
-        yield 'an encoded backslash before a host' => ['/%5Cevil.example/x'];
+        yield 'an encoded backslash before a host' => ['/%5Celsewhere.example/x'];
 
         yield 'dots at the end' => ['/a/..?page=2'];
+
+        yield 'dots between encoded backslashes' => ['/a/%2e%2e%5C%5Celsewhere.example/x'];
+
+        yield 'dots encoded twice' => ['/a/%252e%252e//elsewhere.example/x'];
+
+        yield 'dots before an encoded number sign' => ['/a/..%23//elsewhere.example/x'];
+
+        yield 'dots before an encoded semicolon' => ['/a/..%3B//elsewhere.example/x'];
+
+        yield 'a line break encoded twice' => ['/ok%250d%250ax'];
 
         yield 'longer than the limit' => ['/' . str_repeat('a', TargetPath::MAX_LENGTH)];
     }
@@ -119,7 +129,7 @@ final class TargetPathTest extends TestCase
     #[Test]
     public function aPathWithDotsInANameOrInTheQueryIsLocal(): void
     {
-        foreach (['/a/file.pdf', '/.well-known/x', '/a/...', '/a//b', '/a?next=/../b', '/%C3%A1rea', '/' . str_repeat('a', TargetPath::MAX_LENGTH - 1)] as $path) {
+        foreach (['/a/file.pdf', '/.well-known/x', '/a/...', '/a//b', '/a?next=/../b', '/%C3%A1rea', '/100%25', '/a;b=1/c', '/a/..name', '/a/b%5Cc', '/' . str_repeat('a', TargetPath::MAX_LENGTH - 1)] as $path) {
             self::assertTrue(TargetPath::isLocalPath($path), $path);
         }
     }

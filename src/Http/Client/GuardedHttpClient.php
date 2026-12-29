@@ -289,9 +289,10 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         $bodyOffset = \is_resource($options['body']) && stream_get_meta_data($options['body'])['seekable'] ? ftell($options['body']) : false;
 
         $noAuthOptions = $this->noAuthOptions;
+        $initialOrigin = self::comparableOrigin($url);
         $redirectCount = 0;
 
-        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, $limited, $acceptedOrigins, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
+        return new AsyncResponse($this->client, $method, $url, $options, static function (ChunkInterface $chunk, AsyncContext $context) use (&$method, &$options, $maxRedirects, &$redirectHeaders, $withheld, $noAuthOptions, $self, $bodyOffset, $limited, $acceptedOrigins, $initialOrigin, &$redirectCount, &$lastPrimaryIp, &$pinnedProxy): Generator {
             if (null !== $chunk->getError()) {
                 yield from self::unanswered($method, $chunk, $context);
 
@@ -319,10 +320,12 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
             try {
                 [$url, $hopHost] = self::normalizeUrlHost($url);
-                $sameOrigin = parse_url($url, \PHP_URL_SCHEME) . ':' === $redirectHeaders['scheme'] && $redirectHeaders['host'] === $hopHost && ($redirectHeaders['port'] ?? null) === parse_url($url, \PHP_URL_PORT);
+                $sameOrigin = self::comparableOrigin($url) === $initialOrigin;
+                // A reading that has a body carries data too.
+                $isWrite = !\in_array($method, LimitedRetryHttpClient::READS, true) || !\in_array($options['body'] ?? '', ['', []], true);
 
-                if (!$sameOrigin && !$turnsIntoGet && !\in_array($method, LimitedRetryHttpClient::READS, true) && !\in_array(self::origin($url), $acceptedOrigins, true)) {
-                    throw new UnknownOutcomeException(new TransportException(\sprintf('The answer %d of "%s" sends the %s to "%s", and a write does not go to another address by itself. Ask the other system whether it did it, and configure the final address, or name the origin in the option "extra.redirect_origins".', $statusCode, self::origin((string) $context->getInfo('url')), $method, self::origin($url))));
+                if (!$sameOrigin && !$turnsIntoGet && $isWrite && !\in_array(self::comparableOrigin($url), $acceptedOrigins, true)) {
+                    throw new UnknownOutcomeException(new TransportException(\sprintf('The answer %d of "%s" sends the %s to "%s", and a write, or a call with a body, does not go to another address by itself. Ask the other system whether it did it, and configure the final address, or name the origin in the option "extra.redirect_origins".', $statusCode, self::origin((string) $context->getInfo('url')), $method, self::origin($url))));
                 }
 
                 if (null !== parse_url($url, \PHP_URL_USER)) {
@@ -758,7 +761,7 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
     }
 
     /**
-     * @return list<string> the origins as {@see self::origin()} writes them
+     * @return list<string> the origins as {@see self::comparableOrigin()} writes them
      */
     private static function acceptedOrigins(mixed $origins): array
     {
@@ -766,12 +769,13 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
 
         foreach (\is_array($origins) ? $origins : [$origins] as $origin) {
             $parts = \is_string($origin) ? parse_url(strtolower($origin)) : false;
+            $isName = 1 === preg_match('/^(?:[a-z0-9._\x80-\xFF-]+|\[[0-9a-f:.]+\])$/D', $parts['host'] ?? '');
 
-            if (false === $parts || 'https' !== ($parts['scheme'] ?? '') || !isset($parts['host']) || [] !== array_diff_key($parts, ['scheme' => true, 'host' => true, 'port' => true])) {
-                throw new InvalidArgumentException('The option "extra.redirect_origins" must be a list of addresses with the scheme and the host only, such as "https://eu.api.example.org".');
+            if (false === $parts || 'https' !== ($parts['scheme'] ?? '') || !$isName || [] !== array_diff_key($parts, ['scheme' => true, 'host' => true, 'port' => true])) {
+                throw new InvalidArgumentException('The option "extra.redirect_origins" must be a list of addresses with the scheme and the whole name of the host only, such as "https://eu.api.example.org".');
             }
 
-            $accepted[] = 'https://' . $parts['host'] . (443 === ($parts['port'] ?? 443) ? '' : ':' . $parts['port']);
+            $accepted[] = self::comparableOrigin($origin);
         }
 
         return $accepted;
@@ -800,6 +804,19 @@ final class GuardedHttpClient implements HttpClientInterface, ResetInterface
         }
 
         return ($parts['scheme'] ?? '') . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
+    }
+
+    /**
+     * The same text for each way to write one origin: `HTTPS://One.example.:443`
+     * and `https://one.example`.
+     */
+    private static function comparableOrigin(string $url): string
+    {
+        $parts = parse_url(strtolower($url)) ?: [];
+        $scheme = $parts['scheme'] ?? '';
+        $port = $parts['port'] ?? (['http' => 80, 'https' => 443][$scheme] ?? 0);
+
+        return $scheme . '://' . rtrim($parts['host'] ?? '', '.') . ':' . $port;
     }
 
     private function bypassesProxy(mixed $noProxy, string $destinationHost): bool

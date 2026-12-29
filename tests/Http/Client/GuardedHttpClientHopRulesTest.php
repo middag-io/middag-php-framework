@@ -22,6 +22,7 @@ use Middag\Framework\Tests\Http\Client\Support\ScriptedGuard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -150,12 +151,12 @@ final class GuardedHttpClientHopRulesTest extends TestCase
 
     #[Test]
     #[DataProvider('writesSentElsewhere')]
-    public function aWriteIsNotSentToAnotherOriginByARedirect(string $method, int $code, string $to): void
+    public function aWriteIsNotSentToAnotherOriginByARedirect(string $method, int $code, string $to, array $accepted = []): void
     {
         $failure = null;
 
         try {
-            $this->client(['one.example' => $to], $code)->request($method, 'https://one.example/a?k=s3cret', ['body' => 'payload'])->getStatusCode();
+            $this->client(['one.example' => $to], $code)->request($method, 'https://one.example/a?k=s3cret', ['body' => 'payload', 'extra' => ['redirect_origins' => $accepted]])->getStatusCode();
         } catch (TransportExceptionInterface $transportException) {
             $failure = $transportException;
         }
@@ -168,7 +169,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, int, string}>
+     * @return iterable<string, array{0: string, 1: int, 2: string, 3?: list<string>}>
      */
     public static function writesSentElsewhere(): iterable
     {
@@ -180,7 +181,42 @@ final class GuardedHttpClientHopRulesTest extends TestCase
 
         yield 'a PUT keeps its method on a 302' => ['PUT', 302, 'https://two.example/b'];
 
+        yield 'a GET with a body' => ['GET', 307, 'https://two.example/b'];
+
+        yield 'a GET with a body, on a 302' => ['GET', 302, 'https://two.example/b'];
+
+        yield 'an OPTIONS with a body' => ['OPTIONS', 307, 'https://two.example/b'];
+
+        yield 'to an origin that is not one of the named' => ['POST', 307, 'https://two.example/b', ['https://three.example', 'https://two.example:8443']];
+
         yield 'a DELETE keeps its method on a 301' => ['DELETE', 301, 'https://two.example/b'];
+    }
+
+    #[Test]
+    public function aReadingWithNoBodyFollowsToAnotherOrigin(): void
+    {
+        foreach (['GET', 'HEAD', 'OPTIONS'] as $method) {
+            self::assertSame(200, $this->client(['one.example' => 'https://two.example/b'], 307)->request($method, 'https://one.example/a')->getStatusCode(), $method);
+        }
+    }
+
+    #[Test]
+    #[TestWith(['https://one.example/a', 'https://one.example:443/b'])]
+    #[TestWith(['https://one.example:443/a', 'https://one.example/b'])]
+    #[TestWith(['https://one.example/a', 'https://One.Example/b'])]
+    #[TestWith(['https://one.example/a', 'https://one.example./b'])]
+    #[TestWith(['https://one.example./a', 'https://one.example/b'])]
+    public function oneOriginWrittenInAnotherWayIsTheSame(string $from, string $to): void
+    {
+        $headers = [];
+        $client = new GuardedHttpClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$headers, $to): MockResponse {
+            $headers[] = implode("\n", $options['headers']);
+
+            return 1 === \count($headers) ? new MockResponse('', ['http_code' => 307, 'redirect_url' => $to]) : new MockResponse('ok');
+        }), new DefaultDestinationGuard(static fn (): array => [self::PUBLIC_IP]));
+
+        self::assertSame('ok', $client->request('POST', $from, ['body' => 'payload', 'headers' => ['X-Api-Key' => 'k']])->getContent());
+        self::assertStringContainsStringIgnoringCase('x-api-key: k', $headers[1]);
     }
 
     #[Test]
@@ -216,7 +252,7 @@ final class GuardedHttpClientHopRulesTest extends TestCase
     #[Test]
     public function anOriginThatIsNotOneIsRefusedBeforeAnyRequest(): void
     {
-        foreach ([['two.example'], ['http://two.example'], ['https://two.example/b'], ['https://a:b@two.example'], 'https://', [7]] as $origins) {
+        foreach ([['two.example'], ['https://*.example'], ['https://*'], ['http://two.example'], ['https://two.example/b'], ['https://a:b@two.example'], 'https://', [7]] as $origins) {
             try {
                 $this->client([])->request('POST', 'https://one.example/a', ['extra' => ['redirect_origins' => $origins]]);
                 self::fail(json_encode($origins, \JSON_THROW_ON_ERROR) . ' was accepted.');
