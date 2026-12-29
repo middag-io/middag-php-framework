@@ -18,6 +18,7 @@ use Middag\Framework\Kernel\FrameworkDefaults;
 use Middag\Framework\Translation\MissingTexts;
 use Middag\Framework\Translation\ScreenText;
 use Middag\Framework\Translation\StandaloneTranslator;
+use Middag\Framework\Translation\TellingTranslator;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use Middag\Ui\Shared\ValueObject\Translatable;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -149,7 +150,7 @@ final class ScreenTextTest extends TestCase
         self::assertLessThanOrEqual(1000, count($log->lines));
     }
 
-    private function translator(): Translator
+    private function translator(): TellingTranslator
     {
         $translator = StandaloneTranslator::create('pt_BR');
         $translator->addLoader('array', new ArrayLoader());
