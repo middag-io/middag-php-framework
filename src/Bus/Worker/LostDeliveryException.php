@@ -25,6 +25,6 @@ final class LostDeliveryException extends MiddagInfrastructureException
 {
     public function __construct()
     {
-        parent::__construct('The worker that took this message did not finish it: it stopped, or it took longer than the redeliver_timeout of the transport. The lost delivery counts as a failed attempt.');
+        parent::__construct('The worker that took this message did not finish it: it stopped, or it took longer than the redeliver_timeout of the transport. The work may have run. The lost delivery counts as a failed attempt.');
     }
 }

@@ -29,6 +29,7 @@ use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Worker\DeliveryDeadlineException;
 use Middag\Framework\Bus\Worker\DeliveryListener;
 use Middag\Framework\Bus\Worker\HeldDeliveryException;
+use Middag\Framework\Bus\Worker\LostDeliveryException;
 use Middag\Framework\Bus\Worker\WorkerRunOptions;
 use Middag\Framework\Bus\Worker\WorkerServices;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
@@ -258,6 +259,25 @@ final class DeliveryOfEachTypeTest extends TestCase
 
         self::assertCount(1, $this->notices());
         self::assertStringContainsString('the work may have run', $this->notices()[0]);
+    }
+
+    #[Test]
+    public function theLastDeliveryThatIsLostSaysForEachMessageThatTheWorkMayHaveRun(): void
+    {
+        $this->delivery = new Delivery(OnLost::Repeat);
+        ProgrammedHandler::$program = $this->theProcessEnds();
+        $this->dispatch();
+
+        for ($worker = 1; $worker <= 30 && $this->rows('failed') === 0; ++$worker) {
+            $this->runWorker('async');
+        }
+
+        self::assertSame(1, $this->rows('failed'));
+        self::assertSame(LostDeliveryException::class, $this->failed()->last(ErrorDetailsStamp::class)?->getExceptionClass());
+        $last = array_values(array_filter($this->logger->messages(), static fn (string $line): bool => str_contains($line, 'The last delivery of')));
+        self::assertCount(1, $last);
+        self::assertStringContainsString('the work may have run', $last[0]);
+        self::assertStringNotContainsString('#[Delivery]', $last[0], 'the type said what to do');
     }
 
     #[Test]

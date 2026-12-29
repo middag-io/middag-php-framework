@@ -125,6 +125,18 @@ it, turn it off with
 default page. It holds for `redirectBack()` and for the return of a form with errors
 too. What to do: nothing, unless a page of yours has a longer query.
 
+**With no host, a schedule has its turn until the work ends.** With symfony/messenger 8,
+the turn ended before the work began, so a second run could start beside the first, by
+the clock or by hand. It now ends when the work ends, well or not. A time that comes
+meanwhile is skipped, with a warning, as this guide already said.
+
+What to check: a task that takes longer than its own interval. It ran twice at the
+same time, and now the second time is skipped.
+
+**The last attempt of a message, when it is lost, says that the work may have run.**
+The log has one line for each message. What to do: check the effect before you repeat
+it with `messenger:failed:retry`.
+
 **`like` compares as the server does.** This did not change, and is now written: in
 PostgreSQL `ana%` does not find `Ana`, and in SQLite, and in the usual collations of
 MySQL and MariaDB, it does. What to do for a search that finds both in every server:

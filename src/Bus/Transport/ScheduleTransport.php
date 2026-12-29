@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Transport;
 
+use Generator;
 use LogicException;
 use Middag\Framework\Bus\Contract\DeliveryTimeInterface;
 use Middag\Framework\Bus\Schedule\DeclarationStamp;
@@ -19,24 +20,39 @@ use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Message\RedispatchMessage;
+use Symfony\Component\Messenger\Transport\CloseableTransportInterface;
 use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+use Symfony\Component\Scheduler\Generator\MessageContext;
 use Symfony\Component\Scheduler\Generator\MessageGeneratorInterface;
 use Symfony\Component\Scheduler\Messenger\ScheduledStamp;
 use Symfony\Component\Scheduler\Messenger\SchedulerTransport;
 
 /**
  * Symfony's transport of a schedule, where each schedule has one run at a time
- * (FW-008, Scheduler). The worker handles a message before it asks for the next
- * one, so the turn is taken before the message leaves and ends when the worker
- * comes back.
+ * (FW-008, Scheduler). The turn is taken before the message leaves, and ends
+ * when the worker says that the work ended, well or not.
+ *
+ * Each reading gives one run. A worker of symfony/messenger 8 reads everything
+ * that this transport has before it handles the first, so with more than one the
+ * others would keep their turn while they wait, and would be lost with a worker
+ * that stops before them.
  *
  * A time that comes while another run has the turn is skipped, with a notice,
  * and does not wait in line.
  *
  * @internal
  */
-final class ScheduleTransport extends SchedulerTransport implements KeepaliveReceiverInterface
+final class ScheduleTransport extends SchedulerTransport implements CloseableTransportInterface, KeepaliveReceiverInterface
 {
+    /** What is due and was not read yet, kept from one reading to the next. */
+    private ?Generator $due = null;
+
+    /** The time of the last run that left. A task may give more than one message for it. */
+    private ?MessageContext $last = null;
+
+    /** @var array<string, true> the schedules whose run did not end */
+    private array $inHand = [];
+
     public function __construct(
         MessageGeneratorInterface $generator,
         private readonly string $name,
@@ -52,38 +68,62 @@ final class ScheduleTransport extends SchedulerTransport implements KeepaliveRec
             throw new LogicException(sprintf('The schedule "%s" does not start: the application does not say where to keep its turn and its state. Pass "schedule: new ScheduleOptions($lock, $state)" to StandaloneApp::create(), with a LockFactory of symfony/lock and a cache that a deploy does not empty.', $this->name));
         }
 
-        foreach (parent::get() as $envelope) {
-            $schedule = self::scheduleOf($envelope);
-            $due = $envelope->last(ScheduledStamp::class)?->messageContext->triggeredAt;
+        do {
+            $isNew = !$this->due instanceof Generator;
 
-            // The turn first: who has it knows that no other run is about to end.
-            if (!$this->turns->take($schedule)) {
-                $this->skipped($envelope);
-
-                continue;
+            if ($isNew) {
+                $this->due = $this->allThatIsDue();
+            } else {
+                // Only now the run before is remembered as done, as in Symfony.
+                $this->due->next();
             }
 
-            if ($due !== null && $this->turns->covered($schedule, $due)) {
-                $this->turns->forgo($schedule);
-                $this->skipped($envelope);
+            for (; $this->due->valid(); $this->due->next()) {
+                $envelope = $this->due->current();
 
-                continue;
+                if ($this->takesTheTurn($envelope)) {
+                    return [$envelope];
+                }
             }
 
-            try {
-                yield $envelope;
-            } finally {
-                $this->turns->release($schedule);
-            }
-        }
+            $this->due = null;
+        } while (!$isNew);
+
+        return [];
+    }
+
+    public function ack(Envelope $envelope): void
+    {
+        $this->end(self::scheduleOf($envelope));
+    }
+
+    public function reject(Envelope $envelope): void
+    {
+        $this->end(self::scheduleOf($envelope));
     }
 
     /**
-     * {@see DeliveryTimeInterface} reaches the turn of the run in hand.
+     * The worker ended. A run that it left with no answer, as when a listener
+     * stops the worker with an error, gives its turn back here.
+     */
+    public function close(): void
+    {
+        foreach (array_keys($this->inHand) as $schedule) {
+            $this->end($schedule);
+        }
+
+        $this->due = null;
+        $this->last = null;
+    }
+
+    /**
+     * {@see DeliveryTimeInterface} and the alarm of the worker reach the turn of
+     * the run in hand, which then lasts a whole turn from now at least. The alarm
+     * says only the seconds until the next one, which is no margin.
      */
     public function keepalive(Envelope $envelope, ?int $seconds = null): void
     {
-        $this->turns?->extend(self::scheduleOf($envelope), $seconds ?? ScheduleTurns::SECONDS);
+        $this->turns?->extend(self::scheduleOf($envelope), max((float) $seconds, ScheduleTurns::SECONDS));
     }
 
     /**
@@ -103,6 +143,45 @@ final class ScheduleTransport extends SchedulerTransport implements KeepaliveRec
         $context = $envelope->last(ScheduledStamp::class)?->messageContext;
 
         return $context === null ? $message::class : $context->name . '.' . $context->id;
+    }
+
+    /**
+     * @return Generator<int, Envelope>
+     */
+    private function allThatIsDue(): Generator
+    {
+        yield from parent::get();
+    }
+
+    private function takesTheTurn(Envelope $envelope): bool
+    {
+        $schedule = self::scheduleOf($envelope);
+        $context = $envelope->last(ScheduledStamp::class)?->messageContext;
+
+        // The turn first: who has it knows that no other run is about to end.
+        if (!$this->turns?->take($schedule)) {
+            $this->skipped($envelope);
+
+            return false;
+        }
+
+        if ($context !== null && $context !== $this->last && $this->turns->covered($schedule, $context->triggeredAt)) {
+            $this->turns->forgo($schedule);
+            $this->skipped($envelope);
+
+            return false;
+        }
+
+        $this->last = $context;
+        $this->inHand[$schedule] = true;
+
+        return true;
+    }
+
+    private function end(string $schedule): void
+    {
+        unset($this->inHand[$schedule]);
+        $this->turns?->release($schedule);
     }
 
     private function skipped(Envelope $envelope): void

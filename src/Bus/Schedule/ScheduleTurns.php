@@ -71,7 +71,11 @@ final class ScheduleTurns implements RecurringTurnInterface
     public function take(string $schedule): bool
     {
         if (isset($this->held[$schedule])) {
-            return false;
+            if (!$this->held[$schedule]->isExpired()) {
+                return false;
+            }
+
+            unset($this->held[$schedule]);
         }
 
         $lock = $this->locks->createLock($this->name($schedule), self::SECONDS);

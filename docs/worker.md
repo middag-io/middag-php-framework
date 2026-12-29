@@ -46,7 +46,8 @@ schedule: new ScheduleOptions(new LockFactory(new PdoStore($dsn)), new PdoAdapte
 
 - **A lock on files serves one server only.** `FlockStore` is enough for an application with one server. With two, each one would run every schedule: use a store that they share, such as the database or Redis. The same is true for the state.
 - The state is a cache that a deploy does not empty. Without it, what was due while the worker was off is forgotten.
-- A time that comes while the run before did not end is skipped, with a warning in the log. A run has the turn for 1 hour at most; work that needs more asks for it with `DeliveryTimeInterface::extend()`.
+- A time that comes while the run before did not end is skipped, with a warning in the log. A run has the turn until it ends. Where PHP has `pcntl`, the worker renews it at each 60 seconds, up to the total time of the type; without it, a run of more than 1 hour asks for time with `DeliveryTimeInterface::extend()`.
+- When the process dies in the middle, the turn comes back at once with a store that sees it, such as `FlockStore`, and in 1 hour with the others.
 - A command that is sent to a queue leaves the turn when it is sent.
 
 To run one now, by hand and in the same turn:
@@ -71,7 +72,9 @@ A handler that charges or notifies would do it twice. Make the effect safe to re
 - write an effect that gives the same result when repeated, such as setting a status instead of adding to a total, or sending the service an idempotency key taken from the id of the fact;
 - record the effect under a unique key in the database, and stop when the key is already there.
 
-**A lost delivery is a failed attempt.** When a worker dies, or takes longer than `redeliver_timeout`, `doctrine://` offers its message again once that time has passed. The next worker counts a failed attempt and sends the message again with the retry delay. With no retry left, the message goes to the failure transport, where `messenger:failed:show` names a `LostDeliveryException`. A message that brings its worker down each time therefore stops after `max_retries`.
+**A handler may say when to try again.** `RecoverableMessageHandlingException` takes `retryDelay`, in milliseconds, and it takes the place of the wait of the transport, also when it is shorter. When another system asks for 5 seconds, keep your own minimum: `retryDelay: max(30_000, $asked)`.
+
+**A lost delivery is a failed attempt.** When a worker dies, or takes longer than `redeliver_timeout`, `doctrine://` offers its message again once that time has passed. The next worker counts a failed attempt and sends the message again with the retry delay. With no retry left, the log says that the work may have run, and the message goes to the failure transport, where `messenger:failed:show` names a `LostDeliveryException`. A message that brings its worker down each time therefore stops after `max_retries`.
 
 - The first worker, if it was only slow, no longer owns the message: when it ends, it does not remove it and sends no retry of it.
 - A handler that always takes longer than `redeliver_timeout` runs once per attempt, and its message ends in the failure transport. It happens only where nothing renews the message ([A handler that runs for long](#a-handler-that-runs-for-long)). There, set `redeliver_timeout` above the longest handler.
