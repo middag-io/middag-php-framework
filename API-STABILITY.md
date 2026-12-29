@@ -475,9 +475,11 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Mail
 
 - `Middag\Framework\Mail\Conformance\MailTransportConformanceTestCase`
+- `Middag\Framework\Mail\MailDestination`
 - `Middag\Framework\Mail\MailerFactory`
 - `Middag\Framework\Mail\RefusedRecipientsException`
 - `Middag\Framework\Mail\Transport\AbstractHostTransport`
+- `Middag\Framework\Mail\UnsendableEmailException`
 
 ### Observability
 
@@ -1310,6 +1312,7 @@ StandaloneApp::create(
 | `schedule` | none | `ScheduleOptions(LockFactory, CacheInterface)`: where the schedules keep their turn and their state. Without it, `messenger:consume scheduler_<name>` is refused with a message that says what to pass; nothing else changes. |
 | `databaseUrl` | none | DBAL URL of the one connection; the framework's `ConnectionAdapterInterface` wraps its native PDO. |
 | `mailerDsn` | `null://null` | Symfony Mailer DSN. |
+| `mailSafeAddress` | none | Out of production, the one address that receives every e-mail; without it nothing is sent there, with a warning in the log. No effect in production. |
 | `cors` | none | Global CORS response headers for a route without `#[Cors]`; never answers a preflight. |
 | `rateLimit` | `new RateLimitPolicy()` (120 per minute per client IP) | `null` turns it off. |
 | `securityHeaders` | `new SecurityHeaders()` | `frame-ancestors` list, `Referrer-Policy`, HSTS max age, and the redirect of a request in clear to https, which is on in production. |

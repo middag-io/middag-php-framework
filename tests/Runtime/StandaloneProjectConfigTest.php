@@ -23,6 +23,7 @@ use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\ConfiguredApp\src\RecordingLogger;
 use Middag\Framework\Tests\Fixtures\ConfiguredApp\src\RecordingTransport;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -55,6 +56,7 @@ final class StandaloneProjectConfigTest extends TestCase
 
     protected function tearDown(): void
     {
+        Request::setTrustedHosts([]);
         Environment::reset();
         $this->releaseSlots();
     }
@@ -62,14 +64,48 @@ final class StandaloneProjectConfigTest extends TestCase
     #[Test]
     public function theProjectMailerTransportAndLoggerWin(): void
     {
-        $app = StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test');
+        $app = StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', mailSafeAddress: 'team@example.net');
 
         $response = $app->handle(Request::create('/probe'));
 
         self::assertSame('probed', $response->getContent());
         self::assertCount(1, RecordingTransport::$sent);
         self::assertStringContainsString('Subject: probe', RecordingTransport::$sent[0]);
+        self::assertStringContainsString('To: team@example.net', RecordingTransport::$sent[0]);
         self::assertContains('probe token=[REDACTED]', RecordingLogger::$messages, 'the project logger is still wrapped in the redacting logger');
+    }
+
+    /**
+     * @param null|string $sent to whom it goes, or null for nobody
+     */
+    #[Test]
+    #[DataProvider('environments')]
+    public function onlyAProductionWritesToTheRealPeople(string $environment, ?string $safe, ?string $sent): void
+    {
+        $app = StandaloneApp::create(projectDir: self::APP, debug: false, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: $environment, trustedHosts: ['^localhost$'], mailSafeAddress: $safe);
+
+        self::assertSame('probed', $app->handle(Request::create('https://localhost/probe'))->getContent());
+        self::assertSame($sent === null ? 0 : 1, \count(RecordingTransport::$sent));
+
+        if ($sent !== null) {
+            self::assertStringContainsString('To: ' . $sent, RecordingTransport::$sent[0]);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, null|string, null|string}>
+     */
+    public static function environments(): iterable
+    {
+        yield 'production' => ['prod', null, 'b@example.com'];
+
+        yield 'production does not look at the address' => ['prod', 'team@example.net', 'b@example.com'];
+
+        yield 'staging' => ['staging', 'team@example.net', 'team@example.net'];
+
+        yield 'staging with no address' => ['staging', null, null];
+
+        yield 'a machine of who develops' => ['dev', null, null];
     }
 
     #[Test]

@@ -76,6 +76,7 @@ use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Middag\Framework\Logging\TraceLogger;
+use Middag\Framework\Mail\MailDestination;
 use Middag\Framework\Observability\RequestId;
 use Middag\Framework\Runtime\Container\GuaranteesPass;
 use Middag\Framework\Runtime\Container\RouteTablePass;
@@ -509,6 +510,11 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                     (new Definition(HttpClientInterface::class))->setFactory([HttpClientFactory::class, 'create']),
                     new Reference(RequestId::class),
                 ]);
+        }
+
+        if (!$builder->has(MailDestination::class)) {
+            $builder->register(MailDestination::class, MailDestination::class)
+                ->setFactory([new Reference(StandaloneSecrets::SERVICE_ID), 'mailDestination']);
         }
 
         if (!$builder->has(MailerTransportInterface::class)) {

@@ -110,6 +110,7 @@ Option table:
 | `schedule` | `?ScheduleOptions` | A `LockFactory` of `symfony/lock` and a cache: the turn and the state of the schedules (FW-008, Scheduler, amendment of 2026-12-28). Default null: a schedule does not start, and the error names this option. `symfony/lock` stays a suggested package. |
 | `databaseUrl` | `?string` | DBAL URL of the one connection. Required by a `doctrine://` DSN. Needs `doctrine/dbal` (a suggest); without the option the composition loads no Doctrine DBAL class, so the package may be absent. |
 | `mailerDsn` | `string` | Default `null://null`. |
+| `mailSafeAddress` | `?string` | Out of production, the one address that receives every e-mail (FW-023, Mail). Default null: out of production nothing is sent, with a warning in the log for each message. In production it has no effect. `staging` is not production. What is not an address fails `create()`. Amendment of 2026-12-29. |
 | `cors` | `?Cors` | Global CORS policy, the same `Middag\Framework\Http\Attribute\Cors` type a route carries. It adds response headers only, never answers a preflight, and leaves alone the answer that a route gives to one (see "CORS"). Null means no global policy. |
 | `rateLimit` | `?RateLimitPolicy` | Default is on. Null turns it off, on purpose and visibly. |
 | `securityHeaders` | `SecurityHeaders` | Final readonly value object, see "Security headers". |
@@ -340,7 +341,7 @@ In production, `staging` included, a request that came in clear is sent to the s
 ### HTTP client, mailer and cache
 
 - The only `Symfony\Contracts\HttpClient\HttpClientInterface` service is the standalone stack of `HttpClientFactory::create()` (FW-023): `GuardedHttpClient` with `DefaultDestinationGuard` over `HttpClient::create()`, with no retry decorator unless a module adds one. A PSR-18 `Psr18Client` is registered over it. There is no option to turn the guard off and no allow-list option (see Deliberate exceptions). The guarantees pass checks the chain from `HttpClientInterface` to that guarded client.
-- The mailer is `symfony/mailer` on `mailerDsn`. The default `null://null` sends nothing, and leaves one warning in the log for each message (amendment of 2026-12-28; FW-023).
+- The mailer is `symfony/mailer` on `mailerDsn`. The default `null://null` sends nothing, and leaves one warning in the log for each message (amendment of 2026-12-28; FW-023). Out of production every message goes to `mailSafeAddress`, or nowhere (amendment of 2026-12-29; FW-023).
 - The cache is the PSR-16 and Cache Contracts layer of FW-023 over a `FilesystemAdapter` in `<projectDir>/var/cache/<environment>/pools/app`, and an `ArrayAdapter` in the `test` environment, as FW-023 sets. The namespace, translation resources and similar service settings are not options: an application changes them with a definition in `config/services.php` or in a module's `build()`.
 
 ### Logging and rendering

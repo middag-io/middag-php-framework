@@ -1467,6 +1467,26 @@ address nor the subject. With no logger, it goes to the error log of PHP.
 What to check: an environment that has no mail server on purpose and sends many
 messages. Its log grows by one line for each.
 
+**Out of production, no e-mail goes to a real person.** With no host, in every
+environment that is not production, `staging` too, each message goes to the address of
+the new option `mailSafeAddress` and to nobody else. Without the option nothing is sent,
+and the log has a warning for each message. In Moodle and in WordPress nothing changes:
+a host that says nothing is a production.
+
+What to do: pass `mailSafeAddress` in the environments where somebody reads the
+messages. In a test that looks at who receives a message, bind
+`Middag\Framework\Mail\MailDestination::everyone()` over a transport that only keeps
+it. What to do, in an adapter: when the host declares an environment that is not
+production, bind `MailDestination::only($address)`.
+
+**An e-mail with a line break in the subject, or with a page and no plain text, is
+refused.** It throws `Middag\Framework\Mail\UnsendableEmailException`, nothing leaves,
+and a worker does not try it again. What to do: take the line breaks out of a subject
+that has a text somebody typed, and call `text()` beside `html()`.
+
+**Each e-mail that is accepted leaves a line in the log**, of level info, with the id
+of the message and the number of recipients. What to do: nothing.
+
 **The sending says who was refused.** When recipients are refused, the exception is
 `Middag\Framework\Mail\RefusedRecipientsException`, with three lists: `refused`, `delivered` and `unknown`. Its text has the numbers and no
 address. Over one SMTP server, all the ones refused for good are there, and not only the first;

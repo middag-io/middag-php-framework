@@ -54,7 +54,7 @@ use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\NullActorResolver;
 use Middag\Framework\Logging\NullOriginResolver;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
-use Middag\Framework\Mail\Transport\DroppingTransport;
+use Middag\Framework\Mail\Transport\ApplicationTransport;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Persistence\Model;
@@ -138,6 +138,7 @@ final class StandaloneCompositionTest extends TestCase
         'failurePolicy' => false,
         'maintenance' => false,
         'maintenanceCapability' => false,
+        'mailSafeAddress' => false,
     ];
 
     public static function setUpBeforeClass(): void
@@ -396,7 +397,7 @@ final class StandaloneCompositionTest extends TestCase
             ConfigResolverInterface::class => EnvConfigResolver::class,
             MaintenanceGateInterface::class => NullMaintenanceGate::class,
             CacheAdapterInterface::class => GuardedPool::class,
-            TransportInterface::class => DroppingTransport::class,
+            TransportInterface::class => ApplicationTransport::class,
             HttpClientInterface::class => RequestIdHttpClient::class,
             TranslatorInterface::class => TellingTranslator::class,
             RecurringCommandCatalog::class => RecurringCommandCatalog::class,
