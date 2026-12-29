@@ -53,7 +53,6 @@ final class ConsoleCasesTest extends CaseTestCase
     {
         return [
             'c05' => new Known(Outcome::NotHere, 'Nobody runs it. The library has no option that confirms: each command declares its own, and reads it.', notRun: [1]),
-            'c11' => new Known(Outcome::NotHere, 'Nobody runs it. The library does not know which option is a secret: a command that does not declare one refuses it as any other, and that is in c03.', notRun: [1]),
         ];
     }
 

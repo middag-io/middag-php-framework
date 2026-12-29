@@ -31,4 +31,8 @@ return [
         'by' => ['c04'],
         ['src/Runtime/Internal/StandaloneConsole.php', 'return self::NOT_CONFIRMED;', 'return $code;'],
     ],
+    'the error of a wrong call tells the whole call' => [
+        'by' => ['c11'],
+        [$console, 'parent::renderThrowable($this->errors->redact($e), $output);', 'parent::renderThrowable($this->errors->redact($e), $output);' . "\n        \$output->writeln(implode(' ', \$_SERVER['argv']));"],
+    ],
 ];

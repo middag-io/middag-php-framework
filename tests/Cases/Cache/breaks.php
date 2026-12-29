@@ -37,6 +37,10 @@ return [
         'by' => ['k20'],
         ["{$cache}/Internal/TagAwareGuardedPool.php", 'static fn (): bool => $pool->invalidateTags($tags)', 'static fn (): bool => true'],
     ],
+    'the clearing of a group clears the whole pool' => [
+        'by' => ['k21'],
+        ["{$cache}/Internal/TagAwareGuardedPool.php", 'static fn (): bool => $pool->invalidateTags($tags)', 'static fn (): bool => $pool->clear()'],
+    ],
     'what the area does not accept is kept' => [
         'by' => ['k24'],
         ["{$cache}/AreaCache.php", 'if (!$area->accepts($value)) {', 'if (false) {'],
