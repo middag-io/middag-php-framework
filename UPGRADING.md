@@ -141,6 +141,17 @@ begins `write()` with `DigestMismatchException::check($contents, $sha256)`:
 
 `FilesystemConformanceTestCase` has a clause for it.
 
+**The erasure of a person says two things more.** `PlaceErasure` has `detached`, for a
+thing of others that no longer points to the person, and `expiring`, for what is gone
+by itself, by the number of days. Both are in the answer as JSON and in the log.
+
+What to do: nothing breaks in a place. One that counted a detached thing as anonymous
+moves to `PlaceErasure::of(detached: 1)`, and one that gave a reason such as "ends by
+itself" moves to `withExpiring(days: 7)`. A test that compares the whole answer has the
+two new fields. The adapter of a host shows them: in WordPress the eraser counts
+`detached` as removed and says what expires in a message, as it does for what is kept;
+in Moodle the tool of the host shows no numbers, so nothing changes.
+
 **With no host, a schedule has its turn until the work ends.** With symfony/messenger 8,
 the turn ended before the work began, so a second run could start beside the first, by
 the clock or by hand. It now ends when the work ends, well or not. A time that comes

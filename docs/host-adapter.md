@@ -133,7 +133,7 @@ A host with its own privacy tool stays in command. The adapter connects the plac
 |---|---|
 | `names()` | One entry of the host's tool for each place. No place is built. |
 | `exportFrom($place, $person)` | The items of one place, read as you ask for them. For a host that works in pages, skip the items of the earlier pages and stop at the end of yours: the order does not change. |
-| `eraseFrom($place, $person)` | The answer of one place: what was erased, made anonymous and kept, with the code of each reason. |
+| `eraseFrom($place, $person)` | The answer of one place: what was erased, made anonymous, detached and kept, with the code of each reason, and what is gone by itself, with the days. |
 
 - `$person` is the id of the account in the host. A tool that gives an e-mail finds the account first.
 - A place that fails throws `PlaceFailedException`, with the name of the place and the class of the failure. Tell the host that the request failed, and never that it is done.

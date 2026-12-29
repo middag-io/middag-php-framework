@@ -29,8 +29,8 @@ use PHPUnit\Framework\TestCase;
  *   that a field of this item has in the export and nothing else has, such as a
  *   random text.
  *
- * A place that keeps some things runs the kit twice: once with an item that it
- * erases, and once with one that it keeps.
+ * A place that keeps some things, or leaves some to end by themselves, runs the
+ * kit once for each kind: with an item that it erases, and with one that stays.
  *
  * @api
  */
@@ -100,6 +100,7 @@ abstract class PersonalDataPlaceConformanceTestCase extends TestCase
 
         $this->assertTrue($erasure->nothingToErase());
         $this->assertSame([], $erasure->kept);
+        $this->assertSame([], $erasure->expiring);
     }
 
     #[Test]
@@ -110,9 +111,9 @@ abstract class PersonalDataPlaceConformanceTestCase extends TestCase
 
         $erasure = $place->erase($this->person());
 
-        $this->assertGreaterThan(0, $erasure->erased + $erasure->anonymized + array_sum($erasure->kept), 'There was one item, and the answer says nothing about it.');
+        $this->assertGreaterThan(0, $erasure->erased + $erasure->anonymized + $erasure->detached + array_sum($erasure->kept) + array_sum($erasure->expiring), 'There was one item, and the answer says nothing about it.');
 
-        if ($erasure->kept === []) {
+        if ($erasure->kept === [] && $erasure->expiring === []) {
             $this->assertSame([], $this->valuesOf($place, $this->person()), 'The answer keeps nothing, and the export still has the person.');
         }
     }
@@ -128,6 +129,7 @@ abstract class PersonalDataPlaceConformanceTestCase extends TestCase
 
         $this->assertTrue($second->nothingToErase(), 'The first call left nothing to erase.');
         $this->assertSame($first->kept, $second->kept, 'What is kept is the same each time.');
+        $this->assertSame($first->expiring, $second->expiring, 'What ends by itself is the same each time.');
     }
 
     #[Test]

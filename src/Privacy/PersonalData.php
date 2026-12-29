@@ -169,6 +169,8 @@ final readonly class PersonalData
             'erased' => $erasure->erased,
             'anonymized' => $erasure->anonymized,
             'kept' => $erasure->kept,
+            'detached' => $erasure->detached,
+            'expiring' => $erasure->expiring,
         ]);
 
         return $erasure;

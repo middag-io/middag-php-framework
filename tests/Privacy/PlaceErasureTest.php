@@ -52,6 +52,19 @@ final class PlaceErasureTest extends TestCase
     }
 
     #[Test]
+    public function whatIsDetachedIsWorkDoneAndWhatEndsByItselfIsNot(): void
+    {
+        $erasure = PlaceErasure::of(detached: 2)->withExpiring(7)->withKept(KeepReason::Contract)->withExpiring(7, 2)->withExpiring(30)->withExpiring(1, 0);
+
+        $this->assertSame(2, $erasure->detached);
+        $this->assertSame([7 => 3, 30 => 1], $erasure->expiring);
+        $this->assertSame(['contract' => 1], $erasure->kept);
+        $this->assertFalse($erasure->nothingToErase());
+        $this->assertTrue(PlaceErasure::nothing()->withExpiring(7)->nothingToErase());
+        $this->assertSame('{"erased":0,"anonymized":0,"kept":[],"detached":0,"expiring":{"1":1}}', json_encode(PlaceErasure::nothing()->withExpiring(1)));
+    }
+
+    #[Test]
     #[DataProvider('reasonsThatAreNotCodes')]
     public function aReasonThatIsNotACodeIsRefused(BackedEnum $reason): void
     {

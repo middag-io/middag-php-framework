@@ -65,7 +65,8 @@ interface PersonalDataPlaceInterface
     /**
      * Erase what this place has about the person, or make it anonymous, and say
      * what happened. What stays with the person in it is counted as kept, with
-     * its reason.
+     * its reason, or as expiring, with the days, when it is gone by itself. A
+     * thing of others that only pointed to the person is detached.
      *
      * It may be called again, to complete a request that stopped halfway: when
      * there is nothing left, it answers so and never fails.
