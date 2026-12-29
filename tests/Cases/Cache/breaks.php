@@ -43,6 +43,6 @@ return [
         ["{$cache}/AreaCache.php", "array_key_exists('value', \$kept) && \$area->accepts(\$kept['value'])", "array_key_exists('value', \$kept)"],
     ],
     'an entry has no period' => [
-        ["{$cache}/AreaCache.php", '$item->expiresAfter($area->seconds);', ''],
+        ["{$cache}/AreaCache.php", '$item->expiresAfter(self::secondsOf($area, $loaded[0]));', ''],
     ],
 ];

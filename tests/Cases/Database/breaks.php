@@ -21,7 +21,7 @@ return [
         ["{$database}/Internal/TransactionGuard.php", '$this->failure ??= $failure;', ''],
     ],
     'nobody notices that the database ended the transaction' => [
-        ["{$database}/Internal/TransactionGuard.php", 'if ($this->open && !$this->pdo->inTransaction()) {', 'if (false) {'],
+        ["{$database}/Internal/TransactionGuard.php", 'if ($this->open && $this->hasEnded()) {', 'if (false) {'],
     ],
     'a removal with no condition is accepted' => [
         ["{$database}/PdoConnectionAdapter.php", 'if ($conditions === []) {' . "\n" . '            // Empty conditions would compile', 'if (false) {' . "\n" . '            // Empty conditions would compile'],
@@ -46,6 +46,8 @@ return [
     'what waits for the commit runs at once' => [
         'by' => ['d12', 'd13'],
         ["{$database}/AfterCommitQueue.php", '$this->boundaries[$innermost][\'then\'][] = $work;', '$work();'],
+        // The second barrier: an e-mail does not leave inside a transaction.
+        ["{$database}/AfterCommitQueue.php", 'return $this->depth > 0 || $this->isOpen();', 'return false;'],
     ],
     'a change always says that it found one row' => [
         'by' => ['d08', 'd09'],

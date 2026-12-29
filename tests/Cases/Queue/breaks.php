@@ -20,7 +20,8 @@ return [
         ["{$framework}/Bus/DeliveryPolicy.php", 'return $now - $firstDispatchedAt >= $this->deadlineSeconds;', 'return false;'],
     ],
     'nobody is warned' => [
-        ["{$framework}/Bus/Worker/DeliveryListener.php", '$this->logger?->warning(', '(static fn (string $message, array $context): null => null)('],
+        ["{$framework}/Bus/Worker/DeliveryListener.php", "\$this->logger?->warning(\n                'The last delivery", "(static fn (string \$message, array \$context): null => null)(\n                'The last delivery"],
+        ["{$framework}/Bus/Worker/DeliveryListener.php", "\$this->logger?->warning(\n            \$event", "(static fn (string \$message, array \$context): null => null)(\n            \$event"],
     ],
     'the text of the error is kept' => [
         ["{$framework}/Bus/Worker/FailureDetailsListener.php", 'sprintf(self::MESSAGE, $reference)', '$throwable->getMessage()'],
@@ -34,6 +35,6 @@ return [
     ],
     'a lost delivery is told as a known failure' => [
         'by' => ['q46', 'q49'],
-        ["{$framework}/Bus/Worker/DeliveryListener.php", '$event->getThrowable() instanceof LostDeliveryException', 'false'],
+        ["{$framework}/Bus/Worker/DeliveryListener.php", "\$event->getThrowable() instanceof LostDeliveryException\n", "false\n"],
     ],
 ];

@@ -28,7 +28,7 @@ return [
     ],
     'the reason of what stays is lost' => [
         'by' => ['p08'],
-        ['src/Privacy/PlaceErasure.php', "        if (\$count === 0) {\n            return \$this;", "        if (true) {\n            return \$this;"],
+        ['src/Privacy/PlaceErasure.php', "        if (\$count === 0) {\n            return \$this;\n        }\n\n        \$kept", "        if (true) {\n            return \$this;\n        }\n\n        \$kept"],
     ],
     'what the other places gave does not count when one failed' => [
         'by' => ['p03'],

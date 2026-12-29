@@ -20,7 +20,7 @@ return [
         ["{$client}/GuardedHttpClient.php", '$options[\'resolve\'] = [strtolower($bare) => $ip];', '$options[\'resolve\'] = [];'],
     ],
     'the credential follows to another address' => [
-        ["{$client}/GuardedHttpClient.php", '$sameOrigin = parse_url($url, \PHP_URL_SCHEME)', '$sameOrigin = true || parse_url($url, \PHP_URL_SCHEME)'],
+        ["{$client}/GuardedHttpClient.php", '$sameOrigin = self::comparableOrigin($url) === $initialOrigin;', '$sameOrigin = true;'],
     ],
     'http leaves' => [
         ["{$client}/GuardedHttpClient.php", "return 'https' === strtolower((string) parse_url(\$url, \\PHP_URL_SCHEME));", 'return true;'],
