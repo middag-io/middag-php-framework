@@ -271,6 +271,68 @@ jobs:
           test-script: test:cases
           audit-blocking-severities: critical, high
 
+  # The sets of the cases that write in a database, on a server. The other jobs run
+  # them on SQLite, where some answers are of the engine: tests/Cases/DatabaseServer.php
+  # makes an empty database for each case on the server of DATABASE_SERVER. One
+  # line of Symfony for each server.
+  test-cases-database:
+    name: cases (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MySQL 8.4
+            image: mysql:8.4
+            port: 3306
+            server: mysql://root:middag@127.0.0.1:3306
+            health: --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pmiddag" --health-interval=5s --health-timeout=5s --health-retries=20
+            php: "8.3"
+            versions: locked
+            symfony: "7.4"
+          - name: PostgreSQL 17
+            image: postgres:17
+            port: 5432
+            server: pgsql://postgres:middag@127.0.0.1:5432
+            health: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=20
+            php: "8.5"
+            versions: highest
+            symfony: "8.2"
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: middag
+          POSTGRES_PASSWORD: middag
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+        options: ${{ matrix.health }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the library
+        uses: middag-io/actions/php-library-check@php-library-check-v1
+        with:
+          php-version: ${{ matrix.php }}
+          php-extensions: curl, intl, mbstring, pcntl, pdo, pdo_mysql, pdo_pgsql, pdo_sqlite, posix, sqlite3
+          static-checks: "false"
+          dependency-versions: ${{ matrix.versions }}
+          unset-platform-php: ${{ matrix.versions != 'locked' }}
+          expect-majors: symfony/dependency-injection:${{ matrix.symfony }}, symfony/http-kernel:${{ matrix.symfony }}
+          test-script: ""
+          audit-blocking-severities: critical, high
+
+      - name: Run the cases on ${{ matrix.name }}
+        env:
+          DATABASE_SERVER: ${{ matrix.server }}
+        run: composer test:cases -- --testsuite database,queue,database-rows,customer
+
   # Dependency audit of the resolved set, on its own so an advisory fails a
   # named check. It stays here because it is stricter than the audit of the
   # shared workflow: every severity fails, not only the blocking ones. The
@@ -486,7 +548,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [ci, composer-audit, php-library-check-ceiling, php-library-check-highest-81, php-library-check-lowest-84, test-cases, readme-hello-world, db-matrix-gate, db-matrix, source-domains]
+    needs: [ci, composer-audit, php-library-check-ceiling, php-library-check-highest-81, php-library-check-lowest-84, test-cases, test-cases-database, readme-hello-world, db-matrix-gate, db-matrix, source-domains]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
