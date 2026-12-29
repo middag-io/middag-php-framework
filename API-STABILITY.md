@@ -180,6 +180,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 ### Database
 
 - `Middag\Framework\Database\AfterCommitQueue`
+- `Middag\Framework\Database\OutsideInTransactionException`
 - `Middag\Framework\Database\Attribute\Column`
 - `Middag\Framework\Database\Attribute\Index`
 - `Middag\Framework\Database\Attribute\Key`
@@ -1081,6 +1082,15 @@ fallback for the old form.
   works as a claim. The conformance kit asserts it, inside and outside
   `transaction()`. An adapter whose host does not expose the count cannot pass
   the kit.
+  An e-mail or a call to another system does not leave inside a transaction of the
+  library: the `TransportInterface` of the mail and the `HttpClientInterface` of the
+  container throw `Database\OutsideInTransactionException`, whose code is
+  `outside_in_transaction`. It is not a `TransportExceptionInterface`, and a worker
+  does not try the message again. `afterCommit()` and a message for the queue are the
+  two ways. A transaction that the host or the application opened by itself does not
+  count. There is no option to turn it off. It holds in every container that binds
+  `AfterCommitQueue`, as the standalone composition with a database, Moodle and
+  WordPress do.
   The message of a `MiddagPersistenceException` is fixed text, such as
   `SQL execute failed.`, and is not the text of the database. Its cause is a
   `PDOException` with the SQLSTATE, `errorInfo` and the names of the table, the

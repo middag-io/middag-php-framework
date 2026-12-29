@@ -69,6 +69,26 @@ hand.** It is part of the outer one: both are saved together, and the failure of
 inner one undoes both. Before, the inner call was refused by PDO, and code that caught
 that error saved the rest.
 
+**An e-mail or a call to another system is refused inside a transaction.** It holds for
+`transaction()`, `executeAtomic()` and `executeGraceful()`, with no host, in Moodle and
+in WordPress. The mailer and the HTTP client of the container throw
+`OutsideInTransactionException`, nothing leaves, and the transaction is undone unless
+your code catches it. A worker does not try such a message again: it goes to the
+failure transport.
+
+What to do: look for `send()` of the mailer and for `request()` of the client in what
+runs inside a transaction, the listeners of model events too. Then choose one:
+
+- `$transactions->afterCommit(fn () => $mailer->send($email))`, when it may be lost if
+  the process dies right after the commit;
+- a message to the queue, sent inside the transaction and saved with it, when it may
+  not be lost. The handler sends it;
+- the call before the transaction, when the row needs the answer of the other system.
+
+There is no option to turn it off. A transaction that Moodle, WordPress or your code
+opened by itself does not count. Not seen: a client that you build by hand,
+`wp_mail()` and `email_to_user()` called directly, and the writing of a file.
+
 **A redirect no longer sends a write to another address.** A POST, a PUT, a PATCH or
 a DELETE that got a 307 or a 308 was sent again, with its body, to whatever address
 the answer named. It now goes on only within the same scheme, host and port. To

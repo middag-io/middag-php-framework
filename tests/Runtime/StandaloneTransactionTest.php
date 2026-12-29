@@ -16,6 +16,7 @@ use Doctrine\DBAL\Connection;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
+use Middag\Framework\Database\OutsideInTransactionException;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Container\TestServiceContainerPass;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
@@ -32,10 +33,14 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
+use Symfony\Component\Mime\Email;
 use Symfony\Contracts\Cache\CacheInterface;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 
 /**
  * The advice of `docs/worker.md` in the standalone composition: a `doctrine://`
@@ -60,6 +65,8 @@ final class StandaloneTransactionTest extends TestCase
 
     private CacheInterface $cache;
 
+    private ContainerInterface $container;
+
     protected function setUp(): void
     {
         (new Filesystem())->remove(self::APP . '/var');
@@ -78,6 +85,7 @@ final class StandaloneTransactionTest extends TestCase
         $services = $app->container()->get(TestServiceContainerPass::ID);
         self::assertInstanceOf(ContainerInterface::class, $services);
 
+        $this->container = $app->container();
         $database = $app->container()->get('test.database');
         $dbal = $services->get(Connection::class);
         $transport = $services->get('messenger.transport.async');
@@ -126,6 +134,45 @@ final class StandaloneTransactionTest extends TestCase
         });
 
         self::assertSame([2], $facts);
+    }
+
+    #[Test]
+    public function whatLeavesIsRefusedInsideTheTransactionAndUndoesIt(): void
+    {
+        $mailer = $this->container->get('test.mailer');
+        $client = $this->container->get('test.http');
+        self::assertInstanceOf(MailerInterface::class, $mailer);
+        self::assertInstanceOf(HttpClientInterface::class, $client);
+        $email = (new Email())->from('a@example.org')->to('b@example.org')->text('x');
+
+        foreach ([static fn () => $mailer->send($email), static fn (): ResponseInterface => $client->request('GET', 'https://api.example.org/')] as $leave) {
+            foreach ([fn (callable $work): mixed => $this->database->transaction($work), fn (callable $work): mixed => $this->manager->executeAtomic($work)] as $write) {
+                try {
+                    $write(function () use ($leave): void {
+                        $this->database->insert('fact', ['name' => 'undone']);
+                        $leave();
+                    });
+                    self::fail('It left inside the transaction.');
+                } catch (OutsideInTransactionException) {
+                }
+
+                self::assertSame([], $this->database->findAll('fact'));
+            }
+        }
+
+        $sent = 0;
+        $this->manager->executeAtomic(function () use ($mailer, $email, &$sent): void {
+            $this->manager->afterCommit(static function () use ($mailer, $email, &$sent): void {
+                $mailer->send($email);
+                ++$sent;
+            });
+        });
+        self::assertSame(1, $sent);
+
+        // One that somebody opened by hand is not of the library.
+        $this->dbal->beginTransaction();
+        $mailer->send($email);
+        $this->dbal->rollBack();
     }
 
     #[Test]
