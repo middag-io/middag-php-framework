@@ -1,5 +1,51 @@
 # Changelog
 
+## [2.0.0-rc.42](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.41...v2.0.0-rc.42) (2026-12-29)
+
+
+### Features
+
+* **bus:** a schedule has its turn until the work ends ([04d13e1](https://github.com/middag-io/middag-php-framework/commit/04d13e19284724a82c4b309a953b3ca43ebdd055))
+* **cache:** what does not exist is kept for less time, and entries do not end together ([ea8b9be](https://github.com/middag-io/middag-php-framework/commit/ea8b9be389a9b85c800bd6e60eecc3fbff6e1428))
+* **database:** a failure says no value of the row, and an inner part belongs to the outer one ([10d7f5e](https://github.com/middag-io/middag-php-framework/commit/10d7f5edc95e121f23f12c87428c414981584fe9))
+* **database:** an e-mail and a call to another system do not leave inside a transaction ([be0ac55](https://github.com/middag-io/middag-php-framework/commit/be0ac557806adb80fd4b9066f7840807853e9334))
+* **database:** the refusal inside a transaction names the way out that works there ([97b204f](https://github.com/middag-io/middag-php-framework/commit/97b204f087ecfd0c00e06a1770a467085efabe63))
+* **filesystem:** a write checks the digest that the sender says ([5c8f4e8](https://github.com/middag-io/middag-php-framework/commit/5c8f4e877b6c27ee41e6926c8b5c099f3bc7bb1d))
+* **filesystem:** contents that the store changed have an exception of their own ([f1698a5](https://github.com/middag-io/middag-php-framework/commit/f1698a5a470dd4772980ec3584f7bd0a53b6f8c1))
+* **form:** a form with a field that has no label does not open ([c42a3f3](https://github.com/middag-io/middag-php-framework/commit/c42a3f360a6d782d2f3a23a49dee5254d22673ba))
+* **http:** a redirect does not send a write to another address ([8a82e3b](https://github.com/middag-io/middag-php-framework/commit/8a82e3b5790078544afd121bf03c04b8d2086e54))
+* **http:** a request refuses what it does not have, and a PDF opens where the route declares it ([48a8a42](https://github.com/middag-io/middag-php-framework/commit/48a8a429a30694ca1828d8c51f2ef469ec763d09))
+* **http:** production answers over https, and the way back after a login has more rules ([76e9a01](https://github.com/middag-io/middag-php-framework/commit/76e9a0191b6cf4a3ee22197cd4f8fa1df41f5cdf))
+* **logging:** the way in of each line, and more of what it hides ([d348226](https://github.com/middag-io/middag-php-framework/commit/d34822611a504bd054e5720383374f7cc57b8110))
+* **mail:** out of production every e-mail goes to one declared address ([0f87c1b](https://github.com/middag-io/middag-php-framework/commit/0f87c1baea85a4d1a2db9d2ac951b9c4f879bdc1))
+* **observability:** the error reporter works with Sentry 5 ([fd20d80](https://github.com/middag-io/middag-php-framework/commit/fd20d8011f587eae17aaaadd1de29a69dd095751))
+* **privacy:** an erasure says what was detached and what ends by itself ([4504a8b](https://github.com/middag-io/middag-php-framework/commit/4504a8bdecd1026a812e6e642cf629313cad6d6c))
+* **runtime:** a command that asked with nobody to answer ends with an error code ([74c5a21](https://github.com/middag-io/middag-php-framework/commit/74c5a21f27c1a1dcbfbdc5dd8091c78c074a5c4f))
+* **runtime:** an application that says nothing hides the details of an error and closes its routes ([e817254](https://github.com/middag-io/middag-php-framework/commit/e817254790159fdc7567012b400cf9bbd1baf72a))
+* what the cases of the 2.0.0 asked for ([181bddf](https://github.com/middag-io/middag-php-framework/commit/181bddf3d967e9f8c6798b6ef2d0aed37703ef90))
+
+
+### Bug Fixes
+
+* **bus:** the turn of a schedule comes back with every supported worker ([cc9caca](https://github.com/middag-io/middag-php-framework/commit/cc9caca00afacf03b9484530a8a69f988e88ebcb))
+* **cache:** a pool with tags that is down is not asked for a while either ([4c7eeda](https://github.com/middag-io/middag-php-framework/commit/4c7eeda9e97da5ad2a7b8f62a89c37661957be2e))
+* **database:** a commit that SQLite refuses leaves no transaction open ([2c41e24](https://github.com/middag-io/middag-php-framework/commit/2c41e247df116642c8236fdd2a0cc918561eab29))
+* **database:** nothing leaves inside a call of the library, whoever opened the transaction ([1ad0c98](https://github.com/middag-io/middag-php-framework/commit/1ad0c98e300b04f7f4ace08f2f6331c9f3a10c52))
+* **database:** SQLite that ends a transaction by itself is seen in PHP 8.3 too ([e09d9bb](https://github.com/middag-io/middag-php-framework/commit/e09d9bb128bcd7957f8accf5fd6661531ed7624f))
+* **filesystem:** the name of a temporary file is refused, and the folder is read one entry at a time ([246df80](https://github.com/middag-io/middag-php-framework/commit/246df8016b5adf0e92b57af214b1e6111c3c19c3))
+* **http:** a redirect and an address to come back to are read as every server reads them ([198f392](https://github.com/middag-io/middag-php-framework/commit/198f392566524724ebc18bd3120d9de1f4b042a9))
+* **logging:** a query with a space leaves the log, and the name of a key that is no secret stays ([1fd6495](https://github.com/middag-io/middag-php-framework/commit/1fd6495edaf943adcd8d923d65df3b8369cc5188))
+* **logging:** the message of an exception loses the e-mail address and the phone too ([2003e6c](https://github.com/middag-io/middag-php-framework/commit/2003e6cecbf88bb52061701c38d623b4ce1ca013))
+* **observability:** the analysis reads the reporter with Sentry 4 and 5 ([7179b35](https://github.com/middag-io/middag-php-framework/commit/7179b354b26eb4f55f217ae6dc3640c41a7a6199))
+* **translation:** a text with no translation is said once for each version and language ([218836d](https://github.com/middag-io/middag-php-framework/commit/218836d1429d1d6a1b12e15869092e508d8b7407))
+* **translation:** what is remembered of a language has an end ([0c30a85](https://github.com/middag-io/middag-php-framework/commit/0c30a85c5681aa152d7d66c15e00bd747b82e1e1))
+
+
+### Documentation
+
+* say how a library that builds on this one runs the cases ([554006c](https://github.com/middag-io/middag-php-framework/commit/554006ce390c2ff17495d19d39a3c2185634368f))
+* **upgrading:** what is new since rc.41 is in the section of rc.42 ([9617a69](https://github.com/middag-io/middag-php-framework/commit/9617a694556d4a77b54afdaaf290b63abbc394d7))
+
 ## [2.0.0-rc.41](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.40...v2.0.0-rc.41) (2026-12-28)
 
 
