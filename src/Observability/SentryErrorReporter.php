@@ -12,18 +12,18 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Observability;
 
+use Closure;
 use LogicException;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
+use Sentry\ClientInterface;
 use Sentry\Dsn;
 use Sentry\SentrySdk;
-use Sentry\State\Scope;
 use Throwable;
 
 use function Sentry\captureException;
-use function Sentry\withScope;
 
 /**
- * Sentry-backed {@see ErrorReporterInterface} (requires `sentry/sentry`, see
+ * Sentry-backed {@see ErrorReporterInterface} (requires `sentry/sentry` 4 or 5, see
  * the composer `suggest` — the SDK is NOT a framework dependency; this class
  * only loads when the consumer installs it and binds this reporter).
  *
@@ -39,14 +39,22 @@ use function Sentry\withScope;
  */
 final readonly class SentryErrorReporter implements ErrorReporterInterface
 {
+    /** @var Closure(callable(object): void): mixed runs the callable with a scope of its own */
+    private Closure $withScope;
+
     /**
      * @throws LogicException when `sentry/sentry` is not installed
      */
     public function __construct()
     {
-        if (!\function_exists('Sentry\captureException') || !\function_exists('Sentry\withScope')) {
+        // Sentry 5 has the first name, and Sentry 4 the second.
+        $withScope = array_filter(['Sentry\withIsolationScope', 'Sentry\withScope'], is_callable(...));
+
+        if (!\function_exists('Sentry\captureException')) {
             throw new LogicException('SentryErrorReporter needs sentry/sentry; run "composer require sentry/sentry".');
         }
+
+        $this->withScope = reset($withScope)(...);
     }
 
     /**
@@ -54,13 +62,17 @@ final readonly class SentryErrorReporter implements ErrorReporterInterface
      */
     public function hasDestination(): bool
     {
-        return SentrySdk::getCurrentHub()->getClient()?->getOptions()->getDsn() instanceof Dsn;
+        /** @var string $getClient Sentry 5 has no hub, and this function in its place */
+        $getClient = 'Sentry\getClient';
+        $client = is_callable($getClient) ? $getClient() : SentrySdk::getCurrentHub()->getClient();
+
+        return $client instanceof ClientInterface && $client->getOptions()->getDsn() instanceof Dsn;
     }
 
     public function report(Throwable $throwable, array $context = []): void
     {
         try {
-            withScope(static function (Scope $scope) use ($throwable, $context): void {
+            ($this->withScope)(static function (object $scope) use ($throwable, $context): void {
                 foreach ($context as $key => $value) {
                     $scope->setContext($key, \is_array($value) ? $value : ['value' => $value]);
                 }

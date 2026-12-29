@@ -15,14 +15,13 @@ namespace Middag\Framework\Tests\Observability;
 use Middag\Framework\Observability\Contract\ErrorReporterInterface;
 use Middag\Framework\Observability\NullErrorReporter;
 use Middag\Framework\Observability\SentryErrorReporter;
+use Middag\Framework\Tests\Observability\Support\SentryClient;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sentry\ClientBuilder;
+use Sentry\ClientInterface;
 use Sentry\Event;
-use Sentry\SentrySdk;
-use Sentry\State\Hub;
-use Sentry\State\HubInterface;
 use Sentry\Transport\Result;
 use Sentry\Transport\ResultStatus;
 use Sentry\Transport\TransportInterface;
@@ -98,17 +97,12 @@ final class ErrorReporterTest extends TestCase
             'default_integrations' => false,
         ])->setTransport($transport)->getClient();
 
-        $previousHub = SentrySdk::getCurrentHub();
-        SentrySdk::setCurrentHub(new Hub($client));
-
-        try {
+        SentryClient::during($client, static function (): void {
             (new SentryErrorReporter())->report(
                 new RuntimeException('live boom'),
                 ['request' => ['path' => '/x'], 'scalar' => 42],
             );
-        } finally {
-            SentrySdk::setCurrentHub($previousHub);
-        }
+        });
 
         self::assertCount(1, $transport->events);
         $event = $transport->events[0];
@@ -125,23 +119,13 @@ final class ErrorReporterTest extends TestCase
 
     public function testSentryReporterNeverThrowsWhenTheSdkExplodes(): void
     {
-        // The Client swallows transport failures itself, so the reporter's own
-        // guard is only reachable when the hub blows up before capture.
-        // A mock of the interface: Hub is final in the lowest supported SDK.
-        $explodingHub = $this->createMock(HubInterface::class);
-        $explodingHub->method('withScope')
+        // The client of the SDK swallows the failures of its transport, so one
+        // that throws by itself takes its place.
+        $exploding = $this->createMock(ClientInterface::class);
+        $exploding->expects(self::once())->method('captureException')
             ->willThrowException(new RuntimeException('sdk exploded'));
 
-        $previousHub = SentrySdk::getCurrentHub();
-        SentrySdk::setCurrentHub($explodingHub);
-
-        try {
-            // Telemetry failure must never take the request down.
-            (new SentryErrorReporter())->report(new RuntimeException('boom'));
-        } finally {
-            SentrySdk::setCurrentHub($previousHub);
-        }
-
-        self::assertTrue(true);
+        // Telemetry failure must never take the request down.
+        SentryClient::during($exploding, static fn () => (new SentryErrorReporter())->report(new RuntimeException('boom')));
     }
 }
