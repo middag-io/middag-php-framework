@@ -14,8 +14,6 @@ namespace Middag\Framework\Http\Validation;
 
 use DateTimeInterface;
 use Middag\Framework\Form\Validation\ServerConstraints;
-use ReflectionClass;
-use ReflectionProperty;
 use SplFileInfo;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -167,33 +165,17 @@ final class InputLimits
         $this->seen[spl_object_id($object)] = true;
         $metadata = $this->validator->hasMetadataFor($object) ? $this->validator->getMetadataFor($object) : null;
 
-        foreach ($this->propertiesOf($object) as $property) {
+        // What the object holds: a private property of a parent too, and not one that
+        // has no value yet or that a hook computes.
+        foreach (get_mangled_object_vars($object) as $name => $value) {
+            $property = substr((string) $name, (int) strrpos("\0" . $name, "\0"));
             $constraints = [];
 
-            foreach ($metadata instanceof ClassMetadataInterface ? $metadata->getPropertyMetadata($property->getName()) : [] as $member) {
+            foreach ($metadata instanceof ClassMetadataInterface ? $metadata->getPropertyMetadata($property) : [] as $member) {
                 array_push($constraints, ...$member->getConstraints());
             }
 
-            $this->read($property->getValue($object), $constraints, PropertyPath::append($path, $property->getName()));
-        }
-    }
-
-    /**
-     * The properties that hold a value, the private ones of a parent too.
-     *
-     * @return iterable<ReflectionProperty>
-     */
-    private function propertiesOf(object $object): iterable
-    {
-        for ($class = new ReflectionClass($object); $class instanceof ReflectionClass && !$class->isInternal(); $class = $class->getParentClass()) {
-            foreach ($class->getProperties() as $property) {
-                // A property that a hook computes holds nothing (PHP 8.4).
-                $isComputed = method_exists($property, 'isVirtual') && $property->isVirtual();
-
-                if ($property->getDeclaringClass()->getName() === $class->getName() && !$property->isStatic() && !$isComputed && $property->isInitialized($object)) {
-                    yield $property;
-                }
-            }
+            $this->read($value, $constraints, PropertyPath::append($path, $property));
         }
     }
 

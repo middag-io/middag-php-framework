@@ -19,6 +19,7 @@ use Middag\Framework\Http\Validation\InputLimits;
 use Middag\Framework\Http\Validation\MappedInputValidator;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Http\Validation\Fixture\LimitsDto;
+use Middag\Framework\Tests\Http\Validation\Fixture\LimitsParent;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Nyholm\Psr7\ServerRequest;
 use Nyholm\Psr7\Stream;
@@ -31,6 +32,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\ConstraintViolationInterface;
 
 /**
  * A text and a list of a mapped input have a limit even when nobody wrote one.
@@ -193,6 +195,17 @@ final class InputLimitsTest extends TestCase
         self::assertSame(['title'], $this->formRequest(['title' => $text]));
         self::assertSame(['tags'], $this->formRequest(['title' => 'a', 'tags' => array_fill(0, 1_001, 'a')]));
         self::assertSame(['address.city'], $this->formRequest(['title' => 'a', 'address' => ['city' => $text]]));
+    }
+
+    #[Test]
+    public function aPrivatePropertyOfAParentIsReadAndOneWithNoValueIsNot(): void
+    {
+        $input = new class(str_repeat('a', 10_001)) extends LimitsParent {
+            public string $later;
+        };
+        $violations = (new MappedInputValidator(RequestSerializerDefinitions::createValidator()))->validate($input);
+
+        self::assertSame(['hidden'], array_map(static fn (ConstraintViolationInterface $violation): string => $violation->getPropertyPath(), iterator_to_array($violations)));
     }
 
     #[Test]

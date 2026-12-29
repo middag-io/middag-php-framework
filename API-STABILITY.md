@@ -951,6 +951,8 @@ The decisions and their tests are in
   `#[MapRequestPayload(type: ...)]` with more than 1,000 objects needs a DTO with
   the list in a property, which says its own limit. An object that the application
   gives to the validator by itself has only the limits that it says.
+  The size of the whole body has no limit here: it is of the application and of the
+  server (`post_max_size`, and the one of the web server).
 - **A field the schema does not declare is dropped, not refused**, unless the
   form asks. The form engine validates the schema's fields and returns only
   those, so an extra key in the post is ignored in silence. This is Symfony Form
