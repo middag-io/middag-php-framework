@@ -14,7 +14,7 @@
             "key": "body",
             "component": "textarea",
             "props": {
-                "label": "",
+                "label": "Body",
                 "required": false
             }
         },
@@ -23,7 +23,7 @@
             "key": "flag",
             "component": "checkbox",
             "props": {
-                "label": "",
+                "label": "Flag",
                 "required": false
             }
         }

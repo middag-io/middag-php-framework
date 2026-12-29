@@ -84,8 +84,8 @@ final readonly class InertiaFieldMapper
             }
         }
 
-        // label is required by the contract (FieldPropsBase.label: string); fall
-        // back to an empty literal when a field declares none.
+        // Only a hidden field and a static text come here with no label
+        // (InertiaRenderer), and the contract asks for the text.
         $props = [
             'label' => $this->resolveText($def->label) ?? '',
             'required' => $def->constraints->required,

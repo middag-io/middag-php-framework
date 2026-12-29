@@ -97,7 +97,7 @@ final class ListOrderTest extends TestCase
     #[Test]
     public function thePageSaysTheOrderInUse(): void
     {
-        $page = CrudBuilder::for(Writer::class, 'writers')->build('index', ['sort' => $this->order()->asked('price', 'asc')->toArray(), 'rows' => []]);
+        $page = CrudBuilder::for(Writer::class, 'writers')->sort('since', 'desc')->build('index', ['sort' => $this->order()->asked('price', 'asc')->toArray(), 'rows' => []]);
 
         self::assertStringContainsString('"sort":{"column":"since","direction":"desc"}', json_encode($page, JSON_THROW_ON_ERROR));
     }

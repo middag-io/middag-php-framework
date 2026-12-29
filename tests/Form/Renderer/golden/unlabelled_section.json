@@ -10,7 +10,7 @@
                     "key": "x",
                     "component": "text",
                     "props": {
-                        "label": "",
+                        "label": "X",
                         "required": false
                     }
                 }

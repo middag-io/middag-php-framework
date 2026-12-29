@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Form\Renderer;
 
+use LogicException;
+use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Block\Section;
 use Middag\Ui\Form\Contract\FieldInterface;
@@ -60,6 +62,7 @@ final readonly class InertiaRenderer implements FormRendererInterface
     {
         $state = $form->state();
         $items = $form->schema();
+        $this->assertEveryFieldHasALabel($form, $items);
         $schema = $this->serializeSchema($items);
 
         $props = [
@@ -77,6 +80,33 @@ final readonly class InertiaRenderer implements FormRendererInterface
         ];
 
         return RendererOutput::props(RenderTarget::Props, $props);
+    }
+
+    /**
+     * A person cannot fill in a field with no name, and a screen reader says
+     * nothing about it, so the form is not built. The name of the field in the
+     * code is not one: nobody chose it for a person.
+     *
+     * @param array<int, FieldInterface|LayoutElementInterface> $items
+     *
+     * @throws LogicException when a field has no label, except a hidden one and a static text
+     */
+    private function assertEveryFieldHasALabel(FormInterface $form, array $items): void
+    {
+        $missing = [];
+
+        foreach (SchemaFields::flatten($items) as $field) {
+            $definition = $field->toDefinition();
+            $label = $definition->label instanceof Translatable ? $definition->label->key : (string) $definition->label;
+
+            if (trim($label) === '' && !in_array($definition->type, [FieldType::Hidden, FieldType::Static], true)) {
+                $missing[] = $definition->name;
+            }
+        }
+
+        if ($missing !== []) {
+            throw new LogicException(sprintf('The form %s has fields with no label: "%s". Give each one a label(): only a hidden field and a static text go without it.', $form::class, implode('", "', $missing)));
+        }
     }
 
     /**

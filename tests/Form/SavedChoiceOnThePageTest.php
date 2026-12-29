@@ -50,7 +50,7 @@ final class SavedChoiceOnThePageTest extends TestCase
     #[Test]
     public function aPickerShowsWhatTheRecordHoldsAndMarksWhatIsNoLongerAllowed(): void
     {
-        $picker = static fn (int ...$saved): AbstractField => FieldFactory::entityPicker('choice')->source('students')->scope(['school' => 1])->saved(...$saved);
+        $picker = static fn (int ...$saved): AbstractField => FieldFactory::entityPicker('choice')->label('Choice')->source('students')->scope(['school' => 1])->saved(...$saved);
 
         self::assertSame([['value' => '10', 'label' => 'Ana']], $this->optionsOnThePage($picker(10)));
         self::assertSame([['value' => '11', 'label' => 'Caio', 'allowed' => false]], $this->optionsOnThePage($picker(11)));
@@ -61,8 +61,8 @@ final class SavedChoiceOnThePageTest extends TestCase
     public function whatThePersonMayNotReadHasNoNameOnThePage(): void
     {
         // Of another customer, and of another school.
-        self::assertNull($this->optionsOnThePage(FieldFactory::entityPicker('choice')->source('students')->scope(['school' => 1])->saved(30, 20)));
-        self::assertNull($this->optionsOnThePage(FieldFactory::entityPicker('choice')->source('unknown')->saved(10)));
+        self::assertNull($this->optionsOnThePage(FieldFactory::entityPicker('choice')->label('Choice')->source('students')->scope(['school' => 1])->saved(30, 20)));
+        self::assertNull($this->optionsOnThePage(FieldFactory::entityPicker('choice')->label('Choice')->source('unknown')->saved(10)));
     }
 
     #[Test]
@@ -72,10 +72,10 @@ final class SavedChoiceOnThePageTest extends TestCase
         $sent = [['value' => 'open', 'label' => 'Open'], ['value' => 'closed', 'label' => 'Closed']];
         $gone = ['value' => 'paused', 'label' => 'paused', 'allowed' => false];
 
-        self::assertSame($sent, $this->optionsOnThePage(FieldFactory::select('choice')->options($list)->saved('open')));
-        self::assertSame([...$sent, $gone], $this->optionsOnThePage(FieldFactory::select('choice')->options($list)->saved('paused')));
-        self::assertSame([...$sent, $gone], $this->optionsOnThePage(FieldFactory::radio('choice')->options($list)->saved('paused')));
-        self::assertNull($this->optionsOnThePage(FieldFactory::select('choice')->saved('paused')));
+        self::assertSame($sent, $this->optionsOnThePage(FieldFactory::select('choice')->label('Choice')->options($list)->saved('open')));
+        self::assertSame([...$sent, $gone], $this->optionsOnThePage(FieldFactory::select('choice')->label('Choice')->options($list)->saved('paused')));
+        self::assertSame([...$sent, $gone], $this->optionsOnThePage(FieldFactory::radio('choice')->label('Choice')->options($list)->saved('paused')));
+        self::assertNull($this->optionsOnThePage(FieldFactory::select('choice')->label('Choice')->saved('paused')));
     }
 
     /**
@@ -85,12 +85,12 @@ final class SavedChoiceOnThePageTest extends TestCase
     public function anOptionThatTheFormMarksIsShownAndNotAccepted(): void
     {
         $options = [['value' => 'open', 'label' => 'Open'], ['value' => 'paused', 'label' => 'Paused', 'allowed' => false]];
-        $field = FieldFactory::select('choice')->options($options);
+        $field = FieldFactory::select('choice')->label('Choice')->options($options);
 
         self::assertSame($options, $this->optionsOnThePage($field));
         self::assertSame([], $this->validator()->validate([$field], ['choice' => 'open']));
         self::assertArrayHasKey('choice', $this->validator()->validate([$field], ['choice' => 'paused']));
-        self::assertSame([], $this->validator()->validate([FieldFactory::select('choice')->options($options)->saved('paused')], ['choice' => 'paused']));
+        self::assertSame([], $this->validator()->validate([FieldFactory::select('choice')->label('Choice')->options($options)->saved('paused')], ['choice' => 'paused']));
     }
 
     #[Test]

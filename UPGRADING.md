@@ -166,6 +166,17 @@ spaces that the person typed, so a name with only spaces no longer comes back em
 `validated()` is as it was, without them. What to check: code of yours that saves from
 `state()->values()`. It reads `validated()`.
 
+**A form whose field has no label does not open.** The page is not built, and the error
+says the form and each field. A hidden field and a static text go without one. Before,
+the field appeared with no name, and a screen reader said nothing about it.
+
+What to do: open each form once, or look for a field with no `label()`, and for a
+`#[Field]` with no `label`. The library does not make a label from the name of the
+field: nobody chose that text for a person.
+
+**`middag-io/ui` is required from 2.0.0-rc.16.** A table shows as active only an order
+that it declares: a sortable column, or the default of `CrudBuilder::sort()`.
+
 **With no host, a schedule has its turn until the work ends.** With symfony/messenger 8,
 the turn ended before the work began, so a second run could start beside the first, by
 the clock or by hand. It now ends when the work ends, well or not. A time that comes
@@ -251,7 +262,8 @@ What to do: where a screen or another system asks for a list, read it with
 $order = (new ListOrder(['name' => 'name', 'since' => 'created_at'], 'since', 'desc'))
     ->asked($request->query->get('sort'), $request->query->get('direction'));
 $page = $lists->read($order->applyTo(Order::query()), $number, $size);
-// The table shows the order in use: 'sort' => $order->toArray()
+// The table shows the order in use, among the ones that it declares. Give it the same default:
+CrudBuilder::for(Order::class, 'orders')->sort('since', 'desc')->build('index', ['sort' => $order->toArray(), 'rows' => $page->items()]);
 ```
 
 **A PSR-7 response that an action returns is the response.** It went out as JSON,

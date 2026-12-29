@@ -81,7 +81,8 @@ abstract class AbstractField implements FieldInterface
      * belongs to. Both are stored verbatim and become a {@see Translatable}
      * (`key` + `domain`) via {@see self::toTranslatable()}. An empty `$component`
      * yields a Translatable with an empty domain; omitting label() entirely
-     * leaves the label null (the field is rendered without one).
+     * leaves the label null, and a page refuses the field, unless it is a hidden
+     * one or a static text.
      */
     public function label(string $key, string $component = ''): static
     {

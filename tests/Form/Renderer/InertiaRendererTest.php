@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Form\Renderer;
 
+use LogicException;
 use Middag\Framework\Form\Field\TextField;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
@@ -38,6 +39,30 @@ use PHPUnit\Framework\TestCase;
 final class InertiaRendererTest extends TestCase
 {
     #[Test]
+    public function aFieldWithNoLabelIsRefusedWithItsNameAndTheForm(): void
+    {
+        $fields = [
+            FieldFactory::text('named')->label('Named'),
+            FieldFactory::text('title'),
+            Group::of('row')->fields(FieldFactory::checkbox('blank')->label(' ')),
+            FieldFactory::hidden('origin'),
+            FieldFactory::display('note'),
+        ];
+        $renderer = new InertiaRenderer(new InertiaFieldMapper());
+
+        try {
+            $renderer->render(new RendererFakeForm($fields, new FormState()));
+            self::fail('A field with no name was drawn.');
+        } catch (LogicException $logicException) {
+            self::assertStringContainsString(RendererFakeForm::class, $logicException->getMessage());
+            self::assertStringContainsString('"title", "blank"', $logicException->getMessage());
+            self::assertStringNotContainsString('note', $logicException->getMessage());
+        }
+
+        self::assertCount(2, $renderer->render(new RendererFakeForm(\array_slice($fields, 3), new FormState()))->props['schema']);
+    }
+
+    #[Test]
     public function targetIsPropsMedium(): void
     {
         self::assertSame(RenderTarget::Props, InertiaRenderer::target());
@@ -50,9 +75,9 @@ final class InertiaRendererTest extends TestCase
             [
                 Section::of('details')
                     ->label(Translatable::of('sec_details', 'core'))
-                    ->fields(new TextField('title')),
-                Group::of('row')->fields(new TextField('a'), new TextField('b')),
-                new TextField('loose'),
+                    ->fields((new TextField('title'))->label('Title')),
+                Group::of('row')->fields((new TextField('a'))->label('A'), (new TextField('b'))->label('B')),
+                (new TextField('loose'))->label('Loose'),
             ],
             new FormState(['title' => 'Hi'], ['title' => 'bad'], true),
         );
@@ -89,7 +114,7 @@ final class InertiaRendererTest extends TestCase
     public function structuredErrorsReachThePropsInTheFieldMessageShape(): void
     {
         $form = new RendererFakeForm(
-            [new TextField('title')],
+            [(new TextField('title'))->label('Title')],
             new FormState([], ['title' => new FieldMessage('Too short.', 'validation.length.too_short', 'validators', ['limit' => 3])], true),
         );
 
@@ -108,8 +133,8 @@ final class InertiaRendererTest extends TestCase
         // defaults there, while any submitted/hydrated value overrides its default.
         $form = new RendererFakeForm(
             [
-                (new TextField('greeting'))->default('hello'),
-                (new TextField('title'))->default('ignored'),
+                (new TextField('greeting'))->label('Greeting')->default('hello'),
+                (new TextField('title'))->label('Title')->default('ignored'),
             ],
             new FormState(['title' => 'Hi'], [], false),
         );
@@ -124,9 +149,9 @@ final class InertiaRendererTest extends TestCase
     {
         $form = new RendererFakeForm(
             [
-                new TextField('login'),
-                FieldFactory::password('password')->default('preset'),
-                Section::of('more')->fields(FieldFactory::password('confirmation')),
+                (new TextField('login'))->label('Login'),
+                FieldFactory::password('password')->label('Password')->default('preset'),
+                Section::of('more')->fields(FieldFactory::password('confirmation')->label('Confirmation')),
             ],
             new FormState(['login' => 'ana', 'password' => 'typed', 'confirmation' => 'typed'], ['login' => 'Required.'], true),
         );
@@ -151,7 +176,7 @@ final class InertiaRendererTest extends TestCase
             /** @return array<int, TextField> */
             public function children(): array
             {
-                return [new TextField('inner')];
+                return [(new TextField('inner'))->label('Inner')];
             }
         };
 

@@ -5,7 +5,7 @@
             "key": "code",
             "component": "text",
             "props": {
-                "label": "",
+                "label": "Code",
                 "required": true,
                 "placeholder": "ph_code",
                 "helpText": "help_code",
@@ -21,7 +21,7 @@
             "key": "notes",
             "component": "textarea",
             "props": {
-                "label": "",
+                "label": "Notes",
                 "required": false,
                 "rows": 5,
                 "validation": {
@@ -35,7 +35,7 @@
             "key": "qty",
             "component": "int",
             "props": {
-                "label": "",
+                "label": "Qty",
                 "required": false,
                 "readOnly": true,
                 "min": 1,
@@ -48,7 +48,7 @@
             "key": "kind",
             "component": "select",
             "props": {
-                "label": "",
+                "label": "Kind",
                 "required": false,
                 "options": [
                     {
@@ -67,7 +67,7 @@
             "key": "lazy",
             "component": "select",
             "props": {
-                "label": "",
+                "label": "Lazy",
                 "required": false,
                 "options": [
                     {
@@ -82,7 +82,7 @@
             "key": "doc",
             "component": "file",
             "props": {
-                "label": "",
+                "label": "Doc",
                 "required": false,
                 "accept": "image/*,.pdf",
                 "maxSize": 1024
@@ -93,7 +93,7 @@
             "key": "owner",
             "component": "entity_picker",
             "props": {
-                "label": "",
+                "label": "Owner",
                 "required": false,
                 "entityDisplayField": "name",
                 "autocompleteHref": "/api/users",
