@@ -26,7 +26,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * {@see ServerConstraints::DEFAULT_MAX_LENGTH} characters and
  * {@see ServerConstraints::DEFAULT_MAX_ITEMS} items. It reads the objects, the
  * lists and the maps inside the input too, with `#[Assert\Valid]` or without. What an
- * object of a class of PHP keeps (`ArrayObject`, `stdClass`) is not read.
+ * object of a class of PHP keeps (`ArrayObject`) is not read.
  *
  * An `Assert\Length` or an `Assert\Count` with a larger `max` wins, also one inside
  * another constraint, such as `All`, `Collection` or a compound. A smaller one is

@@ -950,7 +950,7 @@ The decisions and their tests are in
   constraints do not run on that value, nor on the object as a whole. A smaller
   `max` is a rule as any other; the default limit goes on behind it, for when its
   group or its condition does not run. What an object of a class of PHP keeps
-  (`ArrayObject`, `stdClass`) is not read. The body of
+  (`ArrayObject`) is not read. The body of
   `#[MapRequestPayload(type: ...)]` with more than 1,000 objects needs a DTO with
   the list in a property, which says its own limit. An object that the application
   gives to the validator by itself has only the limits that it says.

@@ -36,7 +36,7 @@ is right, say how much, on the property or in `rules()`:
 
 The limits are read before the rules, and the rules do not run on a value over the
 limit, nor on the DTO as a whole then. What an object of a class of PHP keeps
-(`ArrayObject`, `ArrayIterator`, `stdClass`) is not read: say its limit in a rule.
+(`ArrayObject`, `ArrayIterator`) is not read: say its limit in a rule.
 An object that you give to the validator by yourself does not change.
 
 **What was written to a file store is compared with what was given, by default.**
