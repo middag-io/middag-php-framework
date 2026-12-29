@@ -70,6 +70,9 @@ final class StandaloneApp
         int $sessionLifetime = 43200,                // seconds from the login to the end of a session (amendment of 2026-12-28)
         ?string $version = null,                     // the version of the application, in each line of the log (amendment of 2026-12-28)
         ?BootFailurePolicyInterface $failurePolicy = null, // a module that fails; null stops the start (amendment of 2026-12-28)
+        ?MaintenanceGateInterface $maintenance = null, // null is never in maintenance
+        ?string $maintenanceCapability = null,       // who goes in during the maintenance
+        ?string $mailSafeAddress = null,             // out of production, the one address that receives every e-mail (amendment of 2026-12-29)
     ): self;
 
     public function handle(Request $request): Response;       // kernel handle, catch on

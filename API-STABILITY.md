@@ -957,7 +957,8 @@ The decisions and their tests are in
   `validation.unknown_field`, under its name (`address.planet` for one inside
   another object).
 - **Invalid JSON is a 400 on any route**, never a 422 and never an empty
-  payload. A body that is not valid JSON raises a `JsonException`, which is a
+  payload. In an `AbstractController`, a body that cannot be read and says that it is
+  neither a form nor JSON is a 415. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with
   the envelope: through `#[MapRequestPayload]` and `#[MapQueryString]`,
   through `AbstractFormRequest`, and through a controller that reads the
@@ -1094,8 +1095,9 @@ fallback for the old form.
   library: the `TransportInterface` of the mail and the `HttpClientInterface` of the
   container throw `Database\OutsideInTransactionException`, whose code is
   `outside_in_transaction`. It is not a `TransportExceptionInterface`, and a worker
-  does not try the message again. `afterCommit()` and a message for the queue are the
-  two ways. Inside a call of the library nothing leaves, whoever opened the transaction
+  does not try the message again. `afterCommit()` and a message for a queue in the same
+  database are the two ways, and only the second where the host or the application opened
+  the transaction around it. Inside a call of the library nothing leaves, whoever opened the transaction
   around it; one that the host or the application opened, with no such call, does not
   count. There is no option to turn it off. It holds in every container that binds
   `AfterCommitQueue`, as the standalone composition with a database, Moodle and
@@ -1592,7 +1594,7 @@ form.
   `AccessRequirementReader::defaultCsrfTokenId()`.
 - `composer.json` declares conflict floors for the optional packages whose
   versions an `@api` type depends on: `doctrine/dbal <4.4.5`,
-  `sentry/sentry <4.0` and the Symfony messenger transports, `symfony/lock`
+  `sentry/sentry <4.0 || >=6.0` and the Symfony messenger transports, `symfony/lock`
   and `symfony/expression-language` outside `^7.4 || ^8.1`.
 - Break of this release candidate: in the standalone composition, two
   `#[EntityType]` classes that declare the same key fail the container
@@ -2640,7 +2642,7 @@ The operators have these semantics:
 - `exists`: the field has a value that is not null. An empty text field has `''`
   on the screen, so for a text `exists` always holds, on the client and on the
   server. To ask whether something was typed, use `empty` the other way around:
-  `hiddenWhen('note', ConditionOperator::Empty)`.
+  `hiddenWhen('note', ConditionOperator::Empty, null)`.
 - `matches`: the value is a regular expression pattern in the subset that
   ECMAScript without flags and PCRE share, without delimiters or flags
   (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`). It reaches the wire unchanged. The

@@ -11,6 +11,25 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.42
 
+**`StandaloneApp::create()` is closed when you say nothing.** `debug` is `false` and
+`accessDefault` is `RequireLogin` by default; both were required. `authenticator` comes
+second, before `debug`. What to do: a call with named options needs nothing. A call that
+passes them by position has to swap the second and the third.
+
+**Out of production, no e-mail goes to a real person.** With no host, in every
+environment that is not production, `staging` too, each message goes to the address of
+the new option `mailSafeAddress` and to nobody else. Without the option nothing is sent,
+and the log has a warning for each message. In Moodle and in WordPress nothing changes:
+a host that says nothing is a production. Two ways go around it: a mailer that you build
+by hand with `MailerFactory`, and a listener of `MessageEvent` that gives the message
+another envelope.
+
+What to do: pass `mailSafeAddress` in the environments where somebody reads the
+messages. In a test that looks at who receives a message, bind
+`Middag\Framework\Mail\MailDestination::everyone()` over a transport that only keeps
+it. What to do, in an adapter: when the host declares an environment that is not
+production, bind `MailDestination::only($address)`.
+
 **The line of a channel says the way in, and never the network address.** The part
 `[origin]` of a line of `LoggerFactory` had `ip:203.0.113.7` in a request. It now has
 `web` or `rest`, and `task` or `cron` for the work of a worker. A command goes on
@@ -43,7 +62,7 @@ yours, such as `documentVersion`.
 **Every text with no translation is said in the log,** once for each version of the
 application and each language, and not only the label of a field. With no `version`, it
 is said once a day. One request says at most 20, and one line more says that there are
-others. It holds for the translator of an application with no
+others. After 1,000 texts of one language, the rest of that version is not said. It holds for the translator of an application with no
 host.
 
 **The mark of a new version has the level `warning`,** and it had `info`, which the
@@ -77,14 +96,16 @@ inner one undoes both. Before, the inner call was refused by PDO, and code that 
 that error saved the rest.
 
 **An e-mail or a call to another system is refused inside a transaction.** It holds for
-`transaction()`, `executeAtomic()` and `executeGraceful()`, with no host, in Moodle and
-in WordPress. The mailer and the HTTP client of the container throw
+`transaction()`, `executeAtomic()` and `executeGraceful()` of the services of the
+container, with no host, in Moodle and in WordPress, and not for a `PdoConnectionAdapter`
+that you build by hand. The mailer and the HTTP client of the container throw
 `OutsideInTransactionException`, nothing leaves, and the transaction is undone unless
 your code catches it. A worker does not try such a message again: it goes to the
 failure transport.
 
 What to do: look for `send()` of the mailer and for `request()` of the client in what
-runs inside a transaction, the listeners of model events too. Then choose one:
+runs inside a transaction, the listeners of model events too. When the library opened
+the transaction, choose one:
 
 - `$transactions->afterCommit(fn () => $mailer->send($email))`, when it may be lost if
   the process dies right after the commit;
@@ -93,6 +114,11 @@ runs inside a transaction, the listeners of model events too. Then choose one:
   other queue, such as Redis, has the message at once, also when the transaction is
   undone: send it in `afterCommit()`;
 - the call before the transaction, when the row needs the answer of the other system.
+
+When the host or other code had opened a transaction around the call of the library, the
+library does not see how that one ends, and the work of `afterCommit()` does not run:
+only a line of the log says it. Use the queue in the same database, which in Moodle is
+`moodle-adhoc://`. The message of the exception says which of the two it is.
 
 What to do, in an adapter that opens a transaction in `transaction()` or in
 `executeAtomic()`: run the work with `AfterCommitQueue::during($work, ...)`, also when
@@ -142,10 +168,51 @@ default, does it in production. Code that reads it handles null.
 default page. It holds for `redirectBack()` and for the return of a form with errors
 too. What to do: nothing, unless a page of yours has a longer query.
 
+**An e-mail with a line break in the subject, or with a page and no plain text, is
+refused.** It throws `Middag\Framework\Mail\UnsendableEmailException`, nothing leaves,
+and a worker does not try it again. What to do: take the line breaks out of a subject
+that has a text somebody typed, and call `text()` beside `html()`.
+
+**Each e-mail that is accepted leaves a line in the log**, of level info, with the id
+of the message and the number of recipients. What to do: nothing.
+
+**A command that asked with nobody to answer ends with 3.** With no host and no terminal,
+a yes or no question receives no. A command that asked, received no and ended with 0
+now ends with 3. The console names its `--yes` or `--force`, and a command with neither
+is told to run in a terminal. What to do: a schedule
+or a script that looks at the code sees 3 where the work was not done.
+
+**An area of the cache keeps an entry for a little less, and what does not exist for much
+less.** The period is the maximum: each entry ends up to one tenth of it earlier, at
+random. An area that accepts `null` keeps what does not exist for one tenth of the
+period, or for the `absentSeconds` that you say:
+
+```php
+CacheArea::ofCustomer('course', seconds: 300, accepts: fn (mixed $value): bool => $value === null || is_array($value), absentSeconds: 60);
+```
+
+It is refused when it is shorter than 1 second or longer than the period, and in an area
+that does not accept `null`.
+
+**A PDF opens in the browser where the route says it.** `FileResponse::pdf()` does it,
+and its content is checked: what is not a PDF is a download there too. In the other
+routes a PDF is a download, as before.
+
+**A write that the store changed has an exception of its own.** With
+`compareAfterWrite: true`, it is a `ContentsChangedException`, which is a
+`MiddagInfrastructureException` as the other failures are.
+
+**The temporary file of a process that died in the middle of a write leaves after a day.**
+Its name is `.write-<16 letters and digits>.tmp`, and one write in a hundred looks for
+them in its folder. A disk whose clock is more than a day away from the one of PHP can
+lose the temporary file of a write that is going on, and that write fails. `write()` refuses a path with such a name. What to do: remove by hand
+the ones that a version before this one left, `.<16 letters and digits>.tmp`.
+
 **A file can be checked before it is written.** `FilesystemInterface::write()` has a
 fourth argument, `?string $sha256 = null`: the digest that the sender says. Contents
 with another one are refused with a `DigestMismatchException` (status 400, code
-`digest_mismatch`), and nothing is written or replaced.
+`digest_mismatch`), and nothing is written or replaced. A digest that is not 64
+hexadecimal digits is an `InvalidArgumentException`: check what a client sends first.
 
 What to do: a call of `write()` changes nothing. A class that implements
 `FilesystemInterface` adds the argument, or PHP stops when it loads the class, and
@@ -162,6 +229,9 @@ begins `write()` with `DigestMismatchException::check($contents, $sha256)`:
 thing of others that no longer points to the person, and `expiring`, for what is gone
 by itself, by the number of days. Both are in the answer as JSON and in the log.
 
+`nothingToErase()` is false when something was detached, and stays true when things only
+expire.
+
 What to do: nothing breaks in a place. One that counted a detached thing as anonymous
 moves to `PlaceErasure::of(detached: 1)`, and one that gave a reason such as "ends by
 itself" moves to `withExpiring(days: 7)`. A test that compares the whole answer has the
@@ -175,7 +245,8 @@ extra field is a 422 with `validation.unknown_field` under its name, and
 it was a 500. Without that context nothing changes: the field is left out.
 
 **A body in XML is a 415 in an `AbstractController`,** and it was a 400. It holds for each
-body that says that it is neither a form nor JSON. What to do: a client that looks at the
+body that says that it is neither a form nor JSON, when it cannot be read as JSON. One
+that can is read, as before. What to do: a client that looks at the
 400 for this looks at the 415.
 
 **A form with an error shows each text as it was typed.** `AbstractForm::state()` has the
@@ -192,7 +263,19 @@ What to do: open each form once, or look for a field with no `label()`, and for 
 field: nobody chose that text for a person.
 
 **`middag-io/ui` is required from 2.0.0-rc.16.** A table shows as active only an order
-that it declares: a sortable column, or the default of `CrudBuilder::sort()`.
+that it declares: a sortable column, or the default of `CrudBuilder::sort()`. Give it the
+same default as the list:
+
+```php
+$order = (new ListOrder(['name' => 'name', 'since' => 'created_at'], 'since', 'desc'))->asked($sort, $direction);
+CrudBuilder::for(Order::class, 'orders')->sort('since', 'desc')->build('index', ['sort' => $order->toArray(), 'rows' => $page->items()]);
+```
+
+**`symfony/rate-limiter` is required from 7.4.23, or from 8.1.11.** What to do: update it
+with this library.
+
+**`sentry/sentry` 5 works too,** beside the 4. The 6 is refused until it is tested. What to
+do: nothing.
 
 **With no host, a schedule has its turn until the work ends.** With symfony/messenger 8,
 the turn ended before the work began, so a second run could start beside the first, by
@@ -279,8 +362,7 @@ What to do: where a screen or another system asks for a list, read it with
 $order = (new ListOrder(['name' => 'name', 'since' => 'created_at'], 'since', 'desc'))
     ->asked($request->query->get('sort'), $request->query->get('direction'));
 $page = $lists->read($order->applyTo(Order::query()), $number, $size);
-// The table shows the order in use, among the ones that it declares. Give it the same default:
-CrudBuilder::for(Order::class, 'orders')->sort('since', 'desc')->build('index', ['sort' => $order->toArray(), 'rows' => $page->items()]);
+// The table shows the order in use: 'sort' => $order->toArray()
 ```
 
 **A PSR-7 response that an action returns is the response.** It went out as JSON,
@@ -662,14 +744,6 @@ $cache->remember(self::summary(), [$courseId, $locale], fn () => $this->read($co
 
 An owner that is empty or 0 is refused: it is what a customer that nobody found
 becomes, and then many would share one entry.
-
-The period is the maximum: each entry ends up to one tenth of it earlier, at random.
-An area that accepts `null` keeps what does not exist for one tenth of the period, or
-for the `absentSeconds` that you say:
-
-```php
-CacheArea::ofCustomer('course', seconds: 300, accepts: fn (mixed $value): bool => $value === null || is_array($value), absentSeconds: 60);
-```
 
 A host that extends `CacheAdapterConformanceTestCase` has one more clause, which
 needs nothing of the adapter.
@@ -1484,31 +1558,6 @@ address nor the subject. With no logger, it goes to the error log of PHP.
 What to check: an environment that has no mail server on purpose and sends many
 messages. Its log grows by one line for each.
 
-**`StandaloneApp::create()` is closed when you say nothing.** `debug` is `false` and
-`accessDefault` is `RequireLogin` by default; both were required. `authenticator` comes
-second, before `debug`. What to do: a call with named options needs nothing. A call that
-passes them by position has to swap the second and the third.
-
-**Out of production, no e-mail goes to a real person.** With no host, in every
-environment that is not production, `staging` too, each message goes to the address of
-the new option `mailSafeAddress` and to nobody else. Without the option nothing is sent,
-and the log has a warning for each message. In Moodle and in WordPress nothing changes:
-a host that says nothing is a production.
-
-What to do: pass `mailSafeAddress` in the environments where somebody reads the
-messages. In a test that looks at who receives a message, bind
-`Middag\Framework\Mail\MailDestination::everyone()` over a transport that only keeps
-it. What to do, in an adapter: when the host declares an environment that is not
-production, bind `MailDestination::only($address)`.
-
-**An e-mail with a line break in the subject, or with a page and no plain text, is
-refused.** It throws `Middag\Framework\Mail\UnsendableEmailException`, nothing leaves,
-and a worker does not try it again. What to do: take the line breaks out of a subject
-that has a text somebody typed, and call `text()` beside `html()`.
-
-**Each e-mail that is accepted leaves a line in the log**, of level info, with the id
-of the message and the number of recipients. What to do: nothing.
-
 **The sending says who was refused.** When recipients are refused, the exception is
 `Middag\Framework\Mail\RefusedRecipientsException`, with three lists: `refused`, `delivered` and `unknown`. Its text has the numbers and no
 address. Over one SMTP server, all the ones refused for good are there, and not only the first;
@@ -1562,12 +1611,10 @@ the log, so a `SecretRedactorInterface` of yours holds here too. What to do: not
 **With no host and no terminal, a yes or no question receives no.** Before, a command
 run by a schedule or by a script took the default of the question, which may be yes. A
 text sent through a pipe, such as `yes | bin/console ...`, does not answer either. The
-other questions keep their default. A command that asked, received no and ended with 0
-ends with 3, and the console names its `--yes` or `--force`.
+other questions keep their default.
 
 What to do: give the command an option that confirms, such as `--force`, and use it in
-the schedule. A schedule or a script that looks at the code sees 3 where the work was
-not done. `messenger:failed:remove` of Symfony asks also with `--force` when it
+the schedule. `messenger:failed:remove` of Symfony asks also with `--force` when it
 removes by `--class-filter`: in a schedule, use
 `--force` with the ids or with `--all`. A
 command that calls another one uses `$this->getApplication()->doRun($input, $output)`,
@@ -1599,9 +1646,7 @@ anything else is a download, a drawing in SVG too. The name cannot write another
 the browser is told not to guess the type, and no cache keeps the file.
 
 What to do: use it in each route that gives a file of a person, in the place of the
-answer that you build. The route still checks who asks. A PDF is a download, and
-opens in the browser in the route that says `FileResponse::pdf()`. Its content is
-checked, and what is not a PDF is a download there too.
+answer that you build. The route still checks who asks. A PDF is always a download.
 
 ```php
 return FileResponse::download($files->open($path), $row->name);
@@ -1629,18 +1674,14 @@ that reads a `MockClock` by Symfony's contract, reads it by the PSR one.
 
 **An application with no host can send every request to https.**
 `new SecurityHeaders(redirectToHttps: true)` answers 301 to a read and 308 to
-anything else that came in clear. It is off by default in this version.
+anything else that came in clear. It is off by default. What to do: nothing.
 Behind a proxy that ends TLS, declare it in `trustedProxies` first, or the
 redirect repeats.
 
 **The local file store can compare what it wrote.**
 `new LocalFilesystem($root, compareAfterWrite: true)` reads each file back and
-fails the write when it differs from what was given, with a `ContentsChangedException`,
-which is a `MiddagInfrastructureException` as the other failures are. It is off by
-default. The temporary file of a process that died in the middle of a write
-(`.write-<16 letters and digits>.tmp`) leaves after a day: one write in a hundred looks
-for them in its folder. What to do: remove by hand the ones that a version before this
-one left, `.<16 letters and digits>.tmp`.
+fails the write when it differs from what was given. It is off by default. What
+to do: nothing.
 
 **An application with no host can be stopped for maintenance.**
 `StandaloneApp::create()` takes `maintenance:`, off by default. With
