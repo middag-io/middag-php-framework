@@ -9,6 +9,18 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.43
+
+**A mail transport or an HTTP client that `$container->set()` gives ready stops the
+start.** Since 2.0.0-rc.42 the library puts its own service around
+`Symfony\Component\Mailer\Transport\TransportInterface`, and around
+`Symfony\Contracts\HttpClient\HttpClientInterface` in a container that knows the
+transaction. Symfony cannot do that with a synthetic service. The start already stopped,
+and now the error says what to do.
+
+What to do: in place of `setSynthetic(true)` and `set()`, register a definition with a
+class or with a factory. The factory may return an object that already exists.
+
 ### To 2.0.0-rc.42
 
 **`StandaloneApp::create()` is closed when you say nothing.** `debug` is `false` and
