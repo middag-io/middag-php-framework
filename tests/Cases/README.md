@@ -65,24 +65,53 @@ DATABASE_SERVER=mysql://root:secret@127.0.0.1:3306 composer test:cases -- --test
 
 ## In a library that builds on this one
 
-The archive of a release has no `tests/`. Ask for the source, and load the folder
-in the development of your library:
+The archive of a release has no `tests/`. Load the folder in the development of
+your library:
 
 ```json
 {
   "require-dev": { "middag-io/test-cases": "0.1.0" },
-  "config": { "preferred-install": { "middag-io/framework": "source" } },
   "autoload-dev": {
     "psr-4": { "Middag\\Framework\\Tests\\Cases\\": "vendor/middag-io/framework/tests/Cases/" }
   }
 }
 ```
 
+Then, after each install, ask for the source of this library alone:
+
+```bash
+composer reinstall middag-io/framework --prefer-source
+```
+
+`preferred-install` in `composer.json` is not enough: `--prefer-dist` in the command
+line, which a CI often has, wins over it.
+
 The version of `middag-io/test-cases` is one, and not a range, so every job of the
 CI runs the same cases. Take the one that this library names.
 
 Then a test of yours extends `CaseTestCase` and uses the adapter of a set, or one
-of its own. Load `vendor/middag-io/framework/tests/Cases/bootstrap.php` before the
-first test. A set that uses an optional package (`doctrine/dbal`,
-`symfony/doctrine-messenger`, `symfony/lock`, `sentry/sentry`) needs it in your
-`require-dev` too, in the version that this library names. These classes are not public API, and a release may change them.
+of its own.
+
+Give the cases a PHPUnit configuration of their own, with
+`vendor/middag-io/framework/tests/Cases/bootstrap.php` as its bootstrap. That file
+replaces functions of PHP, such as the clock, for the whole process, and the other
+tests of your library must not run with them.
+
+A set that uses an optional package (`doctrine/dbal`, `symfony/doctrine-messenger`,
+`symfony/lock`, `symfony/filesystem`, `sentry/sentry`) needs it in your `require-dev`
+too, in the version that this library names. The sets that stop a process need
+`ext-pcntl` and `ext-posix`.
+
+Two places say what your library starts, and your bootstrap sets them:
+
+- `Applications::$host` makes the application in the process of the test.
+- `Applications::$processes` names a file for each set that starts a process of its
+  own, which `$host` does not reach: `access`, `console` and `start`. Your file takes
+  the same arguments and the same variables as the `server.php` or the `console.php`
+  that it replaces.
+
+```php
+Applications::$processes['console'] = __DIR__ . '/console.php';
+```
+
+These classes are not public API, and a release may change them.
