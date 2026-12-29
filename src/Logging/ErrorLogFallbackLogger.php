@@ -104,6 +104,11 @@ final class ErrorLogFallbackLogger extends AbstractLogger
 
     private function stringify(mixed $value): string
     {
+        // PHP 8.5 warns when it makes this text by itself.
+        if (\is_float($value) && is_nan($value)) {
+            return 'NAN';
+        }
+
         if ($value === null || \is_scalar($value) || $value instanceof Stringable) {
             return (string) $value;
         }

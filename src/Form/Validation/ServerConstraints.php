@@ -276,7 +276,7 @@ final class ServerConstraints
      *
      * @param array<mixed> $texts
      */
-    private static function longest(int $max, array $texts): Assert\Length
+    public static function longest(int $max, array $texts): Assert\Length
     {
         foreach ($texts as $text) {
             if (is_string($text) && !mb_check_encoding($text, 'UTF-8')) {

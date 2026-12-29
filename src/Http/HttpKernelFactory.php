@@ -746,7 +746,7 @@ final readonly class HttpKernelFactory
 
         // A subscriber: it declares its own event and priority.
         $container->register('middag.listener.validation_failed', ValidationFailedListener::class)
-            ->setArguments([new Reference(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
+            ->setArguments([new Reference(ValidationErrorBag::class), new Reference(RequestSerializerDefinitions::MAPPED_INPUT_VALIDATOR_ID, ContainerBuilder::NULL_ON_INVALID_REFERENCE)])
             ->addTag('kernel.event_subscriber');
     }
 

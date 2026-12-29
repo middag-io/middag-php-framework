@@ -395,14 +395,14 @@ final class LocalFilesystemTest extends TestCase
         yield 'the disk refuses every link' => [[], 'namespace Middag\Framework\Filesystem { function link(): bool { return false; } }'];
     }
 
-    public function testAWriteIsComparedWithWhatWasGivenOnlyWhenAsked(): void
+    public function testAWriteIsComparedWithWhatWasGivenUnlessTurnedOff(): void
     {
         $process = $this->start(
-            sprintf('$comparing = new %s(%s, compareAfterWrite: true);', LocalFilesystem::class, var_export($this->root, true))
+            sprintf('$plain = new %s(%s, compareAfterWrite: false);', LocalFilesystem::class, var_export($this->root, true))
             . 'echo implode(" ", ['
-            . '(function () use ($comparing) { try { $comparing->write("a.txt", "given"); } catch (Middag\Framework\Filesystem\ContentsChangedException $e) { return $e->getErrorCode(); } })(),'
-            . '$comparing->exists("a.txt") ? "there" : "absent",'
-            . '$code(fn () => $fs->write("b.txt", "given")),'
+            . '(function () use ($fs) { try { $fs->write("a.txt", "given"); } catch (Middag\Framework\Filesystem\ContentsChangedException $e) { return $e->getErrorCode(); } })(),'
+            . '$fs->exists("a.txt") ? "there" : "absent",'
+            . '$code(fn () => $plain->write("b.txt", "given")),'
             . ']);',
             prelude: 'namespace Middag\Framework\Filesystem { function hash_file(): string { return "other"; } }',
         );
@@ -424,7 +424,7 @@ final class LocalFilesystemTest extends TestCase
 
         try {
             $process = $this->start(
-                sprintf('$store = new %s(%s, acceptNotWhole: true, compareAfterWrite: true);', LocalFilesystem::class, var_export($this->root, true))
+                sprintf('$store = new %s(%s, acceptNotWhole: true);', LocalFilesystem::class, var_export($this->root, true))
                 . 'try { $store->write("closed/a.txt", "given", replace: true); echo "written"; } catch (Throwable $e) { echo (new ReflectionClass($e))->getShortName(); }',
                 prelude: "namespace Middag\\Framework\\Filesystem { {$function} }",
             );
@@ -468,10 +468,9 @@ final class LocalFilesystemTest extends TestCase
 
     public function testAComparedWriteOfAGoodDiskGoesThrough(): void
     {
-        $comparing = new LocalFilesystem($this->root, compareAfterWrite: true);
-        $comparing->write('a.txt', 'given');
+        $this->fs->write('a.txt', 'given');
 
-        self::assertSame('given', $comparing->read('a.txt'));
+        self::assertSame('given', $this->fs->read('a.txt'));
     }
 
     public function testTheTemporaryFileOfAProcessThatDiedLeavesAfterADay(): void

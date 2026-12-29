@@ -940,8 +940,22 @@ The decisions and their tests are in
   of each text. A value over the limit is reported alone, and no source of options
   is asked about it. A password keeps the limit of its type, 4096 bytes. The
   default limits are not sent to the client.
-  This is of the form engine: a DTO mapped with `#[MapRequestPayload]` has the
-  limits that its constraints say.
+  The same limits hold for a DTO of `#[MapRequestPayload]` or `#[MapQueryString]`
+  and for what a form request declares: each text, each list and each map, also
+  one inside another, inside an object or as the whole body. The name of a key of
+  a map is a text too. There, `Assert\Length` or `Assert\Count` with a `max` is
+  how a property says another limit, also inside `All`, `Collection` or a
+  compound, and `max: PHP_INT_MAX` says none. The error is under the path of the
+  value, such as `tags.3`, one answer has at most 50 of these, and the other
+  constraints do not run on that value, nor on the object as a whole. A smaller
+  `max` is a rule as any other; the default limit goes on behind it, for when its
+  group or its condition does not run. What an object of a class of PHP keeps
+  (`ArrayObject`) is not read. The body of
+  `#[MapRequestPayload(type: ...)]` with more than 1,000 objects needs a DTO with
+  the list in a property, which says its own limit. An object that the application
+  gives to the validator by itself has only the limits that it says.
+  The size of the whole body has no limit here: it is of the application and of the
+  server (`post_max_size`, and the one of the web server).
 - **A field the schema does not declare is dropped, not refused**, unless the
   form asks. The form engine validates the schema's fields and returns only
   those, so an extra key in the post is ignored in silence. This is Symfony Form

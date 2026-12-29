@@ -57,6 +57,26 @@ final class ErrorLogFallbackLoggerTest extends TestCase
     }
 
     #[Test]
+    public function aValueThatIsNotANumberIsWrittenWithNoWarning(): void
+    {
+        $warnings = [];
+        set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+
+            return true;
+        });
+
+        try {
+            (new ErrorLogFallbackLogger())->error('ratio {ratio}', ['ratio' => NAN]);
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertSame([], $warnings);
+        self::assertStringContainsString('ratio NAN', (string) file_get_contents($this->logFile));
+    }
+
+    #[Test]
     public function nonScalarInterpolationFallsBackToJson(): void
     {
         (new ErrorLogFallbackLogger())->info('payload {data}', ['data' => ['a' => 1]]);
