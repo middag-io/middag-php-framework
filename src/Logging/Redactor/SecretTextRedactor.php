@@ -51,15 +51,17 @@ final readonly class SecretTextRedactor
         // A JSON Web Token, signed or encrypted, and the prefixed keys of common providers.
         '#\b(?<secret>eyJ[\w-]+(?:\.[\w-]*)+)#',
         '#\b(?<secret>(?:[spr]k_(?:live|test)_|gh[pousr]_|github_pat_|xox[abeprs]-|AKIA|ASIA)[\w-]{8,})#',
-        // `key k-111 refused`: letters and digits tell it from a word and from a number. The key of a table or of a list is a name.
-        '#(?<!foreign |primary |unique |for |array |cache |unexpected )\b(?i:key|token)\b["\']?\h*[:=]?\h*["\']?(?<secret>(?=[\w~+/=-]*\d)(?=[\w~+/=-]*[A-Za-z])[\w~+/=-]{5,})#',
+        // `key k-111 refused`: letters and digits tell it from a word and from a number. The key of a table, of a list or of a call is a name.
+        '#(?<!(?i:idempotency)[ -]|sort |foreign |primary |unique |for |array |cache |unexpected )\b(?i:key|token)\b["\']?\h*[:=]?\h*["\']?(?<secret>(?=[\w~+/=-]*\d)(?=[\w~+/=-]*[A-Za-z])[\w~+/=-]{5,})#',
         // What follows the `?` of an address.
-        '#\b[A-Za-z][A-Za-z0-9+.-]{0,20}://[^\s?"\'<>]*+\?(?<secret>[^\s"\'<>\#]++)#',
+        '#\b[A-Za-z][A-Za-z0-9+.-]{0,20}://[^\s?"\'<>]*+\?(?<secret>[^\s"\'<>\#]++(?:[^\r\n"\'<>\#]*&[\w.\[\]%-]+=[^\s"\'<>\#]*)?)#',
+        // The same between quotes, where a space is of the address too.
+        '#(?<=["\'])[A-Za-z][A-Za-z0-9+.-]{0,20}://[^\s?"\'<>]*+\?(?<secret>[^\r\n"\'<>\#]++)(?=[\#"\'])#',
     ];
 
-    /** What identifies a person by its shape alone: an e-mail address, and a phone that starts with `+`. */
+    /** What identifies a person by its shape alone: an e-mail address, and a phone that starts with `+`. The name of a file (`logo@2x.png`) and an address of git are none. */
     private const array PERSONAL = [
-        '#(?<![\w.%+-])(?<secret>[^\s@/:;,<>()"\'\\\\\[\]]{1,64}@(?:[\w\x80-\xff-]{1,63}\.)+[A-Za-z\x80-\xff][\w\x80-\xff-]+)#',
+        '#(?<![\w.%+-])(?!git@[\w.-]+:)(?<secret>[^\s@/:;,<>()"\'\\\\\[\]]{1,64}@(?!\dx\.(?:png|jpe?g|gif|webp|avif|svg)\b)(?:[\w\x80-\xff-]{1,63}\.)+[A-Za-z\x80-\xff][\w\x80-\xff-]+)#',
         '#(?<![\w+])(?<secret>\+\d(?:[\h().-]?[\h().-]?\d){7,14})(?!\d)#',
     ];
 

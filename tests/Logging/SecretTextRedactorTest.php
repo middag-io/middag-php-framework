@@ -62,6 +62,12 @@ final class SecretTextRedactorTest extends TestCase
 
         yield 'the key of a table or of a list' => ["Duplicate entry for key 'uq_mail_2', foreign key fk_order_1, array key \"item2\"", "Duplicate entry for key 'uq_mail_2', foreign key fk_order_1, array key \"item2\""];
 
+        yield 'the key of a call and of an order' => ['Idempotency-Key: order-42, sort key=created_at2', 'Idempotency-Key: order-42, sort key=created_at2'];
+
+        yield 'a query with a space inside' => ['GET https://api.example.org/v1?name=Ana Silva&doc=77 answered 500', 'GET https://api.example.org/v1?[REDACTED] answered 500'];
+
+        yield 'a query with a space, between quotes' => ['returned for "https://api.example.org/v1?doc=77&name=Ana Silva".', 'returned for "https://api.example.org/v1?[REDACTED]".'];
+
         yield 'an e-mail inside a field' => ['refused for ana@example.org', 'refused for ana@example.org'];
 
         yield 'authorization header' => ['Authorization: Bearer abc.def refused', 'Authorization: [REDACTED] refused'];
@@ -160,6 +166,8 @@ final class SecretTextRedactorTest extends TestCase
         yield 'password of an address' => ['mysql://root:p4ss@db.example/app', 'mysql://[REDACTED]@db.example/app'];
 
         yield 'what looks like one' => ['package a/b@2.1.0, at 10:00:00+0000, 1+1, @example.org', 'package a/b@2.1.0, at 10:00:00+0000, 1+1, @example.org'];
+
+        yield 'a file and an address of git' => ['logo@2x.png of git@github.com:acme/shop.git', 'logo@2x.png of git@github.com:acme/shop.git'];
 
         yield 'bytes that are no text' => ["ana@school.example \xff", "[REDACTED] \xff"];
     }
