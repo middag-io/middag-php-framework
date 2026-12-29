@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Logging;
 
 use Error;
+use LogicException;
 use Middag\Framework\Logging\RedactingLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
@@ -87,6 +88,27 @@ final class ThrowableTextRedactorTest extends TestCase
 
         self::assertStringContainsString('refused: password=[REDACTED]', $inner->text);
         self::assertStringNotContainsString('hunter2', $inner->text);
+    }
+
+    #[Test]
+    public function anAddressAndAPhoneLeaveEachMessageAndWhatAnObjectSaysOfItself(): void
+    {
+        $object = new class implements Stringable {
+            public function __toString(): string
+            {
+                return 'the order of ana@example.org';
+            }
+        };
+        $context = $this->redactor()->redactContext([
+            'exception' => new RuntimeException('ana@example.org did not answer', 0, new LogicException('nor did +351 912 345 678')),
+            'order' => $object,
+        ]);
+        $exception = $context['exception'];
+
+        self::assertInstanceOf(RuntimeException::class, $exception);
+        self::assertSame('[REDACTED] did not answer', $exception->getMessage());
+        self::assertSame('nor did [REDACTED]', $exception->getPrevious()?->getMessage());
+        self::assertSame('the order of [REDACTED]', $context['order']);
     }
 
     private function redactor(): ThrowableTextRedactor

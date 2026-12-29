@@ -29,6 +29,8 @@ use Throwable;
 /**
  * Gives the log a context whose texts went through {@see SecretTextRedactor}:
  * each string in it, and the message of each throwable and of its previous ones.
+ * An e-mail address and a phone leave the message of a throwable too, and what an
+ * object says of itself as a text, because neither has a name to be hidden by.
  *
  * The throwable of the application is never changed: a caller can still catch
  * it, read it or show it. When a message holds a secret, the log gets a copy of
@@ -86,7 +88,7 @@ final readonly class ThrowableTextRedactor
 
         // From the first cause up, so each copy receives the one before it.
         foreach (array_reverse($chain) as $link) {
-            $message = $this->text->redact($link->getMessage());
+            $message = $this->text->redactMessage($link->getMessage());
             $changed = $changed || $message !== $link->getMessage();
             $previous = $changed ? $this->copy($link, $message, $previous) : $link;
         }
@@ -133,7 +135,7 @@ final readonly class ThrowableTextRedactor
             return $value;
         }
 
-        $hidden = $this->text->redact($text);
+        $hidden = $this->text->redactMessage($text);
 
         return $hidden === $text ? $value : $hidden;
     }
