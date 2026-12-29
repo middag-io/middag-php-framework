@@ -2000,8 +2000,14 @@ status), a credential does not follow. A key or a signature may be in a header o
 any name, so only the headers that describe the content go on (`Accept`,
 `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Content-*`, `Range`,
 `Transfer-Encoding` and `User-Agent`), and the client certificate stays behind.
-Within the same origin every header follows. A 307 or 308 sends the body again,
-as in Symfony and the Fetch standard. Tests:
+Within the same origin every header follows, and a 307 or 308 sends the body
+again. To another origin a write does not go on: a redirect that keeps its method
+ends the call, the message names both origins, and
+`UnknownOutcomeException::isCauseOf($failure)` is true. The option
+`extra.redirect_origins` of a call or of a client names the origins that it may go
+to. A POST that gets a 301, a 302 or a 303 becomes a GET with no body, as in
+Symfony, so the write does not reach the new address: configure the final one. An
+address with a user or a password inside is refused; `auth_basic` takes them. Tests:
 `tests/Http/Client/HttpClientSsrfTest` (over real HTTP),
 `tests/Http/Client/GuardedHttpClientPinsResolveOnEachHopTest`,
 `tests/Http/Client/GuardedHttpClientAssertsConnectedIpTest`,
@@ -2945,7 +2951,8 @@ Each port is a Symfony contract; the decisions and their tests are in
   Every call has a limit of time and of size: 30 seconds in total, with its
   redirects and retries, and 10 MB. A call or a client says its own with
   `max_duration` (the total), `timeout` (the silence it accepts, and then no total
-  cuts it) and `extra.max_bytes`. When a write left and no answer came,
+  cuts it) and `extra.max_bytes`. When a write left and no answer came, or the
+  answer sent it to another origin,
   `UnknownOutcomeException::isCauseOf($failure)` is true: nobody knows whether the
   other system did it.
 - **Mail:** Symfony's `MailerInterface` and `Email`, over `null://null` by

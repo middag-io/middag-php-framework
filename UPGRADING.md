@@ -69,6 +69,26 @@ hand.** It is part of the outer one: both are saved together, and the failure of
 inner one undoes both. Before, the inner call was refused by PDO, and code that caught
 that error saved the rest.
 
+**A redirect no longer sends a write to another address.** A POST, a PUT, a PATCH or
+a DELETE that got a 307 or a 308 was sent again, with its body, to whatever address
+the answer named. It now goes on only within the same scheme, host and port. To
+another, the call throws, the message says to which origin it was sent, and
+`UnknownOutcomeException::isCauseOf($failure)` is true: the first server had the
+request, and nobody knows whether it was done. It is not repeated.
+
+What to do: configure the final address. When the other system really sends writes to
+a second address, name it, in the call or in the options of the client:
+`['extra' => ['redirect_origins' => ['https://eu.api.example.org']]]`. The
+credentials do not go to it, as before.
+
+What to check: a POST that gets a 301, a 302 or a 303 becomes a GET with no body, as
+before and as in Symfony. The call ends well, and the write did not reach the new
+address. Configure the final address there too.
+
+**An address with a user or a password inside is refused,** as in
+`https://user:secret@api.example.org`, also in `base_uri` and in a redirect. What to
+do: give them in the option `auth_basic`.
+
 **`like` compares as the server does.** This did not change, and is now written: in
 PostgreSQL `ana%` does not find `Ana`, and in SQLite, and in the usual collations of
 MySQL and MariaDB, it does. What to do for a search that finds both in every server:
