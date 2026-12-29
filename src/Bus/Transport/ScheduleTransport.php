@@ -82,7 +82,7 @@ final class ScheduleTransport extends SchedulerTransport implements CloseableTra
                 $envelope = $this->due->current();
 
                 if ($this->takesTheTurn($envelope)) {
-                    return [$envelope];
+                    return $this->untilTheWorkerLeaves($envelope);
                 }
             }
 
@@ -151,6 +151,27 @@ final class ScheduleTransport extends SchedulerTransport implements CloseableTra
     private function allThatIsDue(): Generator
     {
         yield from parent::get();
+    }
+
+    /**
+     * Before it had `close()`, a worker of symfony/messenger 7.4 ended without a
+     * word. It reads one run at a time, so one that ends does not come back to
+     * this reading, and that closes the transport.
+     *
+     * @return Generator<int, Envelope>
+     */
+    private function untilTheWorkerLeaves(Envelope $envelope): Generator
+    {
+        $cameBack = false;
+
+        try {
+            yield $envelope;
+            $cameBack = true;
+        } finally {
+            if (!$cameBack) {
+                $this->close();
+            }
+        }
     }
 
     private function takesTheTurn(Envelope $envelope): bool
