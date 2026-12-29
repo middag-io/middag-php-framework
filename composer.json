@@ -92,7 +92,7 @@
     "league/flysystem": "^3.25.1",
     "league/flysystem-local": "^3.25.1",
     "league/mime-type-detection": "^1.16",
-    "middag-io/test-cases": "^0.1",
+    "middag-io/test-cases": "0.1.0",
     "phpstan/phpstan": "~2.3.0 || ~2.4.0",
     "phpstan/phpstan-deprecation-rules": "^2.0",
     "phpunit/phpunit": "^11.0",

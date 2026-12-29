@@ -14,7 +14,8 @@ declare(strict_types=1);
 //
 // Breaks the library on purpose, one point at a time, in a copy, and says which
 // cases notice. With no set, it goes through all of them. A break that no test
-// sees makes the command end with 1. It takes minutes, so it is not in the CI.
+// sees makes the command end with 1, and so does one that a case named in its
+// 'by' does not see. It takes minutes, so it is not in the CI.
 // Three copies run at the same time. JOBS says another number.
 
 $root = dirname(__DIR__, 2);
@@ -77,10 +78,13 @@ foreach ($sets as $set) {
     }
 
     // Each break is a list of changes: a rule with two barriers falls only when both do.
+    // 'by' has the cases that have to notice, for a case that another one could hide.
     foreach (array_chunk(require $breaks, $jobs, true) as $group) {
         $running = [];
 
         foreach ($group as $name => $changes) {
+            $by = $changes['by'] ?? [];
+            unset($changes['by']);
             $folder = $work . '/' . ++$copies;
             mkdir($folder);
             exec(sprintf('cd %s && cp -R composer.json src tests vendor %s', escapeshellarg($root), escapeshellarg($folder)), $output, $code);
@@ -97,13 +101,19 @@ foreach ($sets as $set) {
                 file_put_contents("{$folder}/{$path}", str_replace($from, $to, $source));
             }
 
-            $running[$name] = [$folder, $start($folder, $set, "{$folder}.xml"), "{$folder}.xml"];
+            $running[$name] = [$folder, $start($folder, $set, "{$folder}.xml"), "{$folder}.xml", $by];
         }
 
-        foreach ($running as $name => [$folder, $process, $log]) {
+        foreach ($running as $name => [$folder, $process, $log, $by]) {
             $noticed = $failing($process, $log);
-            $unseen += $noticed === [] ? 1 : 0;
-            echo $noticed === [] ? "  NOBODY SAW: {$name}\n" : "  seen: {$name} -> " . implode(', ', $noticed) . "\n";
+            // With a path, a case has the path after its code.
+            $blind = array_filter($by, static fn (string $id): bool => array_filter($noticed, static fn (string $case): bool => $case === $id || str_starts_with($case, "{$id} ")) === []);
+            $unseen += $noticed === [] || $blind !== [] ? 1 : 0;
+            echo match (true) {
+                $noticed === [] => "  NOBODY SAW: {$name}\n",
+                $blind !== [] => '  NOT SEEN BY ' . implode(', ', $blind) . ": {$name} -> " . implode(', ', $noticed) . "\n",
+                default => "  seen: {$name} -> " . implode(', ', $noticed) . "\n",
+            };
             exec('rm -rf ' . escapeshellarg($folder));
         }
     }

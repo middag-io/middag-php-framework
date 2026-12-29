@@ -5,6 +5,7 @@
          colors="true"
          cacheResult="false"
          failOnRisky="true"
+         failOnSkipped="true"
          failOnWarning="true">
     <testsuites>
         <testsuite name="package"><file>EverySetIsReadTest.php</file></testsuite>

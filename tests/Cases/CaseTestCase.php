@@ -20,8 +20,9 @@ use PHPUnit\Framework\TestCase;
  * Runs the cases of one set. The adapter turns each step into calls of the public
  * interface of the library, and answers with what the library did.
  *
- * A case out of {@see self::known()} has to pass. One that is there has to not
- * pass, so the list never says less than the library does.
+ * A case out of {@see self::known()} has to pass. One that is there has to differ
+ * in the steps and in the fields that it names, and in no other, so the list never
+ * says less, nor more, than the library does.
  */
 abstract class CaseTestCase extends TestCase
 {
@@ -31,16 +32,23 @@ abstract class CaseTestCase extends TestCase
     {
         $set = CaseSet::named(static::set());
         $case = $set->cases()[$id];
-        $differences = $this->differences($this->adapter($set->suite, $case, $path), $case, static::elsewhere()[$id] ?? []);
         $known = static::known()[trim("{$id} {$path}")] ?? static::known()[$id] ?? null;
+        $notRun = [...static::elsewhere()[$id] ?? [], ...$known->notRun ?? []];
+        $differences = $this->differences($this->adapter($set->suite, $case, $path), $case, $notRun);
 
-        if ($known instanceof Known) {
-            self::assertNotSame([], $differences, "{$case['name']}: passes now. Take it out of the list of what is known not to pass.");
+        if (!$known instanceof Known) {
+            self::assertSame([], $differences, $case['name']);
 
             return;
         }
 
-        self::assertSame([], $differences, $case['name']);
+        $places = [];
+
+        foreach ($differences as ['step' => $step, 'field' => $field]) {
+            $places[$step][] = $field;
+        }
+
+        self::assertEqualsCanonicalizing(self::named($known->differs), self::named($places), "{$case['name']}: it does not differ where the list of what is known says. What came: " . json_encode($differences, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 
     /** @return iterable<string, array{string, string}> */
@@ -55,10 +63,34 @@ abstract class CaseTestCase extends TestCase
         }
     }
 
+    /**
+     * What the lists of this set say, for {@see EverySetIsReadTest}.
+     *
+     * @return array{set: string, paths: list<string>, known: array<string, Known>, elsewhere: array<string, list<int>>}
+     */
+    final public static function lists(): array
+    {
+        return ['set' => static::set(), 'paths' => static::paths(), 'known' => static::known(), 'elsewhere' => static::elsewhere()];
+    }
+
+    /**
+     * The steps of a case. What it leaves behind is one more.
+     *
+     * @param array<string, mixed> $case
+     *
+     * @return array<int, array<string, mixed>> by the number of the step, from 1
+     */
+    final public static function stepsOf(array $case): array
+    {
+        $steps = [...$case['steps'], ...isset($case['state']) ? [['op' => 'state', 'expect' => $case['state']]] : []];
+
+        return array_combine(range(1, count($steps)), $steps);
+    }
+
     /** The name of the file of cases, without `-cases.json`. */
     abstract protected static function set(): string;
 
-    /** @return array<string, Known> the cases that do not pass, by the code of the case, alone or with the path */
+    /** @return array<string, Known> the cases that do not pass, by the code of the case, alone or with the path; one that depends on a version says it in the reason */
     abstract protected static function known(): array;
 
     /**
@@ -85,23 +117,27 @@ abstract class CaseTestCase extends TestCase
     }
 
     /**
+     * @param array<int, list<string>> $places
+     *
+     * @return list<string>
+     */
+    private static function named(array $places): array
+    {
+        return array_merge(...array_map(static fn (int $step, array $fields): array => array_map(static fn (string $field): string => "step {$step}: {$field}", $fields), array_keys($places), $places));
+    }
+
+    /**
      * @param array<string, mixed> $case
-     * @param list<int>            $elsewhere
+     * @param list<int>            $notRun
      *
      * @return list<array{step: int, op: string, field: string, expected: mixed, got: mixed}>
      */
-    private function differences(object $adapter, array $case, array $elsewhere): array
+    private function differences(object $adapter, array $case, array $notRun): array
     {
         $differences = [];
-        $steps = $case['steps'];
 
-        // What a case leaves behind is one more step.
-        if (isset($case['state'])) {
-            $steps[] = ['op' => 'state', 'expect' => $case['state']];
-        }
-
-        foreach ($steps as $index => $step) {
-            if (in_array($index + 1, $elsewhere, true)) {
+        foreach (self::stepsOf($case) as $number => $step) {
+            if (in_array($number, $notRun, true)) {
                 continue;
             }
 
@@ -109,7 +145,7 @@ abstract class CaseTestCase extends TestCase
 
             foreach ($step['expect'] ?? [] as $field => $value) {
                 if (!array_key_exists($field, $got) || $got[$field] !== $value) {
-                    $differences[] = ['step' => $index + 1, 'op' => $step['op'], 'field' => $field, 'expected' => $value, 'got' => $got[$field] ?? null];
+                    $differences[] = ['step' => $number, 'op' => $step['op'], 'field' => $field, 'expected' => $value, 'got' => $got[$field] ?? null];
                 }
             }
         }
