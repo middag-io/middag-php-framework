@@ -46,6 +46,9 @@ abstract class AbstractForm implements FormInterface
 {
     private FormState $state;
 
+    /** @var array<string, mixed> what was sent, normalized against the schema */
+    private array $normalized = [];
+
     /** @var array<string, mixed> what was sent, which the conditions of the fields read */
     private array $received = [];
 
@@ -72,7 +75,8 @@ abstract class AbstractForm implements FormInterface
     public function hydrate(array $input): void
     {
         $this->received = $input;
-        $this->state = $this->state->withValues((new InputNormalizer())->normalize($this->schema(), $input));
+        $this->normalized = (new InputNormalizer())->normalize($this->schema(), $input);
+        $this->state = $this->state->withValues($this->normalized);
     }
 
     /**
@@ -80,11 +84,15 @@ abstract class AbstractForm implements FormInterface
      *
      * A form that overrides {@see self::refusesUnknownFields()} also gets an error
      * under the name of each field that it does not have.
+     *
+     * With an error, {@see self::state()} has each text as the person typed it,
+     * with the spaces around it, for the page to show it again.
+     * {@see self::validated()} has it normalized, as before.
      */
     public function validate(): void
     {
         $schema = $this->schema();
-        $values = $this->state->values();
+        $values = $this->normalized;
         // The default validator types the values by itself, and its conditions read
         // what was sent. Another one receives the values typed.
         $errors = $this->validator->validate($schema, $this->validator instanceof FormValidator ? $this->received : $values);
@@ -94,7 +102,7 @@ abstract class AbstractForm implements FormInterface
             $errors += $unknown === [] ? [] : array_fill_keys($unknown, $this->unknownFieldError());
         }
 
-        $this->state = $this->state->withErrors($errors);
+        $this->state = $this->state->withValues($errors === [] ? $values : $this->asTyped($schema, $values))->withErrors($errors);
     }
 
     /** {@inheritdoc} */
@@ -122,7 +130,7 @@ abstract class AbstractForm implements FormInterface
     public function validated(): array
     {
         $schema = $this->schema();
-        $values = $this->state->values();
+        $values = $this->normalized;
 
         return array_diff_key(
             array_intersect_key($values, array_flip($this->fieldNames($schema))),
@@ -205,6 +213,30 @@ abstract class AbstractForm implements FormInterface
     protected function clearsHiddenFields(): bool
     {
         return false;
+    }
+
+    /**
+     * The values with each text as it was typed. A password stays out: the page
+     * never receives it.
+     *
+     * @param array<int, FieldInterface|LayoutElementInterface> $schema
+     * @param array<string, mixed>                              $values
+     *
+     * @return array<string, mixed>
+     */
+    private function asTyped(array $schema, array $values): array
+    {
+        foreach (SchemaFields::flatten($schema) as $field) {
+            $definition = $field->toDefinition();
+            $typed = $this->received[$definition->name] ?? null;
+
+            if (is_string($typed) && $typed !== '' && array_key_exists($definition->name, $values)
+                && in_array($definition->type, [FieldType::Text, FieldType::Textarea, FieldType::Richtext, FieldType::Email, FieldType::Url], true)) {
+                $values[$definition->name] = $typed;
+            }
+        }
+
+        return $values;
     }
 
     /**

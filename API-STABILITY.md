@@ -948,7 +948,11 @@ The decisions and their tests are in
   (`validation.unknown_field`) under the name of each extra key. What the page
   sends for itself is not counted: `id`, `submit`, `cancel`, `save` and every
   name that begins with an underscore. A DTO mapped with
-  `#[MapRequestPayload]` drops what its class does not declare.
+  `#[MapRequestPayload]` drops what its class does not declare, unless the
+  attribute has `serializationContext: ['allow_extra_attributes' => false]`:
+  then each extra key is an error of the 422, with the same
+  `validation.unknown_field`, under its name (`address.planet` for one inside
+  another object).
 - **Invalid JSON is a 400 on any route**, never a 422 and never an empty
   payload. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with
@@ -2615,7 +2619,7 @@ received; `disabledWhen()` is of the client only.
 - **A hidden field is not required, and a value sent for it is left out.** It is
   not validated, and `AbstractForm::validated()` has no key for it, which says
   "leave it as it is". `AbstractForm::state()` keeps what was sent, to show the
-  form again after an error.
+  form again after an error, with each text as it was typed.
 - **Erasing the old value is asked for by the form.** `AbstractForm::clearedFields()`
   names the hidden fields that whoever saves should empty. It is an empty list
   unless the form overrides `clearsHiddenFields()` to return `true`, and while the
@@ -2629,6 +2633,10 @@ received; `disabledWhen()` is of the client only.
 
 The operators have these semantics:
 
+- `exists`: the field has a value that is not null. An empty text field has `''`
+  on the screen, so for a text `exists` always holds, on the client and on the
+  server. To ask whether something was typed, use `empty` the other way around:
+  `hiddenWhen('note', ConditionOperator::Empty)`.
 - `matches`: the value is a regular expression pattern in the subset that
   ECMAScript without flags and PCRE share, without delimiters or flags
   (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`). It reaches the wire unchanged. The

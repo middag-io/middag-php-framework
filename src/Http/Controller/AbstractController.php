@@ -21,6 +21,7 @@ use Middag\Framework\Http\Security\TargetPath;
 use Middag\Framework\Http\Serializer\ResponseNormalizer;
 use Middag\Framework\Http\Session\FlashShareListener;
 use Psr\Container\ContainerInterface;
+use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -28,6 +29,7 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\UnsupportedMediaTypeHttpException;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Service\Attribute\Required;
@@ -341,7 +343,8 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
      * Hook run each time {@see self::setRequest()} binds a request.
      *
      * Fills {@see self::$params} with the query string and
-     * {@see self::$payload} with the decoded body of the bound request. A host
+     * {@see self::$payload} with the decoded body of the bound request. A body
+     * that is neither a form nor JSON, and says so, is a 415. A host
      * adapter overrides it to set up or reset its own per-request state, and
      * calls `parent::initializeRequest()`.
      */
@@ -352,6 +355,27 @@ abstract class AbstractController implements ControllerInterface, ServiceSubscri
         }
 
         $this->params = $this->request->query->all();
-        $this->payload = $this->request->getPayload()->all();
+        $this->payload = $this->decodedBody($this->request);
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws JsonException                     when a body that is JSON, or that does not say what it is, cannot be read
+     * @throws UnsupportedMediaTypeHttpException when the body says that it is something else, such as XML
+     */
+    private function decodedBody(Request $request): array
+    {
+        try {
+            return $request->getPayload()->all();
+        } catch (JsonException $jsonException) {
+            $type = (string) $request->headers->get('Content-Type');
+
+            if ($type === '' || stripos($type, 'json') !== false) {
+                throw $jsonException;
+            }
+
+            throw new UnsupportedMediaTypeHttpException('The body is neither a form nor JSON.', $jsonException);
+        }
     }
 }

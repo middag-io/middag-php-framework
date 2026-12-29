@@ -301,6 +301,59 @@ final class ValidationFailedListenerTest extends TestCase
         self::assertNull($seen->getPrevious());
     }
 
+    /**
+     * @param array<string, string> $expected
+     */
+    #[Test]
+    #[DataProvider('strictBodies')]
+    public function aFieldThatTheObjectDoesNotHaveIsAnErrorUnderItsName(string $body, array $expected): void
+    {
+        $harness = ResolverHarness::build(static function (ContainerBuilder $container): void {
+            $container->register(ProbeController::class, ProbeController::class)->addTag('controller.service_arguments');
+        });
+        $harness->dispatcher->addSubscriber(new ValidationFailedListener(new ValidationErrorBag(new ViolationKeyMap()), $harness->container->get('validator')));
+        $seen = null;
+        $harness->dispatcher->addListener(KernelEvents::EXCEPTION, static function (ExceptionEvent $event) use (&$seen): void {
+            $seen = $event->getThrowable();
+            $event->setResponse(new Response('refused', 422));
+        });
+
+        $request = Request::create('/', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], $body);
+        $response = $harness->handle($request, ProbeController::class . '::payloadStrict', [], true);
+
+        if ($expected === []) {
+            self::assertNull($seen);
+            self::assertSame(200, $response->getStatusCode());
+
+            return;
+        }
+
+        self::assertInstanceOf(MiddagValidationException::class, $seen);
+        $keys = array_map(static fn (mixed $error): string => $error instanceof MessageWithDefault ? $error->key : 'many', $seen->errors());
+        ksort($keys);
+        ksort($expected);
+        self::assertSame($expected, $keys);
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>}>
+     */
+    public static function strictBodies(): iterable
+    {
+        yield 'only what it has' => ['{"full_name":"Ana","address":{"city":"X"}}', []];
+
+        yield 'one more' => ['{"full_name":"Ana","is_admin":true}', ['is_admin' => 'validation.unknown_field']];
+
+        yield 'one more inside' => ['{"full_name":"Ana","address":{"city":"X","planet":"Y"}}', ['address.planet' => 'validation.unknown_field']];
+
+        yield 'one more inside a list' => ['{"full_name":"Ana","past":[{"city":"X"},{"city":"Y","planet":"Z"}]}', ['past.1.planet' => 'validation.unknown_field']];
+
+        yield 'everything that is wrong, at once' => [
+            '{"full_name":"","age":"x","is_admin":true,"address":{"city":3,"planet":"Y"}}',
+            ['address.city' => 'validation.invalid_type', 'address.planet' => 'validation.unknown_field', 'age' => 'validation.invalid_type', 'full_name' => 'validation.not_blank', 'is_admin' => 'validation.unknown_field'],
+        ];
+    }
+
     private function dispatch(Throwable $throwable): ExceptionEvent
     {
         $kernel = new class implements HttpKernelInterface {

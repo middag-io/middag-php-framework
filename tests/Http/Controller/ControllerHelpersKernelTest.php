@@ -53,6 +53,41 @@ final class ControllerHelpersKernelTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('bodies')]
+    public function aBodyThatIsNeitherAFormNorJsonIsA415(?string $type, string $body, int $status): void
+    {
+        $request = Request::create('/state', 'POST', server: $type === null ? [] : ['CONTENT_TYPE' => $type], content: $body);
+
+        if ($type === null) {
+            $request->headers->remove('Content-Type');
+        }
+
+        $this->assertSame($status, $this->kernel()->handleRequest($request)->getStatusCode());
+    }
+
+    /**
+     * @return iterable<string, array{null|string, string, int}>
+     */
+    public static function bodies(): iterable
+    {
+        yield 'XML' => ['application/xml', '<order/>', 415];
+
+        yield 'XML of an API' => ['application/atom+xml; charset=utf-8', '<order/>', 415];
+
+        yield 'broken JSON' => ['application/json', '{"a":', 400];
+
+        yield 'broken JSON of an API' => ['application/vnd.api+json', '{"a":', 400];
+
+        yield 'JSON' => ['application/json', '{"a":1}', 200];
+
+        yield 'JSON sent as a text, as a browser does' => ['text/plain;charset=UTF-8', '{"a":1}', 200];
+
+        yield 'nothing said, and not JSON' => [null, '<order/>', 400];
+
+        yield 'no body' => ['application/xml', '', 200];
+    }
+
+    #[Test]
     public function redirectToRouteDefaultsTo302AsInSymfony(): void
     {
         $response = $this->handle(new ServerRequest('GET', '/to-route'));

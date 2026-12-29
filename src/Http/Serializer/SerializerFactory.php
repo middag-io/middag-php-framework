@@ -92,6 +92,12 @@ final class SerializerFactory
     public static function create(?NameConverterInterface $fallbackNameConverter = null, array $encoders = [], array $normalizers = [], ?InputTimeZoneProviderInterface $inputTimeZone = null): Serializer
     {
         $metadataFactory = self::metadataFactory();
+        $objects = new ObjectNormalizer(
+            classMetadataFactory: $metadataFactory,
+            nameConverter: self::nameConverter($fallbackNameConverter),
+            propertyTypeExtractor: self::propertyInfo(),
+            classDiscriminatorResolver: new ClassDiscriminatorFromClassMetadata($metadataFactory),
+        );
 
         return new Serializer([
             ...$normalizers,
@@ -103,12 +109,8 @@ final class SerializerFactory
             new CollectionNormalizer(),
             new JsonSerializableNormalizer(),
             new ArrayDenormalizer(),
-            new ObjectNormalizer(
-                classMetadataFactory: $metadataFactory,
-                nameConverter: self::nameConverter($fallbackNameConverter),
-                propertyTypeExtractor: self::propertyInfo(),
-                classDiscriminatorResolver: new ClassDiscriminatorFromClassMetadata($metadataFactory),
-            ),
+            new UnknownFieldDenormalizer($objects),
+            $objects,
         ], $encoders);
     }
 

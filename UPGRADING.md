@@ -152,6 +152,20 @@ two new fields. The adapter of a host shows them: in WordPress the eraser counts
 `detached` as removed and says what expires in a message, as it does for what is kept;
 in Moodle the tool of the host shows no numbers, so nothing changes.
 
+**A field that a request does not have can be refused.** With
+`#[MapRequestPayload(serializationContext: ['allow_extra_attributes' => false])]`, an
+extra field is a 422 with `validation.unknown_field` under its name, and
+it was a 500. Without that context nothing changes: the field is left out.
+
+**A body in XML is a 415 in an `AbstractController`,** and it was a 400. It holds for each
+body that says that it is neither a form nor JSON. What to do: a client that looks at the
+400 for this looks at the 415.
+
+**A form with an error shows each text as it was typed.** `AbstractForm::state()` has the
+spaces that the person typed, so a name with only spaces no longer comes back empty.
+`validated()` is as it was, without them. What to check: code of yours that saves from
+`state()->values()`. It reads `validated()`.
+
 **With no host, a schedule has its turn until the work ends.** With symfony/messenger 8,
 the turn ended before the work began, so a second run could start beside the first, by
 the clock or by hand. It now ends when the work ends, well or not. A time that comes
@@ -1529,7 +1543,9 @@ anything else is a download, a drawing in SVG too. The name cannot write another
 the browser is told not to guess the type, and no cache keeps the file.
 
 What to do: use it in each route that gives a file of a person, in the place of the
-answer that you build. The route still checks who asks. A PDF is always a download.
+answer that you build. The route still checks who asks. A PDF is a download, and
+opens in the browser in the route that says `FileResponse::pdf()`. Its content is
+checked, and what is not a PDF is a download there too.
 
 ```php
 return FileResponse::download($files->open($path), $row->name);
