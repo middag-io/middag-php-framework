@@ -14,8 +14,10 @@ namespace Middag\Framework\Http\Validation;
 
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints\GroupSequence;
+use Symfony\Component\Validator\ConstraintViolationList;
 use Symfony\Component\Validator\ConstraintViolationListInterface;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
+use Symfony\Component\Validator\Mapping\ClassMetadataInterface;
 use Symfony\Component\Validator\Mapping\MetadataInterface;
 use Symfony\Component\Validator\Validator\ContextualValidatorInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
@@ -36,9 +38,16 @@ final readonly class MappedInputValidator implements ValidatorInterface
 
     public function validate(mixed $value, array|Constraint|null $constraints = null, array|GroupSequence|string|null $groups = null): ConstraintViolationListInterface
     {
-        $violations = $this->validator->validate($value, $constraints, $groups);
+        $over = InputLimits::over($this->validator, $value, is_array($constraints) ? $constraints : array_filter([$constraints]));
 
-        return InputLimits::complete($violations, $this->validator, $value, is_array($constraints) ? $constraints : array_filter([$constraints]));
+        if (count($over) === 0) {
+            return $this->validator->validate($value, $constraints, $groups);
+        }
+
+        $violations = $this->rest($over, $value, $groups);
+        $violations->addAll($over);
+
+        return $violations;
     }
 
     public function validateProperty(object $object, string $propertyName, array|GroupSequence|string|null $groups = null): ConstraintViolationListInterface
@@ -69,5 +78,41 @@ final readonly class MappedInputValidator implements ValidatorInterface
     public function hasMetadataFor(mixed $value): bool
     {
         return $this->validator->hasMetadataFor($value);
+    }
+
+    /**
+     * What the rules say of the properties that have nothing over the limit. A
+     * rule of the whole object is left for when it has none.
+     *
+     * @param null|array<GroupSequence|string>|GroupSequence|string $groups
+     */
+    private function rest(ConstraintViolationListInterface $over, mixed $value, array|GroupSequence|string|null $groups, string $path = ''): ConstraintViolationList
+    {
+        $violations = new ConstraintViolationList();
+        $names = InputLimits::under($over, $path);
+
+        if ($names === null) {
+            return $violations;
+        }
+
+        if (is_array($value)) {
+            // The list of `#[MapRequestPayload(type: ...)]`.
+            foreach ($value as $key => $item) {
+                $place = $path . '[' . $key . ']';
+                $violations->addAll(isset($names[$key])
+                    ? $this->rest($over, $item, $groups, $place)
+                    : $this->validator->startContext()->atPath($place)->validate($item, null, $groups)->getViolations());
+            }
+        } elseif (is_object($value) && $this->validator->hasMetadataFor($value)) {
+            $metadata = $this->validator->getMetadataFor($value);
+
+            foreach ($metadata instanceof ClassMetadataInterface ? $metadata->getConstrainedProperties() : [] as $property) {
+                if (!isset($names[$property])) {
+                    $violations->addAll($this->validator->startContext()->atPath($path)->validateProperty($value, $property, $groups)->getViolations());
+                }
+            }
+        }
+
+        return $violations;
     }
 }

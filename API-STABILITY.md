@@ -946,8 +946,11 @@ The decisions and their tests are in
   a map is a text too. There, `Assert\Length` or `Assert\Count` with a `max` is
   how a property says another limit, also inside `All`, `Collection` or a
   compound, and `max: PHP_INT_MAX` says none. The error is under the path of the
-  value, such as `tags.3`, one answer has at most 50 of these, and what the other
-  constraints say of the same value is left out. The body of
+  value, such as `tags.3`, one answer has at most 50 of these, and the other
+  constraints do not run on that value, nor on the object as a whole. A smaller
+  `max` is a rule as any other; the default limit goes on behind it, for when its
+  group or its condition does not run. What an object of a class of PHP keeps
+  (`ArrayObject`, `stdClass`) is not read. The body of
   `#[MapRequestPayload(type: ...)]` with more than 1,000 objects needs a DTO with
   the list in a property, which says its own limit. An object that the application
   gives to the validator by itself has only the limits that it says.

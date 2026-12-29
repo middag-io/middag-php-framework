@@ -27,9 +27,16 @@ is right, say how much, on the property or in `rules()`:
 - `#[Assert\Count(max: 5000)]` on a list or a map;
 - `#[Assert\All([new Assert\Length(max: 100_000)])]` for each text of a list;
 - `max: PHP_INT_MAX` where there is no limit to say;
+- a smaller one goes on as any rule: `Length(max: 200)` refuses from 201 characters;
+- a list inside an object, such as a property of the class `Tags` with the list in it:
+  `Count` on the property does not reach the list. Put it on the property of `Tags`;
+- a text whose only rule is `WordCount` stops at 10,000 characters too: add a `Length`;
 - a body that is itself a list, `#[MapRequestPayload(type: Row::class)] array $rows`, has
   no place to say it. With more than 1,000 rows, read a DTO with the list in a property.
 
+The limits are read before the rules, and the rules do not run on a value over the
+limit, nor on the DTO as a whole then. What an object of a class of PHP keeps
+(`ArrayObject`, `ArrayIterator`, `stdClass`) is not read: say its limit in a rule.
 An object that you give to the validator by yourself does not change.
 
 **What was written to a file store is compared with what was given, by default.**
@@ -39,9 +46,13 @@ had it, off by default. It costs one more read of each file, which in a remote s
 Flysystem is one more download.
 
 What to do: nothing. Where the cost does not pay, `compareAfterWrite: false` in the
-constructor turns it off. In Flysystem the comparison comes after the file has its name:
-a new file that is wrong is removed, and one that replaced another stays wrong, so write
-it again.
+constructor turns it off. In Flysystem the comparison comes after the file has its name,
+and the library removes nothing: the file stays in its place, the message of the
+exception says so, and who called decides whether to remove it or to write it again.
+The account of the store has to be able to read too. When it only writes, each write
+fails with "was written, and could not be read back", the file is there, and trying
+again answers that it already exists: give the account the right to read, or turn the
+comparison off.
 
 ### To 2.0.0-rc.43
 

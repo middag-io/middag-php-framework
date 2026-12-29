@@ -19,6 +19,7 @@ use Middag\Framework\Http\Validation\InputLimits;
 use Middag\Framework\Http\Validation\MappedInputValidator;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Http\Validation\Fixture\LimitsDto;
+use Middag\Framework\Tests\Http\Validation\Fixture\LimitsNotInForce;
 use Middag\Framework\Tests\Http\Validation\Fixture\LimitsParent;
 use Middag\Framework\Translation\Resolver\ViolationKeyMap;
 use Nyholm\Psr7\ServerRequest;
@@ -31,6 +32,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 
@@ -197,21 +199,98 @@ final class InputLimitsTest extends TestCase
         self::assertSame(['address.city'], $this->formRequest(['title' => 'a', 'address' => ['city' => $text]]));
     }
 
+    /**
+     * @param list<string> $errors
+     */
+    #[Test]
+    #[DataProvider('notInForce')]
+    public function aLimitThatDoesNotRunLeavesTheDefaultOne(LimitsNotInForce $input, array $errors): void
+    {
+        self::assertSame($errors, $this->paths($input));
+    }
+
+    /** @return iterable<string, array{LimitsNotInForce, list<string>}> */
+    public static function notInForce(): iterable
+    {
+        $text = str_repeat('a', 10_001);
+
+        yield 'a group that does not run' => [new LimitsNotInForce(grouped: $text), ['grouped']];
+
+        yield 'a condition that is false' => [new LimitsNotInForce(conditional: $text), ['conditional']];
+
+        yield 'another way to be right' => [new LimitsNotInForce(alternative: $text), ['alternative']];
+
+        yield 'a list, in a group that does not run' => [new LimitsNotInForce(groupedTags: array_fill(0, 1_001, 'a')), ['groupedTags']];
+
+        yield 'inside the default one' => [new LimitsNotInForce(grouped: str_repeat('a', 10_000)), []];
+    }
+
+    #[Test]
+    public function theRulesDoNotReadWhatIsOverTheLimit(): void
+    {
+        LimitsNotInForce::$runs = 0;
+
+        // The other fields are checked, in the object and in a list of objects.
+        self::assertSame(['name', 'checked'], $this->paths(new LimitsNotInForce(checked: array_fill(0, 1_001, 'a'), name: '')));
+        self::assertSame(['[0].name', '[1].name', '[0].checked'], $this->paths([
+            new LimitsNotInForce(checked: array_fill(0, 1_001, 'a'), name: ''),
+            new LimitsNotInForce(name: ''),
+        ]));
+        self::assertSame(0, LimitsNotInForce::$runs);
+
+        $this->paths(new LimitsNotInForce(checked: ['a', 'b']));
+        self::assertSame(2, LimitsNotInForce::$runs);
+
+        $ran = 0;
+        $request = $this->form(['tags' => new Assert\All([new Assert\Callback(static function () use (&$ran): void {
+            ++$ran;
+        })])], ['tags' => array_fill(0, 1_001, 'a')]);
+
+        try {
+            $request->validate();
+            self::fail('The list is over the limit.');
+        } catch (MiddagValidationException $exception) {
+            self::assertSame(['tags'], array_keys($exception->errors()));
+        }
+
+        self::assertSame(0, $ran);
+    }
+
+    #[Test]
+    public function objectsThatPointToEachOtherAreReadOnce(): void
+    {
+        $one = new LimitsNotInForce(grouped: str_repeat('a', 10_001));
+        $two = new LimitsNotInForce();
+        $one->others = [$two, $two];
+        $two->others = [$one];
+
+        self::assertSame(['grouped'], $this->paths($one));
+    }
+
     #[Test]
     public function aPrivatePropertyOfAParentIsReadAndOneWithNoValueIsNot(): void
     {
         $input = new class(str_repeat('a', 10_001)) extends LimitsParent {
             public string $later;
         };
-        $violations = (new MappedInputValidator(RequestSerializerDefinitions::createValidator()))->validate($input);
 
-        self::assertSame(['hidden'], array_map(static fn (ConstraintViolationInterface $violation): string => $violation->getPropertyPath(), iterator_to_array($violations)));
+        self::assertSame(['hidden'], $this->paths($input));
     }
 
     #[Test]
     public function anObjectThatTheApplicationChecksByItselfHasOnlyItsOwnLimits(): void
     {
         self::assertCount(0, RequestSerializerDefinitions::createValidator()->validate(new LimitsDto(fullTitle: str_repeat('a', 10_001))));
+    }
+
+    /**
+     * @return list<string> where each error is
+     */
+    private function paths(mixed $input): array
+    {
+        $violations = (new MappedInputValidator(RequestSerializerDefinitions::createValidator()))->validate($input);
+
+        return array_map(static fn (ConstraintViolationInterface $violation): string => $violation->getPropertyPath(), array_values(iterator_to_array($violations)));
     }
 
     /**
@@ -263,19 +342,12 @@ final class InputLimitsTest extends TestCase
      */
     private function formRequest(array $input): array
     {
-        $request = new class extends AbstractFormRequest {
-            public function rules(): array
-            {
-                return [
-                    'title' => new Assert\NotBlank(),
-                    'body' => new Assert\Optional([new Assert\Length(max: 20_000)]),
-                    'tags' => new Assert\Optional([new Assert\Type('array')]),
-                    'address' => new Assert\Optional([new Assert\Collection(fields: ['city' => new Assert\Type('string')], allowExtraFields: true)]),
-                ];
-            }
-        };
-        $request->useValidator(RequestSerializerDefinitions::createValidator(), new ViolationKeyMap());
-        $request->initialize(Request::create('/', 'POST', $input));
+        $request = $this->form([
+            'title' => new Assert\NotBlank(),
+            'body' => new Assert\Optional([new Assert\Length(max: 20_000)]),
+            'tags' => new Assert\Optional([new Assert\Type('array')]),
+            'address' => new Assert\Optional([new Assert\Collection(fields: ['city' => new Assert\Type('string')], allowExtraFields: true)]),
+        ], $input);
 
         try {
             $request->validate();
@@ -284,5 +356,28 @@ final class InputLimitsTest extends TestCase
         }
 
         return [];
+    }
+
+    /**
+     * @param array<string, Constraint> $rules
+     * @param array<string, mixed>      $input
+     */
+    private function form(array $rules, array $input): AbstractFormRequest
+    {
+        $request = new class($rules) extends AbstractFormRequest {
+            /**
+             * @param array<string, Constraint> $rules
+             */
+            public function __construct(private readonly array $rules) {}
+
+            public function rules(): array
+            {
+                return $this->rules;
+            }
+        };
+        $request->useValidator(RequestSerializerDefinitions::createValidator(), new ViolationKeyMap());
+        $request->initialize(Request::create('/', 'POST', $input));
+
+        return $request;
     }
 }

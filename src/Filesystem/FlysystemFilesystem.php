@@ -35,8 +35,9 @@ use Middag\Framework\Filesystem\Contract\OpenFileInterface;
  * writes straight into the file.
  *
  * What was written is compared after it has its name, because Flysystem has no
- * step before that. A new file that differs is removed. One that replaced another
- * stays, wrong, and the file before it is lost: the exception says so to who wrote.
+ * step before that. A file that differs, or that cannot be read back, stays in its
+ * place, and the exception says so: another writer may already have put its own
+ * there, so only who called knows whether to remove it or to write again.
  *
  * An open file does not promise one version: the content and the size are two
  * calls to the store, and a file replaced meanwhile may give a size of one and
@@ -110,16 +111,12 @@ final readonly class FlysystemFilesystem implements FilesystemInterface
             }
 
             $this->flysystem->write($path, $contents);
-
-            if ($this->compareAfterWrite && !$this->holds($path, $contents)) {
-                if (!$replace) {
-                    $this->flysystem->delete($path);
-                }
-
-                throw new ContentsChangedException();
-            }
         } catch (FilesystemException $filesystemException) {
             throw new MiddagInfrastructureException(sprintf('File "%s" could not be written.', $path), $filesystemException->getCode(), previous: $filesystemException);
+        }
+
+        if ($this->compareAfterWrite && !$this->holds($path, $contents)) {
+            throw new ContentsChangedException(staysInPlace: true);
         }
     }
 
@@ -140,7 +137,12 @@ final readonly class FlysystemFilesystem implements FilesystemInterface
      */
     private function holds(string $path, string $contents): bool
     {
-        $stream = $this->flysystem->readStream($path);
+        try {
+            $stream = $this->flysystem->readStream($path);
+        } catch (FilesystemException $filesystemException) {
+            throw new MiddagInfrastructureException(sprintf('File "%s" was written, and could not be read back to be compared. It stays in its place.', $path), $filesystemException->getCode(), previous: $filesystemException);
+        }
+
         $digest = hash_init('sha256');
         hash_update_stream($digest, $stream);
         fclose($stream);
