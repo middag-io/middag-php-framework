@@ -162,7 +162,7 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
         $this->expectExceptionMessage('"authenticator"');
 
         // @phpstan-ignore argument.type (the refusal of a wrong class-string is the point)
-        StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: self::class, accessDefault: AccessDefault::RequireLogin, environment: 'test');
+        StandaloneApp::create(projectDir: self::APP, authenticator: self::class, debug: true, accessDefault: AccessDefault::RequireLogin, environment: 'test');
     }
 
     #[Test]
@@ -170,15 +170,15 @@ final class StandaloneSessionAuthenticatorTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: AuthenticatorInterface::class, accessDefault: AccessDefault::RequireLogin, environment: 'test');
+        StandaloneApp::create(projectDir: self::APP, authenticator: AuthenticatorInterface::class, debug: true, accessDefault: AccessDefault::RequireLogin, environment: 'test');
     }
 
     private function app(): StandaloneApp
     {
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: SessionAuthenticator::class,
+            debug: true,
             accessDefault: AccessDefault::RequireLogin,
             environment: 'test',
             logger: new NullLogger(),

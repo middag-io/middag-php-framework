@@ -43,9 +43,9 @@ final class StandaloneApp
 {
     public static function create(
         string $projectDir,
-        bool $debug,
         AuthenticatorInterface|string|NoAuthenticator $authenticator, // string: class-string<AuthenticatorInterface>
-        AccessDefault $accessDefault,
+        bool $debug = false,
+        AccessDefault $accessDefault = AccessDefault::RequireLogin,
         ?string $environment = null,
         SessionCookieOptions $cookie = new SessionCookieOptions(),
         FlashBagInterface $flashBag = new FlashBag(),
@@ -91,9 +91,9 @@ Option table:
 | Option | Type | Rule |
 |---|---|---|
 | `projectDir` | `string` | Absolute, existing directory. Holds `src/`, optional `config/services.php` and `var/`. |
-| `debug` | `bool`, no default | Required. A call without it is a PHP `ArgumentCountError`. It follows Symfony's kernel, where debug is a mandatory constructor argument. True is refused when the environment is production; a staging environment, which is not the production (FW-022), may use it. Amendment of 2026-12-28. |
+| `debug` | `bool`, default `false` | Whether an error shows its details. Hidden by default (amendment of 2026-12-29; before, it had no default). True is refused when the environment is production; a staging environment, which is not the production (FW-022), may use it. Amendment of 2026-12-28. |
 | `authenticator` | `AuthenticatorInterface\|class-string<AuthenticatorInterface>\|NoAuthenticator` | Required. An instance, or the class of a concrete authenticator (`SessionAuthenticator::class`), which the composition registers as a private, autowired service. `NoAuthenticator::None` is the only way to run without one, and it is a case of a single-case enum. Any other string fails `create()`. |
-| `accessDefault` | `AccessDefault` (enum: `RequireLogin`, `Public`) | Required. It is the explicit access default of FW-020 for a route without `#[Auth]`. With an authenticator it must be `RequireLogin`; with `NoAuthenticator::None` it must be `Public`. |
+| `accessDefault` | `AccessDefault` (enum: `RequireLogin`, `Public`), default `RequireLogin` | Closed by default (amendment of 2026-12-29; before, it had no default). It is the explicit access default of FW-020 for a route without `#[Auth]`. With an authenticator it must be `RequireLogin`; with `NoAuthenticator::None` it must be `Public`, written out. |
 | `environment` | `?string` | The raw value is passed to `DiscoveryConditions::normalize()` (FW-022), so its aliases are accepted and an unknown value fails `create()`. Null or an empty value reads it from `MIDDAG_ENV` or `APP_ENV`; when nobody says it, `create()` fails, because no value is safe for everybody (amendment of 2026-12-28; before, null meant `dev` when `debug` was true and `prod` otherwise). A variable with an unknown name fails `create()` too; before, it counted as `prod`. The resolved value sets `kernel.environment`, the cache directory, the session storage, the route `env` and the transport checks. The name as it was said is also reported to `Environment::reportHostHint()`. The composition's environment decides: when the `PHPUNIT_TEST` constant or a `MIDDAG_ENV` / `APP_ENV` value (from the process environment, `$_SERVER` or `$_ENV`, where a dotenv loader writes it) names another environment (`ci` and `testing` count as `test`), `create()` throws an `InvalidArgumentException` before anything is composed. The hint is reported only once every option passed, so a refused composition leaves none behind. `#[When]` in discovery, the dump class name, `kernel.environment` and the test-services locator therefore always see one environment. A variable that agrees, or none, is accepted. |
 | `cookie` | `SessionCookieOptions` | Final readonly value object, see "Cookies". |
 | `flashBag` | `Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface` | Default `FlashBag` (a message lives until it is read). `new AutoExpireFlashBag()` is the Symfony choice for exactly one request (FW-021). |
@@ -437,7 +437,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 
 - **A class, not a kernel.** Symfony's kernel is a base class an application extends. Here the class is final and takes typed options, because an inheritable kernel would let an application replace the listener order, and the order carries the security guarantees. Extension goes through modules and `config/services.php`.
 - **No options array.** Laravel and Symfony take configuration arrays or files. A free array lets a typo disable a guarantee silently. Typed parameters fail at the call.
-- **Debug is mandatory, with no default.** Symfony's kernel also requires it. There is no environment-variable fallback.
+- **Debug has a default, and it is off.** Symfony's kernel requires it. Here who says nothing gets the safe value (amendment of 2026-12-29), and there is no environment-variable fallback.
 - **No wildcard trusted proxy.** Laravel's `TrustProxies` accepts `*`, and Symfony accepts `REMOTE_ADDR`. Both trust whoever connects and let a client spoof its address and the scheme. The composition refuses them.
 - **Trusted hosts are required when debug is off.** Symfony and Laravel leave host validation off by default. A standalone application has no other layer in front of it, so the composition makes the choice explicit. This is a default the framework adds beyond Symfony and Laravel.
 - **Static state for proxies and hosts.** `Request::setTrustedProxies()` and `setTrustedHosts()` are process-wide in HttpFoundation. The composition sets them once and refuses a conflicting second call. This is a bounded use of statics under FW-016.
@@ -457,7 +457,7 @@ Differences between 7.4 and 8.1 that shape this ADR:
 
 | Clause | Test | State |
 |---|---|---|
-| `create()` takes exactly the documented options (`flashBag` included); no array of free options; `debug`, `authenticator` and `accessDefault` are required | `tests/Runtime/StandaloneCompositionTest` (`options`) | coded |
+| `create()` takes exactly the documented options (`flashBag` included); no array of free options; `projectDir` and `authenticator` are required, `debug` is off and a route with no mark is closed by default | `tests/Runtime/StandaloneCompositionTest` (`options`) | coded |
 | `RequireLogin` with `NoAuthenticator::None` fails; `Public` with an authenticator fails; `#[Auth]` route with `None` fails naming route and class | `tests/Runtime/StandaloneCompositionTest` (`access`) | coded |
 | The verifier, `CsrfTokenShareListener`, `XsrfCookieListener` and their guarantee entries all follow `StandaloneApp::csrfEnabled()`, which is true with an authenticator and with `NoAuthenticator::None` | `tests/Runtime/StandaloneCompositionTest` (`csrfFollowsOneCondition`) | coded |
 | An app without an authenticator and with a session refuses a POST without a token with 403 `csrf_token_mismatch` | `tests/Integration/CsrfWithoutAuthenticatorTest` | coded |
@@ -542,4 +542,4 @@ Differences between 7.4 and 8.1 that shape this ADR:
 - **Boilerplates:**
   - the Moodle and WordPress boilerplates are not affected beyond the `CorsListener` above;
   - the README quickstart is the executable hello world of this class, and `tests/Fixtures/App` is its fixture;
-  - a standalone quickstart passes `debug`, `authenticator` or `NoAuthenticator::None`, and `accessDefault` explicitly, and shows `trustedHosts` for production.
+  - a standalone quickstart passes `authenticator` or `NoAuthenticator::None` explicitly, `accessDefault` where nobody signs in, and shows `trustedHosts` for production.

@@ -189,8 +189,8 @@ final class StandaloneErrorReportsTest extends TestCase
     {
         return StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/' . $fixture,
-            debug: false,
             authenticator: NoAuthenticator::None,
+            debug: false,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             trustedHosts: ['^localhost$'],

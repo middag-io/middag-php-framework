@@ -21,8 +21,8 @@ require dirname(__DIR__, 4) . '/vendor/autoload.php';
 // The example application: no authenticator, every route public, one module.
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
-    debug: true,
     authenticator: NoAuthenticator::None,
+    debug: true,
     accessDefault: AccessDefault::Public,
     environment: 'dev',
     modules: [ReportsModule::class],

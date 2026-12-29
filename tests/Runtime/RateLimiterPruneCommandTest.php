@@ -52,7 +52,7 @@ final class RateLimiterPruneCommandTest extends TestCase
     #[Test]
     public function theCompositionConsoleHasTheCommand(): void
     {
-        $console = StandaloneApp::create(projectDir: __DIR__ . '/../Fixtures/App', debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test')->console();
+        $console = StandaloneApp::create(projectDir: __DIR__ . '/../Fixtures/App', authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test')->console();
 
         $command = $console->find('middag:rate-limiter:prune');
 

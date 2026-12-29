@@ -124,9 +124,9 @@ final class StandaloneApp
      * Build the application.
      *
      * @param string                                                                      $projectDir            absolute, existing directory with `src/` and a `composer.json` that maps it
-     * @param bool                                                                        $debug                 required, as for Symfony's kernel; true is refused in production
      * @param AuthenticatorInterface|class-string<AuthenticatorInterface>|NoAuthenticator $authenticator         an instance, the class of one registered as an autowired service (`SessionAuthenticator::class`), or `NoAuthenticator::None` written out
-     * @param AccessDefault                                                               $accessDefault         `RequireLogin` with an authenticator, `Public` with `NoAuthenticator::None`
+     * @param bool                                                                        $debug                 whether an error shows its details; hidden by default, and true is refused in production
+     * @param AccessDefault                                                               $accessDefault         a route with no mark asks for a login, by default; `Public` only with `NoAuthenticator::None`, where it has to be written out
      * @param null|string                                                                 $environment           `dev`, `test`, `prod` or an alias; null reads it from `MIDDAG_ENV` or `APP_ENV`, and nobody saying it is refused; a `MIDDAG_ENV`, `APP_ENV` or `PHPUNIT_TEST` signal that names another environment is refused
      * @param list<string>                                                                $trustedProxies        IPs, CIDR ranges or `PRIVATE_SUBNETS`; never a wildcard or `REMOTE_ADDR`
      * @param int                                                                         $trustedHeaders        a `Request::HEADER_*` bit set
@@ -153,9 +153,9 @@ final class StandaloneApp
      */
     public static function create(
         string $projectDir,
-        bool $debug,
         AuthenticatorInterface|NoAuthenticator|string $authenticator,
-        AccessDefault $accessDefault,
+        bool $debug = false,
+        AccessDefault $accessDefault = AccessDefault::RequireLogin,
         ?string $environment = null,
         SessionCookieOptions $cookie = new SessionCookieOptions(),
         FlashBagInterface $flashBag = new FlashBag(),
@@ -625,7 +625,7 @@ final class StandaloneApp
     private static function checkAccess(bool $authenticated, AccessDefault $accessDefault): void
     {
         if (!$authenticated && AccessDefault::RequireLogin === $accessDefault) {
-            throw new InvalidArgumentException('The "accessDefault" option is RequireLogin but "authenticator" is NoAuthenticator::None: nothing could log in. Use AccessDefault::Public.');
+            throw new InvalidArgumentException('The "accessDefault" option is RequireLogin but "authenticator" is NoAuthenticator::None: nothing could log in. Pass AccessDefault::Public, which opens every route.');
         }
 
         if ($authenticated && AccessDefault::Public === $accessDefault) {

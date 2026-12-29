@@ -228,8 +228,8 @@ final class GuaranteesPassTest extends TestCase
 
         return StandaloneApp::create(
             projectDir: $projectDir,
-            debug: true,
             authenticator: $authenticated ? new GuestAuthenticator() : NoAuthenticator::None,
+            debug: true,
             accessDefault: $authenticated ? AccessDefault::RequireLogin : AccessDefault::Public,
             environment: 'test',
             modules: [TamperingModule::class],

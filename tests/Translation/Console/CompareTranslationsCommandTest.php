@@ -273,8 +273,8 @@ final class CompareTranslationsCommandTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         );

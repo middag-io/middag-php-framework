@@ -109,9 +109,9 @@ final class StandaloneCompositionTest extends TestCase
     /** The parameter list of create(), name => required. */
     private const array OPTIONS = [
         'projectDir' => true,
-        'debug' => true,
         'authenticator' => true,
-        'accessDefault' => true,
+        'debug' => false,
+        'accessDefault' => false,
         'environment' => false,
         'cookie' => false,
         'flashBag' => false,
@@ -181,12 +181,23 @@ final class StandaloneCompositionTest extends TestCase
     }
 
     #[Test]
-    public function debugIsRequired(): void
+    public function whoSaysNothingHidesTheDetailsAndClosesTheRoutes(): void
+    {
+        $app = $this->create(projectDir: self::APP, authenticator: new GuestAuthenticator(), environment: 'test', trustedHosts: ['^localhost$']);
+        $container = $app->container();
+        self::assertInstanceOf(Container::class, $container);
+
+        self::assertFalse($container->getParameter('kernel.debug'));
+        self::assertSame(401, $app->handle(Request::create('https://localhost/dashboard', server: ['HTTP_ACCEPT' => 'application/json']))->getStatusCode());
+    }
+
+    #[Test]
+    public function theAuthenticatorIsRequired(): void
     {
         $this->expectException(ArgumentCountError::class);
 
         // @phpstan-ignore arguments.count (the missing argument is the point)
-        StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public);
+        StandaloneApp::create(projectDir: self::APP);
     }
 
     #[Test]
@@ -196,7 +207,7 @@ final class StandaloneCompositionTest extends TestCase
         $this->expectExceptionMessage('Unknown named parameter $csrf');
 
         // @phpstan-ignore argument.unknown (the unknown option is the point)
-        StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, csrf: false);
+        StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, csrf: false);
     }
 
     #[Test]
@@ -227,7 +238,7 @@ final class StandaloneCompositionTest extends TestCase
     #[Test]
     public function noneIsTheOnlyWayToRunWithoutAnAuthenticator(): void
     {
-        $authenticator = (new ReflectionMethod(StandaloneApp::class, 'create'))->getParameters()[2]->getType();
+        $authenticator = (new ReflectionMethod(StandaloneApp::class, 'create'))->getParameters()[1]->getType();
 
         self::assertSame('Middag\Framework\Http\Contract\AuthenticatorInterface|Middag\Framework\Runtime\NoAuthenticator|string', (string) $authenticator, 'an instance, a class-string or None; never an array');
         self::assertFalse($authenticator?->allowsNull());

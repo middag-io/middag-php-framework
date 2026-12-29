@@ -156,8 +156,8 @@ final class StandaloneDebugLogTest extends TestCase
 
         return StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: false,
             authenticator: NoAuthenticator::None,
+            debug: false,
             accessDefault: AccessDefault::Public,
             environment: 'prod',
             trustedHosts: ['^localhost$'],

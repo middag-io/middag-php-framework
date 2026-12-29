@@ -41,8 +41,8 @@ $headers = '1' === getenv('FIXTURE_HTTPS') ? new SecurityHeaders() : new Securit
 
 StandaloneApp::create(
     projectDir: dirname(__DIR__),
-    debug: false,
     authenticator: new GuestAuthenticator(),
+    debug: false,
     accessDefault: AccessDefault::RequireLogin,
     environment: 'prod',
     cookie: $cookie,

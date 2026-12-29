@@ -55,7 +55,7 @@ StandaloneApp::create(
 )->run(Request::createFromGlobals());
 ```
 
-`debug`, `authenticator` and `accessDefault` have no default: a call without one of them does not run. The environment has to be said too, with the option `environment` or with the variable `APP_ENV`: `dev`, `test` or `prod`. A name that nobody knows is refused, and so is `debug: true` in production. The options are typed named parameters, so a misspelled option is a PHP error at the call, never a guarantee that silently turns off. The entry script is the only place that reads the PHP globals.
+`authenticator` has no default: a call without it does not run. An error hides its details unless `debug` is true, and a route with no mark asks for a login unless `accessDefault` is `Public`, which goes only with `NoAuthenticator::None`. The environment has to be said too, with the option `environment` or with the variable `APP_ENV`: `dev`, `test` or `prod`. A name that nobody knows is refused, and so is `debug: true` in production. The options are typed named parameters, so a misspelled option is a PHP error at the call, never a guarantee that silently turns off. The entry script is the only place that reads the PHP globals.
 
 A controller is any class under `src/` with Symfony's `#[Route]`:
 

@@ -79,7 +79,7 @@ final class StandaloneProfilingTest extends TestCase
      */
     private function app(array $modules): StandaloneApp
     {
-        return StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', modules: $modules);
+        return StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test', modules: $modules);
     }
 
     private function dispatch(StandaloneApp $app): void

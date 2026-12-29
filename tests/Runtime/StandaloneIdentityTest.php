@@ -121,7 +121,7 @@ final class StandaloneIdentityTest extends TestCase
     {
         $this->releaseSlots();
 
-        return StandaloneApp::create(projectDir: $projectDir, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', cookie: $cookie);
+        return StandaloneApp::create(projectDir: $projectDir, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::Public, environment: 'test', cookie: $cookie);
     }
 
     private function cookieName(StandaloneApp $app): string

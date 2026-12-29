@@ -1467,6 +1467,11 @@ address nor the subject. With no logger, it goes to the error log of PHP.
 What to check: an environment that has no mail server on purpose and sends many
 messages. Its log grows by one line for each.
 
+**`StandaloneApp::create()` is closed when you say nothing.** `debug` is `false` and
+`accessDefault` is `RequireLogin` by default; both were required. `authenticator` comes
+second, before `debug`. What to do: a call with named options needs nothing. A call that
+passes them by position has to swap the second and the third.
+
 **Out of production, no e-mail goes to a real person.** With no host, in every
 environment that is not production, `staging` too, each message goes to the address of
 the new option `mailSafeAddress` and to nobody else. Without the option nothing is sent,

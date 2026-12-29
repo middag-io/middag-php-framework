@@ -274,15 +274,15 @@ final class StandaloneMaintenanceTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        StandaloneApp::create(projectDir: self::APP, debug: false, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: 'test', trustedHosts: ['^localhost$'], maintenanceCapability: 'app:maintain');
+        StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: false, accessDefault: AccessDefault::Public, environment: 'test', trustedHosts: ['^localhost$'], maintenanceCapability: 'app:maintain');
     }
 
     private function app(MaintenanceGateInterface $gate, ?StubAuthenticator $authenticator = null, ?string $capability = null): StandaloneApp
     {
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: false,
             authenticator: $authenticator ?? NoAuthenticator::None,
+            debug: false,
             accessDefault: $authenticator instanceof StubAuthenticator ? AccessDefault::RequireLogin : AccessDefault::Public,
             environment: 'test',
             trustedHosts: ['^localhost$'],

@@ -206,7 +206,7 @@ final class StandaloneEnvironmentTest extends TestCase
     public function aCompositionThatFailsALaterCheckLeavesNoHint(): void
     {
         try {
-            StandaloneApp::create(projectDir: self::APP, debug: true, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::RequireLogin, environment: 'test');
+            StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: true, accessDefault: AccessDefault::RequireLogin, environment: 'test');
             self::fail('The disagreeing access default was accepted.');
         } catch (InvalidArgumentException) {
             self::assertSame(Environment::ENV_PROD, Environment::getEnvironment());
@@ -217,7 +217,7 @@ final class StandaloneEnvironmentTest extends TestCase
     {
         $this->releaseSlots();
 
-        return StandaloneApp::create(projectDir: self::APP, debug: $debug, authenticator: NoAuthenticator::None, accessDefault: AccessDefault::Public, environment: $environment, trustedHosts: ['^localhost$']);
+        return StandaloneApp::create(projectDir: self::APP, authenticator: NoAuthenticator::None, debug: $debug, accessDefault: AccessDefault::Public, environment: $environment, trustedHosts: ['^localhost$']);
     }
 
     private function releaseSlots(): void

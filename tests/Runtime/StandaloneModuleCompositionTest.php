@@ -49,8 +49,8 @@ final class StandaloneModuleCompositionTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             modules: [ReportsModule::class],
@@ -67,8 +67,8 @@ final class StandaloneModuleCompositionTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: __DIR__ . '/../Fixtures/App',
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
         );

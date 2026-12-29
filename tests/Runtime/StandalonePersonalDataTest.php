@@ -88,8 +88,8 @@ final class StandalonePersonalDataTest extends TestCase
     {
         $data = StandaloneApp::create(
             projectDir: self::APP,
-            debug: false,
             authenticator: NoAuthenticator::None,
+            debug: false,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             trustedHosts: ['^localhost$'],

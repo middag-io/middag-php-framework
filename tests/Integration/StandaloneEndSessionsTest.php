@@ -171,8 +171,8 @@ final class StandaloneEndSessionsTest extends TestCase
     {
         return StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: $authenticator,
+            debug: true,
             accessDefault: AccessDefault::RequireLogin,
             environment: 'test',
             logger: new NullLogger(),

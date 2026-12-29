@@ -60,8 +60,8 @@ final class StandaloneProjectDefaultsTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: NoAuthenticator::None,
+            debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
             databaseUrl: 'sqlite:///:memory:',

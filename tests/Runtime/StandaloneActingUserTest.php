@@ -162,8 +162,8 @@ final class StandaloneActingUserTest extends TestCase
     {
         $app = StandaloneApp::create(
             projectDir: self::APP,
-            debug: true,
             authenticator: $authenticator,
+            debug: true,
             accessDefault: AccessDefault::RequireLogin,
             environment: 'test',
             logger: $this->logger,
