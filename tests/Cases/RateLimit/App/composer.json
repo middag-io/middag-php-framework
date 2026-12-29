@@ -1,0 +1,8 @@
+{
+  "name": "example/rate-limit",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\RateLimit\\App\\src\\": "src/"
+    }
+  }
+}

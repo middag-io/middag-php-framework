@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+use Symfony\Component\Mime\MimeTypes;
+
+$library = 'src';
+$store = "{$library}/Filesystem/LocalFilesystem.php";
+
+return [
+    'a taken path is written over' => [
+        [$store, 'return $this->takeFreeName($temporary, $target);', 'return @rename($temporary, $target);'],
+    ],
+    'what was written is not compared' => [
+        [$store, 'return !$this->compareAfterWrite || ', 'return true || '],
+    ],
+    'the write goes straight into the file' => [
+        [$store, '$temporary = $this->temporaryBeside($target);' . "\n\n        try {", '$temporary = $target;' . "\n\n        try {"],
+    ],
+    'the type is the one that the name says' => [
+        ["{$library}/Form/Validation/ServerConstraints.php", "'mime' => \$value->getMimeType(), 'name' => \$value->getClientOriginalName()", "'mime' => \\" . MimeTypes::class . '::getDefault()->getMimeTypes(pathinfo($value->getClientOriginalName(), PATHINFO_EXTENSION))[0], \'name\' => $value->getClientOriginalName()'],
+    ],
+];

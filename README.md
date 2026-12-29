@@ -330,6 +330,7 @@ Adopting the framework, building a custom adapter, or migrating a legacy plugin 
 
 ```bash
 composer test    # PHPUnit
+composer test:cases   # the cases of middag-io/test-cases, see tests/Cases/README.md
 composer check   # PHPStan (level 8) + PHP-CS-Fixer + Rector, all dry-run
 composer check:stan:ceiling   # PHPStan against PHP 8.6, the newest supported version
 composer fix     # auto-fix style and Rector (composer fix:all re-settles formatting afterwards)

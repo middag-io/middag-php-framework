@@ -1,0 +1,8 @@
+{
+  "name": "example/password-hashing",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\PasswordHashing\\App\\src\\": "src/"
+    }
+  }
+}

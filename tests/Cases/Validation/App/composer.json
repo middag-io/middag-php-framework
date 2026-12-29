@@ -1,0 +1,8 @@
+{
+  "name": "example/validation",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\Validation\\App\\src\\": "src/"
+    }
+  }
+}

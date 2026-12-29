@@ -1,0 +1,8 @@
+{
+  "name": "example/database-rows",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\DatabaseRows\\App\\src\\": "src/"
+    }
+  }
+}

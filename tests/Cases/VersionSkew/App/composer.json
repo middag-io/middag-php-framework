@@ -1,0 +1,8 @@
+{
+  "name": "example/version-skew",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\VersionSkew\\App\\src\\": "src/"
+    }
+  }
+}

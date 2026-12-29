@@ -1,0 +1,8 @@
+{
+  "name": "example/notification",
+  "autoload": {
+    "psr-4": {
+      "Middag\\Framework\\Tests\\Cases\\Notification\\App\\src\\": "src/"
+    }
+  }
+}
